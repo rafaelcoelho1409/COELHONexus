@@ -51,6 +51,7 @@ async def _write_research_context(
         title = str(state.get("title") or "Book")
         search_session = dependencies.research_search_session
         analysis = None
+        analysis_error_type = None
         retrieval_context = None
         if not isinstance(state.get("web_search_result"), dict):
             retrieval_context = await domains.bd.distill.ai.retrieval_context.service.read_persisted_retrieval_context(
@@ -91,6 +92,7 @@ async def _write_research_context(
                 domains.bd.distill.ai.schemas.ResearchAnalysisOutput,
             )
         except Exception as error:  # noqa: BLE001 — optional external research never fails Distill.
+            analysis_error_type = type(error).__name__
             logger.warning(
                 "[bd-distill] research analyst unavailable; retaining collected Search MCP sources "
                 "run=%s error_type=%s error=%s",
@@ -108,6 +110,9 @@ async def _write_research_context(
             source_id for source_id in search_session.source_texts
             if source_id in allowed_source_ids
         }
+        research_status = search_session.status
+        if analysis_error_type and not search_session.queries and not sources:
+            research_status = "unavailable"
         findings = []
         if isinstance(analysis, domains.bd.distill.ai.schemas.ResearchAnalysisOutput):
             for finding in analysis.findings:
@@ -135,12 +140,12 @@ async def _write_research_context(
                     state["run_id"],
                 )
         context = domains.bd.distill.ai.schemas.ResearchContext(
-            status = search_session.status,
+            status = research_status,
             provider_id = search_session.provider_id,
             queries = search_session.queries,
             sources = sources,
             findings = findings,
-            error_type = search_session.error_type,
+            error_type = search_session.error_type or analysis_error_type,
         )
     await dependencies.storage.write(
         key,
@@ -154,6 +159,18 @@ async def research_context(
     dependencies: graphs.distill.book_distillation.entities.DistillDependencies,
     state: dict[str, Any],
 ) -> dict[str, Any]:
+    await graphs.service.report_node_work_plan(
+        dependencies.progress_callback,
+        "research_context",
+        1,
+    )
+    await graphs.service.report_node_item_progress(
+        dependencies.progress_callback,
+        "research_context",
+        "research_context",
+        "running",
+        total_count = 1,
+    )
     if dependencies.research_enabled:
         await graphs.service.report(
             dependencies.progress_callback,
@@ -166,6 +183,13 @@ async def research_context(
     # Research uses the source-only book summary regardless of the separately authored decision brief.
     synthesis = synthesis.model_copy(update = {"decision_brief": None})
     key = await _write_research_context(dependencies, state, synthesis)
+    await graphs.service.report_node_item_progress(
+        dependencies.progress_callback,
+        "research_context",
+        "research_context",
+        "done",
+        total_count = 1,
+    )
     return {"research_context_key": key}
 
 

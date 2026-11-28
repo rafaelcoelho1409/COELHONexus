@@ -135,6 +135,7 @@ async def _persisted_artifact_ids(
     chapter_keys = await storage.list(prefix + "chapters/")
     guide_ids: set[str] = set()
     visual_ids: set[str] = set()
+    reviewed_ids: set[str] = set()
     for key in chapter_keys:
         chapter_id = key.rsplit("/", 1)[-1].removesuffix(".json")
         guide_ids.add(chapter_id)
@@ -145,6 +146,12 @@ async def _persisted_artifact_ids(
             continue
         if not isinstance(artifact, dict):
             continue
+        if artifact.get("coverage_review_status") in {
+            "assistant_reviewed",
+            "review_required",
+            "unavailable",
+        }:
+            reviewed_ids.add(chapter_id)
         # Missing status means an artifact from the previous combined synthesis-and-visuals stage.
         if artifact.get("visuals_status") in (None, "complete", "unavailable"):
             visual_ids.add(chapter_id)
@@ -152,6 +159,7 @@ async def _persisted_artifact_ids(
         "extractions": {key.rsplit("/", 1)[-1].removesuffix(".json") for key in candidates},
         "units": {key.rsplit("/", 1)[-1].removesuffix(".json") for key in units},
         "chapter_guides": guide_ids,
+        "coverage_reviews": reviewed_ids,
         "chapter_visuals": visual_ids,
     }
 
@@ -1148,6 +1156,7 @@ async def run_distill(
         "extract_unit": set(extracted_unit_ids),
         "verify_unit": set(completed_unit_ids),
         "synthesize_chapter": set(completed_chapter_guide_ids),
+        "review_chapter_coverage": set(artifact_ids["coverage_reviews"]),
         "build_chapter_visuals": set(completed_chapter_visual_ids),
     }
     node_work_active: dict[str, set[str]] = {}

@@ -14,6 +14,7 @@ from deepagents import (
 from deepagents.backends import StateBackend
 from deepagents.profiles.harness import harness_profiles
 from langchain.agents.middleware import ModelCallLimitMiddleware
+from langchain.agents.structured_output import ToolStrategy
 from langchain_openai import ChatOpenAI
 
 
@@ -47,6 +48,7 @@ def research_analyst(model = None):
         tools.web_search.tools.search_mcp_web,
         tools.web_search.tools.read_search_source,
     ]
+    schema = domains.bd.distill.ai.schemas.ResearchAnalysisOutput
     allowed_tools = skills.params.ALLOWED_TOOL_NAMES | {item.name for item in agent_tools}
     agent = create_deep_agent(
         model = model,
@@ -54,13 +56,15 @@ def research_analyst(model = None):
         context_schema = tools.web_search.entities.SearchSession,
         system_prompt = prompts.distill.research_analyst.prompts.SYSTEM_PROMPT,
         middleware = [
-            middlewares.middleware.ToolAllowlistMiddleware(frozenset(allowed_tools)),
+            middlewares.middleware.ToolAllowlistMiddleware(
+                frozenset({*allowed_tools, schema.__name__}),
+            ),
             ModelCallLimitMiddleware(
                 run_limit = params.MAX_MODEL_CALLS,
                 exit_behavior = "end",
             ),
         ],
-        response_format = domains.bd.distill.ai.schemas.ResearchAnalysisOutput,
+        response_format = ToolStrategy(schema = schema, handle_errors = True),
         skills = [skills.domain.source_for("distill_research_analyst")],
         permissions = [
             FilesystemPermission(
@@ -84,7 +88,7 @@ def research_analyst(model = None):
     error_message = "DeepAgents exposed an unreviewed tool to the research analyst"
     if not isinstance(available_tools, dict):
         raise TypeError(error_message)
-    unreviewed_tools = set(available_tools) - (params.DEFAULT_TOOL_NAMES | allowed_tools)
+    unreviewed_tools = set(available_tools) - (params.DEFAULT_TOOL_NAMES | allowed_tools | {schema.__name__})
     if unreviewed_tools:
         raise RuntimeError(f"{error_message}: {', '.join(sorted(unreviewed_tools))}")
     return agent

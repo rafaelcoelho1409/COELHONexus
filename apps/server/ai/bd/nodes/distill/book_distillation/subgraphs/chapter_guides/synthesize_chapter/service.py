@@ -2,7 +2,7 @@
 from __future__ import annotations
 import domains
 from . import errors
-from ....... import graphs, prompts, skills
+from ....... import graphs
 
 import json
 import logging
@@ -10,28 +10,73 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
+_CHAPTER_PROMPT_SECTION_FIELDS = (
+    "title",
+    "section_path",
+    "first_page",
+    "last_page",
+    "subsection_paths",
+)
+_CHAPTER_PROMPT_UNIT_FIELDS = (
+    "learning_unit_id",
+    "kind",
+    "title",
+    "claim",
+    "explanation",
+    "attribution",
+    "evidence",
+)
+_CHAPTER_VISUAL_FIELDS = frozenset({
+    "source_figures",
+    "diagrams",
+    "equations",
+    "charts",
+    "timelines",
+    "maps",
+})
+
+
+def _chapter_prompt_section(chapter_input: dict[str, Any]) -> dict[str, Any]:
+    """Keep only section context needed to interpret its verified learning units."""
+    return {
+        field: chapter_input[field]
+        for field in _CHAPTER_PROMPT_SECTION_FIELDS
+        if field in chapter_input
+    }
+
+
+def _chapter_prompt_learning_units(units: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop storage and bookkeeping metadata while retaining every source-grounding field."""
+    return [
+        {field: unit[field] for field in _CHAPTER_PROMPT_UNIT_FIELDS if field in unit}
+        for unit in units
+    ]
+
+
+def _chapter_guide_prompt_data(
+    synthesis: domains.bd.distill.ai.schemas.ChapterSynthesis,
+) -> dict[str, Any]:
+    """Exclude persisted visual fields from text-only guide correction requests."""
+    return synthesis.model_dump(mode = "json", exclude = _CHAPTER_VISUAL_FIELDS)
+
 
 async def _synthesize_chapter_with_agent(
     dependencies: graphs.distill.book_distillation.entities.DistillDependencies,
     run_id: str,
     chapter_id: str,
-    prompt: str,
+    request: dict[str, Any],
     *,
     counter_node_id: str = "chapter_synthesizer",
     response_attempts: int | None = None,
 ) -> domains.bd.distill.ai.schemas.ChapterSynthesis:
-    """Run the chapter DeepAgent and repair schema output at most once."""
+    """Run the chapter DeepAgent with a bounded structured-output repair budget."""
     controls = dependencies.controls
-    system_prompt = prompts.distill.chapter_synthesizer.prompts.SYSTEM_PROMPT
-    user_request = prompt.removeprefix(system_prompt).strip()
     response_attempts = (
         response_attempts
         if response_attempts is not None
         else domains.bd.distill.ai.params.CHAPTER_STRUCTURED_OUTPUT_ATTEMPTS
     )
     last_error: Exception | None = None
-
-    skill_files = skills.service.files_for("distill_chapter_synthesizer")
 
     async def run_agent_call(payload: dict[str, Any]) -> Any:
         async with controls.chapter_synthesis_semaphore:
@@ -61,7 +106,6 @@ async def _synthesize_chapter_with_agent(
                                 "role": "user",
                                 "content": json.dumps(payload, ensure_ascii = False),
                             }],
-                            "files": skill_files,
                         }, config = {
                             "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
                         }),
@@ -75,7 +119,7 @@ async def _synthesize_chapter_with_agent(
                 raise
 
     for attempt in range(response_attempts):
-        payload: dict[str, Any] = {"chapter_request": user_request}
+        payload = dict(request)
         if attempt:
             issues = (
                 str(last_error).split(": ", maxsplit = 1)[-1]
@@ -83,7 +127,7 @@ async def _synthesize_chapter_with_agent(
                 else "no_valid_agent_response"
             )
             payload["response_retry"] = (
-                "The previous answer was empty or did not validate as ChapterSynthesis. Return the complete "
+                "The previous answer was empty or did not validate as ChapterGuideOutput. Return the complete "
                 "structured response again, correct the listed schema issues, preserve source-grounded content, "
                 "and cite only supplied learning-unit IDs."
             )
@@ -125,7 +169,10 @@ def _ensure_chapter_citations(
     if not issues:
         return synthesis, []
 
-    repaired, review_flags = domains.bd.distill.ai.synthesize.domain.repair_chapter_citations(synthesis, allowed_ids)
+    repaired, review_flags = domains.bd.distill.ai.synthesize.domain.repair_chapter_citations(
+        synthesis,
+        allowed_ids,
+    )
     logger.warning(
         "[bd-distill] normalized unresolved chapter citations chapter=%s repair=%s issues=%s flags=%s",
         chapter_id,
@@ -146,24 +193,22 @@ async def revise_chapter_for_coverage(
     findings: list[dict[str, str]],
 ) -> tuple[domains.bd.distill.ai.schemas.ChapterSynthesis, list[str]]:
     """Apply one bounded reviewer correction using only the chapter's verified evidence."""
-    prompt = (
-        prompts.distill.chapter_synthesizer.prompts.SYSTEM_PROMPT
-        + "\n\nCorrect this chapter guide using the editorial findings. Preserve accurate lessons and "
-        + "learning detail. Address only findings supported by the supplied verified learning units; "
-        + "do not invent facts, quotations, or learning-unit IDs. If a finding cannot be corrected from "
-        + "the supplied evidence, leave the relevant content unchanged. Return the full ChapterSynthesis.\n"
-        + json.dumps({
-            "section": chapter_input,
-            "verified_learning_units": units,
-            "current_chapter_guide": synthesis.model_dump(mode = "json"),
-            "editorial_findings": findings,
-        }, ensure_ascii = False, separators = (",", ":"))
-    )
     revised = await _synthesize_chapter_with_agent(
         dependencies,
         run_id,
         chapter_id,
-        prompt,
+        {
+            "instruction": (
+                "Correct this chapter guide using the editorial findings. Preserve accurate lessons and "
+                "learning detail. Address only findings supported by the supplied verified learning units; "
+                "do not invent facts, quotations, or learning-unit IDs. If a finding cannot be corrected "
+                "from the supplied evidence, leave the relevant content unchanged. Return a ChapterGuideOutput."
+            ),
+            "section": _chapter_prompt_section(chapter_input),
+            "verified_learning_units": _chapter_prompt_learning_units(units),
+            "current_chapter_guide": _chapter_guide_prompt_data(synthesis),
+            "editorial_findings": findings,
+        },
         counter_node_id = "chapter_coverage_corrector",
         response_attempts = domains.bd.distill.ai.params.COVERAGE_CORRECTOR_RESPONSE_ATTEMPTS,
     )
@@ -223,29 +268,25 @@ async def synthesize_chapter(
         if missing_ids:
             raise ValueError("chapter synthesis did not receive all of its persisted learning units")
         units = [learning_units_by_id[unit_id] for unit_id in ref["unit_ids"]]
-    prompt = (
-        prompts.distill.chapter_synthesizer.prompts.SYSTEM_PROMPT
-        + "\n\nWrite this section's learning guide. "
-        + "Every generated lesson, overview, question, diagram node/edge, and equation "
-        + "must use only the available learning_unit_ids.\n"
-        + json.dumps(
-            {"section": chapter_input, "learning_units": units},
-            ensure_ascii = False,
-            separators = (",", ":"),
-        )
-    )
     synthesis_review_flags: list[str] = []
     try:
         synthesis = await _synthesize_chapter_with_agent(
             dependencies,
             state["run_id"],
             ref["chapter_id"],
-            prompt,
+            {
+                "instruction": (
+                    "Write this section's learning guide. Every generated lesson, overview, question, "
+                    "objective, and practice item must use only the available learning_unit_ids."
+                ),
+                "section": _chapter_prompt_section(chapter_input),
+                "learning_units": _chapter_prompt_learning_units(units),
+            },
         )
     except errors.ChapterSynthesisOutputError as error:
         synthesis = domains.bd.distill.ai.synthesize.domain.fallback_chapter_synthesis(units)
         synthesis_review_flags.append(
-            "The structured chapter response was invalid after one correction attempt. "
+            "The structured chapter response remained invalid after bounded schema repair. "
             "This guide uses the source-cited "
             "learning units; learning objectives and practice items were omitted and this section needs review."
         )

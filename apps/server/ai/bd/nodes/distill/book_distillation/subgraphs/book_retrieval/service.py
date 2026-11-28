@@ -2,15 +2,70 @@
 from __future__ import annotations
 import domains
 from . import domain, params
-from ...... import tools
+from ...... import graphs, tools
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 
 logger = logging.getLogger(__name__)
+
+
+async def run_source_node(
+    source: str,
+    state: Any,
+    dependencies: Any,
+    retrieve: Callable[[Any, Any], Awaitable[dict[str, Any]]],
+) -> dict[str, Any]:
+    """Run one requested retrieval source and report its query attempt."""
+    async def execute() -> dict[str, Any]:
+        requested_sources = state.get("retrieval_sources_to_run")
+        if isinstance(requested_sources, list) and source not in requested_sources:
+            return {}
+
+        await graphs.service.report_node_work_plan(
+            dependencies.progress_callback,
+            source,
+            1,
+        )
+        await graphs.service.report_node_item_progress(
+            dependencies.progress_callback,
+            source,
+            source,
+            "running",
+            total_count = 1,
+        )
+        if source == "web_search" and not state.get("include_web"):
+            await graphs.service.report_node_activity(
+                dependencies.progress_callback,
+                source,
+                "Web search was not requested for this run",
+            )
+        else:
+            await graphs.service.report_node_activity(
+                dependencies.progress_callback,
+                source,
+                f"Querying {source.replace('_', ' ')} through its MCP retrieval tool",
+            )
+        result = await retrieve(state, dependencies)
+        await graphs.service.report_node_item_progress(
+            dependencies.progress_callback,
+            source,
+            source,
+            "done",
+            total_count = 1,
+        )
+        return result
+
+    return await graphs.service.run_node(
+        dependencies.progress_callback,
+        source,
+        execute,
+        controls = dependencies.controls,
+    )
+
 
 async def execute_retrieval_agent(
     source: str,

@@ -2,7 +2,6 @@
 from __future__ import annotations
 import domains
 
-import operator
 from typing import Annotated, Any, TypedDict
 
 
@@ -44,9 +43,18 @@ class DistillRunState(TypedDict, total = False):
     unit_batch: list[domains.bd.distill.ai.entities.UnitRef]
     chapter_refs: list[domains.bd.distill.ai.entities.ChapterRef]
     report_chapters: list[domains.bd.distill.ai.entities.ChapterRef]
-    synthesized_chapters: Annotated[list[domains.bd.distill.ai.entities.ChapterRef], operator.add]
-    reviewed_chapters: Annotated[list[domains.bd.distill.ai.entities.ChapterRef], operator.add]
-    completed_chapters: Annotated[list[domains.bd.distill.ai.entities.ChapterRef], operator.add]
+    synthesized_chapters: Annotated[
+        list[domains.bd.distill.ai.entities.ChapterRef],
+        domains.bd.distill.ai.entities.merge_unique_chapter_refs,
+    ]
+    reviewed_chapters: Annotated[
+        list[domains.bd.distill.ai.entities.ChapterRef],
+        domains.bd.distill.ai.entities.merge_unique_chapter_refs,
+    ]
+    completed_chapters: Annotated[
+        list[domains.bd.distill.ai.entities.ChapterRef],
+        domains.bd.distill.ai.entities.merge_unique_chapter_refs,
+    ]
     chapter_ref: domains.bd.distill.ai.entities.ChapterRef
     chapter_batch: list[domains.bd.distill.ai.entities.ChapterRef]
     book_synthesis_key: str

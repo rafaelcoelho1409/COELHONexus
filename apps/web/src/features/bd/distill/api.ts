@@ -7,6 +7,7 @@ import {
   postBdDistillBookIdRunsRunIdResume,
   putBdIngestionBookIdAgenticRunsAgenticRunIdContentSelection,
 } from "@/shared/api";
+import { apiErrorMessage } from "@/shared/lib/api-error";
 import {
   contentSelectionSchema,
   distillCancelSchema,
@@ -28,11 +29,28 @@ export function learningGuideHtmlUrl(bookId: string, runId: string): string {
   });
 }
 
-export function learningGuidePdfUrl(bookId: string, runId: string): string {
-  return client.buildUrl({
+export type LearningGuidePdfResult = { kind: "pdf"; blob: Blob } | { kind: "error"; message: string };
+
+export async function fetchLearningGuidePdf(bookId: string, runId: string): Promise<LearningGuidePdfResult> {
+  const result = await client.request<Blob, unknown, true>({
+    method: "GET",
     url: "/api/v1/bd/distill/{book_id}/runs/{run_id}/report.pdf",
     path: { book_id: bookId, run_id: runId },
+    parseAs: "blob",
+    throwOnError: true,
   });
+  if ((await result.data.slice(0, 5).text()) === "%PDF-") {
+    return { kind: "pdf", blob: new Blob([result.data], { type: "application/pdf" }) };
+  }
+
+  let message = "The server did not return a valid PDF.";
+  try {
+    const body: unknown = JSON.parse(await result.data.text());
+    message = apiErrorMessage(body);
+  } catch {
+    // Keep the clear PDF-specific message when the response is not a JSON error.
+  }
+  return { kind: "error", message };
 }
 
 export function sourceFigureUrl(

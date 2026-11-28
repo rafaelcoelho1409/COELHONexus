@@ -13,7 +13,26 @@ async def fuse_evidence(
     dependencies = runtime.context
 
     async def operation() -> dict:
-        return await service.fuse_evidence(state, dependencies)
+        progress_callback = getattr(dependencies, "progress_callback", None)
+        if progress_callback is not None:
+            await graphs.service.report_node_work_plan(progress_callback, "fuse_evidence", 1)
+            await graphs.service.report_node_item_progress(
+                progress_callback,
+                "fuse_evidence",
+                "fusion",
+                "running",
+                total_count = 1,
+            )
+        result = await service.fuse_evidence(state, dependencies)
+        if progress_callback is not None:
+            await graphs.service.report_node_item_progress(
+                progress_callback,
+                "fuse_evidence",
+                "fusion",
+                "done",
+                total_count = 1,
+            )
+        return result
 
     if hasattr(dependencies, "progress_callback") and hasattr(dependencies, "controls"):
         return await graphs.service.run_node(

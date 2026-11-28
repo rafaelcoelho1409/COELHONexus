@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 ROTATOR_TASK = "bd_distill_decision_brief_writer"
-MAX_MODEL_CALLS = 3
+# The skill is part of the system prompt; reserve a second turn for structured-output repair.
+MAX_MODEL_CALLS = 2
 DEFAULT_TOOL_NAMES = frozenset({
     "write_todos",
     "ls",

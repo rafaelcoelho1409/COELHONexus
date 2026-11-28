@@ -59,7 +59,7 @@ async def renderer_version() -> str:
         "fonts-*",
         "librsvg2-*",
         "libcairo2",
-        "libglib2.0-0",
+        "libglib2.0-0*",
         "libpango-1.0-0",
         "libfontconfig1",
     ))
@@ -177,7 +177,8 @@ async def _render_pdf(document: entities.LatexDocument) -> bytes:
             "LANG": "C.UTF-8",
             "LC_ALL": "C.UTF-8",
             "TMPDIR": str(work),
-            "openin_any": "p",
+            # Luaotfload reads system Unicode tables through Lua's file API; `p` blocks those reads.
+            "openin_any": "r",
             "openout_any": "p",
             "shell_escape": "f",
             "TEXMFHOME": str(texmf_directory),

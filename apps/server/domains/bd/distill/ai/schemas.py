@@ -229,6 +229,79 @@ class SelectedSourceFigure(BaseModel):
     learning_unit_ids: list[SafeSegment] = Field(min_length = 1, max_length = 12)
 
 
+class ChapterGuideLesson(BaseModel):
+    """Concise, source-grounded lesson emitted by the chapter guide agent."""
+
+    model_config = ConfigDict(extra = "forbid")
+
+    title: NonEmptyText = Field(max_length = 180)
+    explanation: NonEmptyText = Field(max_length = 1800)
+    attribution: Literal["book", "agent_inference"] = "book"
+    learning_unit_ids: list[SafeSegment] = Field(min_length = 1, max_length = 8)
+
+
+class ChapterGuideLearningObjective(BaseModel):
+    """Compact measurable objective emitted by the chapter guide agent."""
+
+    model_config = ConfigDict(extra = "forbid")
+
+    objective_id: SafeSegment
+    outcome: NonEmptyText = Field(max_length = 300)
+    kind: Literal["recall", "explain", "distinguish", "apply"]
+    importance: int = Field(ge = 1, le = 3, strict = True)
+    learning_unit_ids: list[SafeSegment] = Field(min_length = 1, max_length = 8)
+
+
+class ChapterGuidePracticeItem(BaseModel):
+    """Compact retrieval or transfer exercise emitted by the chapter guide agent."""
+
+    model_config = ConfigDict(extra = "forbid")
+
+    practice_id: SafeSegment
+    question: NonEmptyText = Field(max_length = 600)
+    answer: NonEmptyText = Field(max_length = 900)
+    feedback: NonEmptyText = Field(max_length = 600)
+    kind: Literal["recall", "explain", "compare", "apply"]
+    difficulty: int = Field(ge = 1, le = 5, strict = True)
+    objective_ids: list[SafeSegment] = Field(min_length = 1, max_length = 6)
+    learning_unit_ids: list[SafeSegment] = Field(min_length = 1, max_length = 8)
+
+
+class ChapterGuideOutput(BaseModel):
+    """Bounded text-only response contract; visual artifacts are generated separately."""
+
+    model_config = ConfigDict(extra = "forbid")
+
+    overview: NonEmptyText = Field(max_length = 2000)
+    overview_attribution: Literal["book", "agent_inference"] = "book"
+    overview_learning_unit_ids: list[SafeSegment] = Field(min_length = 1, max_length = 8)
+    lessons: list[ChapterGuideLesson] = Field(max_length = 12)
+    open_questions: list[ChapterGuideLesson] = Field(max_length = 4)
+    learning_objectives: list[ChapterGuideLearningObjective] = Field(default_factory = list, max_length = 6)
+    practice_items: list[ChapterGuidePracticeItem] = Field(default_factory = list, max_length = 4)
+
+    @model_validator(mode = "before")
+    @classmethod
+    def _unwrap_stringified_collections(cls, data):
+        """Normalize nested collections while rejecting fields owned by other stages."""
+        if isinstance(data, dict):
+            data = {key: value for key, value in data.items() if key != "illustration_brief"}
+        return _normalize_stringified_collections(data)
+
+    @model_validator(mode = "after")
+    def _validate_learning_contract(self) -> ChapterGuideOutput:
+        objective_ids = [item.objective_id for item in self.learning_objectives]
+        practice_ids = [item.practice_id for item in self.practice_items]
+        if len(objective_ids) != len(set(objective_ids)):
+            raise ValueError("chapter objective IDs must be unique")
+        if len(practice_ids) != len(set(practice_ids)):
+            raise ValueError("chapter practice IDs must be unique")
+        allowed_objective_ids = set(objective_ids)
+        if any(set(item.objective_ids) - allowed_objective_ids for item in self.practice_items):
+            raise ValueError("chapter practice items must reference supplied objective IDs")
+        return self
+
+
 class ChapterSynthesis(BaseModel):
     model_config = ConfigDict(extra = "forbid")
 

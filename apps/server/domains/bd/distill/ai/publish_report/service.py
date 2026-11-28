@@ -231,7 +231,11 @@ async def publish_report(
     synthesis_review_notes = []
     coverage_review_notes = []
     ordered_chapters = []
-    for ref in state.get("completed_chapters", []):
+    completed_chapters = domains.bd.distill.ai.entities.merge_unique_chapter_refs(
+        [],
+        state.get("completed_chapters", []),
+    )
+    for ref in completed_chapters:
         artifact = json.loads(await storage.read_text(ref["artifact_key"]))
         chapter = domains.bd.distill.ai.schemas.ChapterSynthesis.model_validate(artifact["synthesis"])
         ordered_chapters.append((min(
@@ -405,6 +409,14 @@ async def publish_report(
     review_notes = [
         "This is an automated draft. No representative human-reviewed evaluation set has been run for this book.",
         *(
+            [
+                "No source-cited decision brief was available for publication; "
+                "the Learning Guide contains the source-grounded synthesis."
+            ]
+            if decision_brief is None and not decision_brief_error_type
+            else []
+        ),
+        *(
             [f"Decision brief generation was unavailable ({decision_brief_error_type}); the source-grounded guide is complete."]
             if decision_brief_error_type
             else []
@@ -418,6 +430,26 @@ async def publish_report(
         *synthesis_review_notes,
         *coverage_review_notes,
     ]
+    source_status = state.get("source_status")
+    if isinstance(source_status, dict):
+        review_notes.extend(
+            f"Book-index retrieval via {source} returned {status}; no passages from that source were added."
+            for source, status in source_status.items()
+            if isinstance(source, str)
+            and isinstance(status, str)
+            and status not in {"complete", "not_requested"}
+        )
+    if research_context.error_type:
+        review_notes.append(
+            f"External research analysis reported {research_context.error_type}; any collected sources are retained, "
+            "but its findings may be incomplete."
+        )
+    elif research_context.status in {"unavailable", "unsupported_provider"}:
+        review_notes.append(
+            f"External research was {research_context.status}; this report uses the book as its evidence source."
+        )
+    elif research_context.status == "no_results" and not research_context.sources:
+        review_notes.append("External research returned no sources; this report uses the book as its evidence source.")
     if invalid_decision_external_refs:
         review_notes.append("The optional decision brief was omitted because it referenced unread or unknown external sources.")
     review_notes.append(

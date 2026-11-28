@@ -74,3 +74,34 @@ class ChapterRef(TypedDict):
     unit_ids: list[str]
     existing_artifact: NotRequired[bool]
     unit_sources: NotRequired[list[dict[str, str]]]
+
+
+def merge_unique_chapter_refs(
+    left: list[ChapterRef],
+    right: list[ChapterRef],
+) -> list[ChapterRef]:
+    """Merge chapter refs by ID so graph retries and parallel joins stay idempotent."""
+    merged_by_id: dict[str, ChapterRef] = {}
+    for ref in (*left, *right):
+        chapter_id = ref.get("chapter_id")
+        if not isinstance(chapter_id, str) or not chapter_id:
+            raise ValueError("chapter references must have a non-empty chapter_id")
+        previous = merged_by_id.get(chapter_id)
+        if previous is None:
+            merged_by_id[chapter_id] = ref
+            continue
+        if any(
+            previous.get(field) != ref.get(field)
+            for field in (
+                "artifact_key",
+                "input_key",
+                "section_path",
+                "part_index",
+                "first_page",
+                "last_page",
+                "unit_ids",
+            )
+        ):
+            raise ValueError(f"chapter {chapter_id!r} has conflicting artifact references")
+        merged_by_id[chapter_id] = cast(ChapterRef, {**previous, **ref})
+    return list(merged_by_id.values())

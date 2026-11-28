@@ -5,7 +5,6 @@ from . import config, params
 from .... import middlewares, prompts, skills
 
 from deepagents import (
-    FilesystemPermission,
     GeneralPurposeSubagentProfile,
     HarnessProfile,
     create_deep_agent,
@@ -14,6 +13,7 @@ from deepagents import (
 from deepagents.backends import StateBackend
 from deepagents.profiles.harness import harness_profiles
 from langchain.agents.middleware import ModelCallLimitMiddleware
+from langchain.agents.structured_output import ToolStrategy
 from langchain_openai import ChatOpenAI
 
 
@@ -43,33 +43,32 @@ def visual_artifact_builder(model = None):
             general_purpose_subagent = GeneralPurposeSubagentProfile(enabled = False),
         ),
     )
+    skill_files = skills.service.files_for("distill_visual_artifact_builder")
+    skill_path = f"{skills.domain.source_for('distill_visual_artifact_builder')}SKILL.md"
+    skill_data = skill_files.get(skill_path)
+    skill_content = skill_data.get("content") if isinstance(skill_data, dict) else None
+    if not isinstance(skill_content, str) or not skill_content.strip():
+        raise FileNotFoundError("the visual artifact builder skill has no readable SKILL.md")
+
+    system_prompt = (
+        f"{prompts.distill.visual_artifact_builder.prompts.SYSTEM_PROMPT}"
+        f"\n\nVisual artifact builder skill:\n{skill_content}"
+    )
+    schema = domains.bd.distill.ai.schemas.VisualArtifactOutput
     agent = create_deep_agent(
         model = model,
         tools = [],
-        system_prompt = prompts.distill.visual_artifact_builder.prompts.SYSTEM_PROMPT,
+        system_prompt = system_prompt,
         middleware = [
-            middlewares.middleware.ToolAllowlistMiddleware(frozenset({"read_file"})),
+            middlewares.middleware.ToolAllowlistMiddleware(frozenset({schema.__name__})),
             ModelCallLimitMiddleware(
                 run_limit = params.MAX_MODEL_CALLS,
                 exit_behavior = "end",
             ),
         ],
-        response_format = domains.bd.distill.ai.schemas.VisualArtifactOutput,
-        skills = [skills.domain.source_for("distill_visual_artifact_builder")],
-        permissions = [
-            FilesystemPermission(
-                operations = ["read"], 
-                paths = ["/skills/**"], 
-                mode = "allow"),
-            FilesystemPermission(
-                operations = ["read"], 
-                paths = ["/**"], 
-                mode = "deny"),
-            FilesystemPermission(
-                operations = ["write"], 
-                paths = ["/**"], 
-                mode = "deny"),
-        ],
+        response_format = ToolStrategy(schema = schema, handle_errors = True),
+        skills = [],
+        permissions = [],
         backend = StateBackend(),
         name = "bd_visual_artifact_builder",
     )

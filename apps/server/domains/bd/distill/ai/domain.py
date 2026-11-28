@@ -219,8 +219,15 @@ def chapter_synthesis_validation_issues(result: Any) -> list[str]:
     for value in candidates:
         for candidate in _chapter_synthesis_candidates(value):
             try:
-                schemas.ChapterSynthesis.model_validate(candidate)
+                schemas.ChapterGuideOutput.model_validate(candidate)
             except ValidationError as error:
+                if _has_chapter_visual_fields(candidate):
+                    try:
+                        schemas.ChapterSynthesis.model_validate(candidate)
+                    except ValidationError:
+                        pass
+                    else:
+                        return []
                 issues.extend(
                     f"{'.'.join(str(part) for part in item['loc']) or '$'}:{item['type']}"
                     for item in error.errors(include_input = False)
@@ -321,10 +328,28 @@ def _book_synthesis_title(explanation: str) -> str:
 def _validate_chapter_synthesis(value: Any) -> schemas.ChapterSynthesis | None:
     for candidate in _chapter_synthesis_candidates(value):
         try:
-            return schemas.ChapterSynthesis.model_validate(candidate)
+            guide = schemas.ChapterGuideOutput.model_validate(candidate)
         except ValidationError:
-            continue
+            if not _has_chapter_visual_fields(candidate):
+                continue
+            try:
+                return schemas.ChapterSynthesis.model_validate(candidate)
+            except ValidationError:
+                continue
+        return schemas.ChapterSynthesis.model_validate(guide.model_dump(mode = "python"))
     return None
+
+
+def _has_chapter_visual_fields(candidate: Mapping[str, Any]) -> bool:
+    """Recognize legacy full-synthesis responses while enforcing the compact current contract."""
+    return bool({
+        "source_figures",
+        "diagrams",
+        "equations",
+        "charts",
+        "timelines",
+        "maps",
+    } & candidate.keys())
 
 
 def _validate_book_synthesis(value: Any) -> schemas.BookSynthesis | None:

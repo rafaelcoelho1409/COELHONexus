@@ -62,7 +62,7 @@ def _para(value: str | list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _header(level: int, value: str) -> dict[str, Any]:
-    return {"t": "Header", "c": [["", [], []], level, _inlines(value)]}
+    return {"t": "Header", "c": [level, ["", [], []], _inlines(value)]}
 
 
 def _bullet_list(items: list[str | list[dict[str, Any]]]) -> dict[str, Any]:

@@ -1,7 +1,7 @@
 """Write a separate, source-cited decision brief from the whole-book synthesis."""
 from __future__ import annotations
 import domains
-from ....... import graphs, skills
+from ....... import graphs
 
 import json
 import logging
@@ -15,6 +15,18 @@ async def write_decision_brief(
     dependencies: graphs.distill.book_distillation.entities.DistillDependencies,
     state: dict[str, Any],
 ) -> dict[str, Any]:
+    await graphs.service.report_node_work_plan(
+        dependencies.progress_callback,
+        "write_decision_brief",
+        1,
+    )
+    await graphs.service.report_node_item_progress(
+        dependencies.progress_callback,
+        "write_decision_brief",
+        "decision_brief",
+        "running",
+        total_count = 1,
+    )
     await graphs.service.report(
         dependencies.progress_callback,
         kind = "activity",
@@ -25,6 +37,13 @@ async def write_decision_brief(
     if await dependencies.storage.exists(decision_key):
         domains.bd.distill.ai.schemas.DecisionBriefOutput.model_validate_json(
             await dependencies.storage.read_text(decision_key),
+        )
+        await graphs.service.report_node_item_progress(
+            dependencies.progress_callback,
+            "write_decision_brief",
+            "decision_brief",
+            "done",
+            total_count = 1,
         )
         return {"decision_brief_key": decision_key}
 
@@ -49,6 +68,13 @@ async def write_decision_brief(
             decision_brief = decision,
             error_type = error_type,
         ),
+    )
+    await graphs.service.report_node_item_progress(
+        dependencies.progress_callback,
+        "write_decision_brief",
+        "decision_brief",
+        "done",
+        total_count = 1,
     )
     return {"decision_brief_key": decision_key}
 
@@ -82,7 +108,10 @@ async def _write_decision_brief(
     if not allowed_ids:
         logger.info("[bd-distill] no cited whole-book evidence is available for a decision brief run=%s", state["run_id"])
         return None
-    chapter_refs = state.get("synthesized_chapters") or state.get("completed_chapters", [])
+    chapter_refs = domains.bd.distill.ai.entities.merge_unique_chapter_refs(
+        [],
+        state.get("synthesized_chapters") or state.get("completed_chapters", []),
+    )
     unit_sources = [
         source
         for ref in chapter_refs
@@ -148,7 +177,6 @@ async def _write_decision_brief(
                     "role": "user",
                     "content": json.dumps(payload, ensure_ascii = False),
                 }],
-                "files": skills.service.files_for("distill_decision_brief_writer"),
             }, config = {
                 "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
             }),

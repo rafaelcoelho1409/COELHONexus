@@ -19,9 +19,9 @@ BOOK_CITATION_FIELDS = frozenset({
 # in flight per run; the shared Chat adapter also enforces a cross-worker limit.
 CHAPTER_SYNTHESIS_CONCURRENCY = 1
 CHAPTER_SYNTHESIS_SETTLE_CAP_S = 130.0
-# The DeepAgent applies ChapterSynthesis response_format and gets one bounded
-# correction invocation if its final structured response is still invalid.
-CHAPTER_STRUCTURED_OUTPUT_ATTEMPTS = 2
+# ToolStrategy owns structured-output validation and its one repair invocation.
+# Avoid repeating the full chapter request after that bounded repair is exhausted.
+CHAPTER_STRUCTURED_OUTPUT_ATTEMPTS = 1
 # One graph-owned retry for transient provider errors after the first request.
 CHAPTER_SYNTHESIS_NODE_RETRY_ATTEMPTS = 2
 # Kept as the explicit zero-nested-provider-retry contract for graph-bound synthesis.

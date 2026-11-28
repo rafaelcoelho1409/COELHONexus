@@ -290,20 +290,8 @@ async def synthesize_book(
     storage = dependencies.storage
     chapter_summaries = []
     chapter_refs = state.get("synthesized_chapters") or state.get("completed_chapters", [])
-    refs_by_chapter: dict[str, dict[str, Any]] = {}
-    for ref in chapter_refs:
-        chapter_id = ref.get("chapter_id") if isinstance(ref, dict) else None
-        if not isinstance(chapter_id, str) or not chapter_id:
-            raise ValueError("book synthesis received an invalid chapter reference")
-        previous = refs_by_chapter.get(chapter_id)
-        if previous is not None and (
-            previous.get("artifact_key") != ref.get("artifact_key")
-            or previous.get("input_key") != ref.get("input_key")
-        ):
-            raise ValueError(f"book synthesis received conflicting references for chapter {chapter_id!r}")
-        refs_by_chapter.setdefault(chapter_id, ref)
     ordered_refs = sorted(
-        refs_by_chapter.values(),
+        domains.bd.distill.ai.entities.merge_unique_chapter_refs([], chapter_refs),
         key = lambda ref: (ref.get("first_page", 0), ref.get("part_index", 0), ref["chapter_id"]),
     )
     for ref in ordered_refs:

@@ -15,10 +15,12 @@ const noHost = () => null;
 export function ContextBar({
   start,
   end,
+  status,
   pinned = false,
 }: {
   start?: ReactNode;
   end?: ReactNode;
+  status?: ReactNode;
   pinned?: boolean;
 }) {
   const host = useSyncExternalStore(subscribe, findHost, noHost);
@@ -35,6 +37,7 @@ export function ContextBar({
         ) : null}
         {end}
       </div>
+      {status ? <div className="mx-auto max-w-screen-2xl px-4 pb-2 sm:px-6">{status}</div> : null}
     </div>,
     host,
   );

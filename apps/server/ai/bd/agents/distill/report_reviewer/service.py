@@ -82,6 +82,8 @@ async def _review_packet(
                 type(error).__name__,
             )
             if mode == "structured":
+                if domains.settings.chat.domain.is_transient_provider_error(error):
+                    raise
                 continue
             raise
         review = domains.bd.distill.ai.domain.report_review_from_agent_result(result)

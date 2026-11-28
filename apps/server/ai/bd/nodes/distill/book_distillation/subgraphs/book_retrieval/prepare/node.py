@@ -11,9 +11,33 @@ async def prepare_retrieval(
     runtime: Runtime[graphs.distill.book_distillation.entities.DistillDependencies],
 ) -> dict:
     dependencies = runtime.context
+
+    async def execute() -> dict:
+        await graphs.service.report_node_work_plan(
+            dependencies.progress_callback,
+            "prepare_retrieval",
+            1,
+        )
+        await graphs.service.report_node_item_progress(
+            dependencies.progress_callback,
+            "prepare_retrieval",
+            "query",
+            "running",
+            total_count = 1,
+        )
+        result = await service.prepare_retrieval_query(state, dependencies)
+        await graphs.service.report_node_item_progress(
+            dependencies.progress_callback,
+            "prepare_retrieval",
+            "query",
+            "done",
+            total_count = 1,
+        )
+        return result
+
     return await graphs.service.run_node(
         dependencies.progress_callback,
         "prepare_retrieval",
-        lambda: service.prepare_retrieval_query(state, dependencies),
+        execute,
         controls=dependencies.controls,
     )

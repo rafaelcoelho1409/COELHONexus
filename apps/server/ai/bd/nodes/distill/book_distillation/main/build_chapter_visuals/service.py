@@ -1,7 +1,7 @@
 """Build and validate visual artifacts for saved chapter guides."""
 from __future__ import annotations
 import domains
-from ...... import graphs, skills
+from ...... import graphs
 
 import hashlib
 import json
@@ -15,62 +15,39 @@ logger = logging.getLogger(__name__)
 async def _build_visual_artifacts(
     dependencies: graphs.distill.book_distillation.entities.DistillDependencies,
     run_id: str,
-    chapter_id: str,
     payload: dict[str, Any],
 ) -> domains.bd.distill.ai.schemas.VisualArtifactOutput:
-    """Build separately typed visuals, retrying malformed results without weakening citations."""
-    attempts = domains.bd.distill.ai.params.CHAPTER_VISUAL_REPAIR_ATTEMPTS + 1
-    last_error: Exception | None = None
-    for attempt in range(attempts):
-        request = dict(payload)
-        if attempt:
-            request["response_retry"] = (
-                "The previous visual artifacts failed evidence validation. Correct the supplied items, "
-                "or omit unsupported visuals. Every visual component must use exact evidence quotes and "
-                "allowed learning-unit IDs from the request."
+    """Build one typed visual proposal; ToolStrategy owns schema repair."""
+    try:
+        with domains.settings.llm_counter.service.llm_context(
+            ns = "bd",
+            run_id = run_id,
+            node_id = "visual_artifact_builder",
+            stage = "distill",
+        ):
+            result = await domains.settings.chat.service.resilient_ainvoke(
+                lambda: dependencies.visual_artifact_builder.ainvoke({
+                    "messages": [{
+                        "role": "user",
+                        "content": json.dumps(payload, ensure_ascii = False),
+                    }],
+                }, config = {
+                    "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
+                }),
+                attempts = domains.bd.distill.ai.params.AGENT_CALL_ATTEMPTS,
+                wait_base_s = domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
             )
-            request["validation_issue"] = str(payload.get("validation_findings") or "invalid evidence")[:1200]
-        try:
-            with domains.settings.llm_counter.service.llm_context(
-                ns = "bd",
-                run_id = run_id,
-                node_id = "visual_artifact_builder",
-                stage = "distill",
-            ):
-                result = await domains.settings.chat.service.resilient_ainvoke(
-                    lambda request = request: dependencies.visual_artifact_builder.ainvoke({
-                        "messages": [{
-                            "role": "user",
-                            "content": json.dumps(request, ensure_ascii = False),
-                        }],
-                        "files": skills.service.files_for("distill_visual_artifact_builder"),
-                    }, config = {
-                        "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
-                    }),
-                    attempts = domains.bd.distill.ai.params.AGENT_CALL_ATTEMPTS,
-                    wait_base_s = domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
-                )
-            visuals = domains.bd.distill.ai.domain.structured_model_from_agent_result(
-                result,
-                domains.bd.distill.ai.schemas.VisualArtifactOutput,
-            )
-            if isinstance(visuals, domains.bd.distill.ai.schemas.VisualArtifactOutput):
-                return visuals
-            last_error = ValueError("visual-artifact DeepAgent returned no valid VisualArtifactOutput")
-        except Exception as error:
-            last_error = error
-            if domains.settings.chat.domain.is_transient_provider_error(error):
-                raise
-        logger.warning(
-            "[bd-distill] visual-artifact DeepAgent returned invalid output run=%s chapter=%s "
-            "attempt=%s/%s error_type=%s",
-            run_id,
-            chapter_id,
-            attempt + 1,
-            attempts,
-            type(last_error).__name__ if last_error else "InvalidAgentResponse",
-        )
-    raise ValueError("visual-artifact builder returned no valid structured output") from last_error
+    except Exception as error:
+        if domains.settings.chat.domain.is_transient_provider_error(error):
+            raise
+        raise ValueError("visual-artifact builder failed to return structured output") from error
+    visuals = domains.bd.distill.ai.domain.structured_model_from_agent_result(
+        result,
+        domains.bd.distill.ai.schemas.VisualArtifactOutput,
+    )
+    if isinstance(visuals, domains.bd.distill.ai.schemas.VisualArtifactOutput):
+        return visuals
+    raise ValueError("visual-artifact DeepAgent returned no valid VisualArtifactOutput")
 
 
 async def build_chapter_visuals(
@@ -229,7 +206,6 @@ async def build_chapter_visuals(
         visual_output = await _build_visual_artifacts(
             dependencies,
             state["run_id"],
-            ref["chapter_id"],
             visual_request,
         )
         visual_output = await retain_verified_source_figures(visual_output)
@@ -266,7 +242,6 @@ async def build_chapter_visuals(
             repaired_visuals = await _build_visual_artifacts(
                 dependencies,
                 state["run_id"],
-                ref["chapter_id"],
                 visual_request,
             )
             repaired_visuals = await retain_verified_source_figures(repaired_visuals)
