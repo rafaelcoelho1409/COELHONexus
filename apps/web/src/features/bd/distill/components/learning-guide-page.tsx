@@ -59,6 +59,7 @@ export function StudyPageArticle({
   index,
   total,
   toolbar,
+  scrollable = false,
 }: {
   report: LearningGuide;
   quality: GuideQuality;
@@ -66,6 +67,7 @@ export function StudyPageArticle({
   index: number;
   total: number;
   toolbar?: ReactNode;
+  scrollable?: boolean;
 }) {
   const anchor = pageAnchor(page);
   const facts = pageFacts(page, report);
@@ -78,6 +80,7 @@ export function StudyPageArticle({
       title={page.title}
       subtitle={`Learning Guide · ${page.group}`}
       toolbar={toolbar}
+      scrollable={scrollable}
       headerContent={
         <ul aria-label="Study section details" className="mt-3 flex flex-wrap gap-2">
           {reviewRequired ? <StudyTag tone="warning">Review needed</StudyTag> : null}

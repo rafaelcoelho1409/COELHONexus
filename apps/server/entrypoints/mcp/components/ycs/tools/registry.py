@@ -6,5 +6,5 @@ from fastmcp import FastMCP
 
 
 def register_tools(mcp: FastMCP) -> None:
-    ask.registry.register_tools(mcp)
+    ask.adaptive.registry.register_tools(mcp)
     query.registry.register_tools(mcp)

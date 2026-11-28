@@ -239,7 +239,9 @@ export function LearningGuideReader({ report, quality }: { report: LearningGuide
           />
         </BookReadingMode>
       ) : (
-        <div className={`flex min-h-0 min-w-0 flex-1 flex-col gap-4 lg:grid ${columns}`}>
+        <div
+          className={`flex min-h-0 min-w-0 flex-1 flex-col gap-4 lg:grid lg:grid-rows-[minmax(0,1fr)] ${columns}`}
+        >
           {layout.contents ? (
             <aside className={`flex min-w-0 flex-col gap-3 ${STICKY_COLUMN}`}>{navigation}</aside>
           ) : null}
@@ -249,6 +251,7 @@ export function LearningGuideReader({ report, quality }: { report: LearningGuide
             page={page}
             index={currentIndex}
             total={pages.length}
+            scrollable
             toolbar={toolbar}
           />
           {showOutline ? (

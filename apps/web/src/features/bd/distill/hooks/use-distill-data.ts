@@ -273,8 +273,12 @@ function mergeNodeProgress(
     const latest = snapshotNode ?? streamedNode;
     if (!latest) continue;
     merged[nodeId] = {
-      completed_count: Math.max(streamedNode?.completed_count ?? 0, snapshotNode?.completed_count ?? 0),
-      total_count: Math.max(streamedNode?.total_count ?? 0, snapshotNode?.total_count ?? 0),
+      completed_count: terminal
+        ? (snapshotNode?.completed_count ?? streamedNode?.completed_count ?? 0)
+        : Math.max(streamedNode?.completed_count ?? 0, snapshotNode?.completed_count ?? 0),
+      total_count: terminal
+        ? (snapshotNode?.total_count ?? streamedNode?.total_count ?? 0)
+        : Math.max(streamedNode?.total_count ?? 0, snapshotNode?.total_count ?? 0),
       active_count: terminal ? 0 : (latest.active_count ?? 0),
     };
   }

@@ -9,6 +9,15 @@ async def publish_report(
     state: dict,
 ) -> dict:
     """Provide the domain publisher with its optional typed editorial-review callback."""
+    unit_refs = domains.bd.distill.ai.entities.merge_unique_unit_refs(
+        [], state.get("completed_units", []),
+    )
+    await graphs.service.report_node_work_plan(
+        dependencies.progress_callback,
+        "publish_report",
+        len(unit_refs),
+    )
+
     async def review_report(packet: dict):
         return await agents.distill.report_reviewer.service.review_packet(
             dependencies.report_reviewer,

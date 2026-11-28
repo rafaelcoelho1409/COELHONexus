@@ -14,7 +14,7 @@ import type {
 import { ASK_FAILED_ANSWER_PREFIX, ASK_STAGES, THREAD_LABEL_MAX } from "./params";
 
 export type AskStageId = "plan" | "retrieve" | "grade" | "generate" | "verify";
-export type AskStageStatus = "queued" | "active" | "done" | "skipped";
+export type AskStageStatus = "queued" | "active" | "done" | "failed" | "skipped";
 type AskStageView = { status: AskStageStatus; action: string };
 type AskDeepCard = { question: string; status: "queued" | "done"; answer: string };
 export type AskDeep = { banner: string | null; planText: string; cards: AskDeepCard[] };
@@ -95,6 +95,7 @@ const STAGE_INDEX: Record<AskStageId, number> = (() => {
 const QUEUED: AskStageView = { status: "queued", action: "" };
 const ACTIVE: AskStageView = { status: "active", action: "" };
 const DONE: AskStageView = { status: "done", action: "" };
+const FAILED: AskStageView = { status: "failed", action: "" };
 const SKIPPED: AskStageView = { status: "skipped", action: "" };
 
 function conversationStages(
@@ -160,8 +161,23 @@ function stageMark(
   for (const [id, view] of Object.entries(stages) as [AskStageId, AskStageView][]) {
     if (state === "active" && STAGE_INDEX[id] < idx) next[id] = DONE;
     else if (id === stage) {
-      next[id] = state === "active" ? ACTIVE : state === "done" ? DONE : SKIPPED;
+      next[id] =
+        state === "active"
+          ? ACTIVE
+          : state === "done"
+            ? DONE
+            : state === "failed"
+              ? FAILED
+              : SKIPPED;
     } else next[id] = view;
+  }
+  return next;
+}
+
+function failActiveStage(stages: Record<AskStageId, AskStageView>): Record<AskStageId, AskStageView> {
+  const next = {} as Record<AskStageId, AskStageView>;
+  for (const [id, view] of Object.entries(stages) as [AskStageId, AskStageView][]) {
+    next[id] = view.status === "active" ? FAILED : { ...view, action: "" };
   }
   return next;
 }
@@ -259,12 +275,15 @@ export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
   if (event.node === "_meta") return { ...turn, turnId: event.turn_id ?? turn.turnId };
   if (event.node === "end") {
     const graph = normalizeGraph(event.graph, { ...turn.graph, active_node: null, status: "done" });
-    const stages =
-      graph.route === "conversation"
-        ? conversationStages(
-            stageMark(turn.stages, "generate", "done"),
-            graph.visited_nodes.includes("web_search") || graph.visited_nodes.includes("search_external"),
-          )
+    const externalSearchVisited =
+      graph.visited_nodes.includes("web_search") || graph.visited_nodes.includes("search_external");
+    const failed = graph.status === "failed" || turn.error !== null;
+    const stages = failed
+      ? graph.route === "conversation"
+        ? conversationStages(turn.stages, externalSearchVisited)
+        : turn.stages
+      : graph.route === "conversation"
+        ? conversationStages(stageMark(turn.stages, "generate", "done"), externalSearchVisited)
         : stageMark(turn.stages, "verify", "done");
     return {
       ...turn,
@@ -285,10 +304,10 @@ export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
       stages:
         graph.route === "conversation"
           ? conversationStages(
-              turn.stages,
+              failActiveStage(turn.stages),
               graph.visited_nodes.includes("web_search") || graph.visited_nodes.includes("search_external"),
             )
-          : turn.stages,
+          : failActiveStage(turn.stages),
       streaming: false,
       error: event.error ?? "stream error",
       externalSearchStatus: event.external_search_status ?? turn.externalSearchStatus,
@@ -553,14 +572,12 @@ function stagesFromThinking(state: AskThinkingState | null | undefined): Record<
   }
   for (const stage of ASK_STAGES) {
     const entry = state.stages?.[stage.id];
-    stages[stage.id as AskStageId] =
-      entry?.status === "active"
-        ? { status: "active", action: entry.action ?? "" }
-        : entry?.status === "done"
-          ? DONE
-          : entry?.status === "skipped"
-            ? SKIPPED
-            : QUEUED;
+    let view = QUEUED;
+    if (entry?.status === "active") view = { status: "active", action: entry.action ?? "" };
+    else if (entry?.status === "done") view = DONE;
+    else if (entry?.status === "failed") view = FAILED;
+    else if (entry?.status === "skipped") view = SKIPPED;
+    stages[stage.id as AskStageId] = view;
   }
   return stages;
 }
@@ -636,7 +653,9 @@ export function statusFromEvent(prev: AskStatus, event: AskEvent): AskStatus {
   if (failure) return { text: `Failed: ${failure}`, tone: "error" };
   if (prev.tone === "error" && event.node !== "error") return prev;
   if (event.node === "end") return { text: "Done.", tone: "" };
-  if (event.node === "error") return { text: "Stream error", tone: "error" };
+  if (event.node === "error") {
+    return { text: `Failed: ${event.error || "Ask run failed."}`, tone: "error" };
+  }
   if (event.external_search_status && event.external_search_status !== "not_requested") {
     const searchStatus: Record<string, string> = {
       complete: "External search found sources.",

@@ -158,30 +158,55 @@ async def invoke[Schema: BaseModel](
     text = json.dumps(
         _compact_payload(payload), ensure_ascii = False, default = str,
     )
+    schema_contract = json.dumps(schema.model_json_schema(), ensure_ascii = False)
     files = skills.service.files_for(skill_role)
-    last_error: Exception | None = None
-    for attempt in range(agents.ask.params.MAX_RETRIES):
+    for attempt in range(agents.ask.params.MAX_ATTEMPTS):
+        deadline = asyncio.timeout(agents.ask.params.AGENT_TIMEOUT_S)
         try:
             user_text = text
             if attempt:
                 user_text += (
-                    "\n\nFormatting reminder: return a JSON object with exactly these fields: "
-                    '"answer" (string) and "evidence_ids" (array of exact supplied IDs). '
-                    "Do not use Markdown fences."
+                    "\n\nFormatting reminder: return one JSON object matching this schema exactly:\n"
+                    f"{schema_contract}\nDo not use Markdown fences."
                 )
-            result = await asyncio.wait_for(
-                agent.ainvoke({"messages": [{"role": "user", "content": user_text}], "files": files}),
-                timeout = agents.ask.params.AGENT_TIMEOUT_S,
-            )
-            messages = result.get("messages") if isinstance(result, dict) else None
-            if isinstance(messages, list):
-                for message in messages:
-                    if getattr(message, "usage_metadata", None):
+            async with deadline:
+                result = await agent.ainvoke(
+                    {"messages": [{"role": "user", "content": user_text}], "files": files}
+                )
+        except asyncio.TimeoutError as error:
+            if deadline.expired():
+                raise TimeoutError(
+                    f"BD Ask {schema.__name__} agent exceeded its "
+                    f"{agents.ask.params.AGENT_TIMEOUT_S:.0f}-second deadline"
+                ) from error
+            detail = str(error).strip() or "the provider request timed out"
+            raise RuntimeError(
+                f"BD Ask {schema.__name__} invocation timed out: {detail}"
+            ) from error
+        except Exception as error:  # noqa: BLE001 — retain provider/admission failure details.
+            detail = str(error).strip() or "the provider returned no error detail"
+            raise RuntimeError(
+                f"BD Ask {schema.__name__} invocation failed "
+                f"({type(error).__name__}): {detail}"
+            ) from error
+
+        messages = result.get("messages") if isinstance(result, dict) else None
+        if isinstance(messages, list):
+            for message in messages:
+                if getattr(message, "usage_metadata", None):
+                    try:
                         await domains.settings.llm_counter.service.bump_response(message)
-            parsed = _parse_result(result, schema)
-            if parsed is not None:
-                return parsed
-            last_error = ValueError(f"BD Ask agent returned no valid {schema.__name__}")
-        except Exception as error:  # noqa: BLE001 — retry is bounded and role-scoped.
-            last_error = error
-    raise ValueError(f"BD Ask agent invocation failed: {last_error}") from last_error
+                    except Exception as error:
+                        logger.warning(
+                            "BD Ask usage accounting failed schema=%s error_type=%s",
+                            schema.__name__,
+                            type(error).__name__,
+                        )
+        parsed = _parse_result(result, schema)
+        if parsed is not None:
+            return parsed
+
+    raise ValueError(
+        f"BD Ask agent returned no valid {schema.__name__} after "
+        f"{agents.ask.params.MAX_ATTEMPTS} attempts"
+    )

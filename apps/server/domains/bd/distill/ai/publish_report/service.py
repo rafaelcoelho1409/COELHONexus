@@ -18,8 +18,17 @@ async def publish_report(
     book_id = state["book_id"]
     run_id = state["run_id"]
     ingestion_ai_run_id = state["ingestion_ai_run_id"]
+    source_pages = state.get("source_pages", [])
+    source_page_by_number = {
+        page["page_number"]: page
+        for page in source_pages
+        if isinstance(page, dict) and type(page.get("page_number")) is int
+    }
+    source_text_by_page: dict[int, str] = {}
     learning_units: dict[str, dict[str, Any]] = {}
-    unit_refs = state.get("completed_units", [])
+    unit_refs = domains.bd.distill.ai.entities.merge_unique_unit_refs(
+        [], state.get("completed_units", []),
+    )
     total_units = len(unit_refs)
     for ref in unit_refs:
         if on_unit_progress is not None:
@@ -77,6 +86,34 @@ async def publish_report(
         ):
             return "agent_inference"
         return "book"
+
+    async def source_figure_validation_issue(
+        figure: domains.bd.distill.ai.schemas.SelectedSourceFigure,
+    ) -> str | None:
+        """Validate optional figure metadata before adding it to the published report."""
+        if not set(figure.learning_unit_ids) <= set(learning_units):
+            return "its learning-unit references could not be resolved"
+        source_page = source_page_by_number.get(figure.page_number)
+        if (
+            source_page is None
+            or not isinstance(source_page.get("figures"), list)
+            or figure.figure_name not in source_page["figures"]
+        ):
+            return "its page and filename could not be verified"
+        if figure.page_number not in source_text_by_page:
+            try:
+                page_text = await storage.read_text(source_page["source_key"])
+            except Exception:  # noqa: BLE001 — optional figures cannot block report publication.
+                return "its source page text was unavailable"
+            if hashlib.sha256(page_text.encode("utf-8")).hexdigest() != source_page.get("source_sha256"):
+                return "its source page failed the integrity check"
+            source_text_by_page[figure.page_number] = page_text
+        if not domains.bd.distill.ai.domain.quote_is_supported(
+            figure.caption,
+            source_text_by_page[figure.page_number],
+        ):
+            return "its caption does not appear verbatim on the source page"
+        return None
 
     def report_lesson(item: dict[str, Any]) -> domains.bd.distill.ai.schemas.ReportLesson:
         unit_ids = item["learning_unit_ids"]
@@ -266,6 +303,13 @@ async def publish_report(
         ]
         report_source_figures = []
         for item in chapter.source_figures:
+            validation_issue = await source_figure_validation_issue(item)
+            if validation_issue is not None:
+                visual_review_notes.append(
+                    f"Chapter {artifact['title']}: source figure {item.figure_name} on page "
+                    f"{item.page_number} was omitted because {validation_issue}."
+                )
+                continue
             figure_bytes = await domains.bd.ingestion.source.storage.service.read_figure(
                 storage,
                 book_id,
@@ -357,7 +401,6 @@ async def publish_report(
         for lesson in learning_units.values()
         for evidence in lesson["evidence"]
     })
-    source_pages = state.get("source_pages", [])
     uncovered_pages = sorted({page["page_number"] for page in source_pages} - set(covered_pages))
     review_notes = [
         "This is an automated draft. No representative human-reviewed evaluation set has been run for this book.",
@@ -447,8 +490,6 @@ async def publish_report(
         uncovered_pages = uncovered_pages,
         review_required = review_required,
     )
-    source_page_by_number = {page["page_number"]: page for page in source_pages}
-    source_text_by_page = {}
     for page_number in domains.bd.distill.ai.evaluation.evidence_page_numbers(report):
         source_page = source_page_by_number.get(page_number)
         if source_page is None:

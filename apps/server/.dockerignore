@@ -58,3 +58,4 @@
 !ai/bd/skills/ask/**/*.md
 !ai/**/prompts/**/SYSTEM.md
 !entrypoints/mcp/components/bd/prompts/**/*.md
+!entrypoints/mcp/components/ycs/prompts/**/*.md

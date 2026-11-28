@@ -18,12 +18,14 @@ const TONE: Record<AskStageStatus, BadgeTone> = {
   queued: "queued",
   active: "running",
   done: "done",
+  failed: "failed",
   skipped: "na",
 };
 const WORD: Record<AskStageStatus, string> = {
   queued: "waiting",
   active: "running",
   done: "done",
+  failed: "failed",
   skipped: "not used",
 };
 

@@ -37,7 +37,7 @@ async def history(thread_id: str) -> list[dict]:
     async with await infra.postgres.service.connect() as conn:
         result = await conn.execute(
             f"SELECT question, answer FROM {params.TABLE_NAME} "
-            "WHERE thread_id = %s ORDER BY created_at DESC LIMIT %s",
+            "WHERE thread_id = %s ORDER BY created_at DESC, id DESC LIMIT %s",
             (thread_id, params.HISTORY_LIMIT),
         )
         rows = await result.fetchall()
@@ -49,11 +49,11 @@ async def list_threads(book_id: str) -> list[dict]:
         result = await conn.execute(f"""
             SELECT thread_id, book_id, COUNT(*) AS turn_count,
                    MAX(created_at) AS last_seen,
-                   (ARRAY_AGG(question ORDER BY created_at ASC))[1] AS first_question
+                   (ARRAY_AGG(question ORDER BY created_at ASC, id ASC))[1] AS first_question
             FROM {params.TABLE_NAME}
             WHERE book_id = %s
             GROUP BY thread_id, book_id
-            ORDER BY MAX(created_at) DESC LIMIT %s
+            ORDER BY MAX(created_at) DESC, MAX(id) DESC LIMIT %s
         """, (book_id, params.THREAD_LIMIT))
         rows = await result.fetchall()
     return [
@@ -83,7 +83,7 @@ async def list_turns(thread_id: str) -> list[dict]:
     async with await infra.postgres.service.connect() as conn:
         result = await conn.execute(
             f"SELECT id, question, answer, mode, thinking_state, created_at FROM {params.TABLE_NAME} "
-            "WHERE thread_id = %s ORDER BY created_at ASC LIMIT 100",
+            "WHERE thread_id = %s ORDER BY created_at DESC, id DESC LIMIT 100",
             (thread_id,),
         )
         rows = await result.fetchall()
@@ -92,7 +92,7 @@ async def list_turns(thread_id: str) -> list[dict]:
             "id": int(row[0]), "question": row[1], "answer": row[2], "mode": row[3] or "",
             "thinking_state": row[4], "created_at": row[5].isoformat() if row[5] else "",
         }
-        for row in rows
+        for row in reversed(rows)
     ]
 
 
@@ -102,7 +102,7 @@ async def thread_book_id(thread_id: str) -> str | None:
     async with await infra.postgres.service.connect() as conn:
         result = await conn.execute(
             f"SELECT book_id FROM {params.TABLE_NAME} WHERE thread_id = %s "
-            "ORDER BY created_at ASC LIMIT 1", (thread_id,),
+            "ORDER BY created_at ASC, id ASC LIMIT 1", (thread_id,),
         )
         row = await result.fetchone()
     return row[0] if row else None
@@ -172,7 +172,7 @@ async def branch_thread(thread_id: str, new_thread_id: str, book_id: str, cutoff
             SELECT book_id, distill_run_id, %s, question, answer, mode, thinking_state, created_at
             FROM {params.TABLE_NAME}
             WHERE book_id = %s AND thread_id = %s {cutoff_sql}
-            ORDER BY created_at ASC
+            ORDER BY created_at ASC, id ASC
         """, values)
         await conn.commit()
     return int(result.rowcount or 0)

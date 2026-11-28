@@ -65,6 +65,7 @@ export function useAskConversation(threadId: string, bookId: string): AskConvers
   const [hydrateError, setHydrateError] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const recoveryTurnIdRef = useRef<number | null>(null);
 
   const running = stream !== null || recovering;
 
@@ -75,6 +76,7 @@ export function useAskConversation(threadId: string, bookId: string): AskConvers
       setTurns([]);
       setStatus({ text: "", tone: "" });
       setHydrateError(null);
+      recoveryTurnIdRef.current = null;
       let rows: HistoryRow[];
       try {
         rows = await fetchHistory(threadId);
@@ -85,10 +87,16 @@ export function useAskConversation(threadId: string, bookId: string): AskConvers
         return;
       }
       if (!alive) return;
-      setTurns(rows.map(turnFromHistory));
-      setHydrated(true);
+      const restored = rows.map(turnFromHistory);
       const last = rows.at(-1);
+      if (last && !last.answer && !isTurnInProgress(last.thinking_state, last.answer)) {
+        const lastTurn = restored.at(-1);
+        if (lastTurn) restored[restored.length - 1] = { ...lastTurn, stalled: true };
+      }
+      setTurns(restored);
+      setHydrated(true);
       if (last && isTurnInProgress(last.thinking_state, last.answer)) {
+        recoveryTurnIdRef.current = last.id ?? null;
         setRecovering(true);
         setStatus({ text: "Thinking…", tone: "running" });
       }
@@ -107,13 +115,42 @@ export function useAskConversation(threadId: string, bookId: string): AskConvers
     setStatus((prev) => statusFromEvent(prev, event));
   }, []);
 
-  // One live SSE connection per send. A POST retry would re-run the question, so no reconnect: a drop
-  // or a clean close just ends the turn (the close without `end` freezes it as-is).
+  // One live SSE connection per send. A POST retry would re-run the question, so a dropped stream
+  // switches to saved-history recovery instead of reconnecting the request.
   useEffect(() => {
     if (!stream) return;
     const controller = new AbortController();
     abortRef.current = controller;
     let alive = true;
+    let receivedEnd = false;
+    let turnId: number | null = null;
+
+    const recoverFromHistory = (): boolean => {
+      if (turnId == null) return false;
+      recoveryTurnIdRef.current = turnId;
+      setTurns((ts) =>
+        ts.map((turn, index) =>
+          turn.turnId === turnId || (turn.turnId == null && index === ts.length - 1)
+            ? { ...turn, streaming: false, recovered: true, error: null }
+            : turn,
+        ),
+      );
+      setRecovering(true);
+      setStatus({ text: "Connection interrupted; recovering this Ask run…", tone: "running" });
+      return true;
+    };
+
+    const failWithoutRecovery = (message: string) => {
+      setTurns((ts) =>
+        ts.map((turn, index) =>
+          index === ts.length - 1 && turn.streaming
+            ? { ...turn, streaming: false, recovered: false, error: message }
+            : turn,
+        ),
+      );
+      setStatus({ text: `Failed: ${message}`, tone: "error" });
+    };
+
     void (async () => {
       try {
         for await (const message of readMessages({
@@ -130,20 +167,23 @@ export function useAskConversation(threadId: string, bookId: string): AskConvers
           } catch {
             continue; // an unparseable frame is skipped, not fatal
           }
+          if (event.turn_id != null) turnId = event.turn_id;
           apply(event);
-          if (event.node === "end") break;
+          if (event.node === "end") {
+            receivedEnd = true;
+            break;
+          }
         }
         if (!alive) return;
-        setTurns((ts) => ts.map((turn) => (turn.streaming ? { ...turn, streaming: false } : turn)));
+        if (receivedEnd) {
+          setTurns((ts) => ts.map((turn) => (turn.streaming ? { ...turn, streaming: false } : turn)));
+        } else if (!recoverFromHistory()) {
+          failWithoutRecovery("The response stream ended before Ask completed.");
+        }
       } catch (error) {
-        if (!alive || controller.signal.aborted) return;
-        const text = streamErrorText(error);
-        setTurns((ts) =>
-          ts.map((turn, i) =>
-            i === ts.length - 1 && turn.streaming ? { ...turn, streaming: false, error: text } : turn,
-          ),
-        );
-        setStatus({ text: `Failed: ${text}`, tone: "error" });
+        if (alive && !controller.signal.aborted) {
+          if (!recoverFromHistory()) failWithoutRecovery(streamErrorText(error));
+        }
       } finally {
         abortRef.current = null;
       }
@@ -170,9 +210,18 @@ export function useAskConversation(threadId: string, bookId: string): AskConvers
         return; // transient — keep polling
       }
       if (!alive) return;
-      const last = rows.at(-1);
+      const targetId = recoveryTurnIdRef.current;
+      const last =
+        targetId == null ? rows.at(-1) : rows.find((row) => row.id === targetId);
       if (!last) {
+        setTurns((ts) =>
+          ts.map((turn) =>
+            turn.recovered ? { ...turn, recovered: false, stalled: true } : turn,
+          ),
+        );
         setRecovering(false);
+        recoveryTurnIdRef.current = null;
+        setStatus({ text: "The Ask run is no longer present in saved history.", tone: "error" });
         return;
       }
       const key = snapshotKey(last);
@@ -184,12 +233,23 @@ export function useAskConversation(threadId: string, bookId: string): AskConvers
           ts.map((turn) => (turn.recovered ? { ...turn, recovered: false, stalled: true } : turn)),
         );
         setRecovering(false);
+        recoveryTurnIdRef.current = null;
         setStatus({ text: "", tone: "" });
         return;
       }
       if (!isTurnInProgress(last.thinking_state, last.answer)) {
+        if (!last.answer) {
+          setTurns((ts) =>
+            ts.map((turn) =>
+              turn.turnId === last.id ? { ...turn, recovered: false, stalled: true } : turn,
+            ),
+          );
+          setStatus({ text: "Ask stopped before saving an answer. Regenerate to retry.", tone: "error" });
+        } else {
+          setStatus({ text: "", tone: "" });
+        }
         setRecovering(false);
-        setStatus({ text: "", tone: "" });
+        recoveryTurnIdRef.current = null;
       }
     };
     const handle = setInterval(() => void poll(), HISTORY_POLL_MS);
@@ -202,6 +262,7 @@ export function useAskConversation(threadId: string, bookId: string): AskConvers
   const send = useCallback(
     async (question: string, options: AskSendOptions) => {
       if (!question || running) return;
+      recoveryTurnIdRef.current = null;
       setRecovering(false); // a live stream owns the conversation from here on
       setHydrateError(null);
       setStatus({ text: "Thinking…", tone: "running" });
@@ -218,6 +279,7 @@ export function useAskConversation(threadId: string, bookId: string): AskConvers
     const inFlight = turns.find((turn) => turn.streaming);
     abortRef.current?.abort();
     abortRef.current = null;
+    recoveryTurnIdRef.current = null;
     if (inFlight?.turnId != null) await cancelAskTurn(inFlight.turnId);
     if (recovering && inFlight?.turnId != null) await cancelAskTurn(inFlight.turnId);
     setTurns((ts) => ts.filter((turn) => !turn.streaming));

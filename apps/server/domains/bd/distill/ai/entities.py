@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, NotRequired, TypedDict
+from typing import Any, NotRequired, TypedDict, cast
 
 
 @dataclass(frozen = True, slots = True)
@@ -40,6 +40,27 @@ class UnitRef(TypedDict):
     char_end: int
     existing_artifact: NotRequired[bool]
     learning_unit_ids: NotRequired[list[str]]
+
+
+def merge_unique_unit_refs(left: list[UnitRef], right: list[UnitRef]) -> list[UnitRef]:
+    """Merge source-unit refs by ID so nested graph pass-throughs stay idempotent."""
+    merged_by_id: dict[str, UnitRef] = {}
+    for ref in (*left, *right):
+        unit_id = ref.get("unit_id")
+        if not isinstance(unit_id, str) or not unit_id:
+            raise ValueError("source-unit references must have a non-empty unit_id")
+        previous = merged_by_id.get(unit_id)
+        if previous is None:
+            merged_by_id[unit_id] = ref
+            continue
+        merged = cast(UnitRef, {**previous, **ref})
+        learning_unit_ids = list(dict.fromkeys(
+            [*previous.get("learning_unit_ids", []), *ref.get("learning_unit_ids", [])]
+        ))
+        if learning_unit_ids:
+            merged["learning_unit_ids"] = learning_unit_ids
+        merged_by_id[unit_id] = merged
+    return list(merged_by_id.values())
 
 
 class ChapterRef(TypedDict):

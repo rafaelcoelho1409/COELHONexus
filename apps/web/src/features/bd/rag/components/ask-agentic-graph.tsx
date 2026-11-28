@@ -28,73 +28,53 @@ const AgenticFlow = dynamic(
 const VIEWS = [
   {
     id: "plan_research",
-    label: "Understand the question",
-    description: "Choose a conversation reply or book research, then select an answer path.",
+    label: "Plan research",
+    description: "Choose a direct response or plan evidence-based research for the question.",
   },
   {
     id: "direct_answer",
-    label: "Conversation reply",
-    description: "Answer conversational questions without searching the book or making book claims.",
+    label: "Answer directly",
+    description: "Respond to conversational questions without making unsupported book claims.",
   },
   {
-    id: "prepare_retrieval",
-    label: "Prepare book searches",
-    description: "Prepare the planned searches against the selected book's retrieval index.",
+    id: "retrieve_evidence",
+    label: "Retrieve book evidence",
+    description: "Search the selected book's full-text, vector and knowledge graph indexes.",
   },
   {
-    id: "elasticsearch",
-    label: "Search full-text index",
-    description: "Find passages that match the planned searches in the full-text index.",
-  },
-  {
-    id: "qdrant",
-    label: "Search vector index",
-    description: "Find semantically related passages in the vector index.",
-  },
-  {
-    id: "neo4j",
-    label: "Search knowledge graph",
-    description: "Find source-linked concepts and relationships in the knowledge graph.",
-  },
-  {
-    id: "web_search",
-    label: "Search configured source",
-    description: "Use the optional Search MCP only when the plan calls for current or outside information.",
-  },
-  {
-    id: "fuse_evidence",
-    label: "Combine book evidence",
-    description: "Merge the retrieval results while preserving their source references.",
+    id: "search_external",
+    label: "Search external sources",
+    description: "Optionally add outside evidence when the research plan needs it.",
   },
   {
     id: "grade_documents",
-    label: "Check evidence coverage",
+    label: "Grade evidence",
     description: "Assess whether the retrieved evidence supports the question.",
   },
   {
     id: "rewrite_query",
-    label: "Refine the search",
-    description: "If evidence coverage is weak, refine the query and retrieve once more.",
+    label: "Rewrite the research plan",
+    description: "Refine the queries once when the evidence does not cover the question.",
   },
   {
     id: "generate",
-    label: "Write a grounded answer",
-    description: "Answer from the selected book and external evidence.",
+    label: "Generate an answer",
+    description: "Write a grounded answer from the selected evidence.",
   },
   {
     id: "synthesize",
     label: "Synthesize research",
-    description: "Combine the planned sub-question findings into a book-grounded answer.",
+    description: "Combine the planned sub-question findings into one grounded answer.",
   },
   {
     id: "critic",
-    label: "Verify answer support",
-    description: "Check that answer claims are supported by the retrieved evidence.",
+    label: "Critique the answer",
+    description: "Check that the answer is supported by the retrieved evidence.",
   },
   {
     id: "format_citations",
     label: "Format citations",
-    description: "Attach source references to the answer.",
+    description: "Attach source references to supported answer claims.",
   },
 ] as const;
 
@@ -115,6 +95,21 @@ const ASK_PLANNER = { agents: ["BD Ask planner"], skills: ["ask_planner"], tools
 const ASK_GRADER = { agents: ["BD Ask evidence grader"], skills: ["ask_grader"], tools: [] };
 const ASK_ANSWERER = { agents: ["BD Ask answerer"], skills: ["ask_answerer"], tools: [] };
 const ASK_CRITIC = { agents: ["BD Ask evidence critic"], skills: ["ask_critic"], tools: [] };
+const BOOK_RETRIEVAL = {
+  agents: ["Elasticsearch retrieval DeepAgent", "Qdrant retrieval DeepAgent", "Neo4j retrieval DeepAgent"],
+  skills: [],
+  tools: ["bd_search_elasticsearch", "bd_search_qdrant", "bd_search_neo4j"],
+};
+/** Old nested retrieval event ids roll up into the real retrieve_evidence graph node. */
+const RETRIEVAL_NODE_ALIASES = [
+  "retrieve_evidence",
+  "prepare_retrieval",
+  "elasticsearch",
+  "qdrant",
+  "neo4j",
+  "fuse_evidence",
+] as const;
+const EXTERNAL_NODE_ALIASES = ["search_external", "web_search"] as const;
 
 const NODE_DETAILS: Record<AskNodeId, AskNodeDetails> = {
   plan_research: {
@@ -129,49 +124,13 @@ const NODE_DETAILS: Record<AskNodeId, AskNodeDetails> = {
     llm: "One configured chat-model call with a bounded retry and timeout.",
     resources: NO_RESOURCES,
   },
-  prepare_retrieval: {
-    reads: ["Book retrieval index manifest", "Planned search queries"],
-    writes: ["Prepared book retrieval queries"],
-    llm: "Deterministic query preparation; no model call.",
-    resources: NO_RESOURCES,
+  retrieve_evidence: {
+    reads: ["Question", "Research plan", "Book retrieval index manifests"],
+    writes: ["Ranked book passages", "Evidence-source coverage"],
+    llm: "The retrieval subgraph searches the book's full-text, vector and knowledge graph indexes.",
+    resources: BOOK_RETRIEVAL,
   },
-  elasticsearch: {
-    reads: ["Prepared book retrieval queries", "Full-text index manifest"],
-    writes: ["Ranked full-text passages", "Source status"],
-    llm: "ElasticSearch retrieval specialist searches the selected book index.",
-    resources: {
-      agents: ["ElasticSearch retrieval DeepAgent"],
-      skills: [],
-      tools: ["bd_search_elasticsearch"],
-    },
-  },
-  qdrant: {
-    reads: ["Prepared book retrieval queries", "Vector index manifest"],
-    writes: ["Ranked semantic passages", "Source status"],
-    llm: "Qdrant retrieval specialist searches the selected book index.",
-    resources: {
-      agents: ["Qdrant retrieval DeepAgent"],
-      skills: [],
-      tools: ["bd_search_qdrant"],
-    },
-  },
-  neo4j: {
-    reads: ["Prepared book retrieval queries", "Knowledge graph manifest"],
-    writes: ["Ranked graph evidence", "Source status"],
-    llm: "Neo4j retrieval specialist searches the selected book graph.",
-    resources: {
-      agents: ["Neo4j retrieval DeepAgent"],
-      skills: [],
-      tools: ["bd_search_neo4j"],
-    },
-  },
-  fuse_evidence: {
-    reads: ["Elasticsearch, Qdrant, Neo4j and optional web-search results"],
-    writes: ["Ranked evidence", "Evidence source labels"],
-    llm: "Deterministic result fusion; no model call.",
-    resources: NO_RESOURCES,
-  },
-  web_search: {
+  search_external: {
     reads: ["Planned outside-information query", "Ready Search MCP connection from Settings"],
     writes: ["External evidence", "Source citations", "Search outcome"],
     llm: "No model call inside this step.",
@@ -184,9 +143,9 @@ const NODE_DETAILS: Record<AskNodeId, AskNodeDetails> = {
     resources: ASK_GRADER,
   },
   rewrite_query: {
-    reads: ["Question", "Initial queries", "Retrieval coverage feedback"],
-    writes: ["One bounded set of revised queries"],
-    llm: "The planner DeepAgent rewrites the search after weak coverage.",
+    reads: ["Question", "Research plan", "Evidence coverage feedback"],
+    writes: ["One bounded set of revised search queries"],
+    llm: "The planner DeepAgent refines the search after weak evidence coverage.",
     resources: ASK_PLANNER,
   },
   generate: {
@@ -223,35 +182,20 @@ const CONNECTIONS: readonly AgenticFlowConnection[] = [
   },
   {
     source: "plan_research",
-    target: "prepare_retrieval",
+    target: "retrieve_evidence",
+  },
+  {
+    source: "plan_research",
+    target: "search_external",
     sourceHandle: "source-bottom-right",
   },
+  { source: "retrieve_evidence", target: "grade_documents" },
   {
-    source: "prepare_retrieval",
-    target: "elasticsearch",
-    sourceHandle: "source-bottom-left",
-  },
-  {
-    source: "prepare_retrieval",
-    target: "qdrant",
-    sourceHandle: "source-bottom",
-  },
-  {
-    source: "prepare_retrieval",
-    target: "neo4j",
-    sourceHandle: "source-bottom-right",
-  },
-  {
-    source: "prepare_retrieval",
-    target: "web_search",
-    sourceHandle: "source-bottom-left",
+    source: "search_external",
+    target: "grade_documents",
+    sourceHandle: "source-left",
     targetHandle: "target-top-right",
   },
-  { source: "elasticsearch", target: "fuse_evidence" },
-  { source: "qdrant", target: "fuse_evidence" },
-  { source: "neo4j", target: "fuse_evidence" },
-  { source: "web_search", target: "fuse_evidence" },
-  { source: "fuse_evidence", target: "grade_documents" },
   {
     source: "grade_documents",
     target: "rewrite_query",
@@ -266,16 +210,21 @@ const CONNECTIONS: readonly AgenticFlowConnection[] = [
   },
   {
     source: "rewrite_query",
-    target: "prepare_retrieval",
+    target: "retrieve_evidence",
     sourceHandle: "source-left",
     targetHandle: "target-bottom-left",
     feedback: true,
   },
-  { source: "generate", target: "critic" },
+  {
+    source: "generate",
+    target: "critic",
+    sourceHandle: "source-bottom-left",
+    targetHandle: "target-top-left",
+  },
   {
     source: "synthesize",
     target: "critic",
-    sourceHandle: "source-right",
+    sourceHandle: "source-bottom-left",
     targetHandle: "target-top-right",
   },
   { source: "critic", target: "format_citations" },
@@ -284,23 +233,15 @@ const CONNECTIONS: readonly AgenticFlowConnection[] = [
 const POSITIONS: Readonly<Record<string, AgenticFlowPosition>> = {
   plan_research: { x: 284, y: 16 },
   direct_answer: { x: 16, y: 182 },
-  prepare_retrieval: { x: 284, y: 182 },
-  elasticsearch: { x: 16, y: 348 },
-  qdrant: { x: 284, y: 348 },
-  neo4j: { x: 552, y: 348 },
-  web_search: { x: 16, y: 514 },
-  fuse_evidence: { x: 284, y: 680 },
-  grade_documents: { x: 284, y: 898 },
-  rewrite_query: { x: 16, y: 898 },
-  generate: { x: 552, y: 1064 },
-  synthesize: { x: 16, y: 1064 },
-  critic: { x: 552, y: 1230 },
-  format_citations: { x: 552, y: 1396 },
+  retrieve_evidence: { x: 284, y: 182 },
+  search_external: { x: 552, y: 182 },
+  grade_documents: { x: 284, y: 348 },
+  rewrite_query: { x: 16, y: 514 },
+  generate: { x: 284, y: 514 },
+  synthesize: { x: 552, y: 514 },
+  critic: { x: 284, y: 680 },
+  format_citations: { x: 284, y: 846 },
 };
-
-const RETRIEVAL_GROUPS = [
-  { id: "book_retrieval", label: "Book retrieval subgraph", x: 0, y: 158, width: 800, height: 700 },
-] as const;
 
 const VIEW_MODES: readonly { id: ViewMode; label: string }[] = [
   { id: "graph", label: "Graph" },
@@ -356,21 +297,14 @@ function stepStatus(graph: AskTurn["graph"], aliases: readonly string[], selecte
   return selected ? "queued" : "skipped";
 }
 
-function hasSource(sources: ReadonlySet<string>, source: "elasticsearch" | "qdrant" | "neo4j"): boolean {
-  return [...sources].some(
-    (item) => item.includes(source) || (source === "elasticsearch" && item.includes("bm25")),
-  );
-}
-
 function makeViews(turn: AskTurn | null): AskView[] {
   const graph = graphState(turn);
-  const sources = new Set(graph.retrieval_sources.map((source) => source.toLowerCase()));
   const route = graph.route || turn?.mode || "";
   const routeKnown = Boolean(route);
   const isConversation = route === "conversation";
   const bookRoute = !isConversation;
   const externalVisited = graph.visited_nodes.some((node) =>
-    ["web_search", "search_external"].includes(node),
+    EXTERNAL_NODE_ALIASES.some((alias) => alias === node),
   );
   const externalNotRequested = turn?.externalSearchStatus?.toLowerCase() === "not_requested";
   const externalPastDecision =
@@ -382,7 +316,7 @@ function makeViews(turn: AskTurn | null): AskView[] {
     (externalPastDecision && !externalVisited);
   let externalStatus: AskNodeStatus = externalSkipped
     ? "skipped"
-    : stepStatus(graph, ["web_search", "search_external"], true);
+    : stepStatus(graph, EXTERNAL_NODE_ALIASES, true);
   if (turn?.externalSearchStatus === "unavailable" && graph.status !== "failed") {
     externalStatus = "failed";
   }
@@ -398,25 +332,8 @@ function makeViews(turn: AskTurn | null): AskView[] {
     if (id === "plan_research") return stepStatus(graph, [id], true);
     if (id === "direct_answer")
       return isConversation ? stepStatus(graph, [id], true) : routeKnown ? "skipped" : "queued";
-    if (id === "prepare_retrieval") {
-      if (graph.active_node === "retrieve_evidence" && !graph.visited_nodes.includes(id)) return "active";
-      if (
-        graph.status === "failed" &&
-        graph.visited_nodes.at(-1) === "retrieve_evidence" &&
-        !graph.visited_nodes.some((node) =>
-          ["prepare_retrieval", "elasticsearch", "qdrant", "neo4j", "web_search", "fuse_evidence"].includes(
-            node,
-          ),
-        )
-      ) {
-        return "failed";
-      }
-      return stepStatus(graph, [id], bookRoute);
-    }
-    if (id === "elasticsearch" || id === "qdrant" || id === "neo4j" || id === "fuse_evidence") {
-      return stepStatus(graph, [id], bookRoute);
-    }
-    if (id === "web_search") return externalStatus;
+    if (id === "retrieve_evidence") return stepStatus(graph, RETRIEVAL_NODE_ALIASES, bookRoute);
+    if (id === "search_external") return externalStatus;
     if (id === "grade_documents") return stepStatus(graph, [id], bookRoute);
     if (id === "rewrite_query") return rewriteStatus;
     if (id === "generate")
@@ -435,56 +352,44 @@ function makeViews(turn: AskTurn | null): AskView[] {
     const status = statusFor(view.id);
     let detail: string | null = null;
     if (view.id === "plan_research") detail = turn?.deep?.planText || null;
-    if (view.id === "prepare_retrieval" && status === "active") detail = "Preparing book searches.";
-    if (view.id === "elasticsearch") {
+    if (view.id === "retrieve_evidence") {
       detail =
         status === "active"
-          ? "Searching the full-text index."
+          ? "Searching the book retrieval indexes."
           : status === "done"
-            ? externalStatusText(status, hasSource(sources, "elasticsearch"))
-            : null;
+            ? graph.retrieval_sources.length > 0
+              ? `${graph.retrieval_sources.length} index source${graph.retrieval_sources.length === 1 ? "" : "s"} returned evidence.`
+              : "Retrieval completed without evidence from the book indexes."
+            : status === "failed"
+              ? "Book retrieval did not complete."
+              : null;
     }
-    if (view.id === "qdrant") {
-      detail =
-        status === "active"
-          ? "Searching the vector index."
-          : status === "done"
-            ? externalStatusText(status, hasSource(sources, "qdrant"))
-            : null;
-    }
-    if (view.id === "neo4j") {
-      detail =
-        status === "active"
-          ? "Searching the knowledge graph."
-          : status === "done"
-            ? externalStatusText(status, hasSource(sources, "neo4j"))
-            : null;
-    }
-    if (view.id === "fuse_evidence") {
-      detail =
-        status === "active"
-          ? "Combining book evidence."
-          : status === "done"
-            ? `${graph.retrieval_sources.length} source${graph.retrieval_sources.length === 1 ? "" : "s"} returned evidence.`
-            : null;
-    }
-    if (view.id === "web_search") {
+    if (view.id === "search_external") {
       const external = turn?.externalSearchStatus?.toLowerCase();
       detail =
         external === "complete"
           ? "External sources were added to the evidence set."
           : external === "no_results"
-            ? "The configured search returned no usable sources."
+            ? "The search returned no usable sources."
             : external === "unavailable"
-              ? "The configured search source could not be used; book evidence remains available."
+              ? "The configured search source could not be used."
               : external === "invalid_query"
                 ? "A search query could not be prepared."
                 : status === "skipped"
                   ? "Not used for this question."
-                  : "Optional. Used when the question needs current or outside information.";
+                  : status === "active"
+                    ? "Searching the configured external source."
+                    : status === "failed"
+                      ? "External search did not complete."
+                      : status === "done"
+                        ? "External search completed."
+                        : "Optional; used when the plan requests outside information.";
     }
+    if (view.id === "grade_documents" && status === "active") detail = "Checking evidence coverage.";
     if (view.id === "rewrite_query" && status === "done")
       detail = "The search query was refined and retrieval ran again.";
+    if (view.id === "rewrite_query" && status === "active")
+      detail = "Refining the search after weak evidence coverage.";
     if (view.id === "critic" && turn?.confidence !== null && turn?.confidence !== undefined) {
       detail = `Confidence assessment: ${(turn.confidence * 100).toFixed(0)}%.`;
     }
@@ -512,16 +417,6 @@ function toNodeViews(steps: readonly AskView[]): AgenticNodeView[] {
     resources: NODE_DETAILS[step.id].resources,
     progress: null,
   }));
-}
-
-function externalStatusText(status: AskNodeStatus, included: boolean): string {
-  if (status === "skipped") return "Not used for this question.";
-  if (status === "queued") return "Waiting for the retrieval step.";
-  if (status === "active") return "Searching the configured external source.";
-  if (status === "failed") return "Search was unavailable or could not complete.";
-  return included
-    ? "Evidence from this index was included."
-    : "No evidence tagged from this index was returned.";
 }
 
 function AskNodeSheet({ step, turn, onClose }: { step: AskView; turn: AskTurn | null; onClose: () => void }) {
@@ -563,10 +458,7 @@ function AskNodeSheet({ step, turn, onClose }: { step: AskView; turn: AskTurn | 
         </section>
         <section>
           <h3 className="text-sm font-medium">
-            {step.id === "elasticsearch" ||
-            step.id === "qdrant" ||
-            step.id === "neo4j" ||
-            step.id === "web_search"
+            {step.id === "retrieve_evidence" || step.id === "search_external"
               ? "Retrieval resources"
               : "Agent resources"}
           </h3>
@@ -576,15 +468,15 @@ function AskNodeSheet({ step, turn, onClose }: { step: AskView; turn: AskTurn | 
             <p className="mt-1 text-xs leading-relaxed">{details.llm}</p>
           </div>
         </section>
-        {step.id === "web_search" ? (
+        {step.id === "search_external" ? (
           <section className="rounded-sm border border-border bg-muted/30 p-3">
-            <h3 className="text-sm font-medium">Optional Search MCP</h3>
+            <h3 className="text-sm font-medium">Optional external search</h3>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              This lane runs only when a ready connection is configured in Settings and the plan requests
+              This node runs only when a ready search connection is configured and the research plan requests
               outside information.
             </p>
             <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-              It runs alongside the three book indexes and contributes evidence to the same fusion step.
+              Its results join the evidence assessed by the grader.
             </p>
           </section>
         ) : null}
@@ -658,69 +550,66 @@ export function BdAskAgenticGraph({
         : overallStatus === "failed"
           ? "Failed"
           : "Running";
+  const overallFlowStatus: AgenticNodeStatus = overallStatus === "idle" ? "pending" : overallStatus;
 
   return (
     <section
       aria-label="Adaptive Agentic RAG graph"
-      className="rounded-sm border border-border bg-background"
+      className="min-w-0 rounded-md border border-border bg-card p-3"
     >
-      <header className="border-b border-border px-3 py-3">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="m-0 text-sm font-semibold tracking-tight">Adaptive Agentic RAG</h2>
-            <p className="mt-1 mb-0 text-xs leading-4 text-muted-foreground">
-              BD Ask · live workflow and node details
-            </p>
-          </div>
-          <span
-            className={`shrink-0 rounded-sm border px-2 py-1 text-xs ${overallStatus === "failed" ? "border-destructive text-destructive-text" : "border-border text-muted-foreground"}`}
-          >
-            {overallStatusLabel}
-          </span>
+      <header className="flex min-w-0 items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-sm font-medium">Adaptive Agentic RAG</h2>
+          <p aria-live="polite" className="mt-1 text-xs text-muted-foreground">
+            Route: {routeLabel}
+          </p>
         </div>
-        <p className="mt-3 mb-0 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground">Route:</span> {routeLabel}
-        </p>
-        <div className="mt-2 grid w-full min-w-0 grid-cols-3 gap-2">
-          <label htmlFor="bd-ask-mode" className="flex h-10 min-w-0 items-center gap-1 text-xs">
-            <span className="shrink-0 font-medium max-[400px]:hidden">Effort</span>
-            <select
-              id="bd-ask-mode"
-              name="bd-ask-mode"
-              aria-label="Retrieval effort"
-              value={mode}
-              title={MODE_HINT[mode] ?? MODE_HINT[""]}
-              onChange={(event) => onMode(event.target.value)}
-              className="h-10 min-w-0 flex-1 rounded-sm border border-input bg-background px-1.5 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
-              {ASK_MODES.map((option) => (
-                <option key={option.id || "auto"} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <Button
-            type="button"
-            onClick={onUsage}
-            className="w-full min-w-0 justify-center gap-1 px-1.5 text-xs whitespace-nowrap"
-          >
-            <Gauge aria-hidden data-icon="inline-start" className="max-[400px]:hidden" />
-            LLM usage
-          </Button>
-          <div className="min-w-0">
-            <ToggleGroup
-              legend="Adaptive RAG shown as"
-              options={VIEW_MODES}
-              value={viewMode}
-              onChange={setViewMode}
-              fullWidth
-              compact
-            />
-          </div>
-        </div>
+        <span
+          aria-live="polite"
+          className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground"
+        >
+          <AgenticStatusGlyph status={overallFlowStatus} />
+          {overallStatusLabel}
+        </span>
       </header>
-      <div className="min-w-0 overflow-hidden">
+      <div className="mt-3 grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-3">
+        <label htmlFor="bd-ask-mode" className="flex h-10 min-w-0 items-center gap-2 text-xs">
+          <span className="shrink-0 font-medium">Effort</span>
+          <select
+            id="bd-ask-mode"
+            name="bd-ask-mode"
+            aria-label="Retrieval effort"
+            value={mode}
+            title={MODE_HINT[mode] ?? MODE_HINT[""]}
+            onChange={(event) => onMode(event.target.value)}
+            className="h-10 min-w-0 flex-1 rounded-sm border border-input bg-background px-1.5 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            {ASK_MODES.map((option) => (
+              <option key={option.id || "auto"} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Button
+          type="button"
+          onClick={onUsage}
+          className="w-full min-w-0 justify-center gap-1.5 px-2 text-xs whitespace-nowrap"
+        >
+          <Gauge aria-hidden data-icon="inline-start" />
+          LLM usage
+        </Button>
+        <div className="min-w-0">
+          <ToggleGroup
+            legend="BD Ask graph shown as"
+            options={VIEW_MODES}
+            value={viewMode}
+            onChange={setViewMode}
+            fullWidth
+          />
+        </div>
+      </div>
+      <div className="mt-3 min-w-0 overflow-hidden rounded-sm border border-border bg-background">
         {viewMode === "graph" ? (
           <AgenticFlow
             views={flowNodes}
@@ -728,10 +617,9 @@ export function BdAskAgenticGraph({
             ariaLabel="BD Ask LangGraph execution graph"
             connections={CONNECTIONS}
             positions={POSITIONS}
-            groups={RETRIEVAL_GROUPS}
             fitView
-            fitViewOptions={{ padding: 0.12 }}
-            className="h-[min(78vh,900px)] min-h-[500px]"
+            fitViewOptions={{ padding: 0.08 }}
+            className="h-[min(100vh,960px)] min-h-[800px]"
           />
         ) : (
           <div className="p-3">

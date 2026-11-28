@@ -174,6 +174,7 @@ async def revise_chapter_for_coverage(
         allowed_ids,
     )
     revised = revised.model_copy(update = {
+        "source_figures": [],
         "diagrams": [],
         "equations": [],
         "charts": [],
@@ -264,6 +265,7 @@ async def synthesize_chapter(
     citation_review_flags.extend(citation_flags)
 
     synthesis = synthesis.model_copy(update = {
+        "source_figures": [],
         "diagrams": [],
         "equations": [],
         "charts": [],

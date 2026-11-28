@@ -32,8 +32,14 @@ class DistillRunState(TypedDict, total = False):
     chapter_mapping_notes: list[str]
     source_pages: list[domains.bd.distill.ai.entities.SourcePage]
     unit_refs: list[domains.bd.distill.ai.entities.UnitRef]
-    extracted_units: Annotated[list[domains.bd.distill.ai.entities.UnitRef], operator.add]
-    completed_units: Annotated[list[domains.bd.distill.ai.entities.UnitRef], operator.add]
+    extracted_units: Annotated[
+        list[domains.bd.distill.ai.entities.UnitRef],
+        domains.bd.distill.ai.entities.merge_unique_unit_refs,
+    ]
+    completed_units: Annotated[
+        list[domains.bd.distill.ai.entities.UnitRef],
+        domains.bd.distill.ai.entities.merge_unique_unit_refs,
+    ]
     unit_ref: domains.bd.distill.ai.entities.UnitRef
     unit_batch: list[domains.bd.distill.ai.entities.UnitRef]
     chapter_refs: list[domains.bd.distill.ai.entities.ChapterRef]

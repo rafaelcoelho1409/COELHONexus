@@ -68,6 +68,22 @@ async def cancel_turn(turn_id: int) -> dict:
     return {"cancelled": True, "deleted": deleted}
 
 
+async def _discard_unstarted_turn(
+    turn_id: int,
+    active_turn_key: str,
+    reason: str,
+) -> None:
+    try:
+        await domains.bd.ask.source.conversation.service.delete_turn(turn_id)
+    except Exception:
+        logger.exception("[bd:ask] could not remove unstarted turn after %s", reason)
+    try:
+        async with infra.redis.service.client() as redis:
+            await redis.delete(active_turn_key)
+    except Exception:
+        logger.exception("[bd:ask] could not clear unstarted turn lease after %s", reason)
+
+
 def _citation_event(state: dict) -> list[dict]:
     citations = state.get("citations") or []
     return citations if isinstance(citations, list) else []
@@ -135,7 +151,7 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
     if update.get("retrieval_sources") is not None:
         graph["retrieval_sources"] = list(update.get("retrieval_sources") or [])
     node_stage = {
-        "plan_research": ("retrieve", "Planning book research"),
+        "plan_research": ("plan", "Planning book research"),
         "retrieve_evidence": ("retrieve", "Searching book passages and evidence graph"),
         "prepare_retrieval": ("retrieve", "Preparing book searches"),
         "elasticsearch": ("retrieve", "Searching Elasticsearch"),
@@ -152,7 +168,7 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
         "critic": ("verify", "Verifying answer support"),
         "format_citations": ("verify", "Linking answer citations"),
     }
-    order = ["retrieve", "grade", "generate", "verify"]
+    order = ["plan", "retrieve", "grade", "generate", "verify"]
     if node in node_stage:
         stage, action = node_stage[node]
         index = order.index(stage)
@@ -336,6 +352,11 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
         )
     except Exception as error:
         logger.exception("[bd:ask] could not construct the adaptive Ask graph")
+        await _discard_unstarted_turn(
+            turn_id,
+            active_turn_key,
+            "graph construction failure",
+        )
         raise HTTPException(
             status_code=503,
             detail="The BD Ask graph could not be constructed",
@@ -355,7 +376,8 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
     started = time.monotonic()
     thinking = {
         "stages": {
-            "retrieve": {"status": "active", "action": "Planning book research"},
+            "plan": {"status": "active", "action": "Planning book research"},
+            "retrieve": {"status": "queued", "action": ""},
             "grade": {"status": "queued", "action": ""},
             "generate": {"status": "queued", "action": ""},
             "verify": {"status": "queued", "action": ""},
@@ -373,6 +395,23 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
         },
         "_seq": 0,
     }
+    try:
+        await domains.bd.ask.source.conversation.service.update_snapshot(
+            turn_id,
+            "",
+            thinking,
+        )
+    except Exception as error:
+        logger.exception("[bd:ask] could not initialize conversation turn state")
+        await _discard_unstarted_turn(
+            turn_id,
+            active_turn_key,
+            "initial state failure",
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Ask could not initialize the saved run state",
+        ) from error
     queue: asyncio.Queue = asyncio.Queue()
     snapshot_lock = asyncio.Lock()
     config = {
@@ -471,15 +510,25 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
                             _event(node, update, turn_id, graph=thinking.get("graph")),
                         )
                     )
+            answer = str(final_state.get("generation", ""))
+            if not answer.strip():
+                raise RuntimeError("BD Ask graph completed without generating an answer")
             for stage in thinking["stages"].values():
                 stage.update(status="done", action="")
             thinking["graph"].update(active_node=None, active_nodes=[], status="done")
             duration_ms = int((time.monotonic() - started) * 1000)
             thinking["duration_ms"] = duration_ms
-            thinking[
-                "usage"
-            ] = await domains.settings.llm_counter.service.read_counters("bd", run_id)
-            answer = str(final_state.get("generation", ""))
+            try:
+                thinking["usage"] = await domains.settings.llm_counter.service.read_counters(
+                    "bd",
+                    run_id,
+                )
+            except Exception as error:
+                logger.warning(
+                    "[bd:ask] usage counters unavailable error_type=%s",
+                    type(error).__name__,
+                )
+                thinking["usage"] = {"total": None, "by_node": {}}
             await domains.bd.ask.source.conversation.service.update_turn(
                 turn_id,
                 answer,
@@ -507,7 +556,8 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
                 f"Error generating answer: {type(error).__name__}: {str(error)[:240]}"
             )
             for stage in thinking["stages"].values():
-                stage.update(status="done", action="")
+                if stage.get("status") == "active":
+                    stage.update(status="failed", action="")
             thinking["graph"].update(active_node=None, active_nodes=[], status="failed")
             thinking["duration_ms"] = int((time.monotonic() - started) * 1000)
             try:
