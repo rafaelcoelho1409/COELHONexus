@@ -46,5 +46,6 @@ async def plan_research(
         "sub_questions": queries if mode == "deep" else [],
         "queries": queries,
         "research_plan": plan.strategy,
+        "neo4j_intent": plan.neo4j_intent.model_dump(mode = "json"),
         "retry_count": 0,
     }

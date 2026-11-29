@@ -1,4 +1,4 @@
-"""Per-source evidence captured during one specialist-agent invocation."""
+"""Per-source evidence captured during one indexed retrieval call."""
 from __future__ import annotations
 
 import asyncio

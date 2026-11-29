@@ -148,8 +148,45 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
         thinking["external_search_status"] = update["external_search_status"]
     if update.get("external_search_provider") is not None:
         thinking["external_search_provider"] = update["external_search_provider"]
+    if update.get("retrieval_coverage") is not None:
+        thinking["retrieval_coverage"] = update["retrieval_coverage"]
+    if update.get("verification_status") is not None:
+        thinking["verification_status"] = update["verification_status"]
+    if update.get("document_count") is not None:
+        thinking["evidence_count"] = int(update["document_count"])
     if update.get("retrieval_sources") is not None:
         graph["retrieval_sources"] = list(update.get("retrieval_sources") or [])
+    diagnostics = update.get("retrieval_diagnostics")
+    if isinstance(diagnostics, dict):
+        sources_by_query = diagnostics.get("sources_by_query")
+        safe_sources_by_query = {}
+        if isinstance(sources_by_query, dict):
+            for query, source_results in list(sources_by_query.items())[:4]:
+                if not isinstance(query, str) or not isinstance(source_results, dict):
+                    continue
+                safe_source_results = {}
+                for source in ("elasticsearch", "qdrant", "neo4j"):
+                    result = source_results.get(source)
+                    if not isinstance(result, dict):
+                        continue
+                    evidence_count = result.get("evidence_count")
+                    safe_source_results[source] = {
+                        "status": str(result.get("status") or "unavailable")[:40],
+                        "evidence_count": (
+                            max(0, evidence_count)
+                            if type(evidence_count) is int else 0
+                        ),
+                        "error_type": str(result.get("error_type") or "")[:100],
+                    }
+                safe_sources_by_query[query[:400]] = safe_source_results
+        thinking["retrieval_diagnostics"] = {
+            "queries": [
+                str(query)[:400]
+                for query in diagnostics.get("queries", [])[:4]
+                if isinstance(query, str)
+            ] if isinstance(diagnostics.get("queries"), list) else [],
+            "sources_by_query": safe_sources_by_query,
+        }
     node_stage = {
         "plan_research": ("plan", "Planning book research"),
         "retrieve_evidence": ("retrieve", "Searching book passages and evidence graph"),
@@ -243,6 +280,7 @@ def _event(
         "latest_sub_answer",
         "latest_sub_answer_preview",
         "retrieval_sources",
+        "retrieval_diagnostics",
         "verification_status",
         "external_search_status",
         "external_search_provider",

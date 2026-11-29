@@ -542,6 +542,13 @@ export function distillNodeStatus(
   progress: DistillRun["progress"] | null,
 ): AgenticNodeStatus {
   const recorded = progress?.node_status[nodeId];
+  const chapterReviewStatus = progress?.node_status.review_chapter_coverage;
+  if (
+    nodeId === "synthesize_chapter" &&
+    (chapterReviewStatus === "running" || chapterReviewStatus === "done" || chapterReviewStatus === "failed")
+  ) {
+    return "done";
+  }
   if (recorded === "done") return "done";
   if (recorded === "failed") return "failed";
   if (status === "done" && (!progress || Object.keys(progress.node_status).length === 0)) return "done";

@@ -10,10 +10,17 @@ async def grade_evidence(
     state: dict,
     runtime: Runtime[graphs.ask.adaptive.entities.AskContext],
 ) -> dict:
-    documents = state.get("documents") or []
+    documents = state.get("retrieved_evidence") or state.get("documents") or []
+    previously_graded = state.get("graded_evidence") or []
     domains.settings.llm_counter.service.set_node(node = "grade_documents")
     if not documents:
-        return {"retrieval_sufficient": False, "document_count": 0, "documents": []}
+        return {
+            "documents": previously_graded,
+            "graded_evidence": previously_graded,
+            "retrieval_sufficient": False,
+            "retrieval_coverage": "insufficient",
+            "document_count": len(previously_graded),
+        }
     try:
         assessment = await agents.ask.service.invoke(
             runtime.context.grader,
@@ -30,13 +37,34 @@ async def grade_evidence(
         )
         relevant_ids = set(assessment.relevant_evidence_ids)
         relevant = [item for item in documents if item.get("id") in relevant_ids]
+        if previously_graded:
+            relevant = domains.bd.rag.ai.retrieval.service.fuse_evidence(
+                [previously_graded, relevant]
+            )
         enough = bool(relevant) and assessment.coverage != "insufficient"
+        answer_evidence = relevant
+        retry_exhausted = (
+            int(state.get("retry_count", 0))
+            >= graphs.ask.adaptive.params.MAX_RETRIEVAL_RETRIES
+        )
+        if not answer_evidence and retry_exhausted:
+            # Give the answerer one bounded chance to identify support in retrieved
+            # candidates; the critic still has to verify every cited claim.
+            answer_evidence = documents
         return {
-            "documents": relevant,
-            "document_count": len(relevant),
+            "documents": answer_evidence,
+            "graded_evidence": relevant,
+            "document_count": len(answer_evidence),
             "retrieval_sufficient": enough,
             "retrieval_coverage": assessment.coverage,
         }
     except Exception:  # noqa: BLE001 — grading failures must route to the bounded query-rewrite fallback.
-        # A failed judge does not bless a retrieval set; the graph gets one bounded rewrite.
-        return {"documents": [], "document_count": 0, "retrieval_sufficient": False, "retrieval_coverage": "unknown"}
+        # Keep evidence for a safe answer attempt, but never treat a failed judge as approval.
+        retained = previously_graded or documents
+        return {
+            "documents": retained,
+            "graded_evidence": previously_graded,
+            "document_count": len(retained),
+            "retrieval_sufficient": False,
+            "retrieval_coverage": "unknown",
+        }

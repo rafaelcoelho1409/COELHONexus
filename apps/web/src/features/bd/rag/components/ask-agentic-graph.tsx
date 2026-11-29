@@ -3,7 +3,11 @@
 import { Gauge } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useState } from "react";
-import type { AgenticFlowConnection, AgenticFlowPosition } from "../../components/agentic-flow";
+import type {
+  AgenticFlowConnection,
+  AgenticFlowGroup,
+  AgenticFlowPosition,
+} from "../../components/agentic-flow";
 import { AgenticNodeDetailsList, AgenticNodeList, AgenticStatusGlyph } from "../../components/agentic-parts";
 import { ToggleGroup } from "../../components/toggle-group";
 import type { AgenticNodeStatus, AgenticNodeView } from "../../domain/agentic-progress";
@@ -39,12 +43,37 @@ const VIEWS = [
   {
     id: "retrieve_evidence",
     label: "Retrieve book evidence",
-    description: "Search the selected book's full-text, vector and knowledge graph indexes.",
+    description: "Retrieve evidence from the selected book's indexes and configured sources.",
   },
   {
-    id: "search_external",
-    label: "Search external sources",
-    description: "Optionally add outside evidence when the research plan needs it.",
+    id: "prepare_retrieval",
+    label: "Prepare retrieval",
+    description: "Prepare retrieval requests from the research plan and the selected book's indexes.",
+  },
+  {
+    id: "elasticsearch",
+    label: "Search full-text index",
+    description: "Find relevant passages in the book's full-text index.",
+  },
+  {
+    id: "qdrant",
+    label: "Search vector index",
+    description: "Find semantically related book passages in the vector index.",
+  },
+  {
+    id: "neo4j",
+    label: "Search knowledge graph",
+    description: "Find related concepts and relationships in the book's knowledge graph.",
+  },
+  {
+    id: "web_search",
+    label: "Search configured sources",
+    description: "Optionally add outside evidence when the research plan requests it.",
+  },
+  {
+    id: "fuse_evidence",
+    label: "Fuse evidence",
+    description: "Combine and rank evidence returned by the parallel retrieval sources.",
   },
   {
     id: "grade_documents",
@@ -98,18 +127,34 @@ const ASK_CRITIC = { agents: ["BD Ask evidence critic"], skills: ["ask_critic"],
 const BOOK_RETRIEVAL = {
   agents: ["Elasticsearch retrieval DeepAgent", "Qdrant retrieval DeepAgent", "Neo4j retrieval DeepAgent"],
   skills: [],
-  tools: ["bd_search_elasticsearch", "bd_search_qdrant", "bd_search_neo4j"],
+  tools: [
+    "bd_search_elasticsearch",
+    "bd_search_qdrant",
+    "bd_search_neo4j",
+    "Configured search tool",
+    "Optional page-read tool",
+  ],
 };
-/** Old nested retrieval event ids roll up into the real retrieve_evidence graph node. */
 const RETRIEVAL_NODE_ALIASES = [
   "retrieve_evidence",
   "prepare_retrieval",
   "elasticsearch",
   "qdrant",
   "neo4j",
+  "web_search",
+  "search_external",
   "fuse_evidence",
 ] as const;
-const EXTERNAL_NODE_ALIASES = ["search_external", "web_search"] as const;
+const WEB_SEARCH_NODE_ALIASES = ["web_search", "search_external"] as const;
+const RETRIEVAL_NODE_IDS: readonly AskNodeId[] = [
+  "retrieve_evidence",
+  "prepare_retrieval",
+  "elasticsearch",
+  "qdrant",
+  "neo4j",
+  "web_search",
+  "fuse_evidence",
+];
 
 const NODE_DETAILS: Record<AskNodeId, AskNodeDetails> = {
   plan_research: {
@@ -130,11 +175,53 @@ const NODE_DETAILS: Record<AskNodeId, AskNodeDetails> = {
     llm: "The retrieval subgraph searches the book's full-text, vector and knowledge graph indexes.",
     resources: BOOK_RETRIEVAL,
   },
-  search_external: {
-    reads: ["Planned outside-information query", "Ready Search MCP connection from Settings"],
+  prepare_retrieval: {
+    reads: ["Question", "Research plan", "Book retrieval index manifests"],
+    writes: ["Prepared full-text, vector, graph, and optional source requests"],
+    llm: "No model call.",
+    resources: NO_RESOURCES,
+  },
+  elasticsearch: {
+    reads: ["Prepared full-text searches", "Book retrieval index manifests"],
+    writes: ["Full-text passages"],
+    llm: "The full-text retrieval agent searches the indexed book passages.",
+    resources: {
+      agents: ["Elasticsearch retrieval DeepAgent"],
+      skills: [],
+      tools: ["bd_search_elasticsearch"],
+    },
+  },
+  qdrant: {
+    reads: ["Prepared semantic searches", "Book retrieval index manifests"],
+    writes: ["Semantically related book passages"],
+    llm: "The vector retrieval agent searches the indexed book passages.",
+    resources: {
+      agents: ["Qdrant retrieval DeepAgent"],
+      skills: [],
+      tools: ["bd_search_qdrant"],
+    },
+  },
+  neo4j: {
+    reads: ["Prepared concept searches", "Book retrieval index manifests"],
+    writes: ["Related concepts and relationships"],
+    llm: "The knowledge graph retrieval agent searches indexed book relationships.",
+    resources: {
+      agents: ["Neo4j retrieval DeepAgent"],
+      skills: [],
+      tools: ["bd_search_neo4j"],
+    },
+  },
+  web_search: {
+    reads: ["Prepared outside-information query", "Configured external source"],
     writes: ["External evidence", "Source citations", "Search outcome"],
     llm: "No model call inside this step.",
     resources: { agents: [], skills: [], tools: ["Configured search tool", "Optional page-read tool"] },
+  },
+  fuse_evidence: {
+    reads: ["Full-text passages", "Vector matches", "Knowledge graph results", "Optional outside evidence"],
+    writes: ["Ranked passages", "Evidence-source coverage"],
+    llm: "No model call.",
+    resources: NO_RESOURCES,
   },
   grade_documents: {
     reads: ["Question", "Book and external evidence"],
@@ -180,22 +267,54 @@ const CONNECTIONS: readonly AgenticFlowConnection[] = [
     target: "direct_answer",
     sourceHandle: "source-bottom-left",
   },
+  { source: "plan_research", target: "retrieve_evidence", targetHandle: "target-top" },
   {
-    source: "plan_research",
-    target: "retrieve_evidence",
-  },
-  {
-    source: "plan_research",
-    target: "search_external",
-    sourceHandle: "source-bottom-right",
-  },
-  { source: "retrieve_evidence", target: "grade_documents" },
-  {
-    source: "search_external",
-    target: "grade_documents",
-    sourceHandle: "source-left",
+    source: "prepare_retrieval",
+    target: "elasticsearch",
+    sourceHandle: "source-bottom-left",
     targetHandle: "target-top-right",
   },
+  {
+    source: "prepare_retrieval",
+    target: "qdrant",
+    targetHandle: "target-top",
+  },
+  {
+    source: "prepare_retrieval",
+    target: "neo4j",
+    sourceHandle: "source-bottom-right",
+    targetHandle: "target-top-left",
+  },
+  {
+    source: "prepare_retrieval",
+    target: "web_search",
+    sourceHandle: "source-right",
+    targetHandle: "target-top-left",
+  },
+  {
+    source: "elasticsearch",
+    target: "fuse_evidence",
+    sourceHandle: "source-bottom-right",
+    targetHandle: "target-top-left",
+  },
+  {
+    source: "qdrant",
+    target: "fuse_evidence",
+    targetHandle: "target-top",
+  },
+  {
+    source: "neo4j",
+    target: "fuse_evidence",
+    sourceHandle: "source-bottom-left",
+    targetHandle: "target-top-right",
+  },
+  {
+    source: "web_search",
+    target: "fuse_evidence",
+    sourceHandle: "source-left",
+    targetHandle: "target-right",
+  },
+  { source: "retrieve_evidence", target: "grade_documents", sourceHandle: "source-bottom" },
   {
     source: "grade_documents",
     target: "rewrite_query",
@@ -212,7 +331,7 @@ const CONNECTIONS: readonly AgenticFlowConnection[] = [
     source: "rewrite_query",
     target: "retrieve_evidence",
     sourceHandle: "source-left",
-    targetHandle: "target-bottom-left",
+    targetHandle: "target-left",
     feedback: true,
   },
   {
@@ -231,17 +350,30 @@ const CONNECTIONS: readonly AgenticFlowConnection[] = [
 ];
 
 const POSITIONS: Readonly<Record<string, AgenticFlowPosition>> = {
-  plan_research: { x: 284, y: 16 },
-  direct_answer: { x: 16, y: 182 },
-  retrieve_evidence: { x: 284, y: 182 },
-  search_external: { x: 552, y: 182 },
-  grade_documents: { x: 284, y: 348 },
-  rewrite_query: { x: 16, y: 514 },
-  generate: { x: 284, y: 514 },
-  synthesize: { x: 552, y: 514 },
-  critic: { x: 284, y: 680 },
-  format_citations: { x: 284, y: 846 },
+  plan_research: { x: 662, y: 0 },
+  direct_answer: { x: 16, y: 165 },
+  prepare_retrieval: { x: 662, y: 205 },
+  elasticsearch: { x: 278, y: 370 },
+  qdrant: { x: 523, y: 370 },
+  neo4j: { x: 768, y: 370 },
+  web_search: { x: 1013, y: 370 },
+  fuse_evidence: { x: 662, y: 535 },
+  grade_documents: { x: 662, y: 700 },
+  rewrite_query: { x: 250, y: 860 },
+  generate: { x: 662, y: 860 },
+  synthesize: { x: 1074, y: 860 },
+  critic: { x: 662, y: 1020 },
+  format_citations: { x: 662, y: 1180 },
 };
+
+const RETRIEVAL_GROUP = {
+  id: "retrieve_evidence",
+  label: "retrieve_evidence",
+  x: 262,
+  y: 155,
+  width: 1000,
+  height: 530,
+} as const;
 
 const VIEW_MODES: readonly { id: ViewMode; label: string }[] = [
   { id: "graph", label: "Graph" },
@@ -297,28 +429,50 @@ function stepStatus(graph: AskTurn["graph"], aliases: readonly string[], selecte
   return selected ? "queued" : "skipped";
 }
 
+function retrievalStatus(graph: AskTurn["graph"], selected: boolean): AskNodeStatus {
+  if (!selected) return "skipped";
+  const hasVisitedRetrievalNode = RETRIEVAL_NODE_ALIASES.some((node) => graph.visited_nodes.includes(node));
+  const activeRetrievalNode =
+    RETRIEVAL_NODE_ALIASES.some((node) => node === graph.active_node) ||
+    RETRIEVAL_NODE_ALIASES.some((node) => graph.active_nodes.includes(node));
+  if (activeRetrievalNode) return graph.status === "failed" ? "failed" : "active";
+  if (graph.visited_nodes.includes("grade_documents")) return "done";
+  if (graph.status === "failed" && hasVisitedRetrievalNode) return "failed";
+  if (graph.status === "done") return "done";
+  return hasVisitedRetrievalNode ? "active" : "queued";
+}
+
 function makeViews(turn: AskTurn | null): AskView[] {
   const graph = graphState(turn);
   const route = graph.route || turn?.mode || "";
   const routeKnown = Boolean(route);
   const isConversation = route === "conversation";
   const bookRoute = !isConversation;
-  const externalVisited = graph.visited_nodes.some((node) =>
-    EXTERNAL_NODE_ALIASES.some((alias) => alias === node),
+  const webSearchVisited = graph.visited_nodes.some((node) =>
+    WEB_SEARCH_NODE_ALIASES.some((alias) => alias === node),
   );
-  const externalNotRequested = turn?.externalSearchStatus?.toLowerCase() === "not_requested";
-  const externalPastDecision =
-    graph.visited_nodes.includes("grade_documents") ||
-    (isConversation && graph.visited_nodes.includes("direct_answer") && !externalVisited);
-  const externalSkipped =
-    externalNotRequested ||
-    (graph.status === "done" && !externalVisited) ||
-    (externalPastDecision && !externalVisited);
-  let externalStatus: AskNodeStatus = externalSkipped
+  const externalStatus = turn?.externalSearchStatus?.toLowerCase() ?? "";
+  const webSearchNotRequested = externalStatus === "not_requested";
+  const retrievalActive = RETRIEVAL_NODE_ALIASES.some(
+    (node) => node === graph.active_node || graph.active_nodes.includes(node),
+  );
+  const webSearchPastDecision =
+    (graph.visited_nodes.includes("grade_documents") && !retrievalActive) ||
+    (isConversation && graph.visited_nodes.includes("direct_answer") && !webSearchVisited);
+  const webSearchSkipped =
+    !bookRoute ||
+    (webSearchNotRequested && !webSearchVisited) ||
+    ((graph.status === "done" || webSearchPastDecision) && !webSearchVisited);
+  let webSearchNodeStatus: AskNodeStatus = webSearchSkipped
     ? "skipped"
-    : stepStatus(graph, EXTERNAL_NODE_ALIASES, true);
-  if (turn?.externalSearchStatus === "unavailable" && graph.status !== "failed") {
-    externalStatus = "failed";
+    : stepStatus(graph, WEB_SEARCH_NODE_ALIASES, true);
+  if (bookRoute && externalStatus === "unavailable") {
+    webSearchNodeStatus = "failed";
+  } else if (
+    ["complete", "no_results", "invalid_query"].includes(externalStatus) &&
+    webSearchNodeStatus === "queued"
+  ) {
+    webSearchNodeStatus = "done";
   }
   const rewriteVisited = graph.visited_nodes.includes("rewrite_query");
   const rewriteResolved =
@@ -332,8 +486,9 @@ function makeViews(turn: AskTurn | null): AskView[] {
     if (id === "plan_research") return stepStatus(graph, [id], true);
     if (id === "direct_answer")
       return isConversation ? stepStatus(graph, [id], true) : routeKnown ? "skipped" : "queued";
-    if (id === "retrieve_evidence") return stepStatus(graph, RETRIEVAL_NODE_ALIASES, bookRoute);
-    if (id === "search_external") return externalStatus;
+    if (id === "retrieve_evidence") return retrievalStatus(graph, bookRoute);
+    if (id === "web_search") return webSearchNodeStatus;
+    if (RETRIEVAL_NODE_IDS.includes(id)) return stepStatus(graph, [id], bookRoute);
     if (id === "grade_documents") return stepStatus(graph, [id], bookRoute);
     if (id === "rewrite_query") return rewriteStatus;
     if (id === "generate")
@@ -355,35 +510,42 @@ function makeViews(turn: AskTurn | null): AskView[] {
     if (view.id === "retrieve_evidence") {
       detail =
         status === "active"
-          ? "Searching the book retrieval indexes."
+          ? "Running the retrieval sources."
           : status === "done"
             ? graph.retrieval_sources.length > 0
-              ? `${graph.retrieval_sources.length} index source${graph.retrieval_sources.length === 1 ? "" : "s"} returned evidence.`
+              ? `${graph.retrieval_sources.length} retrieval source${graph.retrieval_sources.length === 1 ? "" : "s"} returned evidence.`
               : "Retrieval completed without evidence from the book indexes."
             : status === "failed"
               ? "Book retrieval did not complete."
               : null;
     }
-    if (view.id === "search_external") {
-      const external = turn?.externalSearchStatus?.toLowerCase();
+    if (view.id === "web_search") {
       detail =
-        external === "complete"
-          ? "External sources were added to the evidence set."
-          : external === "no_results"
-            ? "The search returned no usable sources."
-            : external === "unavailable"
-              ? "The configured search source could not be used."
-              : external === "invalid_query"
-                ? "A search query could not be prepared."
-                : status === "skipped"
-                  ? "Not used for this question."
-                  : status === "active"
-                    ? "Searching the configured external source."
-                    : status === "failed"
-                      ? "External search did not complete."
-                      : status === "done"
-                        ? "External search completed."
-                        : "Optional; used when the plan requests outside information.";
+        externalStatus === "not_requested"
+          ? "No outside search was requested."
+          : externalStatus === "complete"
+            ? "External sources were added to the evidence set."
+            : externalStatus === "no_results"
+              ? "The search returned no usable sources."
+              : externalStatus === "unavailable"
+                ? "The configured search source could not be used."
+                : externalStatus === "invalid_query"
+                  ? "A search query could not be prepared."
+                  : status === "skipped"
+                    ? "Not used for this question."
+                    : status === "active"
+                      ? "Searching the configured external source."
+                      : status === "failed"
+                        ? "External search did not complete."
+                        : status === "done"
+                          ? "The source step completed."
+                          : "Optional; used when the plan requests outside information.";
+    }
+    if (view.id === "prepare_retrieval" && status === "active") {
+      detail = "Preparing full-text, vector, graph, and configured-source searches.";
+    }
+    if (view.id === "fuse_evidence" && status === "active") {
+      detail = "Combining results from the retrieval sources.";
     }
     if (view.id === "grade_documents" && status === "active") detail = "Checking evidence coverage.";
     if (view.id === "rewrite_query" && status === "done")
@@ -458,9 +620,7 @@ function AskNodeSheet({ step, turn, onClose }: { step: AskView; turn: AskTurn | 
         </section>
         <section>
           <h3 className="text-sm font-medium">
-            {step.id === "retrieve_evidence" || step.id === "search_external"
-              ? "Retrieval resources"
-              : "Agent resources"}
+            {RETRIEVAL_NODE_IDS.includes(step.id) ? "Retrieval resources" : "Agent resources"}
           </h3>
           <AgenticNodeDetailsList resources={details.resources} />
           <div className="mt-3">
@@ -468,15 +628,14 @@ function AskNodeSheet({ step, turn, onClose }: { step: AskView; turn: AskTurn | 
             <p className="mt-1 text-xs leading-relaxed">{details.llm}</p>
           </div>
         </section>
-        {step.id === "search_external" ? (
+        {step.id === "web_search" ? (
           <section className="rounded-sm border border-border bg-muted/30 p-3">
-            <h3 className="text-sm font-medium">Optional external search</h3>
+            <h3 className="text-sm font-medium">Optional source</h3>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              This node runs only when a ready search connection is configured and the research plan requests
-              outside information.
+              This source is used when it is configured and the research plan requests outside information.
             </p>
             <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-              Its results join the evidence assessed by the grader.
+              Its results join the other retrieval results before evidence is graded.
             </p>
           </section>
         ) : null}
@@ -539,7 +698,15 @@ export function BdAskAgenticGraph({
     : !route
       ? "Adaptive · planning"
       : `${askRouteLabel(route, turn.mode)} · ${route === "conversation" ? "direct response" : "book evidence"}`;
-  const flowNodes = toNodeViews(steps);
+  const flowNodes = toNodeViews(steps.filter((step) => step.id !== "retrieve_evidence"));
+  const listNodes = toNodeViews(steps);
+  const retrievalNodeStatus = retrievalStatus(graph, route !== "conversation");
+  const retrievalGroup: AgenticFlowGroup = {
+    ...RETRIEVAL_GROUP,
+    status: flowStatus(retrievalNodeStatus),
+    statusLabel: STATUS_LABEL[retrievalNodeStatus],
+    onOpen: () => setSelectedNode("retrieve_evidence"),
+  };
   const activeStep = steps.find((step) => step.id === selectedNode);
   const overallStatus = turn?.error ? "failed" : graph.status;
   const overallStatusLabel =
@@ -617,6 +784,7 @@ export function BdAskAgenticGraph({
             ariaLabel="BD Ask LangGraph execution graph"
             connections={CONNECTIONS}
             positions={POSITIONS}
+            groups={[retrievalGroup]}
             fitView
             fitViewOptions={{ padding: 0.08 }}
             className="h-[min(100vh,960px)] min-h-[800px]"
@@ -624,7 +792,7 @@ export function BdAskAgenticGraph({
         ) : (
           <div className="p-3">
             <AgenticNodeList
-              rows={flowNodes}
+              rows={listNodes}
               onOpen={(nodeId) => setSelectedNode(nodeId as AskNodeId)}
               label="BD Ask workflow nodes"
             />

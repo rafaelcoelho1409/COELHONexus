@@ -18,7 +18,6 @@ BOOK_CITATION_FIELDS = frozenset({
 # Chapter synthesis can return a large structured guide. Keep one chapter request
 # in flight per run; the shared Chat adapter also enforces a cross-worker limit.
 CHAPTER_SYNTHESIS_CONCURRENCY = 1
-CHAPTER_SYNTHESIS_SETTLE_CAP_S = 130.0
 # ToolStrategy owns structured-output validation and its one repair invocation.
 # Avoid repeating the full chapter request after that bounded repair is exhausted.
 CHAPTER_STRUCTURED_OUTPUT_ATTEMPTS = 1

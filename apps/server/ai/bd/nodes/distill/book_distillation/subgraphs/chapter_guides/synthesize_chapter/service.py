@@ -80,43 +80,21 @@ async def _synthesize_chapter_with_agent(
 
     async def run_agent_call(payload: dict[str, Any]) -> Any:
         async with controls.chapter_synthesis_semaphore:
-            async with controls.chapter_settle_lock:
-                if not controls.chapter_pool_settled:
-                    domains.settings.chat.service.refresh_endpoint()
-                    endpoint = domains.settings.chat.service.ENDPOINT
-                    if domains.settings.chat.domain.rotator_health_url(endpoint.base_url):
-                        settled = await domains.settings.chat.service.wait_for_rotator_settle(
-                            domains.bd.distill.ai.params.CHAPTER_SYNTHESIS_SETTLE_CAP_S,
-                        )
-                        logger.info("[bd-distill] chapter synthesis Rotator settle: %s", settled)
-                        pool_error = domains.settings.chat.domain.unsettled_pool_error(
-                            settled,
-                            max_cooling_frac = domains.settings.chat.params.SETTLE_MAX_COOLING_FRAC,
-                        )
-                        if pool_error is not None:
-                            raise pool_error
-                    controls.chapter_pool_settled = True
-            try:
-                with domains.settings.llm_counter.service.llm_context(
-                    ns = "bd", run_id = run_id, node_id = counter_node_id, stage = "distill",
-                ):
-                    return await domains.settings.chat.service.resilient_ainvoke(
-                        lambda: dependencies.chapter_synthesizer.ainvoke({
-                            "messages": [{
-                                "role": "user",
-                                "content": json.dumps(payload, ensure_ascii = False),
-                            }],
-                        }, config = {
-                            "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
-                        }),
-                        attempts = domains.bd.distill.ai.params.CHAPTER_SYNTHESIS_PROVIDER_ATTEMPTS,
-                        wait_base_s = domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
-                    )
-            except Exception as error:
-                if domains.settings.chat.domain.is_transient_provider_error(error):
-                    async with controls.chapter_settle_lock:
-                        controls.chapter_pool_settled = False
-                raise
+            with domains.settings.llm_counter.service.llm_context(
+                ns = "bd", run_id = run_id, node_id = counter_node_id, stage = "distill",
+            ):
+                return await domains.settings.chat.service.resilient_ainvoke(
+                    lambda: dependencies.chapter_synthesizer.ainvoke({
+                        "messages": [{
+                            "role": "user",
+                            "content": json.dumps(payload, ensure_ascii = False),
+                        }],
+                    }, config = {
+                        "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
+                    }),
+                    attempts = domains.bd.distill.ai.params.CHAPTER_SYNTHESIS_PROVIDER_ATTEMPTS,
+                    wait_base_s = domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
+                )
 
     for attempt in range(response_attempts):
         payload = dict(request)

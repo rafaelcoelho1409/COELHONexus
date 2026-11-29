@@ -1,4 +1,4 @@
-"""Ask-specific orchestration for its bounded source retrieval specialists."""
+"""Ask-specific orchestration for bounded source retrieval tools."""
 from __future__ import annotations
 import domains
 from . import params
@@ -6,7 +6,6 @@ from ...... import tools
 
 import asyncio
 import logging
-from collections.abc import Callable
 from typing import Any, Literal
 
 
@@ -28,11 +27,10 @@ def normalize_queries(values: Any) -> list[str]:
 
 async def execute_source(
     source: RetrievalSource,
-    agent_builder: Callable[[Any], Any],
     state: dict[str, Any],
     context: Any,
 ) -> list[dict[str, Any]]:
-    """Run one Ask-owned source agent for each planned query."""
+    """Run each planned query once through its source-specific FastMCP tool."""
     queries = normalize_queries(state.get("queries"))
 
     async def retrieve_one(query: str) -> dict[str, Any]:
@@ -42,27 +40,24 @@ async def execute_source(
             source = source,
         )
         try:
-            agent = agent_builder(context.model)
-            with domains.settings.llm_counter.service.llm_context(
-                ns = "bd",
-                run_id = context.counter_run_id or context.run_id,
-                node_id = f"{context.counter_node_prefix}_{source}",
-                stage = "retrieval",
-            ):
-                await asyncio.wait_for(
-                    agent.ainvoke(
-                        {"messages": [{"role": "user", "content": query}]},
-                        context = session,
-                        config = {
-                            "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
-                        },
-                    ),
-                    timeout = params.AGENT_TIMEOUT_S,
+            neo4j_intent = None
+            if source == "neo4j":
+                neo4j_intent = domains.bd.rag.source.retrieval.schemas.Neo4jQueryIntent.model_validate(
+                    state.get("neo4j_intent") or {}
                 )
+            await asyncio.wait_for(
+                tools.retrieval.service.call_source_tool(
+                    session,
+                    query,
+                    source = source,
+                    neo4j_intent = neo4j_intent,
+                ),
+                timeout = params.SOURCE_TIMEOUT_S,
+            )
         except asyncio.CancelledError:
             raise
         except TimeoutError:
-            logger.warning("BD Ask retrieval specialist timed out source=%s", source)
+            logger.warning("BD Ask retrieval timed out source=%s", source)
             return {
                 "query": query,
                 "status": "timeout",
@@ -71,7 +66,7 @@ async def execute_source(
             }
         except Exception as error:  # noqa: BLE001 — sibling sources and queries remain useful.
             logger.warning(
-                "BD Ask retrieval specialist failed source=%s error_type=%s",
+                "BD Ask FastMCP retrieval failed source=%s error_type=%s",
                 source,
                 type(error).__name__,
             )
@@ -90,7 +85,7 @@ async def execute_source(
             "query": query,
             "status": status,
             "evidence": evidence,
-            "error_type": session.error_type,
+            "error_type": session.error_type or "",
         }
 
     return await asyncio.gather(*(retrieve_one(query) for query in queries))

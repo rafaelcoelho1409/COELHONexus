@@ -60,30 +60,6 @@ def rotator_wall_extra(base_url: str, timeout_s: float | None, margin_s: float, 
     return {"max_wall_s": round(max(float(timeout_s) - margin_s, min_s), 1)}
 
 
-def pool_recovered(cooling: int, pool: int, max_frac: float) -> bool:
-    """True when at most `max_frac` of the pool's arms are in cooldown. An
-    unknown/empty pool (pool <= 0) is never "recovered" — keep waiting."""
-    return pool > 0 and cooling <= max_frac * pool
-
-
-def unsettled_pool_error(settled: dict, *, max_cooling_frac: float) -> errors.ChatPoolUnsettledError | None:
-    """Return a typed failure when the health probe hit its cap with a degraded pool."""
-    cooling = settled.get("cooling")
-    pool = settled.get("pool")
-    if (
-        settled.get("reason") != "cap_reached"
-        or type(cooling) is not int
-        or type(pool) is not int
-        or pool_recovered(cooling, pool, max_cooling_frac)
-    ):
-        return None
-    return errors.ChatPoolUnsettledError(
-        waited_s = float(settled.get("waited_s") or 0.0),
-        cooling = cooling,
-        pool = pool,
-    )
-
-
 def classify_error(exc: Exception) -> str:
     if not is_provider_error(exc):
         return "unknown"

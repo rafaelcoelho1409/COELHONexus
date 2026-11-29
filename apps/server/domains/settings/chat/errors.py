@@ -22,18 +22,5 @@ class ChatTimeoutError(TimeoutError):
     """Hard wall-clock backstop fired — the call exceeded timeout_s + margin."""
 
 
-class ChatPoolUnsettledError(RuntimeError):
-    """The Rotator stayed above its cooldown threshold for the full settle window."""
-
-    def __init__(self, *, waited_s: float, cooling: int, pool: int) -> None:
-        self.waited_s = waited_s
-        self.cooling = cooling
-        self.pool = pool
-        super().__init__(
-            f"LLM routing pool remained degraded after {waited_s:.0f}s "
-            f"({cooling}/{pool} deployments cooling down)"
-        )
-
-
 class ChatAdmissionTimeoutError(RuntimeError):
     """The shared LLM admission queue stayed full beyond its configured bound."""

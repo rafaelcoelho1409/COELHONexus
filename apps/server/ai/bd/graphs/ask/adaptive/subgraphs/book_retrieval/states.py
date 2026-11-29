@@ -9,6 +9,7 @@ class BookRetrievalState(TypedDict, total = False):
     thread_id: str
     turn_id: str
     queries: list[str]
+    neo4j_intent: dict
     mode: str
     use_external_search: bool
     external_search_query: str
@@ -21,8 +22,10 @@ class BookRetrievalState(TypedDict, total = False):
     qdrant_results: list[dict]
     neo4j_results: list[dict]
     documents: list[dict]
+    retrieved_evidence: list[dict]
     document_count: int
     retrieval_sources: list[str]
     retrieval_source_status: dict[str, dict[str, str]]
+    retrieval_diagnostics: dict
     retrieval_error: str
     sub_results: list[dict]

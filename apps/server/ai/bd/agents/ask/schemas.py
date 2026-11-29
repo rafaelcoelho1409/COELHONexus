@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Literal
 
+import domains
+
 from pydantic import BaseModel, Field
 
 
@@ -13,6 +15,9 @@ class AskPlan(BaseModel):
     external_search_query: str = Field(default = "", max_length = 400)
     sub_questions: list[str] = Field(default_factory = list, max_length = 4)
     strategy: str = Field(max_length = 500)
+    neo4j_intent: domains.bd.rag.source.retrieval.schemas.Neo4jQueryIntent = Field(
+        default_factory = domains.bd.rag.source.retrieval.schemas.Neo4jQueryIntent,
+    )
 
 
 class EvidenceAnswer(BaseModel):

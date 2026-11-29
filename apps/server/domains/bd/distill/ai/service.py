@@ -27,11 +27,15 @@ class DistillWorkerVersionMismatch(RuntimeError):
 def _failure_message(error: Exception) -> str:
     if isinstance(error, DistillWorkerVersionMismatch):
         return str(error)
-    if isinstance(error, domains.settings.chat.errors.ChatPoolUnsettledError):
+    if domains.settings.chat.domain.capacity_wait_s(
+        error,
+        default_s = domains.settings.chat.params.CAPACITY_WAIT_DEFAULT_S,
+        min_s = domains.settings.chat.params.CAPACITY_WAIT_MIN_S,
+        cap_s = domains.settings.chat.params.CAPACITY_WAIT_CAP_S,
+    ) is not None:
         return (
-            "Distill failed before chapter synthesis because the LLM routing pool remained degraded "
-            f"after {error.waited_s:.0f}s ({error.cooling}/{error.pool} deployments cooling down). "
-            "Completed work is saved; resume this run when the pool is healthy."
+            "Distill failed because the COELHO LLM Rotator reported no usable deployment. "
+            "Completed work is saved; resume this run to continue."
         )
     provider_kind = domains.settings.chat.domain.classify_error(error)
     provider_reasons = {
@@ -105,7 +109,24 @@ def _normalize_progress(manifest: dict[str, Any]) -> dict[str, Any]:
         "total_chapters",
     ):
         progress_state.setdefault(field, 0)
+    if _reconcile_chapter_synthesis_status(progress_state):
+        if manifest.get("resume_from_node") == "synthesize_chapter":
+            manifest["resume_from_node"] = None
     return progress_state
+
+
+def _reconcile_chapter_synthesis_status(progress_state: dict[str, Any]) -> bool:
+    """A started coverage review proves all chapter synthesis tasks completed successfully."""
+    node_status = progress_state.get("node_status")
+    if not isinstance(node_status, dict):
+        return False
+    if (
+        node_status.get("synthesize_chapter") == "failed"
+        and node_status.get("review_chapter_coverage") in {"running", "done", "failed"}
+    ):
+        node_status["synthesize_chapter"] = "done"
+        return True
+    return False
 
 
 def _clear_active_node_progress(progress_state: dict[str, Any]) -> None:
@@ -1221,6 +1242,9 @@ async def run_distill(
                         current["current_node"] = node
                         current["current_task"] = None
                         current.setdefault("active_tasks", {}).pop(node, None)
+                        if node == "review_chapter_coverage" and _reconcile_chapter_synthesis_status(current):
+                            if manifest.get("resume_from_node") == "synthesize_chapter":
+                                manifest["resume_from_node"] = None
                     else:
                         node_work_active.setdefault(node, set()).clear()
                         update_node_progress(node)

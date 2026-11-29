@@ -10,6 +10,23 @@ import infra
 from . import params, schemas
 
 _WORD_RE = re.compile(r"[\w'-]{2,}", re.UNICODE)
+_GRAPH_STOPWORDS = frozenset({
+    "a", "about", "above", "after", "again", "against", "all", "am", "an", "and",
+    "any", "are", "as", "at", "be", "because", "been", "before", "being", "below",
+    "between", "both", "but", "by", "can", "could", "did", "do", "does", "doing",
+    "down", "during", "each", "few", "for", "from", "further", "had", "has", "have",
+    "having", "he", "her", "here", "hers", "herself", "him", "himself", "his", "how",
+    "i", "if", "in", "into", "is", "it", "its", "itself", "just", "me", "more", "most",
+    "my", "myself", "no", "nor", "not", "now", "of", "off", "on", "once", "only", "or",
+    "other", "our", "ours", "ourselves", "out", "over", "own", "same", "she", "should",
+    "so", "some", "such", "than", "that", "the", "their", "theirs", "them", "themselves",
+    "then", "there", "these", "they", "this", "those", "through", "to", "too", "under",
+    "until", "up", "very", "was", "we", "were", "what", "when", "where", "which", "while",
+    "who", "whom", "why", "will", "with", "would", "you", "your", "yours", "yourself",
+    "yourselves", "author", "author's", "authors", "authors'", "conclusion", "conclusions",
+    "evidence", "relationship",
+    "relationships", "support", "supports", "supported",
+})
 
 def _citation(payload: dict[str, Any], book_id: str, arm: str) -> dict[str, Any]:
     section_path = payload.get("section_path") or []
@@ -156,7 +173,10 @@ async def _retrieve_ingestion_graph(
 ) -> list[dict[str, Any]]:
     intent = intent or schemas.Neo4jQueryIntent()
     explicit_terms = [term.casefold() for term in intent.entity_terms]
-    query_terms = [word.casefold() for word in _WORD_RE.findall(query)]
+    query_terms = [
+        word.casefold() for word in _WORD_RE.findall(query)
+        if word.casefold() not in _GRAPH_STOPWORDS
+    ]
     terms = list(dict.fromkeys([*explicit_terms, *query_terms]))[:params.MAX_GRAPH_TERMS]
     if not terms:
         return []

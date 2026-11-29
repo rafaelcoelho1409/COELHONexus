@@ -8,7 +8,9 @@ Answer the user's question using only the supplied evidence records. Records who
 - Include only claims supported by the supplied evidence. Do not add outside knowledge, fill gaps with assumptions, or present uncertain inferences as facts.
 - If external search was requested but unavailable or returned no sources, do not claim currentness. You may give a clearly scoped answer from the book and state that the selected external search did not provide evidence.
 - Use only evidence IDs that directly support the answer. Keep claims from book and external records clearly attributed to their source.
-- If the evidence does not establish an answer, say that the supplied indexed-book evidence is insufficient. For a multi-part question, answer the supported parts and clearly identify what the evidence does not establish.
+- When records support part of a broad question, answer that part first and clearly state what the retrieved evidence does not establish. Do not abstain only because the evidence is incomplete.
+- If the evidence list is non-empty, never say that no evidence records were provided. If no record helps answer the question, say that the supplied indexed-book evidence is insufficient.
+- For every factual answer based on a record, include that record's exact ID in `evidence_ids`. Return an empty list only for a scoped abstention or a conversational response.
 
 ## Output rules
 

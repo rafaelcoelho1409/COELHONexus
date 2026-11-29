@@ -6,7 +6,11 @@ from . import patterns
 def format_citations(state: dict) -> dict:
     documents = state.get("documents") or []
     requested = set(state.get("evidence_ids") or [])
-    selected = [item for item in documents if item.get("id") in requested]
+    selected = [
+        item
+        for item in documents
+        if state.get("grounded") is True and item.get("id") in requested
+    ]
     citations = []
     seen = set()
     for item in selected:
@@ -22,4 +26,8 @@ def format_citations(state: dict) -> dict:
             for item in citations
         ]
         answer = f"{answer.rstrip()}\n\nSources: {' '.join(markers)}"
-    return {"generation": answer, "citations": citations}
+    return {
+        "generation": answer,
+        "citations": citations,
+        "evidence_ids": [item.get("id") for item in selected],
+    }

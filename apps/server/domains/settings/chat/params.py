@@ -50,14 +50,6 @@ CAPACITY_WAIT_TOTAL_S: float = 120.0
 ROTATOR_WALL_MARGIN_S: float = 3.0
 ROTATOR_WALL_MIN_S: float = 2.5
 
-# Rotator settle wait (service.wait_for_rotator_settle): never proceed sooner
-# than MIN, re-check the Rotator's active cooldowns every POLL, and stop at the
-# caller's cap regardless. HEALTH_TIMEOUT bounds each routing-health request.
-SETTLE_MIN_S: float = 10.0
-SETTLE_POLL_S: float = 5.0
-SETTLE_MAX_COOLING_FRAC: float = 0.25   # proceed once ≤25% of arms are cooling
-SETTLE_HEALTH_TIMEOUT_S: float = 8.0
-
 # Distributed admission control shared by every ChatOpenAI call in every
 # server/Celery worker. The Redis lease is renewed while a provider request is
 # in flight, then expires automatically if a worker disappears.

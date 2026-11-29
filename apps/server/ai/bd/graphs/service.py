@@ -1,11 +1,13 @@
 """Progress reporting shared by BD agentic graphs and their nodes."""
 from __future__ import annotations
+import asyncio
 
 from collections.abc import Awaitable, Callable
 from inspect import isawaitable
 from typing import Any
 
 from langgraph.config import get_stream_writer
+from langgraph.runtime import get_runtime
 
 
 ProgressReporter = Callable[[dict[str, Any]], Any]
@@ -107,17 +109,29 @@ async def run_node(
 ) -> dict:
     """Run one graph node's work and report it as running, then done, or failed if it raises."""
     first_execution = True
+    execution_id, execution_attempt = _node_execution_identity() if controls is not None else (None, 1)
     if controls is not None:
         async with controls.node_execution_lock:
             first_execution = controls.active_node_executions.get(node, 0) == 0
             controls.active_node_executions[node] = controls.active_node_executions.get(node, 0) + 1
-            if first_execution:
-                controls.failed_node_executions.discard(node)
+            failed_executions = controls.failed_node_executions.setdefault(node, set())
+            if first_execution and execution_attempt == 1:
+                failed_executions.clear()
+            elif execution_attempt > 1 and execution_id is not None:
+                failed_executions.discard(execution_id)
+            if not failed_executions:
+                controls.failed_node_executions.pop(node, None)
     if first_execution:
         try:
             await report(progress_callback, kind = "node", node = node, status = "running")
         except BaseException:
-            await _finish_node_execution(controls, node, failed = False, cancelled = True)
+            await _finish_node_execution(
+                controls,
+                node,
+                execution_id,
+                failed = False,
+                cancelled = True,
+            )
             raise
 
     async def finish(failed: bool, cancelled: bool = False) -> None:
@@ -130,7 +144,13 @@ async def run_node(
                     status = "failed" if failed else "done",
                 )
             return
-        final_status = await _finish_node_execution(controls, node, failed, cancelled)
+        final_status = await _finish_node_execution(
+            controls,
+            node,
+            execution_id,
+            failed,
+            cancelled,
+        )
         if final_status is not None:
             await report(progress_callback, kind = "node", node = node, status = final_status)
 
@@ -151,20 +171,39 @@ async def run_node(
 async def _finish_node_execution(
     controls: Any | None,
     node: str,
+    execution_id: str | None,
     failed: bool,
     cancelled: bool = False,
 ) -> str | None:
     if controls is None:
         return "failed" if failed else None if cancelled else "done"
     async with controls.node_execution_lock:
+        failed_executions = controls.failed_node_executions.setdefault(node, set())
         if failed:
-            controls.failed_node_executions.add(node)
+            failed_executions.add(execution_id or "unknown")
+        else:
+            failed_executions.discard(execution_id or "unknown")
         remaining = controls.active_node_executions.get(node, 1) - 1
         if remaining > 0:
             controls.active_node_executions[node] = remaining
             return None
         controls.active_node_executions.pop(node, None)
-        if node in controls.failed_node_executions:
-            controls.failed_node_executions.discard(node)
+        failed_executions = controls.failed_node_executions.pop(node, set())
+        if failed_executions:
             return "failed"
         return None if cancelled else "done"
+
+
+def _node_execution_identity() -> tuple[str | None, int]:
+    """Return LangGraph's stable task ID and retry attempt for this node invocation."""
+    try:
+        execution_info = get_runtime().execution_info
+    except RuntimeError:
+        execution_info = None
+    if execution_info is not None:
+        return execution_info.task_id, execution_info.node_attempt
+    try:
+        task = asyncio.current_task()
+    except RuntimeError:
+        task = None
+    return (f"async-task:{id(task)}" if task is not None else None), 1

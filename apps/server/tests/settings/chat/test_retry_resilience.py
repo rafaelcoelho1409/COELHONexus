@@ -30,19 +30,6 @@ class ChatRetryResilienceTests(unittest.TestCase):
         })
         self.assertEqual(domains.settings.chat.domain.retry_after_s(date_error, now_s = now), 20.0)
 
-    def test_unsettled_rotator_pool_returns_a_typed_non_provider_failure(self) -> None:
-        error = domains.settings.chat.domain.unsettled_pool_error(
-            {"reason": "cap_reached", "waited_s": 130.0, "cooling": 13, "pool": 38},
-            max_cooling_frac = 0.25,
-        )
-
-        self.assertIsInstance(error, domains.settings.chat.errors.ChatPoolUnsettledError)
-        self.assertFalse(domains.settings.chat.domain.is_transient_provider_error(error))
-        self.assertIsNone(domains.settings.chat.domain.unsettled_pool_error(
-            {"reason": "pool_recovered", "waited_s": 12.0, "cooling": 4, "pool": 38},
-            max_cooling_frac = 0.25,
-        ))
-
     def test_resilient_invoke_uses_bounded_exponential_jitter_and_retry_after(self) -> None:
         first_error = domains.settings.chat.errors.ChatError("temporary server error")
         first_error.status_code = 503

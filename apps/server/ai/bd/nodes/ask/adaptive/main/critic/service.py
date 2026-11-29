@@ -43,12 +43,13 @@ async def verify_answer(
         return {
             "grounded": False,
             "confidence_score": 0.0,
-            "verification_status": "unknown",
+            "verification_status": "verification_unavailable",
             "generation": (
                 "I could not verify an answer from the indexed book evidence. "
                 "Please try a narrower question."
             ),
             "citations": [],
+            "evidence_ids": [],
         }
     if not result.claims_supported:
         return {

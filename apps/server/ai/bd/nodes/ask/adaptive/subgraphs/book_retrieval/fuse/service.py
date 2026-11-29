@@ -15,6 +15,7 @@ def fuse_evidence(state: dict[str, Any]) -> dict[str, Any]:
     ranked_by_query: dict[str, list[list[dict[str, Any]]]] = {}
     all_ranked_lists: list[list[dict[str, Any]]] = []
     source_status_by_query: dict[str, dict[str, str]] = {}
+    source_diagnostics_by_query: dict[str, dict[str, dict[str, Any]]] = {}
     errors: list[str] = []
 
     for source, results in source_results.items():
@@ -26,6 +27,11 @@ def fuse_evidence(state: dict[str, Any]) -> dict[str, Any]:
                 result.get("status") or "unavailable"
             )
             evidence = result.get("evidence") or []
+            source_diagnostics_by_query.setdefault(query, {})[source] = {
+                "status": str(result.get("status") or "unavailable"),
+                "evidence_count": len(evidence),
+                "error_type": str(result.get("error_type") or "")[:100],
+            }
             ranked_by_query.setdefault(query, []).append(evidence)
             all_ranked_lists.append(evidence)
             error_type = result.get("error_type")
@@ -57,6 +63,12 @@ def fuse_evidence(state: dict[str, Any]) -> dict[str, Any]:
         for query in query_order
     }
     documents = domains.bd.rag.ai.retrieval.service.fuse_evidence(all_ranked_lists)
+    previous_evidence = state.get("retrieved_evidence") or []
+    if previous_evidence:
+        documents = domains.bd.rag.ai.retrieval.service.fuse_evidence(
+            [previous_evidence, documents]
+        )
+    documents = documents[:params.MAX_MERGED_EVIDENCE]
     sub_results = [
         {
             "sub_question": query,
@@ -69,10 +81,15 @@ def fuse_evidence(state: dict[str, Any]) -> dict[str, Any]:
     ]
 
     updates = {
-        "documents": documents[:params.MAX_MERGED_EVIDENCE],
-        "document_count": min(len(documents), params.MAX_MERGED_EVIDENCE),
+        "documents": documents,
+        "retrieved_evidence": documents,
+        "document_count": len(documents),
         "retrieval_sources": sorted({str(item.get("source")) for item in documents if item.get("source")}),
         "retrieval_source_status": source_status_by_query,
+        "retrieval_diagnostics": {
+            "queries": query_order,
+            "sources_by_query": source_diagnostics_by_query,
+        },
         "retrieval_error": "; ".join(errors)[:500],
         "sub_results": sub_results if state.get("mode") == "deep" else [],
     }

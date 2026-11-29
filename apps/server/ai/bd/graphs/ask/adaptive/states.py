@@ -21,12 +21,16 @@ class AdaptiveAskState(TypedDict, total = False):
     external_documents: list[dict]
     web_search_result: dict
     research_plan: str
+    neo4j_intent: dict
     sub_questions: list[str]
     queries: list[str]
     documents: list[dict]
+    retrieved_evidence: list[dict]
+    graded_evidence: list[dict]
     document_count: int
     retrieval_sources: list[str]
     retrieval_source_status: dict[str, dict[str, str]]
+    retrieval_diagnostics: dict
     retrieval_sufficient: bool
     retrieval_coverage: str
     retrieval_error: str

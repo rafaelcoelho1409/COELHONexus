@@ -47,11 +47,14 @@ export type AgenticFlowConnection = {
   feedback?: boolean;
 };
 export type AgenticFlowPosition = { x: number; y: number };
-type AgenticFlowGroup = AgenticFlowPosition & {
+export type AgenticFlowGroup = AgenticFlowPosition & {
   id: string;
   label: string;
   width: number;
   height: number;
+  status?: AgenticNodeStatus;
+  statusLabel?: string;
+  onOpen?: () => void;
 };
 type AgenticFlowData = {
   nodeId: string;
@@ -67,7 +70,7 @@ type AgenticFlowData = {
   playPending: boolean;
   replayPending: boolean;
 };
-type AgenticFlowGroupData = { label: string };
+type AgenticFlowGroupData = Pick<AgenticFlowGroup, "label" | "status" | "statusLabel" | "onOpen">;
 type AgenticFlowStageNode = Node<AgenticFlowData, "agentic">;
 type AgenticFlowGroupNode = Node<AgenticFlowGroupData, "group">;
 type AgenticFlowNode = AgenticFlowStageNode | AgenticFlowGroupNode;
@@ -193,14 +196,30 @@ function AgenticNodeCard({ data }: NodeProps<AgenticFlowStageNode>) {
 
 function AgenticFlowGroupCard({ data }: NodeProps<AgenticFlowGroupNode>) {
   return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none relative h-full rounded-md border border-dashed border-border bg-muted/30"
-    >
-      <span className="absolute left-3 top-2 font-mono text-xs text-muted-foreground">
-        {data.label}
-      </span>
-    </div>
+    <>
+      <Handle id="target-top" type="target" position={Position.Top} isConnectable={false} />
+      <Handle id="target-left" type="target" position={Position.Left} isConnectable={false} />
+      <Handle id="source-bottom" type="source" position={Position.Bottom} isConnectable={false} />
+      <div
+        aria-hidden={!data.onOpen ? "true" : undefined}
+        className="pointer-events-none relative h-full rounded-md border border-dashed border-border bg-muted/30"
+      >
+        {data.onOpen ? (
+          <button
+            type="button"
+            onClick={data.onOpen}
+            aria-label={`Open ${data.label} node details — ${data.statusLabel ?? "Waiting"}`}
+            aria-haspopup="dialog"
+            className="nodrag nopan pointer-events-auto absolute left-2 top-1 inline-flex min-h-9 items-center gap-1.5 rounded-sm px-1.5 text-left font-mono text-xs text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            {data.status ? <AgenticStatusGlyph status={data.status} /> : null}
+            <span>{data.label}</span>
+          </button>
+        ) : (
+          <span className="absolute left-3 top-2 font-mono text-xs text-muted-foreground">{data.label}</span>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -246,7 +265,7 @@ export function AgenticFlow({
   connections?: readonly AgenticFlowConnection[];
   /** Supply node coordinates for DAG layouts; omitted nodes use the standard vertical layout. */
   positions?: Readonly<Record<string, AgenticFlowPosition>>;
-  /** Add non-interactive boundaries around nodes that belong to a nested graph. */
+  /** Add boundaries around nested graphs; a status-enabled boundary can open its parent node details. */
   groups?: readonly AgenticFlowGroup[];
   className?: string;
   fitView?: boolean;
@@ -261,7 +280,12 @@ export function AgenticFlow({
     zIndex: -1,
     selectable: false,
     draggable: false,
-    data: { label: group.label },
+    data: {
+      label: group.label,
+      status: group.status,
+      statusLabel: group.statusLabel,
+      onOpen: group.onOpen,
+    },
   }));
   const stageNodes: AgenticFlowStageNode[] = views.map((view, index) => ({
     id: view.id,
@@ -292,6 +316,9 @@ export function AgenticFlow({
       return next ? [{ source: view.id, target: next.id }] : [];
     });
   const statusById = new Map(views.map((view) => [view.id, view.status]));
+  for (const group of groups ?? []) {
+    if (group.status) statusById.set(group.id, group.status);
+  }
   const edges: Edge[] = flowConnections.flatMap(
     ({ source, target, sourceHandle, targetHandle, feedback }) => {
       if (!statusById.has(source) || !statusById.has(target)) return [];

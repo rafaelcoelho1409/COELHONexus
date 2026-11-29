@@ -35,7 +35,8 @@ export function StudyNavbar({
   const page = parsePageParam(params.get(PAGE_PARAM));
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-4 gap-y-1 max-sm:w-full">
+    <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-4 gap-y-1 max-sm:w-full">
+      {pdfPending ? <PdfProgress /> : null}
       {bookId && activeView === "guide" ? (
         <StudyReportActions
           bookId={bookId}
@@ -158,14 +159,13 @@ export function StudyContextBar({ bookId, start }: { bookId: string | null; star
       pinned
       start={start}
       end={<StudyNavbar bookId={bookId} pdfPending={pdfPending} setPdfPending={setPdfPending} />}
-      status={pdfPending ? <PdfProgress /> : undefined}
     />
   );
 }
 
 function PdfProgress() {
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1" aria-live="polite">
+    <div className="flex min-w-0 flex-[1_1_18rem] flex-wrap items-center gap-x-3 gap-y-1" aria-live="polite">
       <span className="shrink-0 text-xs text-running-text">Rendering the Learning Guide PDF…</span>
       <div
         role="progressbar"

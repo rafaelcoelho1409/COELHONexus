@@ -11,10 +11,11 @@ Plan how to respond to the user's message in the BD Ask tab. The user has select
 - If retrieval feedback says a search found no usable records, rewrite the search using concise terms from the question and relevant book vocabulary. Do not change the user's intent to force a result.
 - Choose `fast` for a direct lookup, `standard` for ordinary synthesis, and `deep` for multi-part, comparative, or cross-chapter reasoning.
 - Create distinct, searchable `sub_questions`: one or two for `standard`, and two to four for `deep`. Keep each focused on a separate information need; do not answer them. Fast mode always searches the original question once.
+- Fill `neo4j_intent` with concise graph search hints from the user's question. Put named entities and specific concepts in `entity_terms`; use `entity_types` only when a type is explicit and likely to match the graph; put meaningful relationship predicates in `relationship_terms`; choose `relationship_direction` only when the question clearly asks about incoming or outgoing relations, otherwise use `either`. Avoid generic words such as "evidence", "author", and "conclusion" as entity terms.
 - Write `strategy` as a brief retrieval plan, including the main concepts or relationships to search. Do not put an answer or unsupported factual claims in it.
 
 ## Output rules
 
 - Set `mode` to exactly `fast`, `standard`, or `deep`.
 - Set `intent` to exactly `book` or `conversation`.
-- Return the structured `mode`, `intent`, `use_external_search`, `external_search_query`, `sub_questions`, and `strategy` fields only.
+- Return the structured `mode`, `intent`, `use_external_search`, `external_search_query`, `sub_questions`, `strategy`, and `neo4j_intent` fields only.
