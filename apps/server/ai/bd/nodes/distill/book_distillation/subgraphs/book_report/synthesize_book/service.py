@@ -289,22 +289,36 @@ async def synthesize_book(
             state = {**state, **persisted_retrieval}
     storage = dependencies.storage
     chapter_summaries = []
-    chapter_refs = state.get("synthesized_chapters") or state.get("completed_chapters", [])
-    ordered_refs = sorted(
-        domains.bd.distill.ai.entities.merge_unique_chapter_refs([], chapter_refs),
-        key = lambda ref: (ref.get("first_page", 0), ref.get("part_index", 0), ref["chapter_id"]),
+    logical_chapters = state.get("report_chapters", [])
+    if not logical_chapters or not all(isinstance(ref.get("chapter_refs"), list) for ref in logical_chapters):
+        chapter_refs = state.get("synthesized_chapters") or state.get("completed_chapters", [])
+        logical_chapters = [
+            {
+                "chapter_id": ref["chapter_id"],
+                "title": ref.get("title", "Chapter"),
+                "section_path": ref["section_path"],
+                "first_page": ref["first_page"],
+                "last_page": ref["last_page"],
+                "unit_ids": ref["unit_ids"],
+                "chapter_refs": [ref],
+            }
+            for ref in domains.bd.distill.ai.entities.merge_unique_chapter_refs([], chapter_refs)
+        ]
+    ordered_chapters = sorted(
+        logical_chapters,
+        key = lambda ref: (ref.get("first_page", 0), ref["chapter_id"]),
     )
-    for ref in ordered_refs:
-        artifact = json.loads(await storage.read_text(ref["artifact_key"]))
-        chapter = domains.bd.distill.ai.schemas.ChapterSynthesis.model_validate(artifact["synthesis"])
-        chapter_summaries.append({
-            "chapter_id": ref["chapter_id"],
-            "title": artifact["title"],
-            "section_path": artifact["section_path"],
-            "first_page": artifact.get("first_page", 0),
-            "last_page": artifact.get("last_page", 0),
-            "unit_ids": artifact["unit_ids"],
-            "summary": {
+    for logical_chapter in ordered_chapters:
+        part_summaries = []
+        unit_ids = []
+        for ref in sorted(
+            logical_chapter["chapter_refs"],
+            key = lambda item: (item["part_index"], item["chapter_id"]),
+        ):
+            artifact = json.loads(await storage.read_text(ref["artifact_key"]))
+            chapter = domains.bd.distill.ai.schemas.ChapterSynthesis.model_validate(artifact["synthesis"])
+            unit_ids.extend(ref["unit_ids"])
+            part_summaries.append({
                 "overview": chapter.overview[:1600],
                 "overview_attribution": chapter.overview_attribution,
                 "overview_learning_unit_ids": chapter.overview_learning_unit_ids,
@@ -325,6 +339,28 @@ async def synthesize_book(
                     }
                     for question in chapter.open_questions[:4]
                 ],
+            })
+        chapter_summaries.append({
+            "chapter_id": logical_chapter["chapter_id"],
+            "title": logical_chapter["title"],
+            "section_path": logical_chapter["section_path"],
+            "first_page": logical_chapter["first_page"],
+            "last_page": logical_chapter["last_page"],
+            "unit_ids": list(dict.fromkeys(unit_ids)),
+            "summary": {
+                "overview": "\n\n".join(part["overview"] for part in part_summaries),
+                "overview_attribution": (
+                    "agent_inference"
+                    if any(part["overview_attribution"] == "agent_inference" for part in part_summaries)
+                    else "book"
+                ),
+                "overview_learning_unit_ids": list(dict.fromkeys(
+                    unit_id
+                    for part in part_summaries
+                    for unit_id in part["overview_learning_unit_ids"]
+                )),
+                "lessons": [lesson for part in part_summaries for lesson in part["lessons"]],
+                "open_questions": [question for part in part_summaries for question in part["open_questions"]],
             },
         })
     if not chapter_summaries:

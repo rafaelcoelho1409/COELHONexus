@@ -45,12 +45,19 @@ def register_tools(mcp: FastMCP) -> None:
 
     @mcp.tool(
         name="bd_search_elasticsearch",
-        description="Search the current published BD book index with bounded BM25 retrieval.",
+        description=(
+            "Search the published BD book index with bounded BM25 retrieval and an optional "
+            "processed-page range."
+        ),
         annotations=_READ_ONLY,
         timeout=params.RETRIEVAL_TIMEOUT_S,
     )
     async def search_elasticsearch(
-        book_id: str, run_id: str, query: str
+        book_id: str,
+        run_id: str,
+        query: str,
+        page_from: int | None = None,
+        page_to: int | None = None,
     ) -> schemas.RetrievalResult:
         """Search indexed book passages with BM25 retrieval.
 
@@ -58,17 +65,28 @@ def register_tools(mcp: FastMCP) -> None:
             book_id: BD book identifier whose published index should be searched.
             run_id: Agentic Ingestion run identifier that owns the indexed book.
             query: Search query for lexical retrieval.
+            page_from: Optional inclusive lower bound for processed book pages.
+            page_to: Optional inclusive upper bound for processed book pages.
         """
-        return await retrieval_handlers.search_elasticsearch(book_id, run_id, query)
+        return await retrieval_handlers.search_elasticsearch(
+            book_id, run_id, query, page_from, page_to,
+        )
 
     @mcp.tool(
         name="bd_search_qdrant",
-        description="Search the current published BD book index with dense and sparse hybrid retrieval.",
+        description=(
+            "Search the published BD book index with dense and sparse retrieval and an optional "
+            "processed-page range."
+        ),
         annotations=_READ_ONLY,
         timeout=params.RETRIEVAL_TIMEOUT_S,
     )
     async def search_qdrant(
-        book_id: str, run_id: str, query: str
+        book_id: str,
+        run_id: str,
+        query: str,
+        page_from: int | None = None,
+        page_to: int | None = None,
     ) -> schemas.RetrievalResult:
         """Search indexed book passages with dense and sparse hybrid retrieval.
 
@@ -76,12 +94,19 @@ def register_tools(mcp: FastMCP) -> None:
             book_id: BD book identifier whose published index should be searched.
             run_id: Agentic Ingestion run identifier that owns the indexed book.
             query: Search query for hybrid retrieval.
+            page_from: Optional inclusive lower bound for processed book pages.
+            page_to: Optional inclusive upper bound for processed book pages.
         """
-        return await retrieval_handlers.search_qdrant(book_id, run_id, query)
+        return await retrieval_handlers.search_qdrant(
+            book_id, run_id, query, page_from, page_to,
+        )
 
     @mcp.tool(
         name="bd_search_neo4j",
-        description="Retrieve graph evidence from the current BD book using bounded entity and relationship hints.",
+        description=(
+            "Retrieve graph evidence from the published BD book using bounded hints and an optional "
+            "processed-page range."
+        ),
         annotations=_READ_ONLY,
         timeout=params.RETRIEVAL_TIMEOUT_S,
     )
@@ -90,6 +115,8 @@ def register_tools(mcp: FastMCP) -> None:
         run_id: str,
         query: str,
         intent: domains.bd.rag.source.retrieval.schemas.Neo4jQueryIntent | None = None,
+        page_from: int | None = None,
+        page_to: int | None = None,
     ) -> schemas.RetrievalResult:
         """Retrieve entity and relationship evidence from the indexed book graph.
 
@@ -98,8 +125,12 @@ def register_tools(mcp: FastMCP) -> None:
             run_id: Agentic Ingestion run identifier that owns the indexed book.
             query: Search query for graph retrieval.
             intent: Optional bounded entity and relationship search hints.
+            page_from: Optional inclusive lower bound for processed book pages.
+            page_to: Optional inclusive upper bound for processed book pages.
         """
-        return await retrieval_handlers.search_neo4j(book_id, run_id, query, intent)
+        return await retrieval_handlers.search_neo4j(
+            book_id, run_id, query, intent, page_from, page_to,
+        )
 
     @mcp.tool(
         name="bd_search_web",

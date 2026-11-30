@@ -24,6 +24,10 @@ def elasticsearch_schema() -> dict[str, Any]:
                 "index_profile_fingerprint",
                 "book_fingerprint",
             ],
+            "optional_page_scope": {
+                "field": "processed_page_number",
+                "bounds": "Inclusive page_from and page_to values.",
+            },
             "agent_query_format": "Natural-language text only; the server builds the query DSL.",
         },
     }
@@ -70,6 +74,10 @@ def qdrant_schema() -> dict[str, Any]:
                 "processed_book_revision",
                 "index_profile_fingerprint",
             ],
+            "optional_page_scope": {
+                "field": "processed_page_number",
+                "bounds": "Inclusive page_from and page_to values.",
+            },
             "agent_query_format": "Natural-language text only; the server builds vectors, filters, and fusion.",
         },
     }
@@ -128,6 +136,10 @@ def neo4j_schema() -> dict[str, Any]:
                 "agentic_run_id",
                 "processed_book_revision",
             ],
+            "optional_page_scope": {
+                "field": "ProcessedPage.processed_page_number",
+                "bounds": "Inclusive page_from and page_to values.",
+            },
             "access_mode": "READ",
             "cypher_is_agent_supplied": False,
         },

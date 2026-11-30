@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { ContextBar } from "@/shared/layout/context-bar";
@@ -12,14 +11,9 @@ import { fetchLearningGuidePdf, learningGuideHtmlUrl } from "../api";
 import { learningGuideMarkdown, learningGuideMarkdownFilename } from "../domain/learning-guide-markdown";
 import { selectDistillRun } from "../domain/run-state";
 import { useDistillRuns, useLearningGuide } from "../hooks/use-distill-data";
-import { DISTILL_RUN_PARAM, distillStudyHref, STUDY_VIEW_PARAM, type StudyViewId } from "../params";
+import { DISTILL_RUN_PARAM, distillStudyHref, STUDY_VIEW_PARAM } from "../params";
 
-const STUDY_VIEWS: readonly { id: StudyViewId; label: string }[] = [
-  { id: "guide", label: "Learning Guide" },
-  { id: "selection", label: "Page Selection" },
-];
-
-/** Study view navigation and report exports occupy the third Book Distiller navbar. */
+/** Page selection and report exports occupy the third Book Distiller navbar. */
 export function StudyNavbar({
   bookId,
   pdfPending,
@@ -29,15 +23,16 @@ export function StudyNavbar({
   pdfPending: boolean;
   setPdfPending: (pending: boolean) => void;
 }) {
+  const router = useRouter();
   const params = useSearchParams();
-  const activeView: StudyViewId = params.get(STUDY_VIEW_PARAM) === "selection" ? "selection" : "guide";
+  const pageSelectionOpen = params.get(STUDY_VIEW_PARAM) === "selection";
   const runId = params.get(DISTILL_RUN_PARAM);
   const page = parsePageParam(params.get(PAGE_PARAM));
 
   return (
     <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-4 gap-y-1 max-sm:w-full">
       {pdfPending ? <PdfProgress /> : null}
-      {bookId && activeView === "guide" ? (
+      {bookId ? (
         <StudyReportActions
           bookId={bookId}
           runId={runId}
@@ -45,22 +40,17 @@ export function StudyNavbar({
           setPdfPending={setPdfPending}
         />
       ) : null}
-      <nav aria-label="Study views" className="flex min-w-0 flex-wrap items-center">
-        {STUDY_VIEWS.map((view) => (
-          <Link
-            key={view.id}
-            href={distillStudyHref(bookId, runId, page, view.id)}
-            aria-current={view.id === activeView ? "page" : undefined}
-            className={
-              view.id === activeView
-                ? "inline-flex min-h-9 items-center border-b-2 border-primary px-3 text-sm font-semibold text-foreground"
-                : "inline-flex min-h-9 items-center border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground hover:text-foreground"
-            }
-          >
-            {view.label}
-          </Link>
-        ))}
-      </nav>
+      {bookId ? (
+        <button
+          type="button"
+          onClick={() => router.push(distillStudyHref(bookId, runId, page, "selection"), { scroll: false })}
+          aria-haspopup="dialog"
+          aria-expanded={pageSelectionOpen}
+          className="inline-flex min-h-9 items-center rounded-sm border border-border px-3 text-sm font-medium hover:bg-muted"
+        >
+          Page selection
+        </button>
+      ) : null}
     </div>
   );
 }

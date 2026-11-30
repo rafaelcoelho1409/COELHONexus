@@ -1,12 +1,13 @@
 """Synthesize source-grounded chapter learning guides."""
 from __future__ import annotations
-import domains
-from . import errors
-from ....... import graphs
-
+import asyncio
 import json
 import logging
 from typing import Any
+
+import domains
+from ....... import graphs
+from . import errors
 
 logger = logging.getLogger(__name__)
 
@@ -26,14 +27,6 @@ _CHAPTER_PROMPT_UNIT_FIELDS = (
     "attribution",
     "evidence",
 )
-_CHAPTER_VISUAL_FIELDS = frozenset({
-    "source_figures",
-    "diagrams",
-    "equations",
-    "charts",
-    "timelines",
-    "maps",
-})
 
 
 def _chapter_prompt_section(chapter_input: dict[str, Any]) -> dict[str, Any]:
@@ -53,11 +46,21 @@ def _chapter_prompt_learning_units(units: list[dict[str, Any]]) -> list[dict[str
     ]
 
 
-def _chapter_guide_prompt_data(
-    synthesis: domains.bd.distill.ai.schemas.ChapterSynthesis,
-) -> dict[str, Any]:
-    """Exclude persisted visual fields from text-only guide correction requests."""
-    return synthesis.model_dump(mode = "json", exclude = _CHAPTER_VISUAL_FIELDS)
+def _chapter_prompt_retrieval_context(value: Any) -> list[dict[str, Any]]:
+    """Keep retrieval as bounded discovery context with clear source attribution."""
+    if not isinstance(value, dict):
+        return []
+    context = []
+    for item in value.get("evidence", [])[:domains.bd.distill.ai.params.CHAPTER_RETRIEVAL_EVIDENCE_MAX_ITEMS]:
+        if not isinstance(item, dict):
+            continue
+        citation = item.get("citation")
+        context.append({
+            "source": str(item.get("source") or "indexed book evidence"),
+            "text": str(item.get("text") or "")[:domains.bd.distill.ai.params.CHAPTER_RETRIEVAL_EVIDENCE_MAX_CHARS],
+            "citation": citation if isinstance(citation, dict) else {},
+        })
+    return context
 
 
 async def _synthesize_chapter_with_agent(
@@ -69,7 +72,7 @@ async def _synthesize_chapter_with_agent(
     counter_node_id: str = "chapter_synthesizer",
     response_attempts: int | None = None,
 ) -> domains.bd.distill.ai.schemas.ChapterSynthesis:
-    """Run the chapter DeepAgent with a bounded structured-output repair budget."""
+    """Run the chapter DeepAgent with bounded retries and a wall-clock budget."""
     controls = dependencies.controls
     response_attempts = (
         response_attempts
@@ -79,54 +82,82 @@ async def _synthesize_chapter_with_agent(
     last_error: Exception | None = None
 
     async def run_agent_call(payload: dict[str, Any]) -> Any:
-        async with controls.chapter_synthesis_semaphore:
-            with domains.settings.llm_counter.service.llm_context(
-                ns = "bd", run_id = run_id, node_id = counter_node_id, stage = "distill",
-            ):
-                return await domains.settings.chat.service.resilient_ainvoke(
-                    lambda: dependencies.chapter_synthesizer.ainvoke({
-                        "messages": [{
-                            "role": "user",
-                            "content": json.dumps(payload, ensure_ascii = False),
-                        }],
-                    }, config = {
-                        "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
-                    }),
-                    attempts = domains.bd.distill.ai.params.CHAPTER_SYNTHESIS_PROVIDER_ATTEMPTS,
-                    wait_base_s = domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
-                )
+        with domains.settings.llm_counter.service.llm_context(
+            ns = "bd", run_id = run_id, node_id = counter_node_id, stage = "distill",
+        ):
+            return await domains.settings.chat.service.resilient_ainvoke(
+                lambda: dependencies.chapter_synthesizer.ainvoke({
+                    "messages": [{
+                        "role": "user",
+                        "content": json.dumps(payload, ensure_ascii = False),
+                    }],
+                }, config = {
+                    "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
+                }),
+                attempts = (
+                    domains.bd.distill.ai.params.CHAPTER_SYNTHESIS_PROVIDER_ATTEMPTS
+                    + domains.bd.distill.ai.params.CHAPTER_SYNTHESIS_AGENT_RETRY_ATTEMPTS
+                ),
+                wait_base_s = domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
+            )
 
-    for attempt in range(response_attempts):
-        payload = dict(request)
-        if attempt:
-            issues = (
-                str(last_error).split(": ", maxsplit = 1)[-1]
-                if last_error is not None
-                else "no_valid_agent_response"
-            )
-            payload["response_retry"] = (
-                "The previous answer was empty or did not validate as ChapterGuideOutput. Return the complete "
-                "structured response again, correct the listed schema issues, preserve source-grounded content, "
-                "and cite only supplied learning-unit IDs."
-            )
-            payload["validation_issue"] = issues[:500]
-        result = await run_agent_call(payload)
-        synthesis = domains.bd.distill.ai.domain.chapter_synthesis_from_agent_result(result)
-        if synthesis is not None:
-            return synthesis
-        issues = domains.bd.distill.ai.domain.chapter_synthesis_validation_issues(result)
-        last_error = errors.ChapterSynthesisOutputError(
-            "chapter DeepAgent returned invalid ChapterSynthesis: " + ", ".join(issues),
-        )
+    try:
+        async with controls.chapter_synthesis_semaphore:
+            async with asyncio.timeout(domains.bd.distill.ai.params.CHAPTER_SYNTHESIS_TIMEOUT_S):
+                for attempt in range(response_attempts):
+                    payload = dict(request)
+                    if attempt:
+                        issues = (
+                            str(last_error).split(": ", maxsplit = 1)[-1]
+                            if last_error is not None
+                            else "no_valid_agent_response"
+                        )
+                        payload["response_retry"] = (
+                            "The previous answer was empty or did not validate as ChapterGuideOutput. Return the complete "
+                            "structured response again, correct the listed schema issues, preserve source-grounded content, "
+                            "and cite only supplied learning-unit IDs."
+                        )
+                        payload["validation_issue"] = issues[:500]
+                    result = await run_agent_call(payload)
+                    synthesis = domains.bd.distill.ai.domain.chapter_synthesis_from_agent_result(result)
+                    if synthesis is not None:
+                        return synthesis
+                    issues = domains.bd.distill.ai.domain.chapter_synthesis_validation_issues(result)
+                    last_error = errors.ChapterSynthesisOutputError(
+                        "chapter DeepAgent returned invalid ChapterSynthesis: " + ", ".join(issues),
+                    )
+                    logger.warning(
+                        "[bd-distill] chapter DeepAgent returned invalid structured output "
+                        "run=%s chapter=%s attempt=%s/%s error_type=%s",
+                        run_id,
+                        chapter_id,
+                        attempt + 1,
+                        response_attempts,
+                        type(last_error).__name__ if last_error else "InvalidAgentResponse",
+                    )
+    except TimeoutError as error:
+        raise errors.ChapterSynthesisProviderError(
+            "chapter synthesizer exceeded its bounded wall-clock budget",
+        ) from error
+    except Exception as error:
+        if not domains.settings.chat.domain.is_transient_provider_error(error):
+            raise
+        cause = error.__cause__ or error
         logger.warning(
-            "[bd-distill] chapter DeepAgent returned invalid structured output "
-            "run=%s chapter=%s attempt=%s/%s error_type=%s",
+            "[bd-distill] chapter provider retry budget exhausted "
+            "run=%s chapter=%s attempts=%s error_type=%s provider_kind=%s status_code=%s",
             run_id,
             chapter_id,
-            attempt + 1,
-            response_attempts,
-            type(last_error).__name__ if last_error else "InvalidAgentResponse",
+            domains.bd.distill.ai.params.CHAPTER_SYNTHESIS_PROVIDER_ATTEMPTS
+            + domains.bd.distill.ai.params.CHAPTER_SYNTHESIS_AGENT_RETRY_ATTEMPTS,
+            type(cause).__name__,
+            domains.settings.chat.domain.classify_error(cause),
+            getattr(cause, "status_code", None),
         )
+        raise errors.ChapterSynthesisProviderError(
+            "chapter synthesizer could not complete after bounded provider retries",
+        ) from error
+
     if last_error is not None:
         raise errors.ChapterSynthesisOutputError(
             f"chapter synthesizer returned invalid structured output after {response_attempts} attempt(s): "
@@ -161,52 +192,6 @@ def _ensure_chapter_citations(
     return repaired, review_flags
 
 
-async def revise_chapter_for_coverage(
-    dependencies: graphs.distill.book_distillation.entities.DistillDependencies,
-    run_id: str,
-    chapter_id: str,
-    chapter_input: dict[str, Any],
-    synthesis: domains.bd.distill.ai.schemas.ChapterSynthesis,
-    units: list[dict[str, Any]],
-    findings: list[dict[str, str]],
-) -> tuple[domains.bd.distill.ai.schemas.ChapterSynthesis, list[str]]:
-    """Apply one bounded reviewer correction using only the chapter's verified evidence."""
-    revised = await _synthesize_chapter_with_agent(
-        dependencies,
-        run_id,
-        chapter_id,
-        {
-            "instruction": (
-                "Correct this chapter guide using the editorial findings. Preserve accurate lessons and "
-                "learning detail. Address only findings supported by the supplied verified learning units; "
-                "do not invent facts, quotations, or learning-unit IDs. If a finding cannot be corrected "
-                "from the supplied evidence, leave the relevant content unchanged. Return a ChapterGuideOutput."
-            ),
-            "section": _chapter_prompt_section(chapter_input),
-            "verified_learning_units": _chapter_prompt_learning_units(units),
-            "current_chapter_guide": _chapter_guide_prompt_data(synthesis),
-            "editorial_findings": findings,
-        },
-        counter_node_id = "chapter_coverage_corrector",
-        response_attempts = domains.bd.distill.ai.params.COVERAGE_CORRECTOR_RESPONSE_ATTEMPTS,
-    )
-    allowed_ids = {unit["learning_unit_id"] for unit in units}
-    revised, citation_flags = _ensure_chapter_citations(
-        chapter_id,
-        revised,
-        allowed_ids,
-    )
-    revised = revised.model_copy(update = {
-        "source_figures": [],
-        "diagrams": [],
-        "equations": [],
-        "charts": [],
-        "timelines": [],
-        "maps": [],
-    })
-    return revised, citation_flags
-
-
 async def synthesize_chapter(
     dependencies: graphs.distill.book_distillation.entities.DistillDependencies,
     state: dict[str, Any],
@@ -218,11 +203,17 @@ async def synthesize_chapter(
         artifact = json.loads(await storage.read_text(ref["artifact_key"]))
         if artifact.get("unit_ids") != ref["unit_ids"]:
             raise ValueError("an immutable chapter report key has conflicting learning-unit IDs")
-        await graphs.service.report(
-            dependencies.progress_callback,
-            kind = "chapter_guide",
-            status = "done",
-            chapter_id = ref["chapter_id"],
+        artifact.update({
+            "structure_id": ref.get("structure_id", artifact.get("structure_id")),
+            "part_index": ref["part_index"],
+            "part_count": ref.get("part_count", artifact.get("part_count", 1)),
+            "first_page": ref["first_page"],
+            "last_page": ref["last_page"],
+        })
+        await storage.write(
+            ref["artifact_key"],
+            domains.bd.distill.ai.domain.json_body(artifact),
+            content_type = domains.bd.distill.ai.params.JSON_TYPE,
         )
         return {"synthesized_chapters": [ref]}
 
@@ -255,11 +246,29 @@ async def synthesize_chapter(
             {
                 "instruction": (
                     "Write this section's learning guide. Every generated lesson, overview, question, "
-                    "objective, and practice item must use only the available learning_unit_ids."
+                    "objective, and practice item must use only the available learning_unit_ids. Retrieved "
+                    "passages are discovery context: use them to clarify terminology or relationships, but "
+                    "do not add unsupported facts and cite only the supplied learning_unit_ids."
                 ),
                 "section": _chapter_prompt_section(chapter_input),
                 "learning_units": _chapter_prompt_learning_units(units),
+                "retrieved_chapter_context": _chapter_prompt_retrieval_context(
+                    state.get("chapter_retrieval_context"),
+                ),
             },
+        )
+    except errors.ChapterSynthesisProviderError as error:
+        synthesis = domains.bd.distill.ai.synthesize.domain.fallback_chapter_synthesis(units)
+        synthesis_review_flags.append(
+            "The chapter synthesizer exhausted its bounded provider retry or time budget. "
+            "This guide uses verified source-cited learning units and needs editorial review."
+        )
+        logger.warning(
+            "[bd-distill] using verified-source chapter fallback after provider failure "
+            "run=%s chapter=%s error_type=%s",
+            state["run_id"],
+            ref["chapter_id"],
+            type(error.__cause__).__name__ if error.__cause__ is not None else type(error).__name__,
         )
     except errors.ChapterSynthesisOutputError as error:
         synthesis = domains.bd.distill.ai.synthesize.domain.fallback_chapter_synthesis(units)
@@ -294,6 +303,11 @@ async def synthesize_chapter(
     artifact = {
         "chapter_id": ref["chapter_id"],
         "title": chapter_input["title"],
+        "structure_id": ref.get("structure_id", chapter_input.get("structure_id")),
+        "part_index": ref["part_index"],
+        "part_count": ref.get("part_count", 1),
+        "first_page": ref["first_page"],
+        "last_page": ref["last_page"],
         "section_path": ref["section_path"],
         "unit_ids": ref["unit_ids"],
         "synthesis": synthesis.model_dump(mode = "json"),
@@ -306,12 +320,6 @@ async def synthesize_chapter(
         ref["artifact_key"],
         domains.bd.distill.ai.domain.json_body(artifact),
         content_type = domains.bd.distill.ai.params.JSON_TYPE,
-    )
-    await graphs.service.report(
-        dependencies.progress_callback,
-        kind = "chapter_guide",
-        status = "done",
-        chapter_id = ref["chapter_id"],
     )
     return {"synthesized_chapters": [ref]}
 

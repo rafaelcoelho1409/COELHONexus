@@ -155,6 +155,10 @@ def _lesson_blocks(
     lesson: domains.bd.distill.ai.schemas.ReportLesson,
     external_sources: dict[str, domains.bd.distill.ai.schemas.ResearchSource],
 ) -> list[dict[str, Any]]:
+    source_pages = ", ".join(
+        f"p. {page_number}"
+        for page_number in sorted({reference.page_number for reference in lesson.source_refs})
+    )
     blocks = [
         _header(3, lesson.title),
         _para(lesson.explanation),
@@ -162,9 +166,9 @@ def _lesson_blocks(
             _strong("Attribution: "), *_inlines("Agent inference" if lesson.attribution == "agent_inference" else "Book claim"),
             {"t": "Str", "c": " · "},
             _strong("Evidence: "), *_inlines("verified" if lesson.verification_status == "verified" else "unverified"),
+            {"t": "Str", "c": " · "},
+            _strong("Sources: "), *_inlines(source_pages),
         ]),
-        _header(4, "Source pages"),
-        _bullet_list([f"{_source_label(reference)} — “{reference.quote}”" for reference in lesson.source_refs]),
     ]
     blocks.extend(_external_source_blocks(lesson.external_source_ids, external_sources))
     return blocks
@@ -370,9 +374,15 @@ def build_document(
         _header(2, "Central thesis"),
         _para(report.central_thesis),
         _para(f"Attribution: {'Agent inference' if report.central_thesis_attribution == 'agent_inference' else 'Book claim'}"),
-        _header(3, "Source pages"),
-        _bullet_list([f"{_source_label(reference)} — “{reference.quote}”" for reference in report.central_thesis_source_refs]),
     ])
+    if report.central_thesis_source_refs:
+        blocks.append(_para([
+            _strong("Sources: "),
+            *_inlines(", ".join(
+                f"p. {page_number}"
+                for page_number in sorted({reference.page_number for reference in report.central_thesis_source_refs})
+            )),
+        ]))
 
     if report.decision_brief is not None:
         decision = report.decision_brief
@@ -463,9 +473,15 @@ def build_document(
             _header(1, chapter.title),
             _para(chapter.overview),
             _para(f"Attribution: {'Agent inference' if chapter.overview_attribution == 'agent_inference' else 'Book claim'}"),
-            _header(3, "Overview source pages"),
-            _bullet_list([f"{_source_label(reference)} — “{reference.quote}”" for reference in chapter.overview_source_refs]),
         ])
+        if chapter.overview_source_refs:
+            blocks.append(_para([
+                _strong("Sources: "),
+                *_inlines(", ".join(
+                    f"p. {page_number}"
+                    for page_number in sorted({reference.page_number for reference in chapter.overview_source_refs})
+                )),
+            ]))
         if chapter.coverage_review_status != "unreviewed" or chapter.coverage_review_notes:
             blocks.append(_para([
                 _strong("Coverage review: "), *_inlines(chapter.coverage_review_status.replace("_", " ")),
@@ -479,6 +495,26 @@ def build_document(
                 for item in chapter.learning_objectives
             ])])
         blocks.extend(_lesson_list("Lessons", chapter.lessons, external_sources))
+        if chapter.diagrams:
+            blocks.append(_header(2, "Concept diagrams"))
+            for diagram in chapter.diagrams:
+                blocks.extend(_diagram_blocks(diagram, assets))
+        if chapter.equations:
+            blocks.append(_header(2, "Equations"))
+            for equation in chapter.equations:
+                blocks.extend(_equation_blocks(equation))
+        if chapter.charts:
+            blocks.append(_header(2, "Charts and data"))
+            for chart in chapter.charts:
+                blocks.extend(_chart_blocks(chart, assets))
+        if chapter.timelines:
+            blocks.append(_header(2, "Timelines"))
+            for timeline in chapter.timelines:
+                blocks.extend(_timeline_blocks(timeline))
+        if chapter.maps:
+            blocks.append(_header(2, "Maps"))
+            for map_spec in chapter.maps:
+                blocks.extend(_map_blocks(map_spec, assets))
         blocks.extend(_lesson_list("Open questions", chapter.open_questions, external_sources))
         if chapter.source_figures:
             blocks.append(_header(2, "Figures from the book"))
@@ -502,27 +538,6 @@ def build_document(
                         for reference in practice.source_refs
                     ]),
                 ])
-        if chapter.diagrams:
-            blocks.append(_header(2, "Concept diagrams"))
-            for diagram in chapter.diagrams:
-                blocks.extend(_diagram_blocks(diagram, assets))
-        if chapter.equations:
-            blocks.append(_header(2, "Equations"))
-            for equation in chapter.equations:
-                blocks.extend(_equation_blocks(equation))
-        if chapter.charts:
-            blocks.append(_header(2, "Charts and data"))
-            for chart in chapter.charts:
-                blocks.extend(_chart_blocks(chart, assets))
-        if chapter.timelines:
-            blocks.append(_header(2, "Timelines"))
-            for timeline in chapter.timelines:
-                blocks.extend(_timeline_blocks(timeline))
-        if chapter.maps:
-            blocks.append(_header(2, "Maps"))
-            for map_spec in chapter.maps:
-                blocks.extend(_map_blocks(map_spec, assets))
-
     if report.diagrams or report.equations or report.charts or report.maps:
         blocks.append(_header(1, "Whole-book visual references"))
         for diagram in report.diagrams:

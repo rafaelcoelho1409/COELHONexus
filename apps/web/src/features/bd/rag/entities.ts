@@ -57,11 +57,13 @@ const askSubQuestionSchema = z.looseObject({
   status: z.string().catch("queued"),
   answer: z.string().nullish().catch(null),
   answer_preview: z.string().nullish().catch(null),
+  evidence_preview: z.string().nullish().catch(null),
 });
 
 const subResultSchema = z.looseObject({
   sub_question: z.string().catch(""),
-  answer: z.string().catch(""),
+  answer: z.string().nullish().catch(null),
+  evidence_preview: z.string().nullish().catch(null),
 });
 
 const askGraphStateSchema = z.looseObject({

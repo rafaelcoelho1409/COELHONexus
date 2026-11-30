@@ -21,3 +21,13 @@ def files_for(agent_name: str) -> dict[str, dict[str, str]]:
             f"no SKILL.md found for Book Distiller role: {agent_name}",
         )
     return files
+
+
+def prompt_for(agent_name: str) -> str:
+    """Return the role's checked-in skill text for a tool-free specialist."""
+    files = files_for(agent_name)
+    for path, data in files.items():
+        content = data.get("content") if isinstance(data, dict) else None
+        if path.endswith("/SKILL.md") and isinstance(content, str) and content.strip():
+            return content.strip()
+    raise FileNotFoundError(f"no readable SKILL.md found for Book Distiller role: {agent_name}")

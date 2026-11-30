@@ -150,8 +150,24 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
         thinking["external_search_provider"] = update["external_search_provider"]
     if update.get("retrieval_coverage") is not None:
         thinking["retrieval_coverage"] = update["retrieval_coverage"]
+    if update.get("grading_error_type") is not None:
+        thinking["grading_error_type"] = str(update["grading_error_type"])[:100]
+    if update.get("planning_error_type") is not None:
+        thinking["planning_error_type"] = str(update["planning_error_type"])[:100]
+    if isinstance(update.get("grading_diagnostics"), dict):
+        thinking["grading_diagnostics"] = update["grading_diagnostics"]
+    if update.get("generation_recovery_attempted") is not None:
+        thinking["generation_recovery_attempted"] = bool(
+            update["generation_recovery_attempted"]
+        )
     if update.get("verification_status") is not None:
         thinking["verification_status"] = update["verification_status"]
+    if update.get("verification_error_type") is not None:
+        thinking["verification_error_type"] = str(update["verification_error_type"])[:100]
+    if update.get("verification_reasoning") is not None:
+        thinking["verification_reasoning"] = str(update["verification_reasoning"])[:500]
+    if isinstance(update.get("verification_diagnostics"), dict):
+        thinking["verification_diagnostics"] = update["verification_diagnostics"]
     if update.get("document_count") is not None:
         thinking["evidence_count"] = int(update["document_count"])
     if update.get("retrieval_sources") is not None:
@@ -161,7 +177,7 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
         sources_by_query = diagnostics.get("sources_by_query")
         safe_sources_by_query = {}
         if isinstance(sources_by_query, dict):
-            for query, source_results in list(sources_by_query.items())[:4]:
+            for query, source_results in list(sources_by_query.items())[:6]:
                 if not isinstance(query, str) or not isinstance(source_results, dict):
                     continue
                 safe_source_results = {}
@@ -170,6 +186,7 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
                     if not isinstance(result, dict):
                         continue
                     evidence_count = result.get("evidence_count")
+                    duration_ms = result.get("duration_ms")
                     safe_source_results[source] = {
                         "status": str(result.get("status") or "unavailable")[:40],
                         "evidence_count": (
@@ -177,12 +194,16 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
                             if type(evidence_count) is int else 0
                         ),
                         "error_type": str(result.get("error_type") or "")[:100],
+                        "duration_ms": (
+                            max(0, duration_ms)
+                            if type(duration_ms) is int else 0
+                        ),
                     }
                 safe_sources_by_query[query[:400]] = safe_source_results
         thinking["retrieval_diagnostics"] = {
             "queries": [
                 str(query)[:400]
-                for query in diagnostics.get("queries", [])[:4]
+                for query in diagnostics.get("queries", [])[:6]
                 if isinstance(query, str)
             ] if isinstance(diagnostics.get("queries"), list) else [],
             "sources_by_query": safe_sources_by_query,
@@ -237,7 +258,7 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
         thinking["deep"]["research_plan"] = update["research_plan"]
     if update.get("sub_results") and isinstance(thinking.get("deep"), dict):
         answers = {
-            item.get("sub_question"): item.get("answer", "")
+            item.get("sub_question"): item.get("evidence_preview", item.get("answer", ""))
             for item in update["sub_results"]
             if isinstance(item, dict)
         }
@@ -245,8 +266,7 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
             if item["question"] in answers:
                 item.update(
                     status="done",
-                    answer=answers[item["question"]],
-                    answer_preview=answers[item["question"]][:200],
+                    evidence_preview=answers[item["question"]],
                 )
     if update.get("confidence_score") is not None and isinstance(
         thinking.get("deep"), dict
@@ -254,6 +274,8 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
         thinking["deep"]["confidence_score"] = update["confidence_score"]
     if update.get("citations"):
         thinking["citations"] = update["citations"]
+    if update.get("retrieval_coverage") is not None:
+        thinking["retrieval_coverage"] = update["retrieval_coverage"]
     thinking["_seq"] = int(thinking.get("_seq", 0)) + 1
 
 
@@ -270,7 +292,6 @@ def _event(
     for key in (
         "mode",
         "intent",
-        "generation",
         "confidence_score",
         "citations",
         "sub_questions",
@@ -282,11 +303,22 @@ def _event(
         "retrieval_sources",
         "retrieval_diagnostics",
         "verification_status",
+        "verification_error_type",
+        "verification_reasoning",
+        "verification_diagnostics",
+        "grading_error_type",
+        "grading_diagnostics",
+        "generation_recovery_attempted",
+        "retrieval_coverage",
+        "planning_error_type",
         "external_search_status",
         "external_search_provider",
     ):
         if key in update:
             event[key] = update[key]
+    if node in {"direct_answer", "format_citations"} and "generation" in update:
+        # Do not render draft claims before they pass the evidence critic.
+        event["generation"] = update["generation"]
     if "documents" in update or "document_count" in update:
         event["documents"] = True
         event["document_count"] = update.get("document_count", 0)

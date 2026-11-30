@@ -42,14 +42,23 @@ class DistillRunState(TypedDict, total = False):
     unit_ref: domains.bd.distill.ai.entities.UnitRef
     unit_batch: list[domains.bd.distill.ai.entities.UnitRef]
     chapter_refs: list[domains.bd.distill.ai.entities.ChapterRef]
-    report_chapters: list[domains.bd.distill.ai.entities.ChapterRef]
+    chapter_retrieval_refs: list[domains.bd.distill.ai.entities.ChapterRetrievalRef]
+    chapter_retrieval_ref: domains.bd.distill.ai.entities.ChapterRetrievalRef
+    chapter_retrieval_results: Annotated[
+        list[domains.bd.distill.ai.entities.ChapterRetrievalResult],
+        domains.bd.distill.ai.entities.merge_unique_chapter_retrieval_results,
+    ]
+    chapter_retrieval_context: domains.bd.distill.ai.entities.ChapterRetrievalResult
+    total_chapter_retrievals: int
+    logical_chapters: list[domains.bd.distill.ai.entities.LogicalChapterRef]
+    report_chapters: list[domains.bd.distill.ai.entities.LogicalChapterRef]
     synthesized_chapters: Annotated[
         list[domains.bd.distill.ai.entities.ChapterRef],
         domains.bd.distill.ai.entities.merge_unique_chapter_refs,
     ]
     reviewed_chapters: Annotated[
-        list[domains.bd.distill.ai.entities.ChapterRef],
-        domains.bd.distill.ai.entities.merge_unique_chapter_refs,
+        list[domains.bd.distill.ai.entities.LogicalChapterRef],
+        domains.bd.distill.ai.entities.merge_unique_logical_chapter_refs,
     ]
     completed_chapters: Annotated[
         list[domains.bd.distill.ai.entities.ChapterRef],
@@ -57,6 +66,7 @@ class DistillRunState(TypedDict, total = False):
     ]
     chapter_ref: domains.bd.distill.ai.entities.ChapterRef
     chapter_batch: list[domains.bd.distill.ai.entities.ChapterRef]
+    logical_chapter_batch: list[domains.bd.distill.ai.entities.LogicalChapterRef]
     book_synthesis_key: str
     query: str
     include_web: bool

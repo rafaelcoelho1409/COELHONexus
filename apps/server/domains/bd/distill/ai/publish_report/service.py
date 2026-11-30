@@ -3,10 +3,134 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import dataclass
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 import domains
+
+
+@dataclass(frozen = True, slots = True)
+class _MergedChapterSynthesis:
+    """Unbounded logical-chapter view assembled from bounded synthesis artifacts."""
+
+    overview: str
+    overview_attribution: str
+    overview_learning_unit_ids: list[str]
+    lessons: list[Any]
+    open_questions: list[Any]
+    learning_objectives: list[Any]
+    practice_items: list[Any]
+    source_figures: list[Any]
+    diagrams: list[Any]
+    equations: list[Any]
+    charts: list[Any]
+    timelines: list[Any]
+    maps: list[Any]
+
+
+def _merge_chapter_syntheses(
+    parts: list[tuple[dict[str, Any], domains.bd.distill.ai.schemas.ChapterSynthesis]],
+) -> _MergedChapterSynthesis:
+    """Combine chapter parts while namespacing objectives and exercises by their source part."""
+    objective_ids_by_part: dict[str, dict[str, str]] = {}
+    objectives = []
+    for ref, synthesis in parts:
+        objective_map = {}
+        for objective in synthesis.learning_objectives:
+            objective_id = domains.bd.distill.ai.domain.stable_id(
+                ref["chapter_id"], "objective", objective.objective_id,
+            )
+            objective_map[objective.objective_id] = objective_id
+            objectives.append(objective.model_copy(update = {"objective_id": objective_id}))
+        objective_ids_by_part[ref["chapter_id"]] = objective_map
+
+    practices = []
+    for ref, synthesis in parts:
+        objective_map = objective_ids_by_part[ref["chapter_id"]]
+        for practice in synthesis.practice_items:
+            practices.append(practice.model_copy(update = {
+                "practice_id": domains.bd.distill.ai.domain.stable_id(
+                    ref["chapter_id"], "practice", practice.practice_id,
+                ),
+                "objective_ids": [objective_map[item] for item in practice.objective_ids],
+            }))
+
+    source_figures = []
+    seen_figures = set()
+    for _, synthesis in parts:
+        for figure in synthesis.source_figures:
+            identity = (figure.figure_name, figure.page_number)
+            if identity not in seen_figures:
+                seen_figures.add(identity)
+                source_figures.append(figure)
+
+    overviews = [synthesis.overview.strip() for _, synthesis in parts if synthesis.overview.strip()]
+    overview_ids = list(dict.fromkeys(
+        unit_id
+        for _, synthesis in parts
+        for unit_id in synthesis.overview_learning_unit_ids
+    ))
+    if not overviews or not overview_ids:
+        raise ValueError("merged chapter guide has no source-cited overview")
+    return _MergedChapterSynthesis(
+        overview = "\n\n".join(overviews),
+        overview_attribution = (
+            "agent_inference"
+            if any(synthesis.overview_attribution == "agent_inference" for _, synthesis in parts)
+            else "book"
+        ),
+        overview_learning_unit_ids = overview_ids,
+        lessons = [lesson for _, synthesis in parts for lesson in synthesis.lessons],
+        open_questions = [question for _, synthesis in parts for question in synthesis.open_questions],
+        learning_objectives = objectives,
+        practice_items = practices,
+        source_figures = source_figures,
+        diagrams = [item for _, synthesis in parts for item in synthesis.diagrams],
+        equations = [item for _, synthesis in parts for item in synthesis.equations],
+        charts = [item for _, synthesis in parts for item in synthesis.charts],
+        timelines = [item for _, synthesis in parts for item in synthesis.timelines],
+        maps = [item for _, synthesis in parts for item in synthesis.maps],
+    )
+
+
+async def _logical_chapters_from_state(
+    storage: Any,
+    state: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Read current logical references or group references from an older checkpoint."""
+    report_chapters = state.get("report_chapters", [])
+    if report_chapters and all(isinstance(item.get("chapter_refs"), list) for item in report_chapters):
+        return report_chapters
+
+    part_refs = report_chapters or state.get("completed_chapters", [])
+    groups: dict[str, dict[str, Any]] = {}
+    for ref in part_refs:
+        chapter_input = json.loads(await storage.read_text(ref["input_key"]))
+        structure_id = chapter_input.get("structure_id")
+        if not isinstance(structure_id, str) or not structure_id:
+            structure_id = ref["chapter_id"]
+        group = groups.setdefault(structure_id, {
+            "chapter_id": structure_id,
+            "retrieval_id": structure_id,
+            "structure_id": structure_id,
+            "title": chapter_input.get("title", "Chapter").split(" — Part ", maxsplit = 1)[0],
+            "section_path": ref["section_path"],
+            "first_page": ref["first_page"],
+            "last_page": ref["last_page"],
+            "unit_ids": [],
+            "chapter_refs": [],
+            "review_flags": [],
+            "uncovered_unit_ids": [],
+        })
+        group["chapter_refs"].append(ref)
+        group["unit_ids"].extend(ref["unit_ids"])
+        group["first_page"] = min(group["first_page"], ref["first_page"])
+        group["last_page"] = max(group["last_page"], ref["last_page"])
+    for group in groups.values():
+        group["chapter_refs"].sort(key = lambda ref: (ref["part_index"], ref["chapter_id"]))
+        group["unit_ids"] = list(dict.fromkeys(group["unit_ids"]))
+    return sorted(groups.values(), key = lambda item: (item["first_page"], item["chapter_id"]))
 
 
 async def publish_report(
@@ -230,18 +354,88 @@ async def publish_report(
     citation_review_notes = []
     synthesis_review_notes = []
     coverage_review_notes = []
-    ordered_chapters = []
-    completed_chapters = domains.bd.distill.ai.entities.merge_unique_chapter_refs(
-        [],
-        state.get("completed_chapters", []),
+    logical_chapters = await _logical_chapters_from_state(storage, state)
+    if not logical_chapters:
+        raise ValueError("report publication has no completed logical chapters")
+    expected_retrieval_ids = {
+        ref["retrieval_id"] for ref in state.get("chapter_retrieval_refs", [])
+    }
+    actual_retrieval_ids = {
+        ref.get("retrieval_id") for ref in logical_chapters if isinstance(ref.get("retrieval_id"), str)
+    }
+    if expected_retrieval_ids and actual_retrieval_ids != expected_retrieval_ids:
+        raise ValueError("report chapter groups do not match the prepared logical chapter plan")
+
+    expected_part_refs = {
+        ref["chapter_id"]: ref
+        for logical_chapter in logical_chapters
+        for ref in logical_chapter.get("chapter_refs", [])
+    }
+    completed_chapter_refs = domains.bd.distill.ai.entities.merge_unique_chapter_refs(
+        [], state.get("completed_chapters", []),
     )
-    for ref in completed_chapters:
-        artifact = json.loads(await storage.read_text(ref["artifact_key"]))
-        chapter = domains.bd.distill.ai.schemas.ChapterSynthesis.model_validate(artifact["synthesis"])
-        ordered_chapters.append((min(
-            (learning_units[unit_id]["evidence"][0]["page_number"] for unit_id in ref["unit_ids"]),
-            default = 0,
-        ), artifact, chapter))
+    completed_part_ids = {ref["chapter_id"] for ref in completed_chapter_refs}
+    if completed_part_ids and completed_part_ids != set(expected_part_refs):
+        raise ValueError("chapter visuals did not complete every planned synthesis part")
+
+    ordered_chapters = []
+    for logical_chapter in logical_chapters:
+        part_syntheses = []
+        part_artifacts = []
+        for ref in sorted(
+            logical_chapter.get("chapter_refs", []),
+            key = lambda item: (item["part_index"], item["chapter_id"]),
+        ):
+            artifact = json.loads(await storage.read_text(ref["artifact_key"]))
+            if artifact.get("unit_ids") != ref["unit_ids"]:
+                raise ValueError(f"chapter part {ref['chapter_id']!r} has conflicting source units")
+            if artifact.get("visuals_status") not in (None, "complete", "empty", "unavailable"):
+                raise ValueError(f"chapter visuals for part {ref['chapter_id']!r} are incomplete")
+            part_artifacts.append(artifact)
+            part_syntheses.append((ref, domains.bd.distill.ai.schemas.ChapterSynthesis.model_validate(
+                artifact["synthesis"],
+            )))
+        if not part_artifacts:
+            raise ValueError(f"logical chapter {logical_chapter['chapter_id']!r} has no synthesized parts")
+        merged_chapter = _merge_chapter_syntheses(part_syntheses)
+        statuses = {artifact.get("coverage_review_status", "unreviewed") for artifact in part_artifacts}
+        coverage_status = (
+            "review_required" if "review_required" in statuses
+            else "unavailable" if "unavailable" in statuses
+            else "assistant_reviewed" if "assistant_reviewed" in statuses
+            else "deterministic_passed" if statuses == {"deterministic_passed"}
+            else "unreviewed"
+        )
+        aggregate_artifact = {
+            "chapter_id": logical_chapter["chapter_id"],
+            "title": logical_chapter["title"],
+            "coverage_review_status": coverage_status,
+            "coverage_review_notes": list(dict.fromkeys(
+                note
+                for artifact in part_artifacts
+                for note in artifact.get("coverage_review_notes", [])
+                if isinstance(note, str) and note
+            ))[:8],
+            "visual_review_flags": list(dict.fromkeys(
+                flag
+                for artifact in part_artifacts
+                for flag in artifact.get("visual_review_flags", [])
+                if isinstance(flag, str) and flag
+            )),
+            "citation_review_flags": list(dict.fromkeys(
+                flag
+                for artifact in part_artifacts
+                for flag in artifact.get("citation_review_flags", [])
+                if isinstance(flag, str) and flag
+            )),
+            "synthesis_review_flags": list(dict.fromkeys(
+                flag
+                for artifact in part_artifacts
+                for flag in artifact.get("synthesis_review_flags", [])
+                if isinstance(flag, str) and flag
+            )),
+        }
+        ordered_chapters.append((logical_chapter["first_page"], aggregate_artifact, merged_chapter))
     ordered_chapters.sort(key = lambda item: item[0])
     for _, artifact, chapter in ordered_chapters:
         visual_review_notes.extend(

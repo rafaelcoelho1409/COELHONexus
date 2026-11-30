@@ -13,6 +13,7 @@ DistillGraphNode = Literal[
     "extract_unit",
     "verify_unit",
     "prepare_chapters",
+    "retrieve_chapter_context",
     "synthesize_chapter",
     "review_chapter_coverage",
     "build_chapter_visuals",
@@ -79,16 +80,26 @@ class DistillBookRetrievalTools:
         book_id: str,
         run_id: str,
         query: str,
+        page_from: int | None = None,
+        page_to: int | None = None,
     ) -> schemas.RetrievalResult:
-        return await service.search_store("elasticsearch", book_id, run_id, query)
+        return await service.search_store(
+            "elasticsearch", book_id, run_id, query,
+            page_from = page_from, page_to = page_to,
+        )
 
     async def search_qdrant(
         self,
         book_id: str,
         run_id: str,
         query: str,
+        page_from: int | None = None,
+        page_to: int | None = None,
     ) -> schemas.RetrievalResult:
-        return await service.search_store("qdrant", book_id, run_id, query)
+        return await service.search_store(
+            "qdrant", book_id, run_id, query,
+            page_from = page_from, page_to = page_to,
+        )
 
     async def search_neo4j(
         self,
@@ -96,6 +107,8 @@ class DistillBookRetrievalTools:
         run_id: str,
         query: str,
         intent: domains.bd.rag.source.retrieval.schemas.Neo4jQueryIntent | None = None,
+        page_from: int | None = None,
+        page_to: int | None = None,
     ) -> schemas.RetrievalResult:
         return await service.search_store(
             "neo4j",
@@ -103,6 +116,8 @@ class DistillBookRetrievalTools:
             run_id,
             query,
             neo4j_intent = intent,
+            page_from = page_from,
+            page_to = page_to,
         )
 
     async def search_web(self, query: str) -> schemas.RetrievalResult:

@@ -5,4 +5,5 @@ from .. import service
 
 def prepare_retrieval(state: dict) -> dict:
     """Normalize planned queries before source fan-out."""
-    return {"queries": service.normalize_queries(state.get("queries"))}
+    queries = state.get("retrieval_queries") or state.get("queries")
+    return {"retrieval_queries": service.normalize_queries(queries)}

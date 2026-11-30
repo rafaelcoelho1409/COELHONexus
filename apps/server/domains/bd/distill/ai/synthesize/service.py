@@ -113,6 +113,8 @@ async def _write_chapter_input(
         "artifact_key": domains.bd.distill.ai.keys.chapter_key(book_id, run_id, chapter_id),
         "section_path": list(section_path),
         "part_index": batch,
+        "structure_id": structure_id,
+        "title": title,
         "first_page": first_page,
         "last_page": last_page,
         "unit_ids": list(unit_ids),
@@ -202,6 +204,7 @@ async def prepare_chapters(
         })
 
     chapter_refs = []
+    chapter_retrieval_refs = []
     for group in sorted(groups, key = lambda item: (item["first_page"], item["last_page"])):
         title = group["title"]
         section_path = tuple(group["section_path"])
@@ -215,6 +218,7 @@ async def prepare_chapters(
         ][:12]
         selected: list[str] = []
         selected_refs_by_unit: dict[str, dict[str, Any]] = {}
+        group_chapter_refs = []
         batch_index = 0
         for ref in section_refs:
             for unit_id in ref.get("learning_unit_ids", []):
@@ -222,7 +226,7 @@ async def prepare_chapters(
                 selected_refs_by_unit[unit_id] = ref
                 if len(selected) == domains.bd.distill.ai.params.MAX_CHAPTER_UNITS_PER_REQUEST:
                     subsection_paths = domains.bd.distill.ai.synthesize.domain.subsection_paths(selected, selected_refs_by_unit)
-                    chapter_refs.append(await _write_chapter_input(
+                    chapter_ref = await _write_chapter_input(
                         storage, state["book_id"], state["run_id"], title, section_path,
                         group["first_page"], group["last_page"], subsection_paths, batch_index, selected,
                         [
@@ -233,13 +237,15 @@ async def prepare_chapters(
                             for unit_id in selected
                         ],
                         source_figures,
-                    ))
+                    )
+                    chapter_refs.append(chapter_ref)
+                    group_chapter_refs.append(chapter_ref)
                     selected = []
                     selected_refs_by_unit = {}
                     batch_index += 1
         if selected:
             subsection_paths = domains.bd.distill.ai.synthesize.domain.subsection_paths(selected, selected_refs_by_unit)
-            chapter_refs.append(await _write_chapter_input(
+            chapter_ref = await _write_chapter_input(
                 storage, state["book_id"], state["run_id"], title, section_path,
                 group["first_page"], group["last_page"], subsection_paths, batch_index, selected,
                 [
@@ -250,11 +256,49 @@ async def prepare_chapters(
                     for unit_id in selected
                 ],
                 source_figures,
-            ))
+            )
+            chapter_refs.append(chapter_ref)
+            group_chapter_refs.append(chapter_ref)
+        if group_chapter_refs:
+            part_count = len(group_chapter_refs)
+            for chapter_ref in group_chapter_refs:
+                chapter_ref["part_count"] = part_count
+            retrieval_ref: dict[str, Any] = {
+                "retrieval_id": domains.bd.distill.ai.domain.stable_id(
+                    "chapter-retrieval",
+                    title,
+                    str(group["first_page"]),
+                    str(group["last_page"]),
+                    *section_path,
+                ),
+                "title": title,
+                "structure_id": domains.bd.distill.ai.domain.stable_id(
+                    title, str(group["first_page"]), str(group["last_page"]),
+                ),
+                "section_path": list(section_path),
+                "first_page": group["first_page"],
+                "last_page": group["last_page"],
+                "chapter_refs": group_chapter_refs,
+            }
+            processed_pages = [
+                page.get("processed_page_number")
+                for page in state.get("source_pages", [])
+                if group["first_page"] <= page.get("page_number", 0) <= group["last_page"]
+                and type(page.get("processed_page_number")) is int
+                and page["processed_page_number"] > 0
+            ]
+            if not processed_pages:
+                raise ValueError(
+                    f"source chapter {title!r} has no processed-page mapping for scoped retrieval",
+                )
+            retrieval_ref["processed_page_from"] = min(processed_pages)
+            retrieval_ref["processed_page_to"] = max(processed_pages)
+            chapter_retrieval_refs.append(retrieval_ref)
     if not chapter_refs:
         raise ValueError("no source-grounded learning units were extracted from the completed book")
     return {
         "chapter_refs": chapter_refs,
+        "chapter_retrieval_refs": chapter_retrieval_refs,
         "chapter_mapping_notes": sorted(set(chapter_mapping_notes)),
     }
 
@@ -296,9 +340,10 @@ async def synthesize_chapter_batch(
         learning_units_by_id = dict(zip(unit_ids, units, strict = True))
 
     synthesized = []
+    retrieval_context = state.get("chapter_retrieval_context")
     for ref in chapter_batch:
         output = await synthesize_chapter(
-            {**state, "chapter_ref": ref},
+            {**state, "chapter_ref": ref, "chapter_retrieval_context": retrieval_context},
             learning_units_by_id,
         )
         synthesized.extend(output.get("synthesized_chapters", []))

@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ChartNoAxesColumn, X } from "lucide-react";
+import { ArrowLeft, ChartNoAxesColumn, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { type ReactNode, useState } from "react";
 import { apiErrorMessage } from "@/shared/lib/api-error";
@@ -20,21 +20,18 @@ import { useModalDialog } from "../../hooks/use-modal-dialog";
 import { fetchPipelineUsage } from "../../rag/api";
 import { PipelineUsageBreakdown, PipelineUsageSheet } from "../../rag/components/pipeline-usage-sheet";
 import { SideSheet } from "../../rag/components/side-sheet";
-import type { DistillLangGraphNode } from "../domain/distill-progress";
 import {
-  DISTILL_CONNECTIONS,
   DISTILL_DISPATCH_USAGE_COUNTERS,
-  DISTILL_GRAPH_GROUPS,
-  DISTILL_LANGGRAPH_NODES,
   DISTILL_NODES,
-  DISTILL_POSITIONS,
   DISTILL_USAGE_COUNTERS,
   distillBoardCaption,
-  distillLangGraphNodeViews,
+  distillGraphConnections,
+  distillGraphNodeViews,
+  distillGraphPositions,
   distillNodeStatus,
   distillNodeViews,
 } from "../domain/distill-progress";
-import type { DistillRun } from "../entities";
+import type { DistillGraphLevel, DistillGraphManifest, DistillGraphNode, DistillRun } from "../entities";
 
 const AgenticFlow = dynamic(
   () => import("../../components/agentic-flow").then((module) => module.AgenticFlow),
@@ -69,6 +66,11 @@ export function DistillNodeBoard({
   replayPending,
   replayPendingNodeId,
   replayMessage,
+  graphManifest,
+  graphLoading,
+  graphError,
+  onRetryGraph,
+  runWorkflowVersion,
 }: {
   bookId: string;
   status: DistillRun["status"] | null;
@@ -84,18 +86,39 @@ export function DistillNodeBoard({
   replayPending: boolean;
   replayPendingNodeId: string | null;
   replayMessage: { kind: "status" | "error"; text: string } | null;
+  graphManifest: DistillGraphManifest | null;
+  graphLoading: boolean;
+  graphError: string | null;
+  onRetryGraph: () => void;
+  runWorkflowVersion: string | null;
 }) {
   const [mode, setMode] = useState<(typeof MODES)[number]["id"]>("graph");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [graphId, setGraphId] = useState(graphManifest?.root_graph_id ?? "book_distillation");
   const [usageOpen, setUsageOpen] = useState(false);
-  const views = distillLangGraphNodeViews(status, progress);
+  const currentGraph = graphManifest?.graphs.find((graph) => graph.id === graphId) ?? null;
+  const views =
+    currentGraph && graphManifest ? distillGraphNodeViews(currentGraph, graphManifest, status, progress) : [];
   const progressViews = distillNodeViews(status, progress);
-  const selectedGraphNode = DISTILL_LANGGRAPH_NODES.find((node) => node.id === selectedNodeId);
+  const selectedGraphNode = currentGraph?.nodes.find((node) => node.id === selectedNodeId);
   const selectedStage = DISTILL_NODES.find((node) => node.id === selectedNodeId);
   const selectedView =
     views.find((view) => view.id === selectedNodeId) ??
     progressViews.find((view) => view.id === selectedNodeId);
   const caption = distillBoardCaption(status, progress);
+  const workflowMismatch = Boolean(
+    runWorkflowVersion && graphManifest && runWorkflowVersion !== graphManifest.workflow_version,
+  );
+
+  const openNode = (nodeId: string) => {
+    const node = currentGraph?.nodes.find((candidate) => candidate.id === nodeId);
+    if (node?.kind === "subgraph") {
+      setGraphId(node.id);
+      setSelectedNodeId(null);
+      return;
+    }
+    setSelectedNodeId(nodeId);
+  };
 
   return (
     <>
@@ -126,35 +149,95 @@ export function DistillNodeBoard({
             {replayMessage.text}
           </p>
         ) : null}
+        {workflowMismatch && graphManifest ? (
+          <p
+            role="status"
+            className="mt-3 rounded-sm border border-warning/40 bg-warning/10 p-2 text-xs text-muted-foreground"
+          >
+            This run used workflow {runWorkflowVersion}; the graph below shows current workflow{" "}
+            {graphManifest.workflow_version}. Some stages may differ from the run that produced this progress.
+          </p>
+        ) : null}
 
         <div className="mt-3 grid min-w-0 grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,4fr)_minmax(0,1fr)]">
           <div className="min-w-0 overflow-hidden rounded-sm border border-border bg-background">
-            {mode === "graph" ? (
-              <AgenticFlow
-                views={views}
-                onOpenNode={setSelectedNodeId}
-                onPlayNode={onPlayNode}
-                replayDisabled={replayDisabled}
-                replayPending={replayPending}
-                replayPendingNodeId={replayPendingNodeId}
-                ariaLabel="Distill pipeline graph"
-                connections={DISTILL_CONNECTIONS}
-                positions={DISTILL_POSITIONS}
-                groups={DISTILL_GRAPH_GROUPS}
-              />
-            ) : mode === "list" ? (
-              <div className="p-3">
-                <AgenticNodeList
-                  rows={views}
-                  onOpen={setSelectedNodeId}
-                  onPlay={onPlayNode}
-                  replayDisabled={replayDisabled}
-                  replayPending={replayPending}
-                  replayPendingNodeId={replayPendingNodeId}
-                  label="Distill pipeline nodes"
-                />
+            {graphLoading ? (
+              <p role="status" className="p-4 text-sm text-muted-foreground">
+                Loading the current LangGraph structure…
+              </p>
+            ) : graphError || !graphManifest || !currentGraph ? (
+              <div className="flex flex-col items-start gap-2 p-4">
+                <p role="alert" className="text-sm text-destructive-text">
+                  {graphError ?? "The Distill graph structure is unavailable."}
+                </p>
+                <ActionButton onClick={onRetryGraph}>Retry graph loading</ActionButton>
               </div>
-            ) : null}
+            ) : (
+              <>
+                <div className="flex min-h-12 items-center gap-2 border-b border-border px-3 py-2">
+                  {currentGraph.id !== graphManifest.root_graph_id ? (
+                    <ActionButton
+                      className="shrink-0 px-2"
+                      onClick={() => {
+                        setGraphId(graphManifest.root_graph_id);
+                        setSelectedNodeId(null);
+                      }}
+                    >
+                      <ArrowLeft aria-hidden />
+                      {graphManifest.graphs.find((graph) => graph.id === graphManifest.root_graph_id)
+                        ?.label ?? "Root graph"}
+                    </ActionButton>
+                  ) : null}
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{currentGraph.label}</p>
+                    <p className="truncate font-mono text-[11px] text-muted-foreground">{currentGraph.id}</p>
+                  </div>
+                </div>
+                {mode === "graph" ? (
+                  <AgenticFlow
+                    key={currentGraph.id}
+                    views={views}
+                    onOpenNode={openNode}
+                    onPlayNode={onPlayNode}
+                    replayDisabled={replayDisabled}
+                    replayPending={replayPending}
+                    replayPendingNodeId={replayPendingNodeId}
+                    ariaLabel={`${currentGraph.label} LangGraph`}
+                    connections={distillGraphConnections(currentGraph)}
+                    positions={distillGraphPositions(currentGraph)}
+                    fitView
+                    fitViewOptions={{ padding: 0.18, maxZoom: 0.9 }}
+                  />
+                ) : (
+                  <div className="max-h-[min(76vh,880px)] overflow-y-auto p-3">
+                    <AgenticNodeList
+                      rows={views}
+                      onOpen={openNode}
+                      onPlay={onPlayNode}
+                      replayDisabled={replayDisabled}
+                      replayPending={replayPending}
+                      replayPendingNodeId={replayPendingNodeId}
+                      label={`${currentGraph.label} nodes`}
+                    />
+                    <section
+                      aria-label={`${currentGraph.label} graph connections`}
+                      className="mt-4 border-t border-border pt-3"
+                    >
+                      <h4 className="text-xs font-medium">Graph connections</h4>
+                      <ol className="mt-2 flex flex-col gap-1 text-xs text-muted-foreground">
+                        {currentGraph.edges.map((edge) => (
+                          <li key={`${edge.source}-${edge.target}`}>
+                            <code className="font-mono">{edge.source}</code>
+                            <span> — {edge.kind} → </span>
+                            <code className="font-mono">{edge.target}</code>
+                          </li>
+                        ))}
+                      </ol>
+                    </section>
+                  </div>
+                )}
+              </>
+            )}
           </div>
           <div className="flex min-w-0 flex-col gap-3">
             {processProgress}
@@ -180,9 +263,12 @@ export function DistillNodeBoard({
         </div>
       </section>
 
-      {selectedGraphNode?.kind === "control" ? (
-        <DistillControlNodeSheet
+      {selectedGraphNode &&
+      selectedGraphNode.kind !== "subgraph" &&
+      (selectedGraphNode.kind !== "stage" || !selectedStage) ? (
+        <DistillGraphNodeSheet
           node={selectedGraphNode}
+          graph={currentGraph}
           status={selectedView?.status ?? "pending"}
           runStatus={status}
           bookId={bookId}
@@ -230,7 +316,6 @@ export function DistillNodeBoard({
             "decision_brief_writer",
             "research_analyst",
             "report_reviewer",
-            "chapter_coverage_corrector",
           ]}
           live={status === "queued" || status === "running"}
           title="Distill LLM usage"
@@ -468,8 +553,9 @@ function DistillNodeSheet({
   );
 }
 
-function DistillControlNodeSheet({
+function DistillGraphNodeSheet({
   node,
+  graph,
   status,
   runStatus,
   bookId,
@@ -480,7 +566,8 @@ function DistillControlNodeSheet({
   replayPendingNodeId,
   onClose,
 }: {
-  node: Extract<DistillLangGraphNode, { kind: "control" }>;
+  node: DistillGraphNode;
+  graph: DistillGraphLevel | null;
   status: AgenticNodeStatus;
   runStatus: DistillRun["status"] | null;
   bookId: string;
@@ -491,9 +578,20 @@ function DistillControlNodeSheet({
   replayPendingNodeId: string | null;
   onClose: () => void;
 }) {
-  const targets = DISTILL_CONNECTIONS.filter((connection) => connection.source === node.id).map(
-    (connection) => DISTILL_LANGGRAPH_NODES.find((candidate) => candidate.id === connection.target)?.id,
-  );
+  const outgoing = graph?.edges.filter((edge) => edge.source === node.id) ?? [];
+  const incoming = graph?.edges.filter((edge) => edge.target === node.id) ?? [];
+  const isDispatcher = node.id === "dispatch_parallel_stages";
+  const usageCounterIds = isDispatcher ? DISTILL_DISPATCH_USAGE_COUNTERS : [];
+  const detail =
+    node.kind === "boundary"
+      ? node.id === "__start__"
+        ? "LangGraph entry point for this graph level. Conditional routes may skip work that is already complete."
+        : "LangGraph terminal point for this graph level."
+      : isDispatcher
+        ? "Checkpointed graph control that fans out chapter visuals and the book report branch."
+        : node.kind === "control"
+          ? "Checkpointed control node that routes or schedules work without making an LLM call."
+          : "Stage registered in the current LangGraph workflow.";
 
   return (
     <SideSheet
@@ -510,51 +608,64 @@ function DistillControlNodeSheet({
       <Tabs defaultValue="overview" className="w-full">
         <TabsList aria-label="Node details">
           <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="llm-calls">LLM Calls</TabsTrigger>
+          {isDispatcher ? <TabsTrigger value="llm-calls">LLM Calls</TabsTrigger> : null}
         </TabsList>
         <TabsContent value="overview" className="flex flex-col gap-4 pt-4">
           <p className="text-sm">
             {runStatus === "done" && status === "pending"
-              ? "This graph control node was not reached by the completed run path."
-              : node.detail}
+              ? "This graph node was not reached by the completed run path."
+              : detail}
           </p>
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs text-muted-foreground">
-              No direct LLM call. Usage is shown for the branches this node schedules.
-            </p>
-            {onPlayNode ? (
-              <AgenticReplayButton
-                label={node.label}
-                onPlay={() => onPlayNode(node.id)}
-                pending={replayPending && replayPendingNodeId === node.id}
-                disabled={replayDisabled || replayPending}
-              />
-            ) : null}
-          </div>
+          <p className="text-xs text-muted-foreground">
+            {node.kind === "boundary"
+              ? "Boundary node · no replay action."
+              : node.kind === "control"
+                ? node.replayable
+                  ? "Control node · replay restarts this checkpoint and its downstream work."
+                  : "Control node · not replayable."
+                : node.replayable
+                  ? "Stage · replay restarts this checkpoint and its downstream work."
+                  : "Stage · not replayable."}
+          </p>
+          {node.replayable && onPlayNode ? (
+            <AgenticReplayButton
+              label={node.label}
+              onPlay={() => onPlayNode(node.id)}
+              pending={replayPending && replayPendingNodeId === node.id}
+              disabled={replayDisabled || replayPending}
+            />
+          ) : null}
           <section className="rounded-sm border border-border bg-card p-3">
-            <h3 className="text-sm font-medium">Outgoing graph edges</h3>
-            <ul className="mt-2 list-disc pl-5 text-sm text-muted-foreground">
-              {targets.map((target) =>
-                target ? (
-                  <li key={target}>
-                    <code className="font-mono text-xs">{target}</code>
-                  </li>
-                ) : null,
-              )}
+            <h3 className="text-sm font-medium">Graph connections</h3>
+            <ul className="mt-2 flex flex-col gap-1 text-sm text-muted-foreground">
+              {incoming.map((edge) => (
+                <li key={`in-${edge.source}-${edge.target}`}>
+                  <span className="text-xs">{edge.kind} from </span>
+                  <code className="font-mono text-xs">{edge.source}</code>
+                </li>
+              ))}
+              {outgoing.map((edge) => (
+                <li key={`out-${edge.source}-${edge.target}`}>
+                  <span className="text-xs">{edge.kind} to </span>
+                  <code className="font-mono text-xs">{edge.target}</code>
+                </li>
+              ))}
             </ul>
           </section>
         </TabsContent>
-        <TabsContent value="llm-calls" className="pt-4">
-          <DistillNodeUsage
-            bookId={bookId}
-            runId={runId}
-            runStatus={runStatus}
-            nodeIds={DISTILL_DISPATCH_USAGE_COUNTERS}
-            description="Calls and token counts from the parallel branches scheduled by this node."
-            emptyMessage="Usage appears here when Distill has a run."
-            noCallsMessage="No LLM calls have been recorded for the dispatched branches."
-          />
-        </TabsContent>
+        {isDispatcher ? (
+          <TabsContent value="llm-calls" className="pt-4">
+            <DistillNodeUsage
+              bookId={bookId}
+              runId={runId}
+              runStatus={runStatus}
+              nodeIds={usageCounterIds}
+              description="Calls and token counts from the parallel branches scheduled by this node."
+              emptyMessage="Usage appears here when Distill has a run."
+              noCallsMessage="No LLM calls have been recorded for the dispatched branches."
+            />
+          </TabsContent>
+        ) : null}
       </Tabs>
     </SideSheet>
   );

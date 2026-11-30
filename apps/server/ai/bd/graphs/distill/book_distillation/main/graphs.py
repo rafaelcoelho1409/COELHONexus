@@ -15,6 +15,8 @@ def _route_start(state: states.DistillRunState) -> str:
     return {
         "prepare_units": "unit_extraction",
         "prepare_chapters": "chapter_guides",
+        "dispatch_chapter_synthesis": "chapter_guides",
+        "merge_chapter_parts": "chapter_guides",
     }.get(next_node, next_node)
 
 

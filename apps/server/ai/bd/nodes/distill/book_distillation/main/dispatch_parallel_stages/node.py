@@ -20,7 +20,7 @@ def dispatch_parallel_stages(
     refs = state.get("reviewed_chapters", [])
     if not refs:
         raise ValueError("chapter coverage review produced no guide artifacts")
-    size = domains.bd.distill.ai.params.FANOUT_CHAPTER_BATCH_SIZE
+    size = domains.bd.distill.ai.params.FANOUT_VISUAL_CHAPTER_BATCH_SIZE
     identity = domains.bd.distill.ai.domain.graph_identity(state)
     configurable = config.get("configurable") or {}
     replay_target_node = configurable.get("distill_replay_target")
@@ -38,7 +38,12 @@ def dispatch_parallel_stages(
     report_payload = {
         **identity,
         "report_chapters": refs,
-        "synthesized_chapters": refs,
+        "chapter_retrieval_refs": state.get("chapter_retrieval_refs", []),
+        "synthesized_chapters": [
+            chapter_ref
+            for logical_chapter in refs
+            for chapter_ref in logical_chapter["chapter_refs"]
+        ],
         "replay_target_node": replay_target_node,
     }
     title = state.get("title")
@@ -48,20 +53,33 @@ def dispatch_parallel_stages(
         value = state.get(key)
         if isinstance(value, str) and value:
             report_payload[key] = value
-    visual_tasks = [
-        Send(
+    visual_tasks = []
+    for index in range(0, len(refs), size):
+        chapter_batch = refs[index:index + size]
+        page_ranges = [
+            (chapter["first_page"], chapter["last_page"])
+            for chapter in chapter_batch
+        ]
+        source_pages = [
+            page
+            for page in state.get("source_pages", [])
+            if isinstance(page, dict)
+            and type(page.get("page_number")) is int
+            and any(first_page <= page["page_number"] <= last_page for first_page, last_page in page_ranges)
+        ]
+        visual_tasks.append(Send(
             "build_chapter_visuals",
             {
                 **identity,
-                "chapter_batch": refs[index:index + size],
+                "logical_chapter_batch": chapter_batch,
+                "source_pages": source_pages,
+                "total_logical_chapters": len(refs),
                 "replay_target_node": replay_target_node,
             },
-        )
-        for index in range(0, len(refs), size)
-    ]
+        ))
     if not visual_tasks:
         visual_tasks.append(Send(
             "build_chapter_visuals",
-            {**identity, "chapter_batch": [], "replay_target_node": replay_target_node},
+            {**identity, "logical_chapter_batch": [], "replay_target_node": replay_target_node},
         ))
     return [Send(report_entry_node, report_payload), *visual_tasks]

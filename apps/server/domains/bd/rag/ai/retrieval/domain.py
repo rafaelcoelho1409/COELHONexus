@@ -6,7 +6,11 @@ from typing import Any
 from . import params
 
 
-def fuse_evidence(ranked_lists: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
+def fuse_evidence(
+    ranked_lists: list[list[dict[str, Any]]],
+    *,
+    limit: int | None = None,
+) -> list[dict[str, Any]]:
     """Fuse backend or query rankings without comparing incomparable raw scores."""
     fused: dict[str, dict[str, Any]] = {}
     for list_index, ranked in enumerate(ranked_lists):
@@ -35,7 +39,7 @@ def fuse_evidence(ranked_lists: list[list[dict[str, Any]]]) -> list[dict[str, An
     ordered = sorted(
         fused.items(),
         key = lambda pair: (-pair[1]["score"], pair[0]),
-    )[:params.MAX_MERGED_EVIDENCE]
+    )[:params.MAX_MERGED_EVIDENCE if limit is None else max(1, min(int(limit), 500))]
     evidence = []
     for _, value in ordered:
         item = value["item"]

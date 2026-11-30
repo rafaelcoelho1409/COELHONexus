@@ -12,6 +12,20 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 
+def _spread_indexes(item_count: int, maximum: int) -> list[int]:
+    """Select stable positions across an ordered sequence."""
+    if maximum < 1:
+        return []
+    if item_count <= maximum:
+        return list(range(item_count))
+    if maximum == 1:
+        return [item_count // 2]
+    return sorted({
+        round(index * (item_count - 1) / (maximum - 1))
+        for index in range(maximum)
+    })
+
+
 async def _build_visual_artifacts(
     dependencies: graphs.distill.book_distillation.entities.DistillDependencies,
     run_id: str,
@@ -50,54 +64,179 @@ async def _build_visual_artifacts(
     raise ValueError("visual-artifact DeepAgent returned no valid VisualArtifactOutput")
 
 
+def _visual_prompt_units(
+    units: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Select source-grounded units across the chapter and keep their exact quotes."""
+    limit = domains.bd.distill.ai.params.CHAPTER_VISUAL_MAX_UNITS
+    units = [units[index] for index in _spread_indexes(len(units), limit)]
+    fields = (
+        "learning_unit_id",
+        "kind",
+        "title",
+        "attribution",
+    )
+    return [
+        {
+            **{field: unit[field] for field in fields if field in unit},
+            "claim": str(unit.get("claim", ""))[:600],
+            "explanation": str(unit.get("explanation", ""))[:700],
+            "evidence": unit.get("evidence", [])[:2],
+        }
+        for unit in units
+    ]
+
+
+def _visual_prompt_synthesis(
+    syntheses: list[domains.bd.distill.ai.schemas.ChapterSynthesis],
+) -> dict[str, Any]:
+    """Build a compact cross-part guide context for the one chapter visual call."""
+    maximum_parts = domains.bd.distill.ai.params.CHAPTER_VISUAL_MAX_PARTS
+    selected_indexes = _spread_indexes(len(syntheses), maximum_parts)
+    selected_syntheses = [syntheses[index] for index in selected_indexes]
+    maximum_items = domains.bd.distill.ai.params.CHAPTER_VISUAL_MAX_GUIDE_ITEMS
+    return {
+        "overview_by_part": [
+            {
+                "part": index + 1,
+                "overview": synthesis.overview[:700],
+            }
+            for index, synthesis in zip(selected_indexes, selected_syntheses, strict = True)
+        ],
+        "lessons": [
+            {
+                "title": item.title,
+                "explanation": item.explanation[:600],
+                "learning_unit_ids": item.learning_unit_ids,
+            }
+            for synthesis in selected_syntheses
+            for item in synthesis.lessons
+        ][:maximum_items],
+        "open_questions": [
+            {
+                "title": item.title,
+                "explanation": item.explanation[:400],
+                "learning_unit_ids": item.learning_unit_ids,
+            }
+            for synthesis in selected_syntheses
+            for item in synthesis.open_questions
+        ][:maximum_items],
+        "learning_objectives": [
+            {
+                "objective_id": item.objective_id,
+                "outcome": item.outcome[:350],
+                "learning_unit_ids": item.learning_unit_ids,
+            }
+            for synthesis in selected_syntheses
+            for item in synthesis.learning_objectives
+        ][:maximum_items],
+        "practice_items": [
+            {
+                "question": item.question[:350],
+                "answer": item.answer[:500],
+                "learning_unit_ids": item.learning_unit_ids,
+            }
+            for synthesis in selected_syntheses
+            for item in synthesis.practice_items
+        ][:maximum_items],
+    }
+
+
 async def build_chapter_visuals(
     dependencies: graphs.distill.book_distillation.entities.DistillDependencies,
     state: dict[str, Any],
 ) -> dict[str, Any]:
-    """Build and validate visuals after the readable chapter guide is durably saved."""
+    """Build and validate one visual set after all guide parts are durably saved."""
     storage = dependencies.storage
-    ref = state["chapter_ref"]
-    artifact = json.loads(await storage.read_text(ref["artifact_key"]))
-    if artifact.get("unit_ids") != ref["unit_ids"]:
-        raise ValueError("an immutable chapter report key has conflicting learning-unit IDs")
-    # Artifacts from the previous combined stage have no status field, but their visuals are final.
-    if artifact.get("visuals_status") in {None, "complete", "unavailable"}:
-        await graphs.service.report(
-            dependencies.progress_callback,
-            kind = "chapter_visuals",
-            status = "done",
-            chapter_id = ref["chapter_id"],
-        )
-        await graphs.service.report(
-            dependencies.progress_callback,
-            kind = "chapter",
-            status = "done",
-            chapter_id = ref["chapter_id"],
-        )
-        return {"completed_chapters": [ref]}
-    if artifact.get("visuals_status") != "pending":
-        raise ValueError("chapter visual artifact has an unknown generation status")
+    logical_chapter = state.get("logical_chapter")
+    if logical_chapter is None:
+        ref = state["chapter_ref"]
+        logical_chapter = {
+            "chapter_id": ref.get("structure_id", ref["chapter_id"]),
+            "title": ref.get("title", "Chapter"),
+            "section_path": ref["section_path"],
+            "first_page": ref["first_page"],
+            "last_page": ref["last_page"],
+            "unit_ids": ref["unit_ids"],
+            "chapter_refs": [ref],
+        }
+    refs = logical_chapter["chapter_refs"]
+    if not refs:
+        raise ValueError("a logical chapter has no synthesized guide parts")
+    artifacts = []
+    for ref in refs:
+        artifact = json.loads(await storage.read_text(ref["artifact_key"]))
+        if artifact.get("unit_ids") != ref["unit_ids"]:
+            raise ValueError("an immutable chapter report key has conflicting learning-unit IDs")
+        status = artifact.get("visuals_status")
+        if status not in {None, "pending", "complete", "empty", "unavailable"}:
+            raise ValueError("chapter visual artifact has an unknown generation status")
+        artifacts.append((ref, artifact))
+    if all(artifact.get("visuals_status") in {None, "complete", "empty", "unavailable"}
+           for _, artifact in artifacts):
+        return {"completed_chapters": refs}
 
-    chapter_input = json.loads(await storage.read_text(ref["input_key"]))
+    chapter_inputs = [
+        json.loads(await storage.read_text(ref["input_key"]))
+        for ref in refs
+    ]
+    all_unit_sources = [
+        source
+        for ref in refs
+        for source in ref.get("unit_sources", [])
+    ]
     units = await domains.bd.distill.ai.synthesize.service.read_learning_units(
         storage,
         state["book_id"],
         state["run_id"],
-        ref["unit_ids"],
-        ref.get("unit_sources") or chapter_input.get("unit_sources"),
+        logical_chapter["unit_ids"],
+        all_unit_sources or [
+            source
+            for chapter_input in chapter_inputs
+            for source in chapter_input.get("unit_sources", [])
+        ],
     )
-    synthesis = domains.bd.distill.ai.schemas.ChapterSynthesis.model_validate(artifact["synthesis"])
-    allowed_ids = set(ref["unit_ids"])
+    visual_units = _visual_prompt_units(units)
+    allowed_ids = {unit["learning_unit_id"] for unit in visual_units}
+    syntheses = [
+        domains.bd.distill.ai.schemas.ChapterSynthesis.model_validate(artifact["synthesis"])
+        for _, artifact in artifacts
+    ]
+    visual_fields = ("source_figures", "diagrams", "equations", "charts", "timelines", "maps")
+    text_synthesis = domains.bd.distill.ai.schemas.ChapterSynthesis.model_validate({
+        **syntheses[0].model_dump(mode = "python"),
+        **{field: [] for field in visual_fields},
+    })
+    source_figures = list(dict.fromkeys(
+        (figure.get("figure_name"), figure.get("page_number"))
+        for chapter_input in chapter_inputs
+        for figure in chapter_input.get("source_figures", [])
+        if isinstance(figure, dict)
+        and isinstance(figure.get("figure_name"), str)
+        and type(figure.get("page_number")) is int
+    ))
     visual_request: dict[str, Any] = {
-        "section": chapter_input,
-        "chapter_synthesis": {
-            "overview": synthesis.overview,
-            "lessons": [item.model_dump(mode = "json") for item in synthesis.lessons],
-            "open_questions": [item.model_dump(mode = "json") for item in synthesis.open_questions],
-            "learning_objectives": [item.model_dump(mode = "json") for item in synthesis.learning_objectives],
-            "practice_items": [item.model_dump(mode = "json") for item in synthesis.practice_items],
+        "section": {
+            "title": logical_chapter["title"],
+            "section_path": logical_chapter["section_path"],
+            "first_page": logical_chapter["first_page"],
+            "last_page": logical_chapter["last_page"],
+            "subsection_paths": [
+                list(path)
+                for path in dict.fromkeys(
+                    tuple(path)
+                    for chapter_input in chapter_inputs
+                    for path in chapter_input.get("subsection_paths", [])
+                    if isinstance(path, list) and all(isinstance(item, str) for item in path)
+                )
+            ],
+            "source_figures": [
+                {"figure_name": name, "page_number": page_number}
+                for name, page_number in source_figures
+            ],
         },
-        "learning_units": units,
+        "chapter_synthesis": _visual_prompt_synthesis(syntheses),
+        "learning_units": visual_units,
         "allowed_learning_unit_ids": sorted(allowed_ids),
     }
     visual_review_flags: list[str] = []
@@ -106,13 +245,7 @@ async def build_chapter_visuals(
         for page in state.get("source_pages", [])
         if isinstance(page, dict) and type(page.get("page_number")) is int
     }
-    candidate_figures = {
-        (item.get("figure_name"), item.get("page_number"))
-        for item in chapter_input.get("source_figures", [])
-        if isinstance(item, dict)
-        and isinstance(item.get("figure_name"), str)
-        and type(item.get("page_number")) is int
-    }
+    candidate_figures = set(source_figures)
     verified_source_text_by_page: dict[int, str] = {}
     source_figure_context = []
     for figure_name, page_number in sorted(
@@ -199,7 +332,7 @@ async def build_chapter_visuals(
         dependencies.progress_callback,
         kind = "activity",
         node = "build_chapter_visuals",
-        current_task = f"Building visuals: {chapter_input['title']}",
+        current_task = f"Building visuals: {logical_chapter['title']}",
     )
     visual_generation_unavailable = False
     try:
@@ -209,7 +342,6 @@ async def build_chapter_visuals(
             visual_request,
         )
         visual_output = await retain_verified_source_figures(visual_output)
-        synthesis = domains.bd.distill.ai.synthesize.domain.merge_visual_artifacts(synthesis, visual_output)
     except Exception as error:  # noqa: BLE001 — optional visuals cannot invalidate the saved chapter guide.
         visual_generation_unavailable = True
         visual_review_flags.append(
@@ -218,47 +350,13 @@ async def build_chapter_visuals(
         logger.warning(
             "[bd-distill] optional visual generation failed; retaining text-only chapter "
             "chapter=%s error_type=%s",
-            ref["chapter_id"],
+            logical_chapter["chapter_id"],
             type(error).__name__,
         )
-
-    visual_issues = domains.bd.distill.ai.synthesize.domain.visual_evidence_issues(synthesis, units)
-    for _ in range(domains.bd.distill.ai.params.CHAPTER_VISUAL_REPAIR_ATTEMPTS):
-        if not visual_issues:
-            break
-        visual_request["validation_findings"] = [
-            {"kind": kind, "title": title, "reason": reason}
-            for kind, _, title, reason in visual_issues
-        ]
-        visual_request["previous_artifacts"] = {
-            "diagrams": [item.model_dump(mode = "json") for item in synthesis.diagrams],
-            "equations": [item.model_dump(mode = "json") for item in synthesis.equations],
-            "charts": [item.model_dump(mode = "json") for item in synthesis.charts],
-            "timelines": [item.model_dump(mode = "json") for item in synthesis.timelines],
-            "maps": [item.model_dump(mode = "json") for item in synthesis.maps],
-            "source_figures": [item.model_dump(mode = "json") for item in synthesis.source_figures],
-        }
-        try:
-            repaired_visuals = await _build_visual_artifacts(
-                dependencies,
-                state["run_id"],
-                visual_request,
-            )
-            repaired_visuals = await retain_verified_source_figures(repaired_visuals)
-        except Exception as error:  # noqa: BLE001 — retain the valid guide if optional repairs fail.
-            visual_review_flags.append(
-                f"Visual repair could not be completed ({type(error).__name__}); unsupported visuals were omitted."
-            )
-            logger.warning(
-                "[bd-distill] chapter visual repair failed; retaining the valid guide and omitting "
-                "unsupported visuals chapter=%s error_type=%s",
-                ref["chapter_id"],
-                type(error).__name__,
-            )
-            break
-        synthesis = domains.bd.distill.ai.synthesize.domain.merge_visual_artifacts(synthesis, repaired_visuals)
-        visual_issues = domains.bd.distill.ai.synthesize.domain.visual_evidence_issues(synthesis, units)
-
+    synthesis = text_synthesis
+    if not visual_generation_unavailable:
+        synthesis = domains.bd.distill.ai.synthesize.domain.merge_visual_artifacts(synthesis, visual_output)
+    visual_issues = domains.bd.distill.ai.synthesize.domain.visual_evidence_issues(synthesis, visual_units)
     if visual_issues:
         synthesis, omitted_visual_flags = domains.bd.distill.ai.synthesize.domain.omit_unsupported_visuals(
             synthesis, visual_issues,
@@ -266,29 +364,40 @@ async def build_chapter_visuals(
         visual_review_flags.extend(omitted_visual_flags)
         logger.warning(
             "[bd-distill] omitted unsupported chapter visuals chapter=%s items=%s",
-            ref["chapter_id"],
+            logical_chapter["chapter_id"],
             visual_review_flags,
         )
-    artifact.update({
-        "synthesis": synthesis.model_dump(mode = "json"),
-        "visual_review_flags": list(dict.fromkeys(visual_review_flags)),
-        "visuals_status": "unavailable" if visual_generation_unavailable else "complete",
-    })
-    await storage.write(
-        ref["artifact_key"],
-        domains.bd.distill.ai.domain.json_body(artifact),
-        content_type = domains.bd.distill.ai.params.JSON_TYPE,
+    visual_count = sum(len(getattr(synthesis, field)) for field in (
+        "diagrams",
+        "equations",
+        "charts",
+        "timelines",
+        "maps",
+        "source_figures",
+    ))
+    visuals_status = (
+        "unavailable"
+        if visual_generation_unavailable
+        else "complete"
+        if visual_count
+        else "empty"
     )
-    await graphs.service.report(
-        dependencies.progress_callback,
-        kind = "chapter_visuals",
-        status = "done",
-        chapter_id = ref["chapter_id"],
-    )
-    await graphs.service.report(
-        dependencies.progress_callback,
-        kind = "chapter",
-        status = "done",
-        chapter_id = ref["chapter_id"],
-    )
-    return {"completed_chapters": [ref]}
+    for index, (ref, artifact) in enumerate(artifacts):
+        part_synthesis = domains.bd.distill.ai.schemas.ChapterSynthesis.model_validate(artifact["synthesis"])
+        part_synthesis = domains.bd.distill.ai.schemas.ChapterSynthesis.model_validate({
+            **part_synthesis.model_dump(mode = "python"),
+            **{field: [] for field in visual_fields},
+        })
+        if index == 0:
+            part_synthesis = synthesis
+        artifact.update({
+            "synthesis": part_synthesis.model_dump(mode = "json"),
+            "visual_review_flags": list(dict.fromkeys(visual_review_flags)) if index == 0 else [],
+            "visuals_status": visuals_status,
+        })
+        await storage.write(
+            ref["artifact_key"],
+            domains.bd.distill.ai.domain.json_body(artifact),
+            content_type = domains.bd.distill.ai.params.JSON_TYPE,
+        )
+    return {"completed_chapters": refs}

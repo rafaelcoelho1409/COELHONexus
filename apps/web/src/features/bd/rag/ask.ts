@@ -16,7 +16,7 @@ import { ASK_FAILED_ANSWER_PREFIX, ASK_STAGES, THREAD_LABEL_MAX } from "./params
 export type AskStageId = "plan" | "retrieve" | "grade" | "generate" | "verify";
 export type AskStageStatus = "queued" | "active" | "done" | "failed" | "skipped";
 type AskStageView = { status: AskStageStatus; action: string };
-type AskDeepCard = { question: string; status: "queued" | "done"; answer: string };
+type AskDeepCard = { question: string; status: "queued" | "done"; evidencePreview: string };
 export type AskDeep = { banner: string | null; planText: string; cards: AskDeepCard[] };
 export type UsageTotal = { calls: number; tokens_in: number; tokens_out: number };
 export type AskGraphState = {
@@ -246,27 +246,32 @@ const NODE_ACTION_TEXT: Partial<Record<string, string>> = {
 };
 
 function deepPlanBanner(count: number): string {
-  return `Research plan — ${count} sub-question${count === 1 ? "" : "s"}`;
+  return `Research plan — ${count} evidence question${count === 1 ? "" : "s"}`;
 }
 
 function deepConfidenceBanner(confidence: number): string {
   return `Critic confidence ${(confidence * 100).toFixed(0)}%`;
 }
 
-function deepSynthBanner(count: number): string {
-  return `Synthesizing — merging ${count} sub-answer${count === 1 ? "" : "s"}…`;
+function deepSynthBanner(): string {
+  return "Synthesizing the final answer from retrieved evidence…";
 }
 
-function flipCard(cards: AskDeepCard[], question: string, answer: string): AskDeepCard[] {
+function flipCard(cards: AskDeepCard[], question: string, evidencePreview: string): AskDeepCard[] {
   return cards.map((card) =>
-    card.question === question ? { ...card, status: "done" as const, answer } : card,
+    card.question === question
+      ? { ...card, status: "done" as const, evidencePreview }
+      : card,
   );
 }
 
-function withSubResult(turn: AskTurn, question: string, answer: string): AskTurn {
+function withSubResult(turn: AskTurn, question: string, evidencePreview: string): AskTurn {
   if (!turn.deep || !question) return turn;
   if (!turn.deep.cards.some((card) => card.question === question)) return turn;
-  return { ...turn, deep: { ...turn.deep, cards: flipCard(turn.deep.cards, question, answer) } };
+  return {
+    ...turn,
+    deep: { ...turn.deep, cards: flipCard(turn.deep.cards, question, evidencePreview) },
+  };
 }
 
 /** Fold one SSE node update into the turn. Mirrors the legacy applyUpdate order: stage pills first,
@@ -371,13 +376,21 @@ export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
       deep: {
         banner: deepPlanBanner(event.sub_questions.length),
         planText: event.research_plan ?? "",
-        cards: event.sub_questions.map((question) => ({ question, status: "queued", answer: "" })),
+        cards: event.sub_questions.map((question) => ({
+          question,
+          status: "queued",
+          evidencePreview: "",
+        })),
       },
     };
   }
   if (event.sub_results?.length) {
     for (const result of event.sub_results) {
-      next = withSubResult(next, result.sub_question, result.answer);
+      next = withSubResult(
+        next,
+        result.sub_question,
+        result.evidence_preview ?? result.answer ?? "",
+      );
     }
   } else if (event.latest_sub_question) {
     next = withSubResult(
@@ -387,7 +400,7 @@ export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
     );
   }
   if (event.node === "synthesize" && next.deep) {
-    next = { ...next, deep: { ...next.deep, banner: deepSynthBanner(next.deep.cards.length) } };
+    next = { ...next, deep: { ...next.deep, banner: deepSynthBanner() } };
   }
   if (next.graph.route === "conversation") {
     next = {
@@ -619,7 +632,7 @@ export function turnFromHistory(row: HistoryRow): AskTurn {
           cards: (deep?.sub_questions ?? []).map((sq) => ({
             question: sq.question,
             status: sq.status === "done" ? ("done" as const) : ("queued" as const),
-            answer: sq.answer ?? sq.answer_preview ?? "",
+            evidencePreview: sq.evidence_preview ?? sq.answer ?? sq.answer_preview ?? "",
           })),
         }
       : null,

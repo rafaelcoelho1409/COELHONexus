@@ -23,10 +23,7 @@ async def grade_evidence(
 def after_grade(
     graph_state: graphs.ask.adaptive.states.AdaptiveAskState,
 ) -> Literal["rewrite_query", "generate", "synthesize"]:
-    """Choose whether retrieval should retry or answer generation should start."""
-    if (
-        not graph_state.get("retrieval_sufficient")
-        and int(graph_state.get("retry_count", 0)) < graphs.ask.adaptive.params.MAX_RETRIEVAL_RETRIES
-    ):
+    """Retry retrieval only after a valid assessment reports insufficient coverage."""
+    if service.retry_available(graph_state):
         return "rewrite_query"
     return "synthesize" if graph_state.get("mode") == "deep" else "generate"

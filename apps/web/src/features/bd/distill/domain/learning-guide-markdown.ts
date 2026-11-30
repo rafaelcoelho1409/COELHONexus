@@ -1,5 +1,5 @@
-import type { LearningGuide } from "../entities";
 import { bookPagesHref } from "../../params";
+import type { LearningGuide } from "../entities";
 import { diagramMermaidSource } from "./visualization";
 
 type Evidence = { page_number: number; quote: string };
@@ -19,7 +19,7 @@ export function learningGuideMarkdown(report: LearningGuide): string {
     "",
     report.central_thesis,
     "",
-    evidenceList(report.central_thesis_source_refs, report.book_id),
+    sourceList(report.central_thesis_source_refs, report.book_id),
   );
 
   if (report.decision_brief) {
@@ -37,7 +37,7 @@ export function learningGuideMarkdown(report: LearningGuide): string {
       );
       if (option.tradeoffs.length) sections.push(`Trade-offs: ${option.tradeoffs.join("; ")}`, "");
       if (option.risks.length) sections.push(`Risks: ${option.risks.join("; ")}`, "");
-      sections.push(evidenceList(option.source_refs, report.book_id));
+      sections.push(sourceList(option.source_refs, report.book_id));
     }
     if (brief.assumptions.length) {
       sections.push("### Assumptions", "", ...brief.assumptions.map((item) => `- ${item}`), "");
@@ -95,21 +95,13 @@ export function learningGuideMarkdown(report: LearningGuide): string {
       "",
       chapter.overview,
       "",
-      evidenceList(chapter.overview_source_refs, report.book_id),
+      sourceList(chapter.overview_source_refs, report.book_id),
     );
     if (chapter.lessons.length) {
       sections.push(
         "### Key lessons",
         "",
         ...chapter.lessons.map((lesson) => renderLesson(lesson, report.book_id)),
-        "",
-      );
-    }
-    if (chapter.open_questions.length) {
-      sections.push(
-        "### Open questions",
-        "",
-        ...chapter.open_questions.map((lesson) => renderLesson(lesson, report.book_id)),
         "",
       );
     }
@@ -120,6 +112,14 @@ export function learningGuideMarkdown(report: LearningGuide): string {
       ...timelineSections(chapter.timelines, report.book_id),
       ...mapSections(chapter.maps, report.book_id),
     );
+    if (chapter.open_questions.length) {
+      sections.push(
+        "### Open questions",
+        "",
+        ...chapter.open_questions.map((lesson) => renderLesson(lesson, report.book_id)),
+        "",
+      );
+    }
   }
 
   if (report.glossary.length) {
@@ -130,7 +130,7 @@ export function learningGuideMarkdown(report: LearningGuide): string {
         "",
         item.definition,
         "",
-        evidenceList(item.source_refs, report.book_id),
+        sourceList(item.source_refs, report.book_id),
       );
     }
   }
@@ -167,12 +167,12 @@ export function learningGuideMarkdownFilename(report: LearningGuide): string {
 }
 
 function renderLesson(lesson: Lesson, bookId: string): string {
-  return `### ${lesson.title}\n\n${lesson.explanation}\n\nAttribution: ${lesson.attribution} · Evidence: ${lesson.verification_status}.\n\n${evidenceList(lesson.source_refs, bookId)}`;
+  return `### ${lesson.title}\n\n${lesson.explanation}\n\nAttribution: ${lesson.attribution} · Evidence: ${lesson.verification_status}.\n\n${sourceList(lesson.source_refs, bookId)}`;
 }
 
-function evidenceList(items: readonly Evidence[], bookId: string): string {
-  if (items.length === 0) return "";
-  return items.map((item) => `- “${item.quote}” — ${pageLink(bookId, item.page_number)}`).join("\n");
+function sourceList(items: readonly Evidence[], bookId: string): string {
+  const pages = [...new Set(items.map((item) => item.page_number))].sort((left, right) => left - right);
+  return pages.length ? `Sources: ${pages.map((page) => pageLink(bookId, page)).join(", ")}` : "";
 }
 
 function evidenceInline(items: readonly Evidence[], bookId: string): string {
@@ -187,10 +187,10 @@ function pageLink(bookId: string, page: number): string {
 
 function diagramSections(diagrams: LearningGuide["diagrams"], bookId: string): string[] {
   return diagrams.map((diagram) => {
-    const nodes = diagram.nodes.map((node) => `- **${node.label}**\n${evidenceList(node.evidence, bookId)}`);
+    const nodes = diagram.nodes.map((node) => `- **${node.label}**\n${sourceList(node.evidence, bookId)}`);
     const edges = diagram.edges.map(
       (edge) =>
-        `- ${edge.source_id} — ${edge.relation} → ${edge.target_id}\n${evidenceList(edge.evidence, bookId)}`,
+        `- ${edge.source_id} — ${edge.relation} → ${edge.target_id}\n${sourceList(edge.evidence, bookId)}`,
     );
     return [
       `### ${diagram.title}`,
@@ -211,7 +211,7 @@ function diagramSections(diagrams: LearningGuide["diagrams"], bookId: string): s
 function equationSections(equations: LearningGuide["equations"], bookId: string): string[] {
   return equations.map(
     (equation) =>
-      `### ${equation.title}\n\n$$\n${equation.latex}\n$$\n\n${equation.explanation}\n\nAttribution: ${equation.attribution}.\n\n${equation.assumptions.map((assumption) => `- Assumption: ${assumption}`).join("\n")}\n\n${evidenceList(equation.evidence, bookId)}`,
+      `### ${equation.title}\n\n$$\n${equation.latex}\n$$\n\n${equation.explanation}\n\nAttribution: ${equation.attribution}.\n\n${equation.assumptions.map((assumption) => `- Assumption: ${assumption}`).join("\n")}\n\n${sourceList(equation.evidence, bookId)}`,
   );
 }
 
@@ -260,7 +260,7 @@ function timelineSections(
       "",
       ...timeline.events.map(
         (event) =>
-          `- **${event.date_or_order} · ${event.label}** — ${event.description} (${event.attribution})\n${evidenceList(event.source_refs, bookId)}`,
+          `- **${event.date_or_order} · ${event.label}** — ${event.description} (${event.attribution})\n${sourceList(event.source_refs, bookId)}`,
       ),
       "",
     ].join("\n"),
@@ -280,7 +280,7 @@ function mapSections(maps: LearningGuide["maps"], bookId: string): string[] {
       "",
       ...map.geojson.features.map(
         (feature) =>
-          `- **${feature.properties.label}** (${feature.properties.attribution})\n${evidenceList(feature.properties.evidence, bookId)}`,
+          `- **${feature.properties.label}** (${feature.properties.attribution})\n${sourceList(feature.properties.evidence, bookId)}`,
       ),
       "",
     ].join("\n"),

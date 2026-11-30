@@ -1,7 +1,7 @@
 "use client";
 
 /** The Agentic AI graph drawn with React Flow using fixed positions (nothing
- * moves when a status changes), a button per node that opens its sheet, a separate replay action, a glyph for the
+ * moves when a status changes), a button per node that opens details or a subgraph, a separate replay action, a glyph for the
  * state, a headline number once the node is done and a live line while it runs. The edge into the node now running
  * is highlighted. Loaded
  * lazily (`next/dynamic`), so the graph library stays out of every other page's JavaScript. */
@@ -42,6 +42,7 @@ const PADDING = 16;
 export type AgenticFlowConnection = {
   source: string;
   target: string;
+  label?: string;
   sourceHandle?: string;
   targetHandle?: string;
   feedback?: boolean;
@@ -59,6 +60,7 @@ export type AgenticFlowGroup = AgenticFlowPosition & {
 type AgenticFlowData = {
   nodeId: string;
   label: string;
+  kind: AgenticNodeView["kind"];
   status: AgenticNodeStatus;
   statusLabel: string;
   kpi: string | null;
@@ -144,7 +146,9 @@ function AgenticNodeCard({ data }: NodeProps<AgenticFlowStageNode>) {
           aria-label={
             data.onPlay
               ? `Open ${data.label} node progress details`
-              : `Open ${data.label} node details — ${data.statusLabel}`
+              : data.kind === "subgraph"
+                ? `Open ${data.label} subgraph`
+                : `Open ${data.label} details — ${data.statusLabel}`
           }
           aria-haspopup="dialog"
           className={`nodrag nopan pointer-events-auto flex min-h-0 min-w-0 flex-1 flex-col justify-start overflow-hidden text-left hover:bg-muted focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-ring ${
@@ -161,6 +165,11 @@ function AgenticNodeCard({ data }: NodeProps<AgenticFlowStageNode>) {
               </span>
             ) : null}
             <span className="truncate font-mono text-xs text-muted-foreground">{data.nodeId}</span>
+            {data.kind && data.kind !== "stage" ? (
+              <span className="truncate text-[10px] uppercase tracking-wide text-muted-foreground">
+                {data.kind}
+              </span>
+            ) : null}
             {data.kpi ? <span className="truncate text-xs text-muted-foreground">{data.kpi}</span> : null}
             {data.liveLine ? (
               <span className="truncate font-mono text-xs text-muted-foreground">{data.liveLine}</span>
@@ -296,6 +305,7 @@ export function AgenticFlow({
     data: {
       nodeId: view.id,
       label: view.label,
+      kind: view.kind,
       status: view.status,
       statusLabel: view.statusLabel ?? AGENTIC_STATUS_LABEL[view.status],
       kpi: view.kpi,
@@ -320,7 +330,7 @@ export function AgenticFlow({
     if (group.status) statusById.set(group.id, group.status);
   }
   const edges: Edge[] = flowConnections.flatMap(
-    ({ source, target, sourceHandle, targetHandle, feedback }) => {
+    ({ source, target, sourceHandle, targetHandle, feedback, label }) => {
       if (!statusById.has(source) || !statusById.has(target)) return [];
       const active = statusById.get(source) === "done" && statusById.get(target) === "running";
       return [
@@ -330,6 +340,9 @@ export function AgenticFlow({
           target,
           sourceHandle,
           targetHandle,
+          label,
+          labelStyle: { fill: "var(--muted-foreground)", fontSize: 10 },
+          labelBgStyle: { fill: "var(--background)", fillOpacity: 0.9 },
           type: feedback ? "feedback" : connections ? "smoothstep" : "default",
           markerEnd: ARROW,
           focusable: false,

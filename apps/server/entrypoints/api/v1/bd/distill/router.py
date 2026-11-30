@@ -18,8 +18,11 @@ SafePathSegment = Annotated[str, Path(pattern = r"^[A-Za-z0-9_-]+$")]
 
 
 @router.get("/capabilities", response_model = schemas.Capabilities)
-async def get_capabilities() -> dict[str, bool]:
-    return {"execution_enabled": True}
+async def get_capabilities() -> dict:
+    return {
+        "execution_enabled": True,
+        "graph": domains.bd.distill.ai.service.graph_manifest(),
+    }
 
 
 @router.post("/{book_id}/runs", response_model = schemas.RunStart, status_code = 202)

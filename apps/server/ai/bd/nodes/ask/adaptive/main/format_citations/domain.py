@@ -1,5 +1,8 @@
 """Pure answer and citation formatting rules for BD Ask."""
 from __future__ import annotations
+
+import re
+
 from . import patterns
 
 
@@ -19,13 +22,43 @@ def format_citations(state: dict) -> dict:
         if key not in seen:
             seen.add(key)
             citations.append(citation)
-    answer = patterns.INLINE_CITATION_RE.sub("", str(state.get("generation", ""))).strip()
-    if citations:
-        markers = [
-            f"[Page: {item['page']}]" if item.get("page") else f"[Source: {item.get('title', 'Book source')}]"
-            for item in citations
-        ]
-        answer = f"{answer.rstrip()}\n\nSources: {' '.join(markers)}"
+
+    citation_by_evidence_id = {
+        str(item.get("id")): item.get("citation") or {}
+        for item in selected
+        if item.get("id")
+    }
+
+    def render_evidence_ids(match: re.Match[str]) -> str:
+        markers = []
+        raw_ids = match.group("parenthesized") or match.group("bracketed") or ""
+        for evidence_id in (part.strip() for part in raw_ids.split(",")):
+            citation = citation_by_evidence_id.get(evidence_id)
+            if citation is None:
+                continue
+            page = citation.get("page")
+            marker = (
+                f"[Page: {page}]"
+                if type(page) is int and page > 0
+                else f"[Source: {citation.get('title')}]"
+                if citation.get("title")
+                else ""
+            )
+            if marker and marker not in markers:
+                markers.append(marker)
+        return f" {' '.join(markers)}" if markers else ""
+
+    answer = patterns.INLINE_CITATION_RE.sub("", str(state.get("generation", "")))
+    answer = patterns.INLINE_EVIDENCE_IDS_RE.sub(render_evidence_ids, answer).strip()
+    if (
+        state.get("grounded") is True
+        and citations
+        and state.get("retrieval_coverage") in {"partial", "insufficient"}
+    ):
+        answer += (
+            "\n\nThe retrieved evidence covers only part of this question; "
+            "these supported points are representative, not exhaustive."
+        )
     return {
         "generation": answer,
         "citations": citations,

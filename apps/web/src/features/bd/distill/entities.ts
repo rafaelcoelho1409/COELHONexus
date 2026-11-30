@@ -461,9 +461,42 @@ export const distillCancelSchema = z.looseObject({
   status: z.enum(["queued", "running", "done", "failed", "cancelled"]),
 });
 
+export const distillGraphNodeSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  kind: z.enum(["stage", "control", "subgraph", "boundary"]),
+  replayable: z.boolean(),
+});
+export type DistillGraphNode = z.infer<typeof distillGraphNodeSchema>;
+
+export const distillGraphEdgeSchema = z.object({
+  source: z.string(),
+  target: z.string(),
+  kind: z.enum(["direct", "conditional", "fanout", "join"]),
+  conditional: z.boolean(),
+});
+export type DistillGraphEdge = z.infer<typeof distillGraphEdgeSchema>;
+
+export const distillGraphLevelSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  nodes: z.array(distillGraphNodeSchema),
+  edges: z.array(distillGraphEdgeSchema),
+});
+export type DistillGraphLevel = z.infer<typeof distillGraphLevelSchema>;
+
+export const distillGraphManifestSchema = z.object({
+  workflow_version: z.string(),
+  root_graph_id: z.string(),
+  graphs: z.array(distillGraphLevelSchema),
+});
+export type DistillGraphManifest = z.infer<typeof distillGraphManifestSchema>;
+
 export const distillCapabilitiesSchema = z.object({
   execution_enabled: z.boolean(),
+  graph: distillGraphManifestSchema,
 });
+export type DistillCapabilities = z.infer<typeof distillCapabilitiesSchema>;
 
 export const distillWipeSchema = z.object({
   book_id: z.string(),

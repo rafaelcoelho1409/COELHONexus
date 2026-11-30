@@ -7,16 +7,19 @@ from langgraph.runtime import Runtime
 from langgraph.types import Send
 
 
-def dispatch_chapters(state: graphs.distill.book_distillation.states.DistillRunState) -> list[Send]:
-    """Fan out bounded chapter batches and reject empty extracted material."""
-    refs = state.get("chapter_refs", [])
+def dispatch_chapter_retrievals(state: graphs.distill.book_distillation.states.DistillRunState) -> list[Send]:
+    """Fan out one retrieval task per logical source chapter, not per output part or page."""
+    refs = state.get("chapter_retrieval_refs", [])
     if not refs:
         raise ValueError("the completed extraction did not contain readable learning material")
-    size = domains.bd.distill.ai.params.FANOUT_CHAPTER_BATCH_SIZE
     identity = domains.bd.distill.ai.domain.graph_identity(state)
     return [
-        Send("synthesize_chapter", {**identity, "chapter_batch": refs[index:index + size]})
-        for index in range(0, len(refs), size)
+        Send("retrieve_chapter_context", {
+            **identity,
+            "chapter_retrieval_ref": ref,
+            "total_chapter_retrievals": len(refs),
+        })
+        for ref in refs
     ]
 
 
@@ -50,7 +53,32 @@ async def prepare_chapters(
         await graphs.service.report(
             dependencies.progress_callback,
             kind = "chapter_plan",
-            total_chapters = len(result.get("chapter_refs", [])),
+            total_chapters = len(result.get("chapter_retrieval_refs", [])),
+        )
+        await graphs.service.report_node_work_plan(
+            dependencies.progress_callback,
+            "synthesize_chapter",
+            len(result.get("chapter_refs", [])),
+        )
+        await graphs.service.report_node_work_plan(
+            dependencies.progress_callback,
+            "retrieve_chapter_context",
+            len(result.get("chapter_retrieval_refs", [])),
+        )
+        await graphs.service.report_node_work_plan(
+            dependencies.progress_callback,
+            "merge_chapter_parts",
+            len(result.get("chapter_retrieval_refs", [])),
+        )
+        await graphs.service.report_node_work_plan(
+            dependencies.progress_callback,
+            "review_chapter_coverage",
+            len(result.get("chapter_retrieval_refs", [])),
+        )
+        await graphs.service.report_node_work_plan(
+            dependencies.progress_callback,
+            "build_chapter_visuals",
+            len(result.get("chapter_retrieval_refs", [])),
         )
         return result
 

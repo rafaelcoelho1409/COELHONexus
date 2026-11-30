@@ -34,6 +34,8 @@ async def call_source_tool(
     tool_name = keys.MCP_TOOL_NAME_BY_SOURCE[source]
     arguments: dict[str, Any] = {"query": normalized_query}
     arguments.update(book_id = session.book_id, run_id = session.run_id)
+    if session.page_from is not None and session.page_to is not None:
+        arguments.update(page_from = session.page_from, page_to = session.page_to)
     if neo4j_intent is not None:
         arguments["intent"] = neo4j_intent.model_dump(mode = "json")
     from entrypoints.mcp.server import mcp

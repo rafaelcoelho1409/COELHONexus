@@ -116,7 +116,9 @@ export function AgenticNodeList({
               type="button"
               onClick={() => onOpen(row.id)}
               aria-haspopup="dialog"
-              aria-label={`Open ${row.label} node details`}
+              aria-label={
+                row.kind === "subgraph" ? `Open ${row.label} subgraph` : `Open ${row.label} node details`
+              }
               className="min-h-9 min-w-0 flex-1 rounded-sm px-1.5 py-1 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
             >
               <span className="flex items-center justify-between gap-3">
@@ -133,6 +135,11 @@ export function AgenticNodeList({
                 ) : null}
               </span>
               <span className="mt-0.5 block font-mono text-xs text-muted-foreground">{row.id}</span>
+              {row.kind && row.kind !== "stage" ? (
+                <span className="block text-[10px] uppercase tracking-wide text-muted-foreground">
+                  {row.kind}
+                </span>
+              ) : null}
               {row.liveLine ? (
                 <span className="mt-1 block font-mono text-xs break-all text-muted-foreground">
                   {row.liveLine}

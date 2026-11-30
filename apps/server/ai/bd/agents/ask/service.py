@@ -1,17 +1,51 @@
-"""Book Distiller's isolated DeepAgents harness and structured invocation."""
+"""Bounded structured model invocation for BD Ask specialists."""
 from __future__ import annotations
 import domains
-from ... import agents, skills
+from ... import agents
 
 import asyncio
 import json
 import logging
 from typing import Any
 
+from langchain_core.messages import SystemMessage
+from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel, ValidationError
 
 
 logger = logging.getLogger(__name__)
+
+
+class StructuredOutputError(ValueError):
+    """A BD Ask specialist exhausted its bounded schema-repair attempts."""
+
+
+def build_structured_runnable(
+    model: Any,
+    schema: type[BaseModel],
+    system_prompt: str,
+) -> Any:
+    """Create a single-call structured specialist without a tool harness."""
+    schema_contract = json.dumps(schema.model_json_schema(), ensure_ascii = False)
+    prompt = ChatPromptTemplate.from_messages(
+        [
+            SystemMessage(
+                content=(
+                    f"{system_prompt.strip()}\n\n"
+                    "Return one JSON object matching this schema exactly. "
+                    "Do not use Markdown fences or call tools.\n"
+                    f"JSON Schema:\n{schema_contract}"
+                )
+            ),
+            ("human", "{input}"),
+        ]
+    )
+    structured_model = model.with_structured_output(
+        schema,
+        method = "json_schema",
+        include_raw = True,
+    )
+    return prompt | structured_model
 
 
 def _compact_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -27,7 +61,15 @@ def _compact_payload(payload: dict[str, Any]) -> dict[str, Any]:
             for item in history[-4:]
             if isinstance(item, dict)
         ]
-    for key in ("question", "instruction", "retrieval_feedback", "external_search_status"):
+    for key in (
+        "question",
+        "instruction",
+        "retrieval_feedback",
+        "grading_reasoning",
+        "external_search_status",
+        "mode",
+        "retrieval_coverage",
+    ):
         value = compacted.get(key)
         if isinstance(value, str):
             compacted[key] = value[:2000 if key == "question" else 500]
@@ -63,23 +105,185 @@ def _compact_payload(payload: dict[str, Any]) -> dict[str, Any]:
     return compacted
 
 
-def _parse_result[Schema: BaseModel](result: Any, schema: type[Schema]) -> Schema | None:
+def _tool_call_arguments(tool_call: Any, schema: type[BaseModel]) -> dict[str, Any] | None:
+    """Read only the synthetic structured-output call for this schema."""
+    if isinstance(tool_call, dict):
+        name = tool_call.get("name")
+        arguments = tool_call.get("args") or tool_call.get("arguments")
+        function = tool_call.get("function")
+    else:
+        name = getattr(tool_call, "name", None)
+        arguments = getattr(tool_call, "args", None)
+        function = getattr(tool_call, "function", None)
+
+    if isinstance(function, dict):
+        name = name or function.get("name")
+        arguments = arguments if arguments is not None else function.get("arguments")
+    elif function is not None:
+        name = name or getattr(function, "name", None)
+        arguments = arguments if arguments is not None else getattr(function, "arguments", None)
+
+    if name != schema.__name__:
+        return None
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments)
+        except json.JSONDecodeError:
+            return None
+    return arguments if isinstance(arguments, dict) else None
+
+
+def _result_shape_summary(result: Any) -> dict[str, Any]:
+    """Return safe parsing diagnostics without logging prompt or answer text."""
+    if not isinstance(result, dict):
+        return {"result_type": type(result).__name__}
+
+    messages = result.get("messages")
+    if not isinstance(messages, list) and result.get("raw") is not None:
+        messages = [result["raw"]]
+    assistant_messages = []
+    if isinstance(messages, list):
+        for message in messages:
+            if isinstance(message, dict):
+                role = message.get("role") or message.get("type")
+                additional_kwargs = message.get("additional_kwargs")
+                tool_calls = message.get("tool_calls") or (
+                    additional_kwargs.get("tool_calls")
+                    if isinstance(additional_kwargs, dict) else None
+                )
+                metadata = message.get("response_metadata")
+                content = message.get("content")
+            else:
+                role = getattr(message, "type", None)
+                additional_kwargs = getattr(message, "additional_kwargs", None)
+                tool_calls = getattr(message, "tool_calls", None) or (
+                    additional_kwargs.get("tool_calls")
+                    if isinstance(additional_kwargs, dict) else None
+                )
+                metadata = getattr(message, "response_metadata", None)
+                content = getattr(message, "content", None)
+            if role not in {"assistant", "ai", "AIMessage"}:
+                continue
+            names = []
+            tool_shapes = []
+            for call in tool_calls if isinstance(tool_calls, list) else []:
+                if isinstance(call, dict):
+                    name = call.get("name")
+                    function = call.get("function")
+                    if not name and isinstance(function, dict):
+                        name = function.get("name")
+                    arguments = call.get("args") or call.get("arguments")
+                    if arguments is None and isinstance(function, dict):
+                        arguments = function.get("arguments")
+                else:
+                    name = getattr(call, "name", None)
+                    arguments = getattr(call, "args", None)
+                    function = getattr(call, "function", None)
+                    if arguments is None and function is not None:
+                        arguments = getattr(function, "arguments", None)
+                if isinstance(name, str):
+                    names.append(name[:80])
+                if isinstance(arguments, str):
+                    try:
+                        arguments = json.loads(arguments)
+                    except json.JSONDecodeError:
+                        arguments = None
+                tool_shapes.append({
+                    "name": name[:80] if isinstance(name, str) else None,
+                    "arguments_type": type(arguments).__name__ if arguments is not None else None,
+                    "argument_keys": sorted(str(key)[:80] for key in arguments)[:20]
+                    if isinstance(arguments, dict) else [],
+                })
+            assistant_messages.append({
+                "content_type": type(content).__name__,
+                "content_chars": len(content) if isinstance(content, str) else None,
+                "tool_call_names": names,
+                "tool_call_shapes": tool_shapes,
+                "finish_reason": (
+                    metadata.get("finish_reason")
+                    if isinstance(metadata, dict) else None
+                ),
+            })
+
+    structured = result.get("structured_response")
+    parsing_error = result.get("parsing_error")
+    return {
+        "state_keys": sorted(str(key) for key in result),
+        "structured_response_type": type(structured).__name__ if structured is not None else None,
+        "parsed_type": type(result.get("parsed")).__name__ if result.get("parsed") is not None else None,
+        "parsing_error_type": type(parsing_error).__name__ if parsing_error is not None else None,
+        "assistant_messages": assistant_messages[-3:],
+    }
+
+
+def _validation_error_summary(error: ValidationError) -> list[dict[str, Any]]:
+    """Summarize schema failures without logging generated evidence or answer values."""
+    return [
+        {
+            "location": [str(part)[:80] for part in item.get("loc", ())],
+            "type": str(item.get("type", "validation_error"))[:100],
+        }
+        for item in error.errors()
+    ][:12]
+
+
+def _parse_result[Schema: BaseModel](
+    result: Any,
+    schema: type[Schema],
+    *,
+    allowed_evidence_ids: tuple[str, ...] = (),
+    validation_errors: list[dict[str, Any]] | None = None,
+) -> Schema | None:
+    def validate(value: Any) -> Schema:
+        parsed = schema.model_validate(value)
+        if {"answer", "evidence_ids"}.issubset(schema.model_fields):
+            answer = str(getattr(parsed, "answer", ""))
+            referenced = sorted(
+                (item for item in allowed_evidence_ids if item in answer),
+                key=answer.find,
+            )
+            existing = [str(item) for item in getattr(parsed, "evidence_ids", [])]
+            evidence_ids = list(dict.fromkeys([*existing, *referenced]))[:12]
+            parsed = parsed.model_copy(update={"evidence_ids": evidence_ids})
+        return parsed
+
     if not isinstance(result, dict):
         return None
+    parsing_error = result.get("parsing_error")
+    if parsing_error is not None and validation_errors is not None:
+        validation_errors.append(
+            {
+                "location": [],
+                "type": type(parsing_error).__name__[:100],
+            }
+        )
+    parsed = result.get("parsed")
+    if parsed is not None:
+        try:
+            return validate(parsed)
+        except ValidationError as error:
+            if validation_errors is not None:
+                validation_errors.extend(_validation_error_summary(error))
     structured = result.get("structured_response")
     if structured is not None:
         try:
-            return schema.model_validate(structured)
-        except ValidationError:
-            pass
+            return validate(structured)
+        except ValidationError as error:
+            if validation_errors is not None:
+                validation_errors.extend(_validation_error_summary(error))
         if isinstance(structured, str):
             try:
                 value = json.loads(structured)
                 if isinstance(value, dict):
-                    return schema.model_validate(value)
-            except (json.JSONDecodeError, ValidationError):
+                    return validate(value)
+            except ValidationError as error:
+                if validation_errors is not None:
+                    validation_errors.extend(_validation_error_summary(error))
+            except json.JSONDecodeError:
                 pass
     messages = result.get("messages")
+    if not isinstance(messages, list) and result.get("raw") is not None:
+        messages = [result["raw"]]
     if not isinstance(messages, list):
         return None
     plain_text: list[str] = []
@@ -102,6 +306,15 @@ def _parse_result[Schema: BaseModel](result: Any, schema: type[Schema]) -> Schem
             )
         if role not in {"assistant", "ai", "AIMessage"}:
             continue
+        for tool_call in tool_calls if isinstance(tool_calls, list) else []:
+            arguments = _tool_call_arguments(tool_call, schema)
+            if arguments is not None:
+                try:
+                    return validate(arguments)
+                except ValidationError as error:
+                    if validation_errors is not None:
+                        validation_errors.extend(_validation_error_summary(error))
+                    pass
         if isinstance(content, list):
             content = "\n".join(
                 part if isinstance(part, str) else part.get("text", "")
@@ -117,8 +330,12 @@ def _parse_result[Schema: BaseModel](result: Any, schema: type[Schema]) -> Schem
             try:
                 value, _ = json.JSONDecoder().raw_decode(content[offset:])
                 if isinstance(value, dict):
-                    return schema.model_validate(value)
-            except (json.JSONDecodeError, ValidationError):
+                    return validate(value)
+            except ValidationError as error:
+                if validation_errors is not None:
+                    validation_errors.extend(_validation_error_summary(error))
+                continue
+            except json.JSONDecodeError:
                 continue
 
         # Keep only final assistant text as a last-resort answer. Tool-call
@@ -132,18 +349,23 @@ def _parse_result[Schema: BaseModel](result: Any, schema: type[Schema]) -> Schem
         ):
             plain_text.append(candidate)
 
-    # Some OpenAI-compatible endpoints ignore structured-output mode and
-    # return a good answer as plain text. Preserve that answer without
-    # fabricating evidence citations; the UI can still display the response.
+    # Some OpenAI-compatible endpoints ignore structured-output mode and return
+    # plain text. Recover only exact evidence IDs present in both the answer and
+    # the supplied records; never infer or fabricate citations.
     for content in plain_text:
+        if not {"answer", "evidence_ids"}.issubset(schema.model_fields):
+            continue
         try:
-            answer = schema.model_validate({"answer": content, "evidence_ids": []})
+            answer = validate({"answer": content, "evidence_ids": []})
             logger.warning(
-                "BD Ask %s returned plain text; accepting it without evidence IDs",
+                "BD Ask %s returned plain text; recovered %d exact evidence ID(s)",
                 schema.__name__,
+                len(getattr(answer, "evidence_ids", [])),
             )
             return answer
-        except ValidationError:
+        except ValidationError as error:
+            if validation_errors is not None:
+                validation_errors.extend(_validation_error_summary(error))
             continue
     return None
 
@@ -152,26 +374,32 @@ async def invoke[Schema: BaseModel](
     agent: Any,
     schema: type[Schema],
     payload: dict[str, Any],
-    *,
-    skill_role: str,
 ) -> Schema:
-    text = json.dumps(
-        _compact_payload(payload), ensure_ascii = False, default = str,
+    compact_payload = _compact_payload(payload)
+    allowed_evidence_ids = tuple(
+        str(item.get("id"))
+        for item in compact_payload.get("evidence", [])
+        if isinstance(item, dict) and item.get("id")
     )
+    text = json.dumps(compact_payload, ensure_ascii = False, default = str)
     schema_contract = json.dumps(schema.model_json_schema(), ensure_ascii = False)
-    files = skills.service.files_for(skill_role)
+    previous_failure: list[dict[str, Any]] = []
     for attempt in range(agents.ask.params.MAX_ATTEMPTS):
         deadline = asyncio.timeout(agents.ask.params.AGENT_TIMEOUT_S)
         try:
             user_text = text
             if attempt:
                 user_text += (
-                    "\n\nFormatting reminder: return one JSON object matching this schema exactly:\n"
+                    "\n\nThe previous response did not produce a valid structured result. "
+                    "Correct these field/type issues and return the requested result directly; "
+                    "do not call unrelated tools:\n"
+                    f"{json.dumps(previous_failure, ensure_ascii = False)}\n"
+                    "Return one JSON object matching this schema exactly:\n"
                     f"{schema_contract}\nDo not use Markdown fences."
                 )
             async with deadline:
                 result = await agent.ainvoke(
-                    {"messages": [{"role": "user", "content": user_text}], "files": files}
+                    {"input": user_text}
                 )
         except asyncio.TimeoutError as error:
             if deadline.expired():
@@ -191,6 +419,8 @@ async def invoke[Schema: BaseModel](
             ) from error
 
         messages = result.get("messages") if isinstance(result, dict) else None
+        if not isinstance(messages, list) and isinstance(result, dict) and result.get("raw") is not None:
+            messages = [result["raw"]]
         if isinstance(messages, list):
             for message in messages:
                 if getattr(message, "usage_metadata", None):
@@ -202,11 +432,55 @@ async def invoke[Schema: BaseModel](
                             schema.__name__,
                             type(error).__name__,
                         )
-        parsed = _parse_result(result, schema)
+        validation_errors: list[dict[str, Any]] = []
+        parsed = _parse_result(
+            result,
+            schema,
+            allowed_evidence_ids=allowed_evidence_ids,
+            validation_errors=validation_errors,
+        )
+        if isinstance(parsed, agents.ask.schemas.EvidenceAnswer):
+            available_ids = set(allowed_evidence_ids)
+            valid_claims = []
+            for claim in parsed.claims:
+                claim_ids = list(dict.fromkeys(
+                    str(item) for item in claim.evidence_ids
+                    if str(item) in available_ids
+                ))
+                if claim.text.strip() and claim_ids:
+                    valid_claims.append(
+                        claim.model_copy(update = {"evidence_ids": claim_ids})
+                    )
+            if valid_claims:
+                parsed = parsed.model_copy(
+                    update = {"claims": valid_claims, "abstention_reason": ""}
+                )
+            elif not parsed.claims and parsed.abstention_reason.strip():
+                parsed = parsed.model_copy(
+                    update = {"claims": [], "abstention_reason": parsed.abstention_reason.strip()}
+                )
+            else:
+                parsed = None
+                validation_errors.append(
+                    {
+                        "location": ["claims"],
+                        "type": "no_supported_claims_or_abstention_reason",
+                    }
+                )
         if parsed is not None:
             return parsed
+        logger.warning(
+            "BD Ask structured response parse failed schema=%s attempt=%d output_shape=%s validation_errors=%s",
+            schema.__name__,
+            attempt + 1,
+            _result_shape_summary(result),
+            validation_errors[:12],
+        )
+        previous_failure = validation_errors[:12] or [
+            {"location": [], "type": "no_valid_structured_response"}
+        ]
 
-    raise ValueError(
+    raise StructuredOutputError(
         f"BD Ask agent returned no valid {schema.__name__} after "
         f"{agents.ask.params.MAX_ATTEMPTS} attempts"
     )

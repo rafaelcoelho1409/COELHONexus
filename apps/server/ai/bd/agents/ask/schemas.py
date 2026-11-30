@@ -5,7 +5,7 @@ from typing import Literal
 
 import domains
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class AskPlan(BaseModel):
@@ -20,18 +20,77 @@ class AskPlan(BaseModel):
     )
 
 
+class EvidenceClaim(BaseModel):
+    text: str = Field(
+        min_length = 1,
+        max_length = 2000,
+        description = "One concise, atomic factual sentence supported by the listed records.",
+    )
+    evidence_ids: list[str] = Field(
+        min_length = 1,
+        max_length = 6,
+        description = "Exact IDs of the supplied records that directly support this sentence.",
+    )
+
+
 class EvidenceAnswer(BaseModel):
-    answer: str = Field(max_length = 24000)
-    evidence_ids: list[str] = Field(default_factory = list, max_length = 12)
+    claims: list[EvidenceClaim] = Field(
+        max_length = 12,
+        description = "Atomic answer sentences, each paired with its own supporting evidence IDs.",
+    )
+    abstention_reason: str = Field(
+        max_length = 500,
+        description = (
+            "When no supplied record supports any answer claim, explain that limitation "
+            "within the scope of the retrieved evidence; otherwise return an empty string."
+        ),
+    )
 
 
 class EvidenceGrades(BaseModel):
     relevant_evidence_ids: list[str] = Field(max_length = 20)
     coverage: Literal["adequate", "partial", "insufficient"]
-    reasoning: str = Field(max_length = 500)
+    reasoning: str = Field(description = "Concise explanation of the support and remaining evidence gaps.")
+    followup_queries: list[str] = Field(
+        default_factory = list,
+        max_length = 2,
+        description = (
+            "For partial or insufficient coverage, provide up to two focused search queries "
+            "for the missing evidence. Return an empty list when coverage is adequate."
+        ),
+    )
+
+
+class EvidenceClaimReview(BaseModel):
+    claim_index: int = Field(ge = 0, le = 11)
+    supported: bool
+    reasoning: str = Field(max_length = 240)
+
+    @field_validator("reasoning", mode = "before")
+    @classmethod
+    def bound_reasoning(cls, value: object) -> object:
+        """Keep verbose model explanations from invalidating an otherwise sound review."""
+        if isinstance(value, str) and len(value) > 240:
+            return f"{value[:237].rstrip()}..."
+        return value
 
 
 class EvidenceAssessment(BaseModel):
     confidence_score: float = Field(ge = 0.0, le = 1.0)
-    claims_supported: bool
-    reasoning: str = Field(max_length = 500)
+    claim_reviews: list[EvidenceClaimReview] = Field(
+        min_length = 1,
+        max_length = 12,
+        description = "Exactly one support review for every supplied claim index.",
+    )
+    reasoning: str = Field(
+        max_length = 500,
+        description = "One concise summary of the support decision and any important gap.",
+    )
+
+    @field_validator("reasoning", mode = "before")
+    @classmethod
+    def bound_reasoning(cls, value: object) -> object:
+        """Bound the overall explanation before normal field validation runs."""
+        if isinstance(value, str) and len(value) > 500:
+            return f"{value[:497].rstrip()}..."
+        return value

@@ -575,6 +575,12 @@ def failure_context(
     failed_nodes = [name for name, status in node_status.items() if status == "failed"]
     if failed_nodes:
         node = node if node in failed_nodes else failed_nodes[-1]
+    else:
+        for note in getattr(error, "__notes__", ()):
+            match = re.search(r"During task with name ['\"]([^'\"]+)['\"]", note)
+            if match:
+                node = match.group(1)
+                break
     task = progress.get("current_task") if progress.get("current_node") == node else None
     active_tasks = progress.get("active_tasks")
     if not isinstance(task, str) and isinstance(active_tasks, Mapping) and isinstance(node, str):

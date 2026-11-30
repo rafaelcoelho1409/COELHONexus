@@ -357,17 +357,11 @@ def render_html(
     def lesson_html(lesson: schemas.ReportLesson) -> str:
         attribution = "Agent inference" if lesson.attribution == "agent_inference" else "Book claim"
         verification = "Verified evidence" if lesson.verification_status == "verified" else "Needs evidence review"
-        quotes = "".join(
-            "<li><a href=\"/api/v1/bd/ingestion/" + escape(report.book_id) + "/agentic/runs/"
-            + escape(ref.ingestion_ai_run_id) + "/pages/" + str(ref.page_number)
-            + "\">Page " + str(ref.page_number) + "</a>: <q>" + escape(ref.quote) + "</q></li>"
-            for ref in lesson.source_refs
-        )
         return (
             "<article><h4>" + escape(lesson.title) + "</h4><p>" + escape(lesson.explanation).replace("\n", "<br>")
             + "</p><p class=\"sources\">" + attribution + " · " + verification + " · " + source_links(lesson.source_refs)
             + (" · External sources: " + external_source_links(lesson.external_source_ids) if lesson.external_source_ids else "")
-            + "</p><details><summary>Evidence excerpts</summary><ul>" + quotes + "</ul></details></article>"
+            + "</p></article>"
         )
 
     def evidence_links(evidence) -> str:
@@ -499,9 +493,10 @@ def render_html(
             + coverage_review
             + ("<h3>Learning objectives</h3><ul>" + objectives + "</ul>" if objectives else "")
             + lessons
+            + diagrams + equations + charts + timelines + maps
             + ("<h3>Figures from the book</h3>" + source_figures if source_figures else "")
             + ("<h3>Practice with feedback</h3>" + practice_items if practice_items else "")
-            + f'<h3>Recall questions</h3><ol>{questions}</ol>{diagrams}{equations}{charts}{timelines}{maps}</section>'
+            + f'<h3>Recall questions</h3><ol>{questions}</ol></section>'
         )
     takeaways = "".join(
         "<li>" + lesson_html(lesson) + "</li>"

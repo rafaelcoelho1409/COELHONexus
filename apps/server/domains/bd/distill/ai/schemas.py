@@ -658,16 +658,22 @@ class ReportSection(BaseModel):
     overview_source_refs: list[SourceRef] = Field(min_length = 1)
     lessons: list[ReportLesson]
     open_questions: list[ReportLesson] = Field(default_factory = list)
-    learning_objectives: list[ReportLearningObjective] = Field(default_factory = list, max_length = 12)
-    practice_items: list[ReportPracticeItem] = Field(default_factory = list, max_length = 16)
-    source_figures: list[ReportSourceFigure] = Field(default_factory = list, max_length = 3)
-    coverage_review_status: Literal["unreviewed", "assistant_reviewed", "review_required", "unavailable"] = "unreviewed"
+    learning_objectives: list[ReportLearningObjective] = Field(default_factory = list)
+    practice_items: list[ReportPracticeItem] = Field(default_factory = list)
+    source_figures: list[ReportSourceFigure] = Field(default_factory = list)
+    coverage_review_status: Literal[
+        "unreviewed",
+        "deterministic_passed",
+        "assistant_reviewed",
+        "review_required",
+        "unavailable",
+    ] = "unreviewed"
     coverage_review_notes: list[NonEmptyText] = Field(default_factory = list, max_length = 8)
     diagrams: list[DiagramSpec] = Field(default_factory = list)
     equations: list[EquationBlock] = Field(default_factory = list)
     charts: list[ChartSpec] = Field(default_factory = list)
     timelines: list[ReportTimeline] = Field(default_factory = list)
-    maps: list[GeoMapSpec] = Field(default_factory = list, max_length = 4)
+    maps: list[GeoMapSpec] = Field(default_factory = list)
 
     @model_validator(mode = "before")
     @classmethod
@@ -961,7 +967,7 @@ class VisualArtifactOutput(BaseModel):
 class StudyGuideDocument(BaseModel):
     model_config = ConfigDict(extra = "forbid")
 
-    schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7"] = versions.REPORT_SCHEMA_VERSION
+    schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8"] = versions.REPORT_SCHEMA_VERSION
     title: NonEmptyText
     book_id: SafeSegment
     extraction_run_id: SafeSegment
@@ -1059,7 +1065,7 @@ class StructuralQuality(BaseModel):
 class DistillRunManifest(BaseModel):
     model_config = ConfigDict(extra = "forbid")
 
-    schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7"] = versions.MANIFEST_SCHEMA_VERSION
+    schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8"] = versions.MANIFEST_SCHEMA_VERSION
     workflow_version: NonEmptyText = versions.WORKFLOW_VERSION
     prompt_version: NonEmptyText = versions.PROMPT_VERSION
     renderer_version: NonEmptyText = versions.RENDERER_VERSION
@@ -1109,14 +1115,14 @@ class DistillRunManifest(BaseModel):
     def _validate_terminal_state(self) -> DistillRunManifest:
         if self.pdf_renderer_version is not None and (self.pdf_key is None or self.pdf_sha256 is None):
             raise ValueError("versioned Learning Guide PDFs require an object key and integrity hash")
-        if self.schema_version in {"1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7"} and any(value is None for value in (
+        if self.schema_version in {"1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8"} and any(value is None for value in (
             self.selected_page_count,
             self.content_selection_key,
             self.content_selection_sha256,
             self.content_selection_revision,
         )):
             raise ValueError("Distill runs from schema 1.1 onward must pin their content-selection revision")
-        if self.schema_version in {"1.2", "1.3", "1.4", "1.5", "1.6", "1.7"} and any(value is None for value in (
+        if self.schema_version in {"1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8"} and any(value is None for value in (
             self.selected_page_count,
             self.content_selection_key,
             self.content_selection_sha256,

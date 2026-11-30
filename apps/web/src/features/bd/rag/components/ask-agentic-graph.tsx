@@ -11,6 +11,7 @@ import type {
 import { AgenticNodeDetailsList, AgenticNodeList, AgenticStatusGlyph } from "../../components/agentic-parts";
 import { ToggleGroup } from "../../components/toggle-group";
 import type { AgenticNodeStatus, AgenticNodeView } from "../../domain/agentic-progress";
+import { Markdown } from "@/shared/markdown";
 import { type AskTurn, askRouteLabel } from "../ask";
 import { ASK_MODES } from "../params";
 import { AskSources } from "./ask-sources";
@@ -650,10 +651,11 @@ function AskNodeSheet({ step, turn, onClose }: { step: AskView; turn: AskTurn | 
                 {turn.deep.cards.map((card) => (
                   <li key={card.question} className="pl-1 text-sm">
                     <p>{card.question}</p>
-                    {card.answer ? (
-                      <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">
-                        {card.answer}
-                      </p>
+                    {card.evidencePreview ? (
+                      <div className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                        <p className="mb-1 font-medium">Retrieved evidence</p>
+                        <Markdown text={card.evidencePreview} />
+                      </div>
                     ) : null}
                   </li>
                 ))}

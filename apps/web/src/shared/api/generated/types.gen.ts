@@ -217,6 +217,20 @@ export type AgenticRunStatus = {
      */
     quality_status?: 'complete' | 'complete_with_review' | null;
     /**
+     * Quality Review Reasons
+     */
+    quality_review_reasons?: {
+        [key: string]: number;
+    };
+    /**
+     * Visual Failed Count
+     */
+    visual_failed_count?: number;
+    /**
+     * Visual Failed Pages
+     */
+    visual_failed_pages?: Array<number>;
+    /**
      * Delivered Page Count
      */
     delivered_page_count?: number;
@@ -256,6 +270,14 @@ export type AgenticRunStatus = {
      * Review Pages
      */
     review_pages?: Array<number>;
+    /**
+     * Content Selection Review Count
+     */
+    content_selection_review_count?: number;
+    /**
+     * Content Selection Review Pages
+     */
+    content_selection_review_pages?: Array<number>;
     /**
      * Unverified Page Count
      */
@@ -449,6 +471,7 @@ export type Capabilities = {
      * Execution Enabled
      */
     execution_enabled: boolean;
+    graph: GraphManifest;
 };
 
 /**
@@ -1232,6 +1255,28 @@ export type GlossaryEntry = {
 };
 
 /**
+ * GraphEdge
+ */
+export type GraphEdge = {
+    /**
+     * Source
+     */
+    source: string;
+    /**
+     * Target
+     */
+    target: string;
+    /**
+     * Kind
+     */
+    kind: 'direct' | 'conditional' | 'fanout' | 'join';
+    /**
+     * Conditional
+     */
+    conditional: boolean;
+};
+
+/**
  * GraphIngestRequest
  *
  * Request to extract entities from full transcripts into Neo4j.
@@ -1247,6 +1292,68 @@ export type GraphIngestRequest = {
      * Batch Size
      */
     batch_size?: number;
+};
+
+/**
+ * GraphLevel
+ */
+export type GraphLevel = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Label
+     */
+    label: string;
+    /**
+     * Nodes
+     */
+    nodes: Array<GraphNode>;
+    /**
+     * Edges
+     */
+    edges: Array<GraphEdge>;
+};
+
+/**
+ * GraphManifest
+ */
+export type GraphManifest = {
+    /**
+     * Workflow Version
+     */
+    workflow_version: string;
+    /**
+     * Root Graph Id
+     */
+    root_graph_id: string;
+    /**
+     * Graphs
+     */
+    graphs: Array<GraphLevel>;
+};
+
+/**
+ * GraphNode
+ */
+export type GraphNode = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Label
+     */
+    label: string;
+    /**
+     * Kind
+     */
+    kind: 'stage' | 'control' | 'subgraph' | 'boundary';
+    /**
+     * Replayable
+     */
+    replayable: boolean;
 };
 
 /**
@@ -2126,6 +2233,10 @@ export type ReportActionStep = {
      * Source Refs
      */
     source_refs: Array<SourceRef>;
+    /**
+     * External Source Ids
+     */
+    external_source_ids?: Array<string>;
 };
 
 /**
@@ -2152,6 +2263,36 @@ export type ReportDecisionOption = {
      * Attribution
      */
     attribution?: 'book' | 'agent_inference';
+    /**
+     * Source Refs
+     */
+    source_refs: Array<SourceRef>;
+    /**
+     * External Source Ids
+     */
+    external_source_ids?: Array<string>;
+};
+
+/**
+ * ReportLearningObjective
+ */
+export type ReportLearningObjective = {
+    /**
+     * Objective Id
+     */
+    objective_id: string;
+    /**
+     * Outcome
+     */
+    outcome: string;
+    /**
+     * Kind
+     */
+    kind: 'recall' | 'explain' | 'distinguish' | 'apply';
+    /**
+     * Importance
+     */
+    importance: number;
     /**
      * Source Refs
      */
@@ -2186,6 +2327,48 @@ export type ReportLesson = {
      * Confidence
      */
     confidence?: number;
+    /**
+     * External Source Ids
+     */
+    external_source_ids?: Array<string>;
+};
+
+/**
+ * ReportPracticeItem
+ */
+export type ReportPracticeItem = {
+    /**
+     * Practice Id
+     */
+    practice_id: string;
+    /**
+     * Question
+     */
+    question: string;
+    /**
+     * Answer
+     */
+    answer: string;
+    /**
+     * Feedback
+     */
+    feedback: string;
+    /**
+     * Kind
+     */
+    kind: 'recall' | 'explain' | 'compare' | 'apply';
+    /**
+     * Difficulty
+     */
+    difficulty: number;
+    /**
+     * Objective Ids
+     */
+    objective_ids: Array<string>;
+    /**
+     * Source Refs
+     */
+    source_refs: Array<SourceRef>;
 };
 
 /**
@@ -2196,6 +2379,10 @@ export type ReportSection = {
      * Title
      */
     title: string;
+    /**
+     * Chapter Id
+     */
+    chapter_id?: string | null;
     /**
      * Overview
      */
@@ -2217,6 +2404,26 @@ export type ReportSection = {
      */
     open_questions?: Array<ReportLesson>;
     /**
+     * Learning Objectives
+     */
+    learning_objectives?: Array<ReportLearningObjective>;
+    /**
+     * Practice Items
+     */
+    practice_items?: Array<ReportPracticeItem>;
+    /**
+     * Source Figures
+     */
+    source_figures?: Array<ReportSourceFigure>;
+    /**
+     * Coverage Review Status
+     */
+    coverage_review_status?: 'unreviewed' | 'deterministic_passed' | 'assistant_reviewed' | 'review_required' | 'unavailable';
+    /**
+     * Coverage Review Notes
+     */
+    coverage_review_notes?: Array<string>;
+    /**
      * Diagrams
      */
     diagrams?: Array<DiagramSpec>;
@@ -2236,6 +2443,32 @@ export type ReportSection = {
      * Maps
      */
     maps?: Array<GeoMapSpec>;
+};
+
+/**
+ * ReportSourceFigure
+ */
+export type ReportSourceFigure = {
+    /**
+     * Figure Name
+     */
+    figure_name: string;
+    /**
+     * Page Number
+     */
+    page_number: number;
+    /**
+     * Caption
+     */
+    caption: string;
+    /**
+     * Image Sha256
+     */
+    image_sha256: string;
+    /**
+     * Source Refs
+     */
+    source_refs: Array<SourceRef>;
 };
 
 /**
@@ -2313,6 +2546,24 @@ export type ResearchContext = {
 };
 
 /**
+ * ResearchEvidenceQuote
+ */
+export type ResearchEvidenceQuote = {
+    /**
+     * Source Id
+     */
+    source_id: string;
+    /**
+     * Quote
+     */
+    quote: string;
+    /**
+     * Locator
+     */
+    locator?: string | null;
+};
+
+/**
  * ResearchFinding
  *
  * A concise external-context finding linked only to retrieved MCP sources.
@@ -2334,6 +2585,14 @@ export type ResearchFinding = {
      * Source Ids
      */
     source_ids: Array<string>;
+    /**
+     * Relation To Book
+     */
+    relation_to_book?: 'supports' | 'updates' | 'challenges' | 'contextualizes';
+    /**
+     * Evidence Quotes
+     */
+    evidence_quotes?: Array<ResearchEvidenceQuote>;
 };
 
 /**
@@ -2376,6 +2635,18 @@ export type ResearchSource = {
      * Accessed At
      */
     accessed_at: number;
+    /**
+     * Full Text Sha256
+     */
+    full_text_sha256?: string | null;
+    /**
+     * Full Text Char Count
+     */
+    full_text_char_count?: number | null;
+    /**
+     * Full Text Accessed At
+     */
+    full_text_accessed_at?: number | null;
 };
 
 /**
@@ -2992,7 +3263,7 @@ export type StudyGuideDocument = {
     /**
      * Schema Version
      */
-    schema_version?: '1.0' | '1.1' | '1.2' | '1.3' | '1.4' | '1.5';
+    schema_version?: '1.0' | '1.1' | '1.2' | '1.3' | '1.4' | '1.5' | '1.6' | '1.7' | '1.8';
     /**
      * Title
      */
@@ -5099,7 +5370,16 @@ export type GetBdIngestionBookIdFiguresNameData = {
          */
         name: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Extraction Id
+         */
+        extraction_id?: string | null;
+        /**
+         * Sha256
+         */
+        sha256?: string | null;
+    };
     url: '/api/v1/bd/ingestion/{book_id}/figures/{name}';
 };
 

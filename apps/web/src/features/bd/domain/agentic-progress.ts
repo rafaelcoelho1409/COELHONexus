@@ -427,6 +427,7 @@ export function agenticNodeLiveLine(
 export type AgenticNodeView = {
   id: string;
   label: string;
+  kind?: "stage" | "control" | "subgraph" | "boundary";
   status: AgenticNodeStatus;
   statusLabel?: string;
   kpi: string | null;

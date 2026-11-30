@@ -16,7 +16,10 @@ def after_start(state: graphs.distill.book_distillation.states.DistillRunState) 
         return "publish_report"
     if state.get("resume_from_node") in {
         "prepare_chapters",
+        "retrieve_chapter_context",
+        "dispatch_chapter_synthesis",
         "synthesize_chapter",
+        "merge_chapter_parts",
         "review_chapter_coverage",
         "build_chapter_visuals",
         "prepare_retrieval",

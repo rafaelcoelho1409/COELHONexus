@@ -6,6 +6,7 @@ from ...... import tools
 
 import asyncio
 import logging
+import time
 from typing import Any, Literal
 
 
@@ -31,9 +32,10 @@ async def execute_source(
     context: Any,
 ) -> list[dict[str, Any]]:
     """Run each planned query once through its source-specific FastMCP tool."""
-    queries = normalize_queries(state.get("queries"))
+    queries = normalize_queries(state.get("retrieval_queries") or state.get("queries"))
 
     async def retrieve_one(query: str) -> dict[str, Any]:
+        started = time.monotonic()
         session = tools.retrieval.entities.RetrievalSession(
             book_id = context.book_id,
             run_id = context.run_id,
@@ -63,6 +65,7 @@ async def execute_source(
                 "status": "timeout",
                 "evidence": [],
                 "error_type": "TimeoutError",
+                "duration_ms": int((time.monotonic() - started) * 1000),
             }
         except Exception as error:  # noqa: BLE001 — sibling sources and queries remain useful.
             logger.warning(
@@ -75,6 +78,7 @@ async def execute_source(
                 "status": "unavailable",
                 "evidence": [],
                 "error_type": type(error).__name__,
+                "duration_ms": int((time.monotonic() - started) * 1000),
             }
 
         evidence = domains.bd.rag.ai.retrieval.service.fuse_evidence(session.ranked_lists)
@@ -86,6 +90,7 @@ async def execute_source(
             "status": status,
             "evidence": evidence,
             "error_type": session.error_type or "",
+            "duration_ms": int((time.monotonic() - started) * 1000),
         }
 
     return await asyncio.gather(*(retrieve_one(query) for query in queries))

@@ -63,18 +63,18 @@ function DeepPlan({ deep }: { deep: AskDeep }): JSX.Element {
         <>
           <div className="mt-2">
             <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="text-muted-foreground">Research questions answered</span>
+              <span className="text-muted-foreground">Evidence queries completed</span>
               <span className="shrink-0 tabular-nums">
                 {completed} / {total}
               </span>
             </div>
             <div
               role="progressbar"
-              aria-label="Research questions answered"
+              aria-label="Evidence queries completed"
               aria-valuemin={0}
               aria-valuemax={total}
               aria-valuenow={completed}
-              aria-valuetext={`${completed} of ${total} research questions answered`}
+              aria-valuetext={`${completed} of ${total} evidence queries completed`}
               className="mt-1 h-1.5 w-full overflow-hidden rounded-sm bg-muted"
             >
               <div className="h-full bg-primary" style={{ width: `${percent}%` }} />
@@ -87,17 +87,18 @@ function DeepPlan({ deep }: { deep: AskDeep }): JSX.Element {
                   <summary className="flex min-h-9 cursor-pointer items-center gap-3 px-3 py-1.5 text-sm">
                     <StatusBadge
                       tone={card.status === "done" ? "done" : "queued"}
-                      label={card.status === "done" ? "Done" : "Waiting"}
+                      label={card.status === "done" ? "Searched" : "Waiting"}
                     />
                     <span className="min-w-0 flex-1 break-words">{card.question}</span>
                   </summary>
-                  {card.answer ? (
+                  {card.evidencePreview ? (
                     <div className="border-t border-border px-3 py-2 text-sm">
-                      <Markdown text={card.answer} />
+                      <p className="mb-1 text-xs font-medium text-muted-foreground">Retrieved evidence</p>
+                      <Markdown text={card.evidencePreview} />
                     </div>
                   ) : (
                     <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
-                      No answer yet.
+                      No evidence preview yet.
                     </p>
                   )}
                 </details>

@@ -19,11 +19,13 @@ async def _retrieve_one_source(
     index: dict[str, Any],
     top_k: int,
     neo4j_intent: domains.bd.rag.source.retrieval.schemas.Neo4jQueryIntent | None = None,
+    page_range: tuple[int, int] | None = None,
 ) -> list[dict[str, Any]]:
     return await asyncio.wait_for(
         domains.bd.rag.source.retrieval.service.retrieve_source(
             source, book_id, query, index, top_k,
             neo4j_intent = neo4j_intent,
+            page_range = page_range,
         ),
         timeout = params.RETRIEVAL_TIMEOUT_S,
     )
@@ -48,6 +50,8 @@ async def retrieve_source(
     *,
     top_k: int | None = None,
     neo4j_intent: domains.bd.rag.source.retrieval.schemas.Neo4jQueryIntent | None = None,
+    page_from: int | None = None,
+    page_to: int | None = None,
 ) -> dict[str, Any]:
     """Retrieve bounded, revision-pinned evidence from one BD RAG source.
 
@@ -62,6 +66,13 @@ async def retrieve_source(
         return {"status": "invalid_source", "source": source, "query": query, "evidence": []}
     if neo4j_intent is not None and source != "neo4j":
         return {"status": "invalid_query", "source": source, "query": query, "evidence": []}
+    if (page_from is None) != (page_to is None):
+        return {"status": "invalid_query", "source": source, "query": query, "evidence": []}
+    if page_from is not None and (
+        type(page_from) is not int or type(page_to) is not int
+        or page_from < 1 or page_to < page_from
+    ):
+        return {"status": "invalid_query", "source": source, "query": query, "evidence": []}
     if top_k is None:
         top_k = domains.bd.rag.source.retrieval.params.TOP_K
     top_k = max(1, min(int(top_k), domains.bd.rag.source.retrieval.params.TOP_K))
@@ -74,6 +85,7 @@ async def retrieve_source(
             index,
             top_k,
             neo4j_intent = neo4j_intent,
+            page_range = (page_from, page_to) if page_from is not None else None,
         )
     except asyncio.CancelledError:
         raise
@@ -157,6 +169,10 @@ async def retrieve(book_id: str, run_id: str, query: str) -> list[dict[str, Any]
     return fuse_evidence([result["evidence"] for result in results.values()])
 
 
-def fuse_evidence(ranked_lists: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
+def fuse_evidence(
+    ranked_lists: list[list[dict[str, Any]]],
+    *,
+    limit: int | None = None,
+) -> list[dict[str, Any]]:
     """Fuse backend or query rankings without comparing incomparable raw scores."""
-    return domain.fuse_evidence(ranked_lists)
+    return domain.fuse_evidence(ranked_lists, limit = limit)

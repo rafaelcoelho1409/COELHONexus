@@ -248,23 +248,22 @@ function DistillWorkspaceView({
     controlRun && selected?.run_id === controlRun.run_id ? stream.status : "closed";
   const resumable = progressStatus === "failed" || progressStatus === "cancelled";
   const canReplay = Boolean(controlRun && ["done", "failed", "cancelled"].includes(progressStatus ?? ""));
-  const stopping = activeRun !== null && stoppingRunId === activeRun.run_id;
+  const stopping = activeRun?.run_id === stoppingRunId;
+  const cancelPending = actions.cancel.isPending;
+  const cancelRun = actions.cancel.mutate;
   const actionPending =
     actions.start.isPending || actions.resume.isPending || actions.cancel.isPending || actions.wipe.isPending;
   useEffect(() => {
-    if (stoppingRunId && activeRun?.run_id !== stoppingRunId) setStoppingRunId(null);
-  }, [activeRun?.run_id, stoppingRunId]);
-  useEffect(() => {
-    if (!stoppingRunId || activeRun?.run_id !== stoppingRunId || actions.cancel.isPending) return;
+    if (!stoppingRunId || activeRun?.run_id !== stoppingRunId || cancelPending) return;
     const retry = window.setTimeout(() => {
-      actions.cancel.mutate(stoppingRunId, {
+      cancelRun(stoppingRunId, {
         onSuccess: (result) => {
           if (!isDistillLive(result.status)) setStoppingRunId(null);
         },
       });
     }, DISTILL_CANCEL_RETRY_MS);
     return () => window.clearTimeout(retry);
-  }, [actions.cancel.isPending, actions.cancel.mutate, activeRun?.run_id, stoppingRunId]);
+  }, [activeRun?.run_id, cancelPending, cancelRun, stoppingRunId]);
   const canExecute = capabilities.data?.execution_enabled === true;
   const canReplaceQueuedRun = activeRun?.status === "queued";
   const startDisabledReason = capabilities.isPending
@@ -627,6 +626,7 @@ function DistillWorkspaceView({
       ) : (
         <div className="mt-4 min-w-0 space-y-4">
           <DistillNodeBoard
+            key={controlRun?.run_id ?? "no-run"}
             bookId={bookId}
             status={progressStatus}
             progress={progress}
@@ -650,6 +650,11 @@ function DistillWorkspaceView({
             replayPending={actions.replay.isPending}
             replayPendingNodeId={replayPendingNodeId}
             replayMessage={replayMessage}
+            graphManifest={capabilities.data?.graph ?? null}
+            graphLoading={capabilities.isPending}
+            graphError={capabilities.isError ? apiErrorMessage(capabilities.error) : null}
+            onRetryGraph={() => void capabilities.refetch()}
+            runWorkflowVersion={controlRun?.workflow_version ?? null}
           />
           {runHistory}
         </div>

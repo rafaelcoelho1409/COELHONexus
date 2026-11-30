@@ -1,6 +1,7 @@
 """Read evidence directly from the published BD retrieval stores."""
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -53,6 +54,7 @@ async def _retrieve_ingestion_vectors(
     query: str,
     index: dict[str, Any],
     top_k: int = params.TOP_K,
+    page_range: tuple[int, int] | None = None,
 ) -> list[dict[str, Any]]:
     collection = index.get("qdrant_collection")
     expected_model = index.get("embedding_model")
@@ -80,6 +82,12 @@ async def _retrieve_ingestion_vectors(
         scope_conditions.append(models.FieldCondition(
             key = "index_profile_fingerprint",
             match = models.MatchValue(value = profile_fingerprint),
+        ))
+    if page_range is not None:
+        page_from, page_to = page_range
+        scope_conditions.append(models.FieldCondition(
+            key = "processed_page_number",
+            range = models.Range(gte = page_from, lte = page_to),
         ))
     scope = models.Filter(must = scope_conditions)
     prefetch = [models.Prefetch(query = vectors[0], using = "dense", limit = top_k * 2, filter = scope)]
@@ -114,6 +122,7 @@ async def _retrieve_ingestion_full_text(
     query: str,
     index: dict[str, Any],
     top_k: int = params.TOP_K,
+    page_range: tuple[int, int] | None = None,
 ) -> list[dict[str, Any]]:
     index_name = index.get("elasticsearch_passage_index") or infra.elasticsearch.keys.INDEX_BD_RAG_PASSAGES
     if not index_name:
@@ -128,6 +137,11 @@ async def _retrieve_ingestion_full_text(
         filters.append({"term": {"index_profile_fingerprint": profile_fingerprint}})
     index_domain = domains.bd.rag.source.indexes.elasticsearch_index.domain
     filters.append({"term": {"book_fingerprint": index_domain.book_fingerprint(book_id)}})
+    if page_range is not None:
+        page_from, page_to = page_range
+        filters.append({
+            "range": {"processed_page_number": {"gte": page_from, "lte": page_to}},
+        })
     client = infra.elasticsearch.service.new_es()
     try:
         result = await client.search(
@@ -170,6 +184,7 @@ async def _retrieve_ingestion_graph(
     index: dict[str, Any],
     top_k: int = params.GRAPH_TOP_K,
     intent: schemas.Neo4jQueryIntent | None = None,
+    page_range: tuple[int, int] | None = None,
 ) -> list[dict[str, Any]]:
     intent = intent or schemas.Neo4jQueryIntent()
     explicit_terms = [term.casefold() for term in intent.entity_terms]
@@ -188,6 +203,15 @@ async def _retrieve_ingestion_graph(
           AND node.agentic_run_id = $agentic_run_id
           AND node.processed_book_revision = $revision
           AND node:Entity
+          AND ($page_from IS NULL OR EXISTS {
+              MATCH (node)-[:BD_SUPPORTED_BY]->
+                    (scope_page:COELHONexus:BD:ProcessedPage)
+              WHERE scope_page.book_id = $book_id
+                AND scope_page.agentic_run_id = $agentic_run_id
+                AND scope_page.processed_book_revision = $revision
+                AND scope_page.processed_page_number >= $page_from
+                AND scope_page.processed_page_number <= $page_to
+          })
           AND (size($entity_types) = 0 OR toLower(coalesce(node.entity_type, '')) IN $entity_types)
           AND any(term IN $terms WHERE toLower(coalesce(node.name, '')) CONTAINS term)
         OPTIONAL MATCH (node)-[relationship]-(related:COELHONexus:BD:Entity {
@@ -197,7 +221,9 @@ async def _retrieve_ingestion_graph(
         WHERE relationship IS NULL
            OR (relationship.book_id = $book_id
                AND relationship.agentic_run_id = $agentic_run_id
-               AND relationship.processed_book_revision = $revision)
+                   AND relationship.processed_book_revision = $revision
+                   AND ($page_from IS NULL OR any(page IN coalesce(relationship.processed_page_numbers, [])
+                       WHERE page >= $page_from AND page <= $page_to)))
         WITH node,
              collect(DISTINCT CASE
                  WHEN relationship IS NULL THEN null
@@ -214,7 +240,8 @@ async def _retrieve_ingestion_graph(
                  ) THEN {
                      type: type(relationship), kind: relationship.kind,
                      source: startNode(relationship).name, target: endNode(relationship).name,
-                     citations: relationship.citations, evidence: relationship.evidence,
+                     citations: CASE WHEN $page_from IS NULL THEN relationship.citations ELSE [] END,
+                     evidence: CASE WHEN $page_from IS NULL THEN relationship.evidence ELSE [] END,
                      page_numbers: relationship.processed_page_numbers
                  }
              ELSE null END)[..4] AS relationships
@@ -231,6 +258,10 @@ async def _retrieve_ingestion_graph(
           AND graph_evidence.book_id = $book_id
           AND graph_evidence.agentic_run_id = $agentic_run_id
           AND graph_evidence.processed_book_revision = $revision
+          AND ($page_from IS NULL OR (
+              graph_evidence.processed_page_number >= $page_from
+              AND graph_evidence.processed_page_number <= $page_to
+          ))
         OPTIONAL MATCH (graph_evidence)-[:BD_SUPPORTED_BY]->
                        (evidence_page:COELHONexus:BD:ProcessedPage {
                            book_id: $book_id, agentic_run_id: $agentic_run_id,
@@ -261,6 +292,8 @@ async def _retrieve_ingestion_graph(
             entity_types = entity_types,
             relationship_terms = relationship_terms,
             relationship_direction = intent.relationship_direction,
+            page_from = page_range[0] if page_range is not None else None,
+            page_to = page_range[1] if page_range is not None else None,
             limit = top_k,
         )
         rows = await result.data()
@@ -323,9 +356,17 @@ async def _retrieve_ingestion_graph(
             item.get("processed_page_number") for item in relation_citations
             if type(item.get("processed_page_number")) is int
             and item["processed_page_number"] > 0
+            and (
+                page_range is None
+                or page_range[0] <= item["processed_page_number"] <= page_range[1]
+            )
         ), None)
         if not page and isinstance(pages, list):
-            page = next((item for item in pages if type(item) is int and item > 0), None)
+            page = next((
+                item for item in pages
+                if type(item) is int and item > 0
+                and (page_range is None or page_range[0] <= item <= page_range[1])
+            ), None)
         quote = next((
             str(item.get("quote")) for item in relation_citations if item.get("quote")
         ), "")
@@ -360,12 +401,13 @@ async def retrieve_source(
     index: dict[str, Any],
     top_k: int = params.TOP_K,
     neo4j_intent: schemas.Neo4jQueryIntent | None = None,
+    page_range: tuple[int, int] | None = None,
 ) -> list[dict[str, Any]]:
     """Query one local store using the supplied immutable index snapshot."""
     if source == "elasticsearch":
-        return await _retrieve_ingestion_full_text(book_id, query, index, top_k)
+        return await _retrieve_ingestion_full_text(book_id, query, index, top_k, page_range)
     if source == "qdrant":
-        return await _retrieve_ingestion_vectors(book_id, query, index, top_k)
+        return await _retrieve_ingestion_vectors(book_id, query, index, top_k, page_range)
     if source == "neo4j":
         return await _retrieve_ingestion_graph(
             book_id,
@@ -373,5 +415,6 @@ async def retrieve_source(
             index,
             min(top_k, params.GRAPH_TOP_K),
             neo4j_intent,
+            page_range,
         )
     raise ValueError(f"Unsupported BD retrieval source: {source}")

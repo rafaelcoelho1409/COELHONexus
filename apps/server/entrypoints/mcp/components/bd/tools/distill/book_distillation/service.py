@@ -80,11 +80,26 @@ async def search_store(
     query: str,
     *,
     neo4j_intent: domains.bd.rag.source.retrieval.schemas.Neo4jQueryIntent | None = None,
+    page_from: int | None = None,
+    page_to: int | None = None,
 ) -> schemas.RetrievalResult:
     normalized_query = domain.normalize_query(query, params.MAX_QUERY_CHARS)
     if not normalized_query:
         return schemas.RetrievalResult(
             status = "invalid_query", source = source, query = "", evidence = [],
+        )
+    if (page_from is None) != (page_to is None):
+        return schemas.RetrievalResult(
+            status = "invalid_query", source = source, query = normalized_query,
+            evidence = [], error_type = "InvalidPageRange",
+        )
+    if page_from is not None and (
+        type(page_from) is not int or type(page_to) is not int
+        or page_from < 1 or page_to < page_from
+    ):
+        return schemas.RetrievalResult(
+            status = "invalid_query", source = source, query = normalized_query,
+            evidence = [], error_type = "InvalidPageRange",
         )
     try:
         result = await domains.bd.rag.ai.retrieval.service.retrieve_source(
@@ -94,6 +109,8 @@ async def search_store(
             source,
             top_k = params.MAX_TOP_K,
             neo4j_intent = neo4j_intent,
+            page_from = page_from,
+            page_to = page_to,
         )
     except asyncio.CancelledError:
         raise
