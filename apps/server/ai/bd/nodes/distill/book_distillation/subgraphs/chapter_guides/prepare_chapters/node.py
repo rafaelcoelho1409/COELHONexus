@@ -4,23 +4,6 @@ import domains
 from ....... import graphs
 
 from langgraph.runtime import Runtime
-from langgraph.types import Send
-
-
-def dispatch_chapter_retrievals(state: graphs.distill.book_distillation.states.DistillRunState) -> list[Send]:
-    """Fan out one retrieval task per logical source chapter, not per output part or page."""
-    refs = state.get("chapter_retrieval_refs", [])
-    if not refs:
-        raise ValueError("the completed extraction did not contain readable learning material")
-    identity = domains.bd.distill.ai.domain.graph_identity(state)
-    return [
-        Send("retrieve_chapter_context", {
-            **identity,
-            "chapter_retrieval_ref": ref,
-            "total_chapter_retrievals": len(refs),
-        })
-        for ref in refs
-    ]
 
 
 async def prepare_chapters(
@@ -53,7 +36,7 @@ async def prepare_chapters(
         await graphs.service.report(
             dependencies.progress_callback,
             kind = "chapter_plan",
-            total_chapters = len(result.get("chapter_retrieval_refs", [])),
+            total_chapters = len(result.get("chapter_group_refs", [])),
         )
         await graphs.service.report_node_work_plan(
             dependencies.progress_callback,
@@ -62,23 +45,18 @@ async def prepare_chapters(
         )
         await graphs.service.report_node_work_plan(
             dependencies.progress_callback,
-            "retrieve_chapter_context",
-            len(result.get("chapter_retrieval_refs", [])),
-        )
-        await graphs.service.report_node_work_plan(
-            dependencies.progress_callback,
             "merge_chapter_parts",
-            len(result.get("chapter_retrieval_refs", [])),
+            len(result.get("chapter_group_refs", [])),
         )
         await graphs.service.report_node_work_plan(
             dependencies.progress_callback,
             "review_chapter_coverage",
-            len(result.get("chapter_retrieval_refs", [])),
+            len(result.get("chapter_group_refs", [])),
         )
         await graphs.service.report_node_work_plan(
             dependencies.progress_callback,
             "build_chapter_visuals",
-            len(result.get("chapter_retrieval_refs", [])),
+            len(result.get("chapter_group_refs", [])),
         )
         return result
 

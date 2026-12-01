@@ -72,6 +72,9 @@ async def _write_chapter_input(
     run_id: str,
     title: str,
     section_path: tuple[str, ...],
+    source_entry_id: str | None,
+    parent_entry_id: str | None,
+    chapter_order: int,
     first_page: int,
     last_page: int,
     subsection_paths: list[list[str]],
@@ -80,14 +83,22 @@ async def _write_chapter_input(
     unit_sources: list[dict[str, str]],
     source_figures: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    structure_id = domains.bd.distill.ai.domain.stable_id(
-        title, str(first_page), str(last_page),
+    structure_id = domains.bd.distill.ai.domain.chapter_structure_id(
+        title,
+        section_path,
+        first_page,
+        last_page,
+        source_entry_id = source_entry_id,
+        chapter_order = chapter_order,
     )
     chapter_id = domains.bd.distill.ai.domain.stable_id(structure_id, str(batch), *unit_ids)
     input_key = domains.bd.distill.ai.keys.chapter_input_key(book_id, run_id, chapter_id)
     record = {
         "chapter_id": chapter_id,
         "structure_id": structure_id,
+        "source_entry_id": source_entry_id,
+        "parent_entry_id": parent_entry_id,
+        "chapter_order": chapter_order,
         "section_path": list(section_path),
         "first_page": first_page,
         "last_page": last_page,
@@ -114,6 +125,9 @@ async def _write_chapter_input(
         "section_path": list(section_path),
         "part_index": batch,
         "structure_id": structure_id,
+        "source_entry_id": source_entry_id,
+        "parent_entry_id": parent_entry_id,
+        "chapter_order": chapter_order,
         "title": title,
         "first_page": first_page,
         "last_page": last_page,
@@ -147,24 +161,185 @@ async def prepare_chapters(
     chapter_mapping_notes = list(state.get("chapter_mapping_notes", []))
     assigned_unit_ids: set[str] = set()
     if isinstance(source_chapters, list):
-        for chapter in sorted(
-            (item for item in source_chapters if isinstance(item, dict)),
-            key = lambda item: item.get("first_page", 0),
-        ):
-            title = chapter.get("title")
-            first_page = chapter.get("first_page")
-            last_page = chapter.get("last_page")
+        valid_source_chapters = []
+        for index, item in enumerate(source_chapters):
+            if not isinstance(item, dict):
+                continue
+            title = item.get("title")
+            first_page = item.get("first_page")
+            last_page = item.get("last_page")
             if (
                 not isinstance(title, str)
+                or not title.strip()
                 or type(first_page) is not int
                 or type(last_page) is not int
                 or first_page < 1
                 or last_page < first_page
             ):
                 continue
+            section_path = item.get("section_path")
+            if not (
+                isinstance(section_path, list)
+                and all(isinstance(part, str) for part in section_path)
+                and section_path
+            ):
+                section_path = [title.strip()]
+            source_entry_id = item.get("source_entry_id")
+            if not isinstance(source_entry_id, str) or not source_entry_id:
+                source_entry_id = None
+            parent_entry_id = item.get("parent_entry_id")
+            if not isinstance(parent_entry_id, str) or not parent_entry_id:
+                parent_entry_id = None
+            chapter_order = item.get("chapter_order")
+            if type(chapter_order) is not int:
+                chapter_order = index
+            start_char = item.get("start_char")
+            if type(start_char) is not int or start_char < 0:
+                start_char = None
+            end_char = item.get("end_char")
+            if (
+                type(end_char) is not int
+                or end_char < 0
+                or (first_page == last_page and start_char is not None and end_char <= start_char)
+            ):
+                end_char = None
+            valid_source_chapters.append({
+                **item,
+                "title": title.strip(),
+                "first_page": first_page,
+                "last_page": last_page,
+                "section_path": section_path,
+                "source_entry_id": source_entry_id,
+                "parent_entry_id": parent_entry_id,
+                "chapter_order": chapter_order,
+                "start_char": start_char,
+                "end_char": end_char,
+            })
+
+        # Structure extraction can split one continuous heading into adjacent
+        # spans. Coalesce only the same contents entry (or legacy entries with
+        # no IDs); separate repeated headings remain distinct source chapters.
+        coalesced_source_chapters: list[dict[str, Any]] = []
+        for chapter in sorted(
+            valid_source_chapters,
+            key = lambda item: (
+                item["first_page"],
+                item["start_char"] if item["start_char"] is not None else -1,
+                item["chapter_order"],
+                item["source_entry_id"] or item["title"].casefold(),
+            ),
+        ):
+            previous = coalesced_source_chapters[-1] if coalesced_source_chapters else None
+            same_entry = (
+                previous is not None
+                and (
+                    previous["source_entry_id"] == chapter["source_entry_id"]
+                    if previous["source_entry_id"] is not None or chapter["source_entry_id"] is not None
+                    else True
+                )
+            )
+            same_heading = (
+                previous is not None
+                and same_entry
+                and previous["title"].casefold() == chapter["title"].casefold()
+                and tuple(part.casefold() for part in previous["section_path"])
+                == tuple(part.casefold() for part in chapter["section_path"])
+            )
+            ranges_touch = (
+                previous is not None
+                and chapter["first_page"] <= previous["last_page"] + 1
+            )
+            if same_heading and ranges_touch:
+                if chapter["first_page"] == previous["first_page"]:
+                    starts = [
+                        value for value in (previous["start_char"], chapter["start_char"])
+                        if value is not None
+                    ]
+                    previous["start_char"] = min(starts) if starts else None
+                previous["first_page"] = min(previous["first_page"], chapter["first_page"])
+                if chapter["last_page"] >= previous["last_page"]:
+                    previous["end_char"] = chapter["end_char"]
+                previous["last_page"] = max(previous["last_page"], chapter["last_page"])
+            else:
+                coalesced_source_chapters.append(dict(chapter))
+
+        # When several contents headings share a page and OCR could not locate
+        # separate text boundaries, synthesize their page as one explicit
+        # grouped chapter. This retains all evidence without pretending the
+        # headings have reliable individual spans.
+        chapters_by_boundary_group: dict[str, list[dict[str, Any]]] = {}
+        for chapter in coalesced_source_chapters:
+            boundary_group_id = chapter.get("boundary_group_id")
+            if isinstance(boundary_group_id, str) and boundary_group_id:
+                chapters_by_boundary_group.setdefault(boundary_group_id, []).append(chapter)
+
+        grouped_boundary_ids = set(chapters_by_boundary_group)
+        planned_source_chapters = [
+            chapter for chapter in coalesced_source_chapters
+            if chapter.get("boundary_group_id") not in grouped_boundary_ids
+        ]
+        for boundary_group_id, boundary_chapters in chapters_by_boundary_group.items():
+            boundary_chapters.sort(key = lambda item: (item["chapter_order"], item["title"].casefold()))
+            titles = list(dict.fromkeys(item["title"] for item in boundary_chapters))
+            combined_title = " / ".join(titles)
+            common_path = []
+            for path_parts in zip(*(item["section_path"] for item in boundary_chapters), strict = False):
+                if len({part.casefold() for part in path_parts}) != 1:
+                    break
+                common_path.append(path_parts[0])
+            title_keys = {title.casefold() for title in titles}
+            while common_path and common_path[-1].casefold() in title_keys:
+                common_path.pop()
+            common_parent_ids = {item["parent_entry_id"] for item in boundary_chapters}
+            planned_source_chapters.append({
+                "title": combined_title,
+                "section_path": [*common_path, combined_title],
+                "first_page": min(item["first_page"] for item in boundary_chapters),
+                "last_page": max(item["last_page"] for item in boundary_chapters),
+                "source_entry_id": boundary_group_id,
+                "parent_entry_id": next(iter(common_parent_ids)) if len(common_parent_ids) == 1 else None,
+                "chapter_order": min(item["chapter_order"] for item in boundary_chapters),
+                "start_char": None,
+                "end_char": None,
+            })
+
+        planned_source_chapters.sort(key = lambda item: (
+            item["first_page"],
+            item["start_char"] if item["start_char"] is not None else -1,
+            item["chapter_order"],
+            item["source_entry_id"] or item["title"].casefold(),
+        ))
+        for index, chapter in enumerate(planned_source_chapters[:-1]):
+            next_chapter = planned_source_chapters[index + 1]
+            if (
+                chapter["first_page"] <= next_chapter["first_page"] <= chapter["last_page"]
+                and next_chapter["first_page"] == chapter["last_page"]
+                and chapter["start_char"] is not None
+                and next_chapter["start_char"] is not None
+                and next_chapter["start_char"] > chapter["start_char"]
+            ):
+                chapter["end_char"] = next_chapter["start_char"]
+
+        for chapter in planned_source_chapters:
+            title = chapter.get("title")
+            first_page = chapter.get("first_page")
+            last_page = chapter.get("last_page")
             selected_refs = [
                 ref for ref in refs
-                if first_page <= ref["page_number"] <= last_page and ref["unit_id"] not in assigned_unit_ids
+                if (
+                    first_page <= ref["page_number"] <= last_page
+                    and ref["unit_id"] not in assigned_unit_ids
+                    and not (
+                        ref["page_number"] == first_page
+                        and chapter["start_char"] is not None
+                        and ref["char_end"] <= chapter["start_char"]
+                    )
+                    and not (
+                        ref["page_number"] == last_page
+                        and chapter["end_char"] is not None
+                        and ref["char_start"] >= chapter["end_char"]
+                    )
+                )
             ]
             if not selected_refs:
                 chapter_mapping_notes.append(
@@ -176,11 +351,10 @@ async def prepare_chapters(
                 "title": title,
                 "first_page": first_page,
                 "last_page": last_page,
-                "section_path": chapter.get("section_path")
-                if isinstance(chapter.get("section_path"), list)
-                and all(isinstance(item, str) for item in chapter["section_path"])
-                and chapter["section_path"]
-                else [title],
+                "section_path": chapter["section_path"],
+                "source_entry_id": chapter["source_entry_id"],
+                "parent_entry_id": chapter["parent_entry_id"],
+                "chapter_order": chapter["chapter_order"],
                 "refs": selected_refs,
             })
             assigned_unit_ids.update(ref["unit_id"] for ref in selected_refs)
@@ -192,20 +366,43 @@ async def prepare_chapters(
         path = [item.strip() for item in ref.get("section_path", []) if item.strip()]
         title = path[0] if path else "Unassigned material"
         unassigned_by_root.setdefault(title, []).append(ref)
-    for title, section_refs in sorted(
+    for chapter_order, (title, section_refs) in enumerate(sorted(
         unassigned_by_root.items(), key = lambda item: min(ref["page_number"] for ref in item[1]),
-    ):
+    ), start = len(groups)):
         groups.append({
             "title": title,
             "first_page": min(ref["page_number"] for ref in section_refs),
             "last_page": max(ref["page_number"] for ref in section_refs),
             "section_path": [title],
+            "source_entry_id": None,
+            "parent_entry_id": None,
+            "chapter_order": chapter_order,
             "refs": section_refs,
         })
 
+    planned_groups = sorted(
+        groups,
+        key = lambda item: (
+            item["first_page"], item["last_page"], item.get("chapter_order", 0), item["title"].casefold(),
+        ),
+    )
+    structure_ids = [
+        domains.bd.distill.ai.domain.chapter_structure_id(
+            group["title"],
+            group["section_path"],
+            group["first_page"],
+            group["last_page"],
+            source_entry_id = group.get("source_entry_id"),
+            chapter_order = group.get("chapter_order"),
+        )
+        for group in planned_groups
+    ]
+    if len(structure_ids) != len(set(structure_ids)):
+        raise ValueError("the prepared source chapters contain duplicate structural identities")
+
     chapter_refs = []
-    chapter_retrieval_refs = []
-    for group in sorted(groups, key = lambda item: (item["first_page"], item["last_page"])):
+    chapter_group_refs = []
+    for group, structure_id in zip(planned_groups, structure_ids, strict = True):
         title = group["title"]
         section_path = tuple(group["section_path"])
         section_refs = group["refs"]
@@ -228,6 +425,7 @@ async def prepare_chapters(
                     subsection_paths = domains.bd.distill.ai.synthesize.domain.subsection_paths(selected, selected_refs_by_unit)
                     chapter_ref = await _write_chapter_input(
                         storage, state["book_id"], state["run_id"], title, section_path,
+                        group.get("source_entry_id"), group.get("parent_entry_id"), group["chapter_order"],
                         group["first_page"], group["last_page"], subsection_paths, batch_index, selected,
                         [
                             {
@@ -247,6 +445,7 @@ async def prepare_chapters(
             subsection_paths = domains.bd.distill.ai.synthesize.domain.subsection_paths(selected, selected_refs_by_unit)
             chapter_ref = await _write_chapter_input(
                 storage, state["book_id"], state["run_id"], title, section_path,
+                group.get("source_entry_id"), group.get("parent_entry_id"), group["chapter_order"],
                 group["first_page"], group["last_page"], subsection_paths, batch_index, selected,
                 [
                     {
@@ -263,42 +462,24 @@ async def prepare_chapters(
             part_count = len(group_chapter_refs)
             for chapter_ref in group_chapter_refs:
                 chapter_ref["part_count"] = part_count
-            retrieval_ref: dict[str, Any] = {
-                "retrieval_id": domains.bd.distill.ai.domain.stable_id(
-                    "chapter-retrieval",
-                    title,
-                    str(group["first_page"]),
-                    str(group["last_page"]),
-                    *section_path,
-                ),
+            chapter_group_ref: dict[str, Any] = {
+                "structure_id": structure_id,
                 "title": title,
-                "structure_id": domains.bd.distill.ai.domain.stable_id(
-                    title, str(group["first_page"]), str(group["last_page"]),
-                ),
+                "structure_id": structure_id,
+                "source_entry_id": group.get("source_entry_id"),
+                "parent_entry_id": group.get("parent_entry_id"),
+                "chapter_order": group["chapter_order"],
                 "section_path": list(section_path),
                 "first_page": group["first_page"],
                 "last_page": group["last_page"],
                 "chapter_refs": group_chapter_refs,
             }
-            processed_pages = [
-                page.get("processed_page_number")
-                for page in state.get("source_pages", [])
-                if group["first_page"] <= page.get("page_number", 0) <= group["last_page"]
-                and type(page.get("processed_page_number")) is int
-                and page["processed_page_number"] > 0
-            ]
-            if not processed_pages:
-                raise ValueError(
-                    f"source chapter {title!r} has no processed-page mapping for scoped retrieval",
-                )
-            retrieval_ref["processed_page_from"] = min(processed_pages)
-            retrieval_ref["processed_page_to"] = max(processed_pages)
-            chapter_retrieval_refs.append(retrieval_ref)
+            chapter_group_refs.append(chapter_group_ref)
     if not chapter_refs:
         raise ValueError("no source-grounded learning units were extracted from the completed book")
     return {
         "chapter_refs": chapter_refs,
-        "chapter_retrieval_refs": chapter_retrieval_refs,
+        "chapter_group_refs": chapter_group_refs,
         "chapter_mapping_notes": sorted(set(chapter_mapping_notes)),
     }
 
@@ -340,10 +521,9 @@ async def synthesize_chapter_batch(
         learning_units_by_id = dict(zip(unit_ids, units, strict = True))
 
     synthesized = []
-    retrieval_context = state.get("chapter_retrieval_context")
     for ref in chapter_batch:
         output = await synthesize_chapter(
-            {**state, "chapter_ref": ref, "chapter_retrieval_context": retrieval_context},
+            {**state, "chapter_ref": ref},
             learning_units_by_id,
         )
         synthesized.extend(output.get("synthesized_chapters", []))

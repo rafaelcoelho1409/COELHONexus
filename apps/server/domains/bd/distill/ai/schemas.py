@@ -548,6 +548,7 @@ class ResearchSource(BaseModel):
     url: NonEmptyText = Field(max_length = 2048)
     snippet: NonEmptyText = Field(max_length = 1200)
     query: NonEmptyText = Field(max_length = 400)
+    chapter_ids: list[SafeSegment] = Field(default_factory = list, max_length = 24)
     publisher: str | None = Field(default = None, max_length = 160)
     published_at: str | None = Field(default = None, max_length = 80)
     accessed_at: float = Field(gt = 0)
@@ -590,6 +591,7 @@ class ResearchFinding(BaseModel):
     summary: NonEmptyText = Field(max_length = 900)
     relevance_to_book: NonEmptyText = Field(max_length = 600)
     source_ids: list[SafeSegment] = Field(min_length = 1, max_length = 6)
+    chapter_ids: list[SafeSegment] = Field(default_factory = list, max_length = 24)
     relation_to_book: Literal["supports", "updates", "challenges", "contextualizes"] = "contextualizes"
     evidence_quotes: list[ResearchEvidenceQuote] = Field(default_factory = list, max_length = 8)
 
@@ -599,9 +601,12 @@ class ResearchContext(BaseModel):
 
     status: Literal["disabled", "unavailable", "unsupported_provider", "no_results", "complete"]
     provider_id: str | None = None
-    queries: list[NonEmptyText] = Field(default_factory = list, max_length = 3)
-    sources: list[ResearchSource] = Field(default_factory = list, max_length = 12)
-    findings: list[ResearchFinding] = Field(default_factory = list, max_length = 8)
+    queries: list[NonEmptyText] = Field(default_factory = list, max_length = 24)
+    sources: list[ResearchSource] = Field(default_factory = list, max_length = 36)
+    findings: list[ResearchFinding] = Field(default_factory = list, max_length = 24)
+    chapters_considered: int = Field(default = 0, ge = 0, strict = True)
+    chapters_searched: int = Field(default = 0, ge = 0, strict = True)
+    chapters_skipped_by_budget: int = Field(default = 0, ge = 0, strict = True)
     error_type: str | None = Field(default = None, max_length = 80)
 
 
@@ -610,7 +615,7 @@ class ResearchAnalysisOutput(BaseModel):
 
     model_config = ConfigDict(extra = "forbid")
 
-    findings: list[ResearchFinding] = Field(default_factory = list, max_length = 8)
+    findings: list[ResearchFinding] = Field(default_factory = list, max_length = 24)
 
 
 class ReportReviewFinding(BaseModel):
@@ -660,6 +665,8 @@ class ReportSection(BaseModel):
     open_questions: list[ReportLesson] = Field(default_factory = list)
     learning_objectives: list[ReportLearningObjective] = Field(default_factory = list)
     practice_items: list[ReportPracticeItem] = Field(default_factory = list)
+    external_findings: list[ResearchFinding] = Field(default_factory = list, max_length = 24)
+    research_visual_findings: list[ResearchFinding] = Field(default_factory = list, max_length = 4)
     source_figures: list[ReportSourceFigure] = Field(default_factory = list)
     coverage_review_status: Literal[
         "unreviewed",
@@ -967,7 +974,7 @@ class VisualArtifactOutput(BaseModel):
 class StudyGuideDocument(BaseModel):
     model_config = ConfigDict(extra = "forbid")
 
-    schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8"] = versions.REPORT_SCHEMA_VERSION
+    schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10"] = versions.REPORT_SCHEMA_VERSION
     title: NonEmptyText
     book_id: SafeSegment
     extraction_run_id: SafeSegment

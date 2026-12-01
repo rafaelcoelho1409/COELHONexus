@@ -1,5 +1,6 @@
 """Gather optional external research and persist its attributed context."""
 from __future__ import annotations
+import ai
 import domains
 from ....... import graphs, skills
 
@@ -18,17 +19,42 @@ def _web_search_research_hints(state: dict[str, Any]) -> list[dict[str, str]]:
     if not isinstance(records, list):
         return []
     hints = []
-    for record in records[:6]:
+    chapter_titles = {
+        item.get("chapter_id"): item.get("title")
+        for item in result.get("chapter_queries", [])
+        if isinstance(item, dict)
+        and isinstance(item.get("chapter_id"), str)
+        and isinstance(item.get("title"), str)
+    } if isinstance(result, dict) and isinstance(result.get("chapter_queries"), list) else {}
+    for record in records[:domains.bd.distill.ai.params.WEB_SEARCH_MAX_SOURCES]:
         if not isinstance(record, dict):
             continue
         text = record.get("text")
         if not isinstance(text, str) or not text.strip():
             continue
-        hint = {"text": text[:1200]}
+        hint = {"text": text[:800]}
+        citation = record.get("citation")
         for key in ("id", "title", "url"):
             value = record.get(key)
+            if (
+                key in {"title", "url"}
+                and not isinstance(value, str)
+                and isinstance(citation, dict)
+            ):
+                value = citation.get(key)
             if isinstance(value, str) and value.strip():
                 hint[key] = value[:500]
+        chapter_ids = citation.get("chapter_ids") if isinstance(citation, dict) else None
+        if isinstance(chapter_ids, list):
+            hint["chapter_ids"] = ", ".join(
+                str(chapter_id)[:100]
+                for chapter_id in chapter_ids
+                if isinstance(chapter_id, str)
+            )[:500]
+            chapter_labels = [chapter_titles.get(chapter_id) for chapter_id in chapter_ids]
+            hint["chapter_titles"] = "; ".join(
+                label for label in chapter_labels if isinstance(label, str)
+            )[:500]
         hints.append(hint)
     return hints
 
@@ -61,6 +87,10 @@ async def _write_research_context(
             )
         if isinstance(retrieval_context, dict):
             state = {**state, **retrieval_context}
+        ai.bd.tools.web_search.service.restore_search_session(
+            search_session,
+            state.get("web_search_result"),
+        )
         try:
             research_payload = {
                 "book_title": title,
@@ -68,7 +98,10 @@ async def _write_research_context(
                 "preliminary_search_results": _web_search_research_hints(state),
                 "preliminary_search_results_instructions": (
                     "Treat preliminary results as unverified leads. Open or search the full sources through your configured tools "
-                    "and cite only sources and quotations captured in the current Search MCP session."
+                    "and cite only sources and quotations captured in the current Search MCP session. Each result carries "
+                    "chapter_ids and chapter_titles; assign findings to the supported chapter IDs in chapter_ids. Use an "
+                    "empty chapter_ids list only for a genuinely cross-chapter finding. Do not use external sources as "
+                    "evidence for claims made by the book."
                 ),
             }
             with domains.settings.llm_counter.service.llm_context(
@@ -106,13 +139,18 @@ async def _write_research_context(
             for item in search_session.sources.values()
         ]
         allowed_source_ids = {source.source_id for source in sources}
+        source_by_id = {source.source_id: source for source in sources}
         readable_source_ids = {
             source_id for source_id in search_session.source_texts
             if source_id in allowed_source_ids
         }
         research_status = search_session.status
-        if analysis_error_type and not search_session.queries and not sources:
+        if not search_session.queries and not sources:
             research_status = "unavailable"
+            analysis_error_type = analysis_error_type or "NoSearchQueriesExecuted"
+        elif research_status == "disabled":
+            research_status = "unavailable"
+            analysis_error_type = analysis_error_type or "SearchDisabledDuringEnabledRun"
         findings = []
         if isinstance(analysis, domains.bd.distill.ai.schemas.ResearchAnalysisOutput):
             for finding in analysis.findings:
@@ -132,8 +170,23 @@ async def _write_research_context(
                     and quote_source_ids == set(finding.source_ids)
                     and finding.evidence_quotes
                     and valid_quotes
+                    and set(finding.chapter_ids) <= {
+                        chapter_id
+                        for source_id in finding.source_ids
+                        for chapter_id in source_by_id[source_id].chapter_ids
+                    }
                 ):
-                    findings.append(finding)
+                    inferred_chapter_ids = {
+                        chapter_id
+                        for source_id in finding.source_ids
+                        for chapter_id in source_by_id[source_id].chapter_ids
+                    }
+                    chapter_ids = finding.chapter_ids or (
+                        list(inferred_chapter_ids) if len(inferred_chapter_ids) == 1 else []
+                    )
+                    findings.append(finding.model_copy(update = {
+                        "chapter_ids": sorted(chapter_ids),
+                    }))
             if len(findings) != len(analysis.findings):
                 logger.warning(
                     "[bd-distill] omitted external findings without verified full-source quotations run=%s",
@@ -145,6 +198,9 @@ async def _write_research_context(
             queries = search_session.queries,
             sources = sources,
             findings = findings,
+            chapters_considered = _count(state.get("web_search_result"), "chapters_considered"),
+            chapters_searched = _count(state.get("web_search_result"), "chapters_searched"),
+            chapters_skipped_by_budget = _count(state.get("web_search_result"), "chapters_skipped_by_budget"),
             error_type = search_session.error_type or analysis_error_type,
         )
     await dependencies.storage.write(
@@ -153,6 +209,13 @@ async def _write_research_context(
         content_type = domains.bd.distill.ai.params.JSON_TYPE,
     )
     return key
+
+
+def _count(value: Any, key: str) -> int:
+    if not isinstance(value, dict):
+        return 0
+    count = value.get(key)
+    return count if type(count) is int and count >= 0 else 0
 
 
 async def research_context(

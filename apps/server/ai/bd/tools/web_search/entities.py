@@ -22,6 +22,8 @@ class SearchSession:
     """Bound search results and source citations to one agent run."""
 
     run_id: str
+    max_queries: int = 3
+    max_sources: int = 12
     status: SearchStatus = "no_results"
     provider_id: str | None = None
     queries: list[str] = field(default_factory = list)

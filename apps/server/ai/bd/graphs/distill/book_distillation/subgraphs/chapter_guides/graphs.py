@@ -1,4 +1,4 @@
-"""Compile chapter retrieval, bounded synthesis, merge, and selective review."""
+"""Compile source-grounded chapter synthesis, merge, and selective review."""
 from __future__ import annotations
 import domains
 from ... import entities, service, states
@@ -16,10 +16,6 @@ def chapter_guides_graph():
     workflow.add_node(
         "prepare_chapters",
         nodes.distill.book_distillation.subgraphs.chapter_guides.prepare_chapters.node.prepare_chapters,
-    )
-    workflow.add_node(
-        "retrieve_chapter_context",
-        nodes.distill.book_distillation.subgraphs.chapter_guides.retrieve_chapter_context.node.retrieve_chapter_context,
     )
     workflow.add_node(
         "dispatch_chapter_synthesis",
@@ -43,12 +39,7 @@ def chapter_guides_graph():
     )
 
     workflow.add_edge(START, "prepare_chapters")
-    workflow.add_conditional_edges(
-        "prepare_chapters",
-        nodes.distill.book_distillation.subgraphs.chapter_guides.prepare_chapters.node.dispatch_chapter_retrievals,
-        ["retrieve_chapter_context"],
-    )
-    workflow.add_edge("retrieve_chapter_context", "dispatch_chapter_synthesis")
+    workflow.add_edge("prepare_chapters", "dispatch_chapter_synthesis")
     workflow.add_conditional_edges(
         "dispatch_chapter_synthesis",
         nodes.distill.book_distillation.subgraphs.chapter_guides.dispatch_chapter_synthesis.node.route_chapter_synthesis,

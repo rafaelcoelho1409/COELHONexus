@@ -142,6 +142,57 @@ def _visual_prompt_synthesis(
     }
 
 
+async def _research_visual_findings(
+    storage: Any,
+    state: dict[str, Any],
+    chapter_id: str,
+) -> tuple[list[domains.bd.distill.ai.schemas.ResearchFinding], str | None]:
+    """Select chapter-matched findings already verified against retrieved full text."""
+    key = state.get("research_context_key") or domains.bd.distill.ai.keys.research_context_key(
+        state["book_id"],
+        state["run_id"],
+    )
+    try:
+        if not await storage.exists(key):
+            return [], None
+        context = domains.bd.distill.ai.schemas.ResearchContext.model_validate_json(
+            await storage.read_text(key),
+        )
+    except Exception as error:  # noqa: BLE001 — optional external visuals must not fail the chapter guide.
+        logger.warning(
+            "[bd-distill] verified research context unavailable for visuals chapter=%s error_type=%s",
+            chapter_id,
+            type(error).__name__,
+        )
+        return [], f"Verified current-context visuals were unavailable ({type(error).__name__})."
+
+    full_text_source_ids = {
+        source.source_id
+        for source in context.sources
+        if source.full_text_sha256 is not None
+    }
+    findings = []
+    seen = set()
+    for finding in context.findings:
+        source_ids = set(finding.source_ids)
+        quoted_source_ids = {quote.source_id for quote in finding.evidence_quotes}
+        if (
+            chapter_id not in finding.chapter_ids
+            or not source_ids
+            or not source_ids <= full_text_source_ids
+            or quoted_source_ids != source_ids
+        ):
+            continue
+        identity = (finding.title, tuple(finding.source_ids), tuple(finding.chapter_ids))
+        if identity in seen:
+            continue
+        seen.add(identity)
+        findings.append(finding)
+        if len(findings) >= domains.bd.distill.ai.params.RESEARCH_VISUAL_FINDINGS_PER_CHAPTER:
+            break
+    return findings, None
+
+
 async def build_chapter_visuals(
     dependencies: graphs.distill.book_distillation.entities.DistillDependencies,
     state: dict[str, Any],
@@ -239,7 +290,14 @@ async def build_chapter_visuals(
         "learning_units": visual_units,
         "allowed_learning_unit_ids": sorted(allowed_ids),
     }
+    research_visual_findings, research_visual_issue = await _research_visual_findings(
+        storage,
+        state,
+        logical_chapter["chapter_id"],
+    )
     visual_review_flags: list[str] = []
+    if research_visual_issue:
+        visual_review_flags.append(research_visual_issue)
     source_page_by_number = {
         page["page_number"]: page
         for page in state.get("source_pages", [])
@@ -374,12 +432,12 @@ async def build_chapter_visuals(
         "timelines",
         "maps",
         "source_figures",
-    ))
+    )) + len(research_visual_findings)
     visuals_status = (
-        "unavailable"
-        if visual_generation_unavailable
-        else "complete"
+        "complete"
         if visual_count
+        else "unavailable"
+        if visual_generation_unavailable
         else "empty"
     )
     for index, (ref, artifact) in enumerate(artifacts):
@@ -392,6 +450,11 @@ async def build_chapter_visuals(
             part_synthesis = synthesis
         artifact.update({
             "synthesis": part_synthesis.model_dump(mode = "json"),
+            "research_visual_findings": (
+                [finding.model_dump(mode = "json") for finding in research_visual_findings]
+                if index == 0
+                else []
+            ),
             "visual_review_flags": list(dict.fromkeys(visual_review_flags)) if index == 0 else [],
             "visuals_status": visuals_status,
         })

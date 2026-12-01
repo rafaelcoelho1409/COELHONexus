@@ -602,6 +602,63 @@ def stable_id(*parts: str) -> str:
     return hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()[:24]
 
 
+def chapter_structure_id(
+    title: str,
+    section_path: Iterable[str],
+    first_page: int,
+    last_page: int,
+    *,
+    source_entry_id: str | None = None,
+    chapter_order: int | None = None,
+) -> str:
+    """Return one stable identity for a source chapter, independent of its display title."""
+    normalized_title = _normalize_source_quote(title).casefold()
+    normalized_path = tuple(_normalize_source_quote(item).casefold() for item in section_path)
+    identity = ["source-chapter"]
+    if source_entry_id:
+        identity.extend(("contents-entry", source_entry_id))
+    else:
+        identity.extend(("heading", normalized_title))
+        if chapter_order is not None:
+            identity.extend(("order", str(chapter_order)))
+    identity.extend((*normalized_path, str(first_page), str(last_page)))
+    return stable_id(*identity)
+
+
+def source_heading_offsets(markdown: str, title: str) -> list[int]:
+    """Find exact standalone heading matches while retaining offsets in the source page."""
+    normalized_title = _normalize_source_quote(title).casefold()
+    if not normalized_title:
+        return []
+
+    offsets = []
+    line_offset = 0
+    lines = markdown.splitlines(keepends = True)
+    for start_index, raw_line in enumerate(lines):
+        line = raw_line.rstrip("\r\n")
+        stripped = line.strip()
+        if not stripped:
+            line_offset += len(raw_line)
+            continue
+
+        heading_offset = line_offset + len(line) - len(line.lstrip())
+        candidate_lines = []
+        for end_index in range(start_index, min(start_index + 4, len(lines))):
+            candidate_line = lines[end_index].rstrip("\r\n").strip()
+            if not candidate_line:
+                break
+            candidate_line = re.sub(r"^#{1,6}\s+", "", candidate_line)
+            candidate_lines.append(candidate_line)
+            candidate = _normalize_source_quote(" ".join(candidate_lines)).casefold()
+            if candidate == normalized_title:
+                offsets.append(heading_offset)
+                break
+            if len(candidate) > len(normalized_title) or not normalized_title.startswith(candidate):
+                break
+        line_offset += len(raw_line)
+    return offsets
+
+
 def split_source_page(
     markdown: str,
     *,
@@ -609,44 +666,64 @@ def split_source_page(
     source_key: str,
     source_sha256: str,
     section_path: list[str],
+    section_changes: list[tuple[int, list[str]]] | None = None,
     max_chars: int = params.MAX_SOURCE_UNIT_CHARS,
 ) -> list[tuple[entities.UnitRef, str]]:
     """Split one page at whitespace boundaries, retaining physical-page offsets and provenance."""
     if max_chars < 100:
         raise ValueError("max_chars must be at least 100")
     pieces: list[tuple[entities.UnitRef, str]] = []
-    start = 0
     part = 0
-    while start < len(markdown):
-        while start < len(markdown) and markdown[start].isspace():
-            start += 1
-        if start >= len(markdown):
-            break
-        end = min(start + max_chars, len(markdown))
-        if end < len(markdown):
-            boundary = max(markdown.rfind("\n\n", start, end), markdown.rfind(" ", start, end), markdown.rfind("\n", start, end))
-            if boundary > start + max_chars // 2:
-                end = boundary
-        text = markdown[start:end].strip()
-        if not text:
-            start = max(end, start + 1)
+    changes = sorted(section_changes or [], key = lambda item: item[0])
+    segments = []
+    segment_start = 0
+    active_path = list(section_path)
+    for change_offset, change_path in changes:
+        if change_offset < segment_start or change_offset > len(markdown):
             continue
-        actual_start = markdown.find(text, start, end)
-        actual_end = actual_start + len(text)
-        unit_id = stable_id(str(page_number), str(part), source_sha256, sha256_text(text))
-        ref: entities.UnitRef = {
-            "unit_id": unit_id,
-            "input_key": "",
-            "page_number": page_number,
-            "section_path": list(section_path),
-            "source_sha256": source_sha256,
-            "text_sha256": sha256_text(text),
-            "char_start": actual_start,
-            "char_end": actual_end,
-        }
-        pieces.append((ref, text))
-        start = actual_end
-        part += 1
+        if change_offset > segment_start:
+            segments.append((segment_start, change_offset, active_path))
+        segment_start = change_offset
+        active_path = list(change_path)
+    if segment_start < len(markdown):
+        segments.append((segment_start, len(markdown), active_path))
+
+    for segment_start, segment_end, segment_path in segments:
+        start = segment_start
+        while start < segment_end:
+            while start < segment_end and markdown[start].isspace():
+                start += 1
+            if start >= segment_end:
+                break
+            end = min(start + max_chars, segment_end)
+            if end < segment_end:
+                boundary = max(
+                    markdown.rfind("\n\n", start, end),
+                    markdown.rfind(" ", start, end),
+                    markdown.rfind("\n", start, end),
+                )
+                if boundary > start + max_chars // 2:
+                    end = boundary
+            text = markdown[start:end].strip()
+            if not text:
+                start = max(end, start + 1)
+                continue
+            actual_start = markdown.find(text, start, end)
+            actual_end = actual_start + len(text)
+            unit_id = stable_id(str(page_number), str(part), source_sha256, sha256_text(text))
+            ref: entities.UnitRef = {
+                "unit_id": unit_id,
+                "input_key": "",
+                "page_number": page_number,
+                "section_path": list(segment_path),
+                "source_sha256": source_sha256,
+                "text_sha256": sha256_text(text),
+                "char_start": actual_start,
+                "char_end": actual_end,
+            }
+            pieces.append((ref, text))
+            start = actual_end
+            part += 1
     return pieces
 
 
@@ -779,13 +856,27 @@ def processed_contents_structure(
         if _DISTILL_CHAPTER_HEADING.match(row[1]["title"].strip())
     ]
     selected_chapters = titled_chapters or [row for row in chapter_candidates if row[1].get("level") == 1]
-    chapter_starts_by_page = {page: (entry, path) for page, entry, path in selected_chapters}
-    chapter_starts = sorted(chapter_starts_by_page.items())
+    chapter_starts = sorted(
+        selected_chapters,
+        key = lambda row: (
+            row[0],
+            0 if type(row[1].get("source_outline_index")) is int else 1,
+            row[1].get("source_outline_index")
+            if type(row[1].get("source_outline_index")) is int
+            else str(row[1].get("entry_id", "")),
+        ),
+    )
     last_source_page = max(page["source_page_number"] for page in page_rows)
     chapters = []
-    for index, (first_page, (entry, path)) in enumerate(chapter_starts):
+    for index, (first_page, entry, path) in enumerate(chapter_starts):
         next_first_page = chapter_starts[index + 1][0] if index + 1 < len(chapter_starts) else None
-        last_page = next_first_page - 1 if next_first_page is not None else last_source_page
+        last_page = (
+            first_page
+            if next_first_page == first_page
+            else next_first_page - 1
+            if next_first_page is not None
+            else last_source_page
+        )
         if last_page < first_page:
             continue
         chapters.append({
@@ -793,6 +884,10 @@ def processed_contents_structure(
             "section_path": path,
             "first_page": first_page,
             "last_page": min(last_page, last_source_page),
+            "source_entry_id": entry.get("entry_id") or None,
+            "parent_entry_id": entry.get("parent_entry_id"),
+            "source_outline_index": entry.get("source_outline_index"),
+            "chapter_order": index,
         })
     return section_paths, chapters, sorted(set(mapping_notes))
 

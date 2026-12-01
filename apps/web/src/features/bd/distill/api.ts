@@ -5,7 +5,6 @@ import {
   postBdDistillBookIdRuns,
   postBdDistillBookIdRunsRunIdCancel,
   postBdDistillBookIdRunsRunIdResume,
-  putBdIngestionBookIdAgenticRunsAgenticRunIdContentSelection,
 } from "@/shared/api";
 import { apiErrorMessage } from "@/shared/lib/api-error";
 import {
@@ -27,6 +26,18 @@ export function learningGuideHtmlUrl(bookId: string, runId: string): string {
     url: "/api/v1/bd/distill/{book_id}/runs/{run_id}/report.html",
     path: { book_id: bookId, run_id: runId },
   });
+}
+
+export async function fetchLearningGuideHtml(bookId: string, runId: string): Promise<string> {
+  const result = await client.request<string, unknown, true>({
+    method: "GET",
+    url: "/api/v1/bd/distill/{book_id}/runs/{run_id}/report.html",
+    path: { book_id: bookId, run_id: runId },
+    parseAs: "text",
+    throwOnError: true,
+  });
+  if (typeof result.data !== "string") throw new Error("The Learning Guide HTML was unavailable.");
+  return result.data;
 }
 
 export type LearningGuidePdfResult = { kind: "pdf"; blob: Blob } | { kind: "error"; message: string };
@@ -113,20 +124,6 @@ export async function wipeDistillRun(bookId: string, runId: string) {
 export async function getContentSelection(bookId: string, agenticRunId: string) {
   const result = await getBdIngestionBookIdAgenticRunsAgenticRunIdContentSelection({
     path: { book_id: bookId, agentic_run_id: agenticRunId },
-    throwOnError: true,
-  });
-  return contentSelectionSchema.parse(result.data);
-}
-
-export async function saveContentSelection(
-  bookId: string,
-  agenticRunId: string,
-  expectedRevision: number,
-  overrides: { page_number: number; disposition: "include" | "exclude" }[],
-) {
-  const result = await putBdIngestionBookIdAgenticRunsAgenticRunIdContentSelection({
-    path: { book_id: bookId, agentic_run_id: agenticRunId },
-    body: { expected_revision: expectedRevision, overrides },
     throwOnError: true,
   });
   return contentSelectionSchema.parse(result.data);

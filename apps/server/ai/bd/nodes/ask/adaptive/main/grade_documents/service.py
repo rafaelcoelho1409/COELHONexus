@@ -8,7 +8,6 @@ from langgraph.runtime import Runtime
 
 logger = logging.getLogger(__name__)
 
-
 def retry_available(state: dict) -> bool:
     """Return whether one bounded retrieval retry can still improve coverage."""
     mode = str(state.get("mode", ""))
@@ -88,6 +87,9 @@ async def grade_evidence(
                     str(item.get("id")), len(rank_order)
                 )
             )
+        coverage = assessment.coverage
+        reasoning = assessment.reasoning
+
         followup_queries = []
         current_queries = {
             " ".join(str(query).split()).casefold()
@@ -101,30 +103,29 @@ async def grade_evidence(
             if normalized and normalized.casefold() not in current_queries:
                 followup_queries.append(normalized)
         followup_queries = list(dict.fromkeys(followup_queries))[:2]
-        enough = bool(relevant) and assessment.coverage == "adequate"
+        enough = bool(relevant) and coverage == "adequate"
         answer_evidence = relevant
         retry_exhausted = (
             int(state.get("retry_count", 0))
             >= graphs.ask.adaptive.params.MAX_RETRIEVAL_RETRIES
         )
         if not answer_evidence and retry_exhausted:
-            # Give the answerer one bounded chance to identify support in retrieved
-            # candidates; the critic still has to verify every cited claim.
-            answer_evidence = documents
+            # Do not let the answerer turn candidates the grader rejected into claims.
+            answer_evidence = []
         result = {
             "documents": answer_evidence,
             "graded_evidence": relevant,
             "document_count": len(answer_evidence),
             "retrieval_sufficient": enough,
-            "retrieval_coverage": assessment.coverage,
-            "grading_reasoning": assessment.reasoning,
+            "retrieval_coverage": coverage,
+            "grading_reasoning": reasoning,
             "retrieval_followup_queries": followup_queries,
             "grading_error_type": "",
             "grading_diagnostics": {
                 "candidate_count": len(documents),
                 "relevant_count": len(relevant),
-                "coverage": assessment.coverage,
-                "reasoning": assessment.reasoning[:600],
+                "coverage": coverage,
+                "reasoning": reasoning[:600],
                 "followup_queries": followup_queries,
                 "followup_query_count": len(followup_queries),
                 "error_type": "",
@@ -136,6 +137,7 @@ async def grade_evidence(
         return result
     except Exception as error:  # noqa: BLE001 — grading failures must route to the bounded query-rewrite fallback.
         logger.exception("BD Ask evidence grading failed")
+        error_type = agents.ask.service.failure_type(error)
         # Keep evidence for a safe answer attempt, but never treat a failed judge as approval.
         retained = previously_graded or documents
         result = {
@@ -146,14 +148,14 @@ async def grade_evidence(
             "retrieval_coverage": "unknown",
             "grading_reasoning": "Evidence grading failed, so coverage could not be established.",
             "retrieval_followup_queries": [],
-            "grading_error_type": type(error).__name__,
+            "grading_error_type": error_type,
             "grading_diagnostics": {
                 "candidate_count": len(documents),
                 "relevant_count": 0,
                 "retained_prior_count": len(previously_graded),
                 "retained_count": len(retained),
                 "coverage": "unknown",
-                "error_type": type(error).__name__,
+                "error_type": error_type,
             },
         }
         result["grading_diagnostics"]["retry_available"] = False

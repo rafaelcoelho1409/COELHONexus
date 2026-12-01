@@ -1,5 +1,11 @@
 import type { AgenticNodeProgress, AgenticNodeStatus, AgenticNodeView } from "../../domain/agentic-progress";
-import type { DistillGraphLevel, DistillGraphManifest, DistillGraphNode, DistillRun } from "../entities";
+import type {
+  DistillGraphEdge,
+  DistillGraphLevel,
+  DistillGraphManifest,
+  DistillGraphNode,
+  DistillRun,
+} from "../entities";
 
 export const DISTILL_NODES = [
   {
@@ -50,38 +56,21 @@ export const DISTILL_NODES = [
     resources: { agents: [], skills: [], tools: [] },
   },
   {
-    id: "retrieve_chapter_context",
-    label: "Retrieve chapter context",
-    detail:
-      "For each source chapter, build one bounded topic query and retrieve within its " +
-      "processed-page range before writing its guide parts.",
-    reads: ["Chapter section and lesson topics", "Chapter page range", "Pinned Ingestion index"],
-    writes: ["Fused chapter evidence", "Per-source retrieval status"],
-    llm:
-      "No retrieval planner calls. FastMCP tools query Elasticsearch, Qdrant, and Neo4j in parallel; " +
-      "web search stays in the whole-book retrieval branch.",
-    resources: {
-      agents: [],
-      skills: [],
-      tools: ["bd_search_elasticsearch", "bd_search_qdrant", "bd_search_neo4j"],
-    },
-  },
-  {
     id: "dispatch_chapter_synthesis",
     label: "Dispatch chapter synthesis",
     detail:
-      "Wait for every chapter retrieval result, validate its chapter coverage, then fan out one synthesis task per guide part.",
-    reads: ["Completed chapter retrieval results", "Prepared chapter guide parts"],
+      "Validate the prepared chapter guide parts, then fan out one synthesis task per part.",
+    reads: ["Prepared logical chapters", "Chapter guide parts"],
     writes: ["Validated synthesis tasks"],
-    llm: "No LLM calls. This checkpointed control stage joins retrieval work and schedules synthesis tasks.",
+    llm: "No LLM calls. This checkpointed control stage schedules synthesis tasks directly from the prepared chapter plan.",
     resources: { agents: [], skills: [], tools: [] },
   },
   {
     id: "synthesize_chapter",
     label: "Synthesize chapter parts",
     detail:
-      "Write bounded guide parts from each logical chapter’s retrieval context and source-supported lessons.",
-    reads: ["Chapter lesson groups", "Evidence quotes", "Fused chapter retrieval context"],
+      "Write bounded guide parts from each logical chapter’s verified source-supported lessons.",
+    reads: ["Chapter lesson groups", "Verified evidence quotes"],
     writes: ["Chapter explanations", "Text-first chapter guides"],
     llm: "Chapter Synthesizer for each bounded part; parts are merged before publication.",
     resources: {
@@ -94,8 +83,8 @@ export const DISTILL_NODES = [
     id: "merge_chapter_parts",
     label: "Merge chapter parts",
     detail:
-      "Require every planned retrieval and synthesis part, then group the bounded outputs under one logical source chapter.",
-    reads: ["Prepared logical chapters", "Completed guide parts", "Chapter retrieval results"],
+      "Require every prepared synthesis part, then group the bounded outputs under one logical source chapter.",
+    reads: ["Prepared logical chapters", "Completed guide parts"],
     writes: ["Complete logical chapter groups", "Deterministic source coverage flags"],
     llm: "No LLM calls. This stage validates completeness and merges chapter references deterministically.",
     resources: { agents: [], skills: [], tools: [] },
@@ -118,10 +107,10 @@ export const DISTILL_NODES = [
     id: "build_chapter_visuals",
     label: "Build chapter visuals",
     detail:
-      "Build one bounded visual set for each logical chapter from its saved guide parts and representative, source-grounded evidence.",
-    reads: ["Merged chapter groups", "Saved guide parts", "Chapter-wide source evidence"],
-    writes: ["Validated chapter visuals"],
-    llm: "One bounded, chapter-wide Visual Artifact Builder pass; unsupported visual items are omitted.",
+      "Build source-grounded chapter visuals and connect verified external research findings to the chapter when available.",
+    reads: ["Merged chapter groups", "Saved guide parts", "Chapter-wide source evidence", "Verified chapter research"],
+    writes: ["Validated chapter visuals", "Current research map with external citations"],
+    llm: "One bounded, chapter-wide Visual Artifact Builder pass; a separate deterministic research map uses only full-text-verified, chapter-matched findings.",
     resources: {
       agents: ["visual_artifact_builder"],
       skills: ["visual-artifact-builder"],
@@ -130,83 +119,43 @@ export const DISTILL_NODES = [
   },
   {
     id: "prepare_retrieval",
-    label: "Plan book retrieval",
+    label: "Prepare chapter search",
     detail:
-      "Build a concise query from the book title and mapped chapters before querying the pinned Ingestion index.",
-    reads: ["Book title", "Chapter map", "Ingestion retrieval run ID"],
-    writes: ["Book-level retrieval query"],
-    llm: "No LLM call. The query is deterministic and bounded.",
+      "Check whether external research is enabled and restore saved results when this stage is replayed.",
+    reads: ["Research setting", "Saved retrieval context"],
+    writes: ["Chapter-search execution plan"],
+    llm: "No LLM call. Replay and search selection are deterministic.",
     resources: { agents: [], skills: [], tools: [] },
-  },
-  {
-    id: "elasticsearch",
-    label: "Retrieve from Elasticsearch",
-    detail:
-      "Use the Elasticsearch specialist and its source-limited MCP tool against the selected book index.",
-    reads: ["Book-level retrieval query", "Pinned Ingestion index"],
-    writes: ["Ranked Elasticsearch passages", "Source status"],
-    llm: "Elasticsearch retrieval DeepAgent using bd_search_elasticsearch.",
-    resources: {
-      agents: ["elasticsearch_retriever"],
-      skills: ["rag-elasticsearch"],
-      tools: ["retrieve_elasticsearch"],
-    },
-  },
-  {
-    id: "qdrant",
-    label: "Retrieve from Qdrant",
-    detail: "Use the Qdrant specialist and its source-limited MCP tool against the selected book index.",
-    reads: ["Book-level retrieval query", "Pinned Ingestion index"],
-    writes: ["Ranked Qdrant passages", "Source status"],
-    llm: "Qdrant retrieval DeepAgent using bd_search_qdrant.",
-    resources: {
-      agents: ["qdrant_retriever"],
-      skills: ["rag-qdrant"],
-      tools: ["retrieve_qdrant"],
-    },
-  },
-  {
-    id: "neo4j",
-    label: "Retrieve from Neo4j",
-    detail: "Use the Neo4j specialist and its source-limited MCP tool against the selected book index.",
-    reads: ["Book-level retrieval query", "Pinned Ingestion index"],
-    writes: ["Ranked graph passages", "Source status"],
-    llm: "Neo4j retrieval DeepAgent using bd_search_neo4j.",
-    resources: {
-      agents: ["neo4j_retriever"],
-      skills: ["rag-neo4j"],
-      tools: ["retrieve_neo4j"],
-    },
   },
   {
     id: "web_search",
     label: "Web search",
     detail:
-      "When external research is enabled, use the configured Search MCP to find preliminary leads for the separately attributed research stage.",
-    reads: ["Book-level retrieval query", "Configured Search MCP"],
-    writes: ["Unverified search leads", "Source status"],
-    llm: "Search retrieval DeepAgent using the Settings-selected Search MCP tool.",
+      "When external research is enabled, issue one chapter-scoped query for up to 24 chapters, with two searches in flight at a time.",
+    reads: ["Logical chapters", "Chapter learning objectives", "Configured Search MCP"],
+    writes: ["Chapter-scoped search leads", "Source status"],
+    llm: "No LLM call. Search is bounded to one MCP request per selected chapter.",
     resources: {
-      agents: ["web_search_retriever"],
-      skills: ["rag-web-search"],
-      tools: ["search_mcp_web"],
+      agents: [],
+      skills: [],
+      tools: ["bd_search_web"],
     },
   },
   {
-    id: "fuse_evidence",
-    label: "Fuse retrieved evidence",
-    detail: "Merge specialist results deterministically and preserve each source's status and query.",
-    reads: ["Elasticsearch, Qdrant, Neo4j and optional Search MCP results"],
-    writes: ["Fused evidence", "Per-source status and queries"],
-    llm: "No LLM call. Evidence is fused by the shared RAG ranking service.",
+    id: "persist_search_results",
+    label: "Save search results",
+    detail: "Persist run-scoped Search MCP leads so the research analyst can read and verify the chosen pages.",
+    reads: ["Search MCP results", "Search and read status"],
+    writes: ["Persisted external research leads"],
+    llm: "No LLM call. Search results are preserved for source reading and citation checks.",
     resources: { agents: [], skills: [], tools: [] },
   },
   {
     id: "synthesize_book",
     label: "Connect the book",
     detail:
-      "Connect chapter findings into the book’s thesis, key takeaways, and cross-chapter relationships, with supplemental retrieval context.",
-    reads: ["Chapter explanations", "Verified lessons", "Retrieved book passages"],
+      "Connect chapter findings into the book’s thesis, key takeaways, and cross-chapter relationships from verified book lessons.",
+    reads: ["Chapter explanations", "Verified lessons"],
     writes: ["Central thesis", "Key takeaways", "Cross-chapter connections"],
     llm: "Book Synthesizer; its hierarchical batches are reported as they run.",
     resources: {
@@ -256,13 +205,11 @@ export type DistillNode = (typeof DISTILL_NODES)[number];
 
 export const DISTILL_REPORT_STAGE_NODE_IDS = [
   "prepare_retrieval",
-  "elasticsearch",
-  "qdrant",
-  "neo4j",
   "web_search",
-  "fuse_evidence",
+  "persist_search_results",
   "synthesize_book",
   "research_context",
+  "build_chapter_visuals",
   "write_decision_brief",
 ] as const;
 
@@ -273,9 +220,6 @@ export const DISTILL_USAGE_COUNTERS: Partial<Record<DistillNode["id"], readonly 
   merge_chapter_parts: [],
   review_chapter_coverage: ["report_reviewer"],
   build_chapter_visuals: ["visual_artifact_builder"],
-  elasticsearch: ["distill_retrieval_elasticsearch"],
-  qdrant: ["distill_retrieval_qdrant"],
-  neo4j: ["distill_retrieval_neo4j"],
   web_search: ["distill_retrieval_web_search"],
   synthesize_book: ["book_synthesizer"],
   write_decision_brief: ["decision_brief_writer"],
@@ -283,14 +227,13 @@ export const DISTILL_USAGE_COUNTERS: Partial<Record<DistillNode["id"], readonly 
   publish_report: ["report_reviewer"],
 };
 
-/** The report branch usage is the sum of its directly compiled stages. */
+/** The report subgraph usage is the sum of its directly compiled stages. */
 export const DISTILL_REPORT_STAGE_USAGE_COUNTERS: readonly string[] = DISTILL_REPORT_STAGE_NODE_IDS.flatMap(
   (nodeId) => DISTILL_USAGE_COUNTERS[nodeId] ?? [],
 );
 
-/** The dispatcher has no model call of its own; these are the branches it schedules. */
+/** The dispatcher has no model call of its own; this covers the routed report pipeline. */
 export const DISTILL_DISPATCH_USAGE_COUNTERS: readonly string[] = [
-  "visual_artifact_builder",
   ...DISTILL_REPORT_STAGE_USAGE_COUNTERS,
 ];
 
@@ -495,8 +438,21 @@ export function distillGraphConnections(graph: DistillGraphLevel) {
   return graph.edges.map((edge) => ({
     source: edge.source,
     target: edge.target,
-    ...(edge.kind === "direct" ? {} : { label: edge.kind === "fanout" ? "fan-out" : edge.kind }),
+    ...(edge.kind === "direct" ? {} : { label: distillGraphEdgeLabel(edge) }),
   }));
+}
+
+export function distillGraphEdgeLabel(edge: DistillGraphEdge): string {
+  switch (edge.kind) {
+    case "conditional":
+      return "conditional route";
+    case "fanout":
+      return "fan-out";
+    case "join":
+      return "join";
+    case "direct":
+      return "direct";
+  }
 }
 
 export function distillGraphPositions(graph: DistillGraphLevel): Record<string, { x: number; y: number }> {
@@ -593,8 +549,6 @@ function nodeProgressLabel(nodeId: string): string {
       return "units checked";
     case "prepare_chapters":
       return "source units read";
-    case "retrieve_chapter_context":
-      return "source chapters retrieved";
     case "synthesize_chapter":
       return "chapter parts synthesized";
     case "merge_chapter_parts":

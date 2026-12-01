@@ -102,6 +102,37 @@ async def prepare_units(
     qa_by_number = {page.page_number: page for page in qa_manifest.pages}
     source_pages = []
     unit_refs = []
+    source_chapters = (
+        [dict(chapter) for chapter in processed_structure[1]]
+        if processed_structure is not None
+        else [
+            {
+                "title": chapter["title"],
+                "first_page": chapter["first_page"],
+                "last_page": chapter["last_page"],
+                "section_path": chapter.get("section_path", [chapter["title"]]),
+                "source_entry_id": chapter.get("source_entry_id"),
+                "parent_entry_id": chapter.get("parent_entry_id"),
+                "chapter_order": index,
+            }
+            for index, chapter in enumerate(source_manifest.get("chapters", []))
+            if isinstance(chapter, dict)
+            and isinstance(chapter.get("title"), str)
+            and type(chapter.get("first_page")) is int
+            and type(chapter.get("last_page")) is int
+            and chapter["first_page"] > 0
+            and chapter["last_page"] >= chapter["first_page"]
+        ]
+    )
+    for chapter in source_chapters:
+        section_path = chapter.get("section_path")
+        if not (
+            isinstance(section_path, list)
+            and section_path
+            and all(isinstance(part, str) for part in section_path)
+        ):
+            chapter["section_path"] = [chapter["title"]]
+    chapter_mapping_notes = list(processed_structure[2]) if processed_structure is not None else []
     total_pages = len(page_number_map)
     for source_page_number, processed_page_number in page_number_map:
         if on_page_progress is not None:
@@ -125,6 +156,7 @@ async def prepare_units(
             section_path = raw_page.get("section_path")
             if not isinstance(section_path, list) or not all(isinstance(item, str) for item in section_path):
                 section_path = []
+        previous_section_path = source_pages[-1]["section_path"] if source_pages else []
         source_page = {
             "page_number": qa_page.page_number,
             "processed_page_number": processed_page_number,
@@ -147,12 +179,70 @@ async def prepare_units(
         page_text = await storage.read_text(qa_page.normalized_key)
         if hashlib.sha256(page_text.encode("utf-8")).hexdigest() != qa_page.normalized_sha256:
             raise ValueError(f"normalized source page {qa_page.page_number} failed its integrity check")
+        chapter_starts = [
+            chapter for chapter in source_chapters
+            if chapter["first_page"] == source_page_number
+        ]
+        section_changes = None
+        if chapter_starts:
+            located_starts = []
+            previous_heading_offset = -1
+            for chapter in chapter_starts:
+                offsets = domains.bd.distill.ai.domain.source_heading_offsets(page_text, chapter["title"])
+                heading_offset = next((offset for offset in offsets if offset > previous_heading_offset), None)
+                if heading_offset is None:
+                    located_starts = []
+                    break
+                located_starts.append((heading_offset, chapter))
+                previous_heading_offset = heading_offset
+
+            if located_starts and len(located_starts) == len(chapter_starts):
+                for heading_offset, chapter in located_starts:
+                    chapter["start_char"] = heading_offset
+                if previous_section_path:
+                    previous_path = tuple(part.casefold() for part in previous_section_path)
+                    previous_chapters = [
+                        chapter for chapter in source_chapters
+                        if chapter["first_page"] < source_page_number
+                        and chapter["last_page"] < source_page_number
+                        and previous_path[:len(chapter["section_path"])]
+                        == tuple(part.casefold() for part in chapter["section_path"])
+                    ]
+                    if previous_chapters:
+                        previous_chapter = max(
+                            previous_chapters,
+                            key = lambda chapter: (chapter["first_page"], chapter.get("chapter_order", -1)),
+                        )
+                        previous_chapter["last_page"] = source_page_number
+                        previous_chapter["end_char"] = located_starts[0][0]
+                section_changes = [
+                    (heading_offset, chapter["section_path"])
+                    for heading_offset, chapter in located_starts
+                ]
+                section_path = previous_section_path
+            elif len(chapter_starts) > 1:
+                boundary_group_id = domains.bd.distill.ai.domain.stable_id(
+                    "ambiguous-chapter-boundaries",
+                    str(source_page_number),
+                    *(
+                        str(chapter.get("source_entry_id") or chapter["title"])
+                        for chapter in chapter_starts
+                    ),
+                )
+                for chapter in chapter_starts:
+                    chapter["boundary_group_id"] = boundary_group_id
+                chapter_names = ", ".join(dict.fromkeys(chapter["title"] for chapter in chapter_starts))
+                chapter_mapping_notes.append(
+                    f"Chapter headings {chapter_names!r} share source page {source_page_number} but could not be "
+                    "located as distinct text boundaries; their material will be synthesized together."
+                )
         chunks = domains.bd.distill.ai.domain.split_source_page(
             page_text,
             page_number = qa_page.page_number,
             source_key = qa_page.normalized_key,
             source_sha256 = qa_page.normalized_sha256,
             section_path = section_path,
+            section_changes = section_changes,
         )
         for ref, chunk in chunks:
             ref["processed_page_number"] = processed_page_number
@@ -162,7 +252,7 @@ async def prepare_units(
                 "unit_id": ref["unit_id"],
                 "page_number": ref["page_number"],
                 "processed_page_number": processed_page_number,
-                "section_path": section_path,
+                "section_path": ref["section_path"],
                 "source_key": qa_page.normalized_key,
                 "source_sha256": qa_page.normalized_sha256,
                 "text_sha256": ref["text_sha256"],
@@ -183,25 +273,8 @@ async def prepare_units(
     return {
         "source_pages": source_pages,
         "unit_refs": unit_refs,
-        "source_chapters": (
-            processed_structure[1]
-            if processed_structure is not None
-            else [
-                {
-                    "title": chapter["title"],
-                    "first_page": chapter["first_page"],
-                    "last_page": chapter["last_page"],
-                }
-                for chapter in source_manifest.get("chapters", [])
-                if isinstance(chapter, dict)
-                and isinstance(chapter.get("title"), str)
-                and type(chapter.get("first_page")) is int
-                and type(chapter.get("last_page")) is int
-                and chapter["first_page"] > 0
-                and chapter["last_page"] >= chapter["first_page"]
-            ]
-        ),
-        "chapter_mapping_notes": processed_structure[2] if processed_structure is not None else [],
+        "source_chapters": source_chapters,
+        "chapter_mapping_notes": sorted(set(chapter_mapping_notes)),
         "title": str(source_manifest.get("title") or source_manifest.get("filename") or "Learning Guide"),
     }
 

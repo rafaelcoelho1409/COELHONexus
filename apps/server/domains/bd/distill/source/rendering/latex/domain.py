@@ -38,6 +38,7 @@ _MATH_ENVIRONMENT_RE = re.compile(r"\\(begin|end)\s*\{([^{}]+)\}")
 
 def _inlines(value: str) -> list[dict[str, Any]]:
     """Encode plain text as Pandoc inline nodes so source text is never raw markup."""
+    value = domains.bd.distill.source.rendering.domain.remove_book_page_chapter_bullets(value)
     result: list[dict[str, Any]] = []
     for token in re.findall(r"[^\s]+|\r\n|\r|\n|[^\S\r\n]+", value):
         if token in {"\n", "\r", "\r\n"}:
@@ -66,9 +67,18 @@ def _header(level: int, value: str) -> dict[str, Any]:
 
 
 def _bullet_list(items: list[str | list[dict[str, Any]]]) -> dict[str, Any]:
+    retained_items = [
+        item for item in items
+        if not (
+            isinstance(item, str)
+            and domains.bd.distill.source.rendering.domain.is_book_page_chapter_bullet(item)
+        )
+    ]
+    if not retained_items:
+        return {"t": "BulletList", "c": []}
     return {
         "t": "BulletList",
-        "c": [[_para(item)] for item in items],
+        "c": [[_para(item)] for item in retained_items],
     }
 
 
@@ -151,24 +161,49 @@ def _external_source_blocks(
     return [_para([_strong("External sources: "), *content])]
 
 
+def _research_finding_blocks(
+    finding: domains.bd.distill.ai.schemas.ResearchFinding,
+    external_sources: dict[str, domains.bd.distill.ai.schemas.ResearchSource],
+) -> list[dict[str, Any]]:
+    blocks = [
+        _header(3, finding.title),
+        _para(finding.summary),
+        _para([_strong("Relation to the book: "), *_inlines(
+            f"{finding.relation_to_book} — {finding.relevance_to_book}",
+        )]),
+    ]
+    if finding.evidence_quotes:
+        blocks.extend([
+            _header(4, "Verified source passages"),
+            _bullet_list([
+                f"{quote.quote} — {quote.locator or 'Source passage'}"
+                for quote in finding.evidence_quotes
+            ]),
+        ])
+    blocks.extend(_external_source_blocks(finding.source_ids, external_sources))
+    return blocks
+
+
+def _research_source_blocks(source: domains.bd.distill.ai.schemas.ResearchSource) -> list[dict[str, Any]]:
+    accessed = datetime.fromtimestamp(source.accessed_at, timezone.utc).date().isoformat()
+    details = f"{source.publisher or source.provider_id} · Accessed {accessed}"
+    if source.published_at:
+        details += f" · Published {source.published_at}"
+    return [
+        _header(3, source.title),
+        _para([_link(source.title, source.url)]),
+        _para(source.snippet),
+        _para(details),
+    ]
+
+
 def _lesson_blocks(
     lesson: domains.bd.distill.ai.schemas.ReportLesson,
     external_sources: dict[str, domains.bd.distill.ai.schemas.ResearchSource],
 ) -> list[dict[str, Any]]:
-    source_pages = ", ".join(
-        f"p. {page_number}"
-        for page_number in sorted({reference.page_number for reference in lesson.source_refs})
-    )
     blocks = [
         _header(3, lesson.title),
         _para(lesson.explanation),
-        _para([
-            _strong("Attribution: "), *_inlines("Agent inference" if lesson.attribution == "agent_inference" else "Book claim"),
-            {"t": "Str", "c": " · "},
-            _strong("Evidence: "), *_inlines("verified" if lesson.verification_status == "verified" else "unverified"),
-            {"t": "Str", "c": " · "},
-            _strong("Sources: "), *_inlines(source_pages),
-        ]),
     ]
     blocks.extend(_external_source_blocks(lesson.external_source_ids, external_sources))
     return blocks
@@ -178,7 +213,7 @@ def _visual_image(filename: str, alt: str) -> dict[str, Any]:
     image_path = f"assets/{filename.removesuffix('.svg')}.pdf" if filename.endswith(".svg") else f"assets/{filename}"
     return _para([{
         "t": "Image",
-        "c": [["", [], []], _inlines(alt), [image_path, ""]],
+        "c": [["", [], [["width", "92%"]]], _inlines(alt), [image_path, ""]],
     }])
 
 
@@ -367,14 +402,15 @@ def build_document(
     blocks.extend([
         _header(1, "Executive overview"),
         _para(
-            f"{len(report.chapters)} chapters · {report.source_page_count} source pages · "
-            f"{report.selected_page_count} selected pages · {len(report.covered_pages)} covered pages · "
-            f"{len(report.uncovered_pages)} uncovered pages"
+            f"{len(report.chapters)} chapters · {report.selected_page_count} selected pages "
+            f"of {report.source_page_count} source pages"
         ),
         _header(2, "Central thesis"),
         _para(report.central_thesis),
         _para(f"Attribution: {'Agent inference' if report.central_thesis_attribution == 'agent_inference' else 'Book claim'}"),
     ])
+    if report.review_required:
+        blocks.append(_para("Editorial review: verify this AI-generated guide before treating it as complete."))
     if report.central_thesis_source_refs:
         blocks.append(_para([
             _strong("Sources: "),
@@ -430,38 +466,25 @@ def build_document(
                 "complete": "External references add current context; they do not establish claims attributed to the book.",
             }.get(research.status, "External research is separate from evidence quoted from the book.")),
         ])
-        if research.findings:
+        if research.chapters_considered:
+            coverage = (
+                f"Chapter-scoped searches covered {research.chapters_searched} of "
+                f"{research.chapters_considered} chapters"
+            )
+            if research.chapters_skipped_by_budget:
+                coverage += f"; {research.chapters_skipped_by_budget} were skipped by the search budget."
+            else:
+                coverage += "."
+            blocks.append(_para(coverage))
+        global_findings = [finding for finding in research.findings if not finding.chapter_ids]
+        if global_findings:
             blocks.append(_header(2, "Research findings"))
-            for finding in research.findings:
-                blocks.extend([
-                    _header(3, finding.title),
-                    _para(finding.summary),
-                    _para([_strong("Relation to the book: "), *_inlines(f"{finding.relation_to_book} — {finding.relevance_to_book}")]),
-                ])
-                if finding.evidence_quotes:
-                    blocks.extend([
-                        _header(4, "Verified source passages"),
-                        _bullet_list([
-                            f"{quote.quote} — {quote.locator or 'Source passage'}"
-                            for quote in finding.evidence_quotes
-                        ]),
-                    ])
-                blocks.extend(_external_source_blocks(finding.source_ids, external_sources))
+            for finding in global_findings:
+                blocks.extend(_research_finding_blocks(finding, external_sources))
         if research.sources:
-            blocks.append(_header(2, "Sources reviewed"))
+            blocks.append(_header(2, "Retrieved sources"))
             for source in research.sources:
-                accessed = datetime.fromtimestamp(source.accessed_at, timezone.utc).date().isoformat()
-                content = [
-                    _header(3, source.title),
-                    _para([_link(source.title, source.url)]),
-                    _para(source.snippet),
-                    _para(
-                        f"{source.publisher or source.provider_id} · Accessed {accessed}"
-                        + (f" · Published {source.published_at}" if source.published_at else "")
-                        + (f" · Query: {source.query}" if source.query else "")
-                    ),
-                ]
-                blocks.extend(content)
+                blocks.extend(_research_source_blocks(source))
 
     if report.key_takeaways or report.cross_chapter_connections:
         blocks.append(_header(1, "Whole-book synthesis"))
@@ -469,32 +492,52 @@ def build_document(
         blocks.extend(_lesson_list("Connections across chapters", report.cross_chapter_connections, external_sources))
 
     for chapter in report.chapters:
-        blocks.extend([
-            _header(1, chapter.title),
-            _para(chapter.overview),
-            _para(f"Attribution: {'Agent inference' if chapter.overview_attribution == 'agent_inference' else 'Book claim'}"),
-        ])
-        if chapter.overview_source_refs:
-            blocks.append(_para([
-                _strong("Sources: "),
-                *_inlines(", ".join(
-                    f"p. {page_number}"
-                    for page_number in sorted({reference.page_number for reference in chapter.overview_source_refs})
-                )),
-            ]))
-        if chapter.coverage_review_status != "unreviewed" or chapter.coverage_review_notes:
-            blocks.append(_para([
-                _strong("Coverage review: "), *_inlines(chapter.coverage_review_status.replace("_", " ")),
-            ]))
-            if chapter.coverage_review_notes:
-                blocks.append(_bullet_list(chapter.coverage_review_notes))
+        blocks.append(_header(1, chapter.title))
+        blocks.extend(
+            _para(paragraph)
+            for paragraph in domains.bd.distill.source.rendering.domain.chapter_overview_paragraphs(chapter.overview)
+        )
+        chapter_review = {
+            "review_required": "Editorial review is needed for this chapter.",
+            "unavailable": "Coverage check unavailable; verify this chapter before relying on it.",
+        }.get(chapter.coverage_review_status)
+        if chapter_review:
+            blocks.append(_para(chapter_review))
         if chapter.learning_objectives:
             blocks.extend([_header(2, "Learning objectives"), _bullet_list([
-                f"{item.outcome} ({item.kind}; importance {item.importance}/3; objective {item.objective_id}; "
-                f"pages {', '.join(str(reference.page_number) for reference in item.source_refs)})"
+                item.outcome
                 for item in chapter.learning_objectives
             ])])
         blocks.extend(_lesson_list("Lessons", chapter.lessons, external_sources))
+        if chapter.external_findings:
+            blocks.append(_header(2, "Current context for this chapter"))
+            for finding in chapter.external_findings:
+                blocks.extend(_research_finding_blocks(finding, external_sources))
+        if chapter.research_visual_findings:
+            blocks.extend([
+                _header(2, "Current research map"),
+                _para("Verified external findings connected to this book chapter."),
+            ])
+            for finding in chapter.research_visual_findings:
+                blocks.extend([
+                    _para([_strong(chapter.title), *_inlines(
+                        f" — {finding.relation_to_book.replace('_', ' ')} → {finding.title}",
+                    )]),
+                    _para(finding.summary),
+                ])
+                blocks.extend(_external_source_blocks(finding.source_ids, external_sources))
+        chapter_search_sources = [
+            source
+            for source in report.research_context.sources
+            if chapter.chapter_id and chapter.chapter_id in source.chapter_ids
+        ]
+        if chapter_search_sources:
+            blocks.extend([
+                _header(2, "Search results to explore"),
+                _para("Search snippets are leads; their content has not been source-verified."),
+            ])
+            for source in chapter_search_sources:
+                blocks.extend(_research_source_blocks(source))
         if chapter.diagrams:
             blocks.append(_header(2, "Concept diagrams"))
             for diagram in chapter.diagrams:
@@ -533,10 +576,6 @@ def build_document(
                     _para([_strong("Answer: "), *_inlines(practice.answer)]),
                     _para([_strong("Feedback: "), *_inlines(practice.feedback)]),
                     _para(f"{practice.kind.title()} · difficulty {practice.difficulty}/5"),
-                    _bullet_list([
-                        _source_label(reference) + f" — “{reference.quote}”"
-                        for reference in practice.source_refs
-                    ]),
                 ])
     if report.diagrams or report.equations or report.charts or report.maps:
         blocks.append(_header(1, "Whole-book visual references"))
@@ -564,25 +603,6 @@ def build_document(
     if report.limitation_notes:
         blocks.append(_header(1, "Limitations"))
         blocks.extend(_lesson_list("Limitations", report.limitation_notes, external_sources))
-    if report.uncovered_pages:
-        blocks.extend([
-            _header(1, "Coverage and limitations"),
-            _para(
-                f"The report covers {len(report.covered_pages)} referenced pages; "
-                f"{len(report.uncovered_pages)} pages were marked uncovered."
-            ),
-            _para("Uncovered pages: " + ", ".join(str(page) for page in report.uncovered_pages)),
-        ])
-    if report.review_notes:
-        blocks.extend([_header(1, "Editorial notes"), _header(2, "Review notes"), _bullet_list(report.review_notes)])
-    if report.review_required:
-        if not report.review_notes:
-            blocks.append(_header(1, "Editorial notes"))
-        blocks.extend([
-            _header(2, "Review status"),
-            _para("This report is marked for human review. Check the coverage notes and evidence citations before relying on it for consequential decisions."),
-        ])
-
     generated_date = datetime.fromtimestamp(report.generated_at, timezone.utc).date().isoformat()
     document = {
         "pandoc-api-version": params.PANDOC_API_VERSION,

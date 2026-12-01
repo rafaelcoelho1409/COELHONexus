@@ -29,6 +29,53 @@ class _MergedChapterSynthesis:
     maps: list[Any]
 
 
+def _chapter_display_titles(chapters: list[dict[str, Any]]) -> dict[str, str]:
+    """Disambiguate repeated source headings with their structural parent path."""
+    def chapter_order(chapter: dict[str, Any]) -> int:
+        value = chapter.get("chapter_order")
+        return value if type(value) is int else 2**31
+
+    ordered = sorted(
+        chapters,
+        key = lambda item: (
+            item["first_page"],
+            item["last_page"],
+            chapter_order(item),
+            item["chapter_id"],
+        ),
+    )
+    by_title: dict[str, list[dict[str, Any]]] = {}
+    for chapter in ordered:
+        normalized_title = " ".join(str(chapter["title"]).split()).casefold()
+        by_title.setdefault(normalized_title, []).append(chapter)
+
+    display_titles = {chapter["chapter_id"]: chapter["title"] for chapter in ordered}
+    for repeated_chapters in by_title.values():
+        if len(repeated_chapters) < 2:
+            continue
+        candidates = []
+        for chapter in repeated_chapters:
+            path = chapter.get("section_path", [])
+            parent_path = list(path) if isinstance(path, list) else []
+            if parent_path and " ".join(str(parent_path[-1]).split()).casefold() == " ".join(
+                str(chapter["title"]).split()
+            ).casefold():
+                parent_path.pop()
+            parent = " / ".join(str(part).strip() for part in parent_path if str(part).strip())
+            candidates.append(f"{parent} — {chapter['title']}" if parent else chapter["title"])
+        normalized_candidates = [" ".join(item.split()).casefold() for item in candidates]
+        if len(normalized_candidates) == len(set(normalized_candidates)):
+            for chapter, candidate in zip(repeated_chapters, candidates, strict = True):
+                display_titles[chapter["chapter_id"]] = candidate
+            continue
+        for index, chapter in enumerate(repeated_chapters, start = 1):
+            first_page = chapter["first_page"]
+            last_page = chapter["last_page"]
+            page_label = f"page {first_page}" if first_page == last_page else f"pages {first_page}–{last_page}"
+            display_titles[chapter["chapter_id"]] = f"{chapter['title']} (section {index}, {page_label})"
+    return display_titles
+
+
 def _merge_chapter_syntheses(
     parts: list[tuple[dict[str, Any], domains.bd.distill.ai.schemas.ChapterSynthesis]],
 ) -> _MergedChapterSynthesis:
@@ -112,12 +159,14 @@ async def _logical_chapters_from_state(
             structure_id = ref["chapter_id"]
         group = groups.setdefault(structure_id, {
             "chapter_id": structure_id,
-            "retrieval_id": structure_id,
             "structure_id": structure_id,
             "title": chapter_input.get("title", "Chapter").split(" — Part ", maxsplit = 1)[0],
             "section_path": ref["section_path"],
             "first_page": ref["first_page"],
             "last_page": ref["last_page"],
+            "source_entry_id": chapter_input.get("source_entry_id"),
+            "parent_entry_id": chapter_input.get("parent_entry_id"),
+            "chapter_order": chapter_input.get("chapter_order"),
             "unit_ids": [],
             "chapter_refs": [],
             "review_flags": [],
@@ -130,7 +179,14 @@ async def _logical_chapters_from_state(
     for group in groups.values():
         group["chapter_refs"].sort(key = lambda ref: (ref["part_index"], ref["chapter_id"]))
         group["unit_ids"] = list(dict.fromkeys(group["unit_ids"]))
-    return sorted(groups.values(), key = lambda item: (item["first_page"], item["chapter_id"]))
+    return sorted(
+        groups.values(),
+        key = lambda item: (
+            item["first_page"], item["last_page"],
+            item["chapter_order"] if type(item.get("chapter_order")) is int else 2**31,
+            item["chapter_id"],
+        ),
+    )
 
 
 async def publish_report(
@@ -270,6 +326,11 @@ async def publish_report(
         research_context = domains.bd.distill.ai.schemas.ResearchContext.model_validate_json(
             await storage.read_text(research_key),
         )
+    if state.get("research_enabled") is True and research_context.status == "disabled":
+        research_context = research_context.model_copy(update = {
+            "status": "unavailable",
+            "error_type": research_context.error_type or "ResearchConfigurationMismatch",
+        })
     full_text_source_ids = {
         source.source_id for source in research_context.sources if source.full_text_sha256 is not None
     }
@@ -357,13 +418,20 @@ async def publish_report(
     logical_chapters = await _logical_chapters_from_state(storage, state)
     if not logical_chapters:
         raise ValueError("report publication has no completed logical chapters")
-    expected_retrieval_ids = {
-        ref["retrieval_id"] for ref in state.get("chapter_retrieval_refs", [])
+    logical_chapters.sort(key = lambda item: (
+        item["first_page"],
+        item["last_page"],
+        item["chapter_order"] if type(item.get("chapter_order")) is int else 2**31,
+        item["chapter_id"],
+    ))
+    display_titles = _chapter_display_titles(logical_chapters)
+    expected_chapter_ids = {
+        ref["structure_id"] for ref in state.get("chapter_group_refs", [])
     }
-    actual_retrieval_ids = {
-        ref.get("retrieval_id") for ref in logical_chapters if isinstance(ref.get("retrieval_id"), str)
+    actual_chapter_ids = {
+        ref.get("structure_id") for ref in logical_chapters if isinstance(ref.get("structure_id"), str)
     }
-    if expected_retrieval_ids and actual_retrieval_ids != expected_retrieval_ids:
+    if expected_chapter_ids and actual_chapter_ids != expected_chapter_ids:
         raise ValueError("report chapter groups do not match the prepared logical chapter plan")
 
     expected_part_refs = {
@@ -398,6 +466,35 @@ async def publish_report(
         if not part_artifacts:
             raise ValueError(f"logical chapter {logical_chapter['chapter_id']!r} has no synthesized parts")
         merged_chapter = _merge_chapter_syntheses(part_syntheses)
+        canonical_research_findings = {
+            json.dumps(finding.model_dump(mode = "json"), sort_keys = True): finding
+            for finding in research_context.findings
+        }
+        research_visual_findings = []
+        seen_research_visuals = set()
+        for part_artifact in part_artifacts:
+            candidates = part_artifact.get("research_visual_findings", [])
+            if not isinstance(candidates, list):
+                continue
+            for candidate in candidates:
+                try:
+                    parsed = domains.bd.distill.ai.schemas.ResearchFinding.model_validate(candidate)
+                    signature = json.dumps(parsed.model_dump(mode = "json"), sort_keys = True)
+                except Exception:  # noqa: BLE001 — malformed optional research visuals are omitted.
+                    signature = ""
+                finding = canonical_research_findings.get(signature)
+                if (
+                    finding is None
+                    or logical_chapter["chapter_id"] not in finding.chapter_ids
+                    or signature in seen_research_visuals
+                ):
+                    visual_review_notes.append(
+                        f"Chapter {logical_chapter['title']}: an unverified current-context visual was omitted."
+                    )
+                    continue
+                seen_research_visuals.add(signature)
+                research_visual_findings.append(finding)
+        display_title = display_titles.get(logical_chapter["chapter_id"], logical_chapter["title"])
         statuses = {artifact.get("coverage_review_status", "unreviewed") for artifact in part_artifacts}
         coverage_status = (
             "review_required" if "review_required" in statuses
@@ -408,7 +505,14 @@ async def publish_report(
         )
         aggregate_artifact = {
             "chapter_id": logical_chapter["chapter_id"],
-            "title": logical_chapter["title"],
+            "title": display_title,
+            "visuals_status": (
+                "unavailable"
+                if any(artifact.get("visuals_status") == "unavailable" for artifact in part_artifacts)
+                else "empty"
+                if all(artifact.get("visuals_status") == "empty" for artifact in part_artifacts)
+                else "complete"
+            ),
             "coverage_review_status": coverage_status,
             "coverage_review_notes": list(dict.fromkeys(
                 note
@@ -437,6 +541,10 @@ async def publish_report(
         }
         ordered_chapters.append((logical_chapter["first_page"], aggregate_artifact, merged_chapter))
     ordered_chapters.sort(key = lambda item: item[0])
+    if ordered_chapters and all(item[1].get("visuals_status") == "empty" for item in ordered_chapters):
+        visual_review_notes.append(
+            "Visual generation completed, but no source-supported visual artifacts were selected for any chapter."
+        )
     for _, artifact, chapter in ordered_chapters:
         visual_review_notes.extend(
             f"Chapter {artifact['title']}: {flag}"
@@ -564,6 +672,12 @@ async def publish_report(
                 )
                 for item in chapter.practice_items
             ],
+            external_findings = [
+                finding
+                for finding in research_context.findings
+                if artifact["chapter_id"] in finding.chapter_ids
+            ],
+            research_visual_findings = research_visual_findings,
             source_figures = report_source_figures,
             coverage_review_status = artifact.get("coverage_review_status", "unreviewed"),
             coverage_review_notes = [
@@ -627,15 +741,19 @@ async def publish_report(
     source_status = state.get("source_status")
     if isinstance(source_status, dict):
         review_notes.extend(
-            f"Book-index retrieval via {source} returned {status}; no passages from that source were added."
+            f"External web research through {source} returned {status}; its findings may be incomplete."
             for source, status in source_status.items()
             if isinstance(source, str)
             and isinstance(status, str)
             and status not in {"complete", "not_requested"}
         )
-    if research_context.error_type:
+    if research_context.error_type == "NoSearchQueriesExecuted":
         review_notes.append(
-            f"External research analysis reported {research_context.error_type}; any collected sources are retained, "
+            "External research was enabled, but no Search MCP query was executed; the report uses the book as its evidence source."
+        )
+    elif research_context.error_type:
+        review_notes.append(
+            f"External research did not complete ({research_context.error_type}); any collected sources are retained, "
             "but its findings may be incomplete."
         )
     elif research_context.status in {"unavailable", "unsupported_provider"}:
@@ -802,7 +920,12 @@ async def publish_report(
             }),
         })
     report_json = domains.bd.distill.ai.domain.json_body(report.model_dump(mode = "json"))
-    report_html = domains.bd.distill.source.rendering.domain.render_html(report)
+    source_figure_data = await domains.bd.distill.source.rendering.service.read_source_figure_data(
+        report,
+        book_id,
+        storage,
+    )
+    report_html = domains.bd.distill.source.rendering.domain.render_html(report, source_figure_data)
     report_key = domains.bd.distill.ai.keys.report_key(book_id, run_id)
     html_key = domains.bd.distill.ai.keys.html_key(book_id, run_id)
     await storage.write(report_key, report_json, content_type = domains.bd.distill.ai.params.JSON_TYPE)

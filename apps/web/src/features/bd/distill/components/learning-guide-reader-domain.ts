@@ -31,6 +31,7 @@ type VisualGroup = {
   id: string;
   title: string;
   diagrams: readonly ReportDiagram[];
+  research_visual_findings: readonly LearningGuide["chapters"][number]["research_visual_findings"][number][];
   equations: readonly LearningGuide["equations"][number][];
   charts: readonly ReportChart[];
   timelines: readonly ReportTimeline[];
@@ -137,11 +138,22 @@ export function pageOutline(page: StudyPage, report: LearningGuide): TocEntry[] 
   if (page.kind === "chapter") {
     const chapter = report.chapters[page.chapterIndex ?? -1];
     if (!chapter) return [];
+    const chapterId = chapter.chapter_id;
+    const chapterSearchSources = chapterId
+      ? report.research_context.sources.filter((source) => source.chapter_ids.includes(chapterId))
+      : [];
     return [
       entry(`${anchor}-title`, chapter.title),
       entry(`${anchor}-overview`, "Overview"),
       ...(chapter.learning_objectives.length ? [entry(`${anchor}-objectives`, "Learning objectives")] : []),
       ...(chapter.lessons.length ? [entry(`${anchor}-lessons`, "Key lessons")] : []),
+      ...(chapter.external_findings.length
+        ? [entry(`${anchor}-external-context`, "Current context for this chapter")]
+        : []),
+      ...(chapter.research_visual_findings.length && !chapter.external_findings.length
+        ? [entry(`${anchor}-research-map`, "Current research map")]
+        : []),
+      ...(chapterSearchSources.length ? [entry(`${anchor}-search-results`, "Search results to explore")] : []),
       ...(chapter.practice_items.length ? [entry(`${anchor}-practice`, "Practice and feedback")] : []),
       ...(chapter.open_questions.length ? [entry(`${anchor}-questions`, "Open questions")] : []),
       ...(chapter.coverage_review ? [entry(`${anchor}-coverage`, "Chapter coverage review")] : []),
@@ -221,7 +233,8 @@ export function pageFacts(page: StudyPage, report: LearningGuide): string[] {
       chapter.equations.length +
       chapter.charts.length +
       chapter.timelines.length +
-      chapter.maps.length;
+      chapter.maps.length +
+      chapter.research_visual_findings.length;
     const sources = new Set([
       ...chapter.overview_source_refs.map((source) => source.page_number),
       ...chapter.lessons.flatMap((lesson) => lesson.source_refs.map((source) => source.page_number)),
@@ -246,6 +259,7 @@ export function pageFacts(page: StudyPage, report: LearningGuide): string[] {
       (total, group) =>
         total +
         group.diagrams.length +
+        group.research_visual_findings.length +
         group.equations.length +
         group.charts.length +
         group.timelines.length +
@@ -306,6 +320,7 @@ export function guideMetrics(report: LearningGuide, quality: GuideQuality) {
     (total, group) =>
       total +
       group.diagrams.length +
+      group.research_visual_findings.length +
       group.equations.length +
       group.charts.length +
       group.timelines.length +
@@ -352,6 +367,7 @@ export function visualGroups(report: LearningGuide): VisualGroup[] {
       id: "guide-visuals",
       title: "Learning Guide overview",
       diagrams: report.diagrams,
+      research_visual_findings: [],
       equations: report.equations,
       charts: report.charts,
       timelines: [],
@@ -364,12 +380,14 @@ export function visualGroups(report: LearningGuide): VisualGroup[] {
       chapter.equations.length ||
       chapter.charts.length ||
       chapter.timelines.length ||
-      chapter.maps.length
+      chapter.maps.length ||
+      chapter.research_visual_findings.length
     ) {
       groups.push({
         id: `chapter-${index + 1}`,
         title: chapter.title,
         diagrams: chapter.diagrams,
+        research_visual_findings: chapter.research_visual_findings,
         equations: chapter.equations,
         charts: chapter.charts,
         timelines: chapter.timelines,

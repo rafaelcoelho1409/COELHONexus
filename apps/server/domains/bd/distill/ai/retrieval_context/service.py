@@ -27,10 +27,10 @@ async def persist_retrieval_context(
     book_id: str,
     run_id: str,
     state: dict[str, Any],
-    fused: dict[str, Any],
+    result_summary: dict[str, Any],
 ) -> None:
-    """Persist retrieved source results and the fused evidence for later stages."""
-    record = domain.persisted_retrieval_record(state, fused)
+    """Persist retrieved source results and their status for later stages."""
+    record = domain.persisted_retrieval_record(state, result_summary)
     await storage.write(
         domains.bd.distill.ai.keys.retrieval_context_key(book_id, run_id),
         domains.bd.distill.ai.domain.json_body(record),

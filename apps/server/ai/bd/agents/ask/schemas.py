@@ -48,15 +48,27 @@ class EvidenceAnswer(BaseModel):
 
 
 class EvidenceGrades(BaseModel):
-    relevant_evidence_ids: list[str] = Field(max_length = 20)
-    coverage: Literal["adequate", "partial", "insufficient"]
-    reasoning: str = Field(description = "Concise explanation of the support and remaining evidence gaps.")
+    relevant_evidence_ids: list[str] = Field(
+        max_length = 20,
+        description = "Exact IDs of records that materially help answer the original question or a required facet.",
+    )
+    coverage: Literal["adequate", "partial", "insufficient"] = Field(
+        description = (
+            "Coverage of the original question at its requested scope: adequate when evidence directly supports "
+            "all material facets, partial when useful evidence leaves material gaps, and insufficient when no "
+            "usable evidence supports an answer. Relevance alone does not establish coverage."
+        ),
+    )
+    reasoning: str = Field(
+        description = "Concise explanation of the support, scope assessed, and remaining evidence gaps."
+    )
     followup_queries: list[str] = Field(
         default_factory = list,
         max_length = 2,
         description = (
-            "For partial or insufficient coverage, provide up to two focused search queries "
-            "for the missing evidence. Return an empty list when coverage is adequate."
+            "For partial or insufficient coverage, provide up to two distinct, focused search queries "
+            "for the most important missing facets, anchored to the original question. Avoid repeating "
+            "existing searches. Return an empty list when coverage is adequate."
         ),
     )
 

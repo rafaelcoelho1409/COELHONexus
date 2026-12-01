@@ -71,6 +71,20 @@ class DistillWorkerVersionMismatch(RuntimeError):
     """Raised when Celery receives a run created for a newer Distill workflow."""
 
 
+def _require_current_run_versions(manifest: dict[str, Any]) -> None:
+    """Reject resume/replay when saved checkpoints belong to a different graph contract."""
+    saved_versions = (
+        manifest.get("workflow_version"),
+        manifest.get("prompt_version"),
+    )
+    current_versions = (versions.WORKFLOW_VERSION, versions.PROMPT_VERSION)
+    if saved_versions != current_versions:
+        raise ValueError(
+            "This Distill run uses an older workflow or prompt version, so its saved graph checkpoint "
+            "cannot be resumed safely. Start a new Distill run."
+        )
+
+
 def _failure_message(error: Exception, *, node: str | None = None) -> str:
     if isinstance(error, DistillWorkerVersionMismatch):
         return str(error)
@@ -174,7 +188,6 @@ def _reconcile_completed_node_statuses(progress_state: dict[str, Any]) -> None:
         return
     for node in (
         "verify_unit",
-        "retrieve_chapter_context",
         "synthesize_chapter",
         "merge_chapter_parts",
         "review_chapter_coverage",
@@ -209,6 +222,111 @@ def _clear_active_node_progress(progress_state: dict[str, Any]) -> None:
     for node_progress in progress_state.get("node_progress", {}).values():
         if isinstance(node_progress, dict):
             node_progress["active_count"] = 0
+
+
+def _reconcile_successful_graph_progress(
+    progress_state: dict[str, Any],
+    graph_state: dict[str, Any],
+) -> None:
+    """Replace streamed counters with completed LangGraph state at successful termination."""
+    node_status = progress_state.get("node_status")
+    node_progress = progress_state.setdefault("node_progress", {})
+    if not isinstance(node_status, dict):
+        return
+
+    def record(node: str, completed_ids: set[str], total_ids: set[str]) -> None:
+        total = len(total_ids)
+        completed = len(completed_ids & total_ids)
+        node_progress[node] = {
+            "completed_count": completed,
+            "total_count": total,
+            "active_count": 0,
+        }
+        if total > 0 and completed == total and node in node_status:
+            node_status[node] = "done"
+
+    chapter_groups = graph_state.get("chapter_group_refs", [])
+
+    chapter_refs = graph_state.get("chapter_refs", [])
+    if not chapter_refs:
+        chapter_refs = [
+            ref
+            for chapter_group in chapter_groups
+            if isinstance(chapter_group, dict)
+            for ref in chapter_group.get("chapter_refs", [])
+            if isinstance(ref, dict)
+        ]
+    planned_part_ids = {
+        ref["chapter_id"] for ref in chapter_refs
+        if isinstance(ref, dict) and isinstance(ref.get("chapter_id"), str)
+    }
+    synthesized_part_ids = {
+        ref["chapter_id"] for ref in graph_state.get("synthesized_chapters", [])
+        if isinstance(ref, dict) and isinstance(ref.get("chapter_id"), str)
+    }
+    record("synthesize_chapter", synthesized_part_ids, planned_part_ids)
+
+    logical_chapters = graph_state.get("report_chapters") or graph_state.get("logical_chapters", [])
+    logical_chapter_ids = {
+        chapter["chapter_id"] for chapter in logical_chapters
+        if isinstance(chapter, dict) and isinstance(chapter.get("chapter_id"), str)
+    }
+    planned_logical_chapter_ids = {
+        ref.get("structure_id")
+        for ref in chapter_groups
+        if isinstance(ref, dict)
+        and isinstance(ref.get("structure_id"), str)
+    }
+    record("merge_chapter_parts", logical_chapter_ids, planned_logical_chapter_ids)
+
+    reviewed_chapters = graph_state.get("reviewed_chapters", [])
+    reviewed_chapter_ids = {
+        chapter["chapter_id"] for chapter in reviewed_chapters
+        if isinstance(chapter, dict) and isinstance(chapter.get("chapter_id"), str)
+    }
+    record("review_chapter_coverage", reviewed_chapter_ids, logical_chapter_ids)
+
+    completed_visual_part_ids = {
+        ref["chapter_id"] for ref in graph_state.get("completed_chapters", [])
+        if isinstance(ref, dict) and isinstance(ref.get("chapter_id"), str)
+    }
+    completed_visual_chapter_ids = {
+        chapter["chapter_id"]
+        for chapter in logical_chapters
+        if isinstance(chapter, dict)
+        and isinstance(chapter.get("chapter_id"), str)
+        and all(
+            isinstance(ref, dict)
+            and isinstance(ref.get("chapter_id"), str)
+            and ref["chapter_id"] in completed_visual_part_ids
+            for ref in chapter.get("chapter_refs", [])
+        )
+    }
+    record("build_chapter_visuals", completed_visual_chapter_ids, logical_chapter_ids)
+
+    progress_state["total_chapters"] = len(logical_chapter_ids)
+    progress_state["completed_chapter_guides"] = len(logical_chapter_ids)
+    progress_state["completed_chapter_visuals"] = len(completed_visual_chapter_ids)
+    progress_state["completed_chapters"] = len(completed_visual_chapter_ids)
+
+    source_nodes = {
+        "web_search": "web_search_result",
+    }
+    for node, result_key in source_nodes.items():
+        if isinstance(graph_state.get(result_key), dict) and node in node_status:
+            node_progress[node] = {"completed_count": 1, "total_count": 1, "active_count": 0}
+            node_status[node] = "done"
+    if isinstance(graph_state.get("source_status"), dict) and "persist_search_results" in node_status:
+        node_progress["persist_search_results"] = {"completed_count": 1, "total_count": 1, "active_count": 0}
+        node_status["persist_search_results"] = "done"
+    for node, key in (
+        ("synthesize_book", "book_synthesis_key"),
+        ("research_context", "research_context_key"),
+        ("write_decision_brief", "decision_brief_key"),
+    ):
+        if isinstance(graph_state.get(key), str) and node in node_status:
+            node_progress[node] = {"completed_count": 1, "total_count": 1, "active_count": 0}
+            node_status[node] = "done"
 
 
 def _mark_cancelled(manifest: dict[str, Any]) -> None:
@@ -305,6 +423,7 @@ async def _reset_chapter_artifacts(
             synthesis[field] = []
         artifact.update({
             "synthesis": synthesis,
+            "research_visual_findings": [],
             "visual_review_flags": [],
             "visuals_status": "pending",
         })
@@ -350,11 +469,8 @@ async def _checkpoint_before_replay_node(
             "build_chapter_visuals": "synthesize_chapter",
             params.PARALLEL_DISPATCH_NODE: "review_chapter_coverage",
             "prepare_retrieval": params.PARALLEL_DISPATCH_NODE,
-            "elasticsearch": params.PARALLEL_DISPATCH_NODE,
-            "qdrant": params.PARALLEL_DISPATCH_NODE,
-            "neo4j": params.PARALLEL_DISPATCH_NODE,
             "web_search": params.PARALLEL_DISPATCH_NODE,
-            "fuse_evidence": params.PARALLEL_DISPATCH_NODE,
+            "persist_search_results": params.PARALLEL_DISPATCH_NODE,
             "write_decision_brief": "synthesize_book",
             "research_context": "synthesize_book",
         }
@@ -595,6 +711,7 @@ async def queue_resume(book_id: str, run_id: str) -> dict[str, Any]:
             raise FileNotFoundError(f"Distill run {run_id} was not found")
         if manifest["status"] not in {"failed", "cancelled"}:
             raise ValueError("only failed or cancelled Distill runs can be resumed")
+        _require_current_run_versions(manifest)
         if await redis.exists(keys.execution_lock_key(book_id, run_id)):
             raise ValueError("the Distill worker is still stopping; wait before resuming this run")
         active = [run for run in await list_runs(book_id) if run["status"] in {"queued", "running"}]
@@ -666,6 +783,7 @@ async def queue_node_replay(book_id: str, run_id: str, node_id: str) -> dict[str
             raise FileNotFoundError(f"Distill run {run_id} was not found")
         if manifest["status"] in {"queued", "running"}:
             raise ValueError("stop the Distill run before replaying a node")
+        _require_current_run_versions(manifest)
         if await redis.exists(keys.execution_lock_key(book_id, run_id)):
             raise ValueError("the Distill worker is still stopping; wait before replaying a node")
         active_runs = [run for run in await list_runs(book_id, storage = storage) if run["status"] in {"queued", "running"}]
@@ -674,10 +792,6 @@ async def queue_node_replay(book_id: str, run_id: str, node_id: str) -> dict[str
         progress_state = _normalize_progress(manifest)
         node_status = progress_state["node_status"]
         predecessors = set(params.REPLAY_PREDECESSORS[node_id])
-        if manifest.get("workflow_version") != versions.WORKFLOW_VERSION:
-            # Replaying an older report enters the new chapter subgraph, which will run
-            # this new retrieval stage before synthesis; it was not a prerequisite then.
-            predecessors.discard("retrieve_chapter_context")
         incomplete_predecessors = [
             predecessor
             for predecessor in params.GRAPH_NODES
@@ -698,7 +812,7 @@ async def queue_node_replay(book_id: str, run_id: str, node_id: str) -> dict[str
         replay_output_nodes = set(params.REPLAY_DESCENDANTS[node_id])
         replay_execution_nodes = set(params.REPLAY_DESCENDANTS[node_id])
         subgraph = params.SUBGRAPH_BY_GRAPH_NODE.get(node_id)
-        if subgraph is not None:
+        if subgraph is not None and subgraph != "book_report":
             replay_output_nodes.update(params.SUBGRAPH_NODE_MEMBERS[subgraph])
             replay_execution_nodes.update(params.SUBGRAPH_NODE_MEMBERS[subgraph])
 
@@ -718,7 +832,7 @@ async def queue_node_replay(book_id: str, run_id: str, node_id: str) -> dict[str
                 replay_execution_nodes.add("review_chapter_coverage")
             elif resolved_checkpoint_node_id == "synthesize_chapter":
                 replay_execution_nodes.update({"synthesize_chapter", "review_chapter_coverage"})
-        if subgraph is not None:
+        if subgraph is not None and subgraph != "book_report":
             replay_execution_nodes.update(params.SUBGRAPH_NODE_MEMBERS[subgraph])
         elif resolved_checkpoint_node_id in params.REPLAY_DESCENDANTS:
             replay_execution_nodes = set(params.REPLAY_DESCENDANTS[resolved_checkpoint_node_id])
@@ -733,12 +847,20 @@ async def queue_node_replay(book_id: str, run_id: str, node_id: str) -> dict[str
             "extract_unit",
             "verify_unit",
             "prepare_chapters",
-            "retrieve_chapter_context",
             "dispatch_chapter_synthesis",
             "synthesize_chapter",
         }:
             await storage.delete_prefix(prefix + "chapters/")
-        elif node_id == "build_chapter_visuals":
+        elif node_id == "build_chapter_visuals" or (
+            node_id in {
+                "prepare_retrieval",
+                "web_search",
+                "persist_search_results",
+                "synthesize_book",
+                "research_context",
+            }
+            and "build_chapter_visuals" in replay_output_nodes
+        ):
             await _reset_chapter_visuals(storage, prefix)
         elif node_id == "review_chapter_coverage":
             await _reset_chapter_artifacts(storage, prefix, clear_coverage_review = True)
@@ -991,7 +1113,12 @@ async def read_html(book_id: str, run_id: str) -> str:
     if manifest.get("renderer_version") != versions.RENDERER_VERSION:
         report_data, _ = await read_report(book_id, run_id)
         report = schemas.StudyGuideDocument.model_validate(report_data)
-        content = domains.bd.distill.source.rendering.domain.render_html(report)
+        source_figure_data = await domains.bd.distill.source.rendering.service.read_source_figure_data(
+            report,
+            book_id,
+            storage,
+        )
+        content = domains.bd.distill.source.rendering.domain.render_html(report, source_figure_data)
         current = await read_run(book_id, run_id, storage = storage)
         if current is None or current["status"] != "done":
             raise ValueError("the Learning Guide changed while its HTML was being prepared")
@@ -1102,39 +1229,6 @@ async def _read_cached_pdf(
     return pdf
 
 
-async def _read_source_figure_data(
-    report: schemas.StudyGuideDocument,
-    book_id: str,
-    storage: infra.minio.service.MinIOStorage,
-) -> dict[str, bytes]:
-    source_figure_data = {}
-    total_figure_bytes = 0
-    for chapter in report.chapters:
-        for figure in chapter.source_figures:
-            if total_figure_bytes >= domains.bd.distill.source.rendering.params.MAX_INLINE_SOURCE_FIGURE_TOTAL_BYTES:
-                continue
-            try:
-                image = await domains.bd.ingestion.source.storage.service.read_figure(
-                    storage,
-                    book_id,
-                    figure.figure_name,
-                    report.extraction_run_id,
-                )
-            except Exception:  # noqa: BLE001 — PDF remains readable if an optional source figure disappeared.
-                continue
-            if (
-                image is not None
-                and image.startswith(b"\x89PNG\r\n\x1a\n")
-                and len(image) <= domains.bd.distill.source.rendering.params.MAX_INLINE_SOURCE_FIGURE_BYTES
-                and total_figure_bytes + len(image)
-                <= domains.bd.distill.source.rendering.params.MAX_INLINE_SOURCE_FIGURE_TOTAL_BYTES
-                and hashlib.sha256(image).hexdigest() == figure.image_sha256
-            ):
-                source_figure_data[figure.figure_name] = image
-                total_figure_bytes += len(image)
-    return source_figure_data
-
-
 async def read_pdf(book_id: str, run_id: str) -> bytes:
     """Return a renderer-versioned PDF, compiling it once when the cache is stale."""
     manifest = await read_run(book_id, run_id)
@@ -1165,7 +1259,11 @@ async def read_pdf(book_id: str, run_id: str) -> bytes:
 
         report_data, _ = await read_report(book_id, run_id)
         report = schemas.StudyGuideDocument.model_validate(report_data)
-        source_figure_data = await _read_source_figure_data(report, book_id, storage)
+        source_figure_data = await domains.bd.distill.source.rendering.service.read_source_figure_data(
+            report,
+            book_id,
+            storage,
+        )
         pdf = await domains.bd.distill.source.rendering.service.render_pdf(report, source_figure_data)
         digest = hashlib.sha256(pdf).hexdigest()
 
@@ -1515,7 +1613,11 @@ async def run_distill(
 
     try:
         learning_extractor = ai.bd.agents.distill.learning_extractor.agent.learning_extractor()
-        research_search_session = ai.bd.tools.web_search.entities.SearchSession(run_id = run_id)
+        research_search_session = ai.bd.tools.web_search.entities.SearchSession(
+            run_id = run_id,
+            max_queries = params.WEB_SEARCH_MAX_CHAPTERS,
+            max_sources = params.WEB_SEARCH_MAX_SOURCES,
+        )
         dependencies = ai.bd.graphs.distill.book_distillation.entities.DistillDependencies(
             book_id = book_id,
             run_id = run_id,
@@ -1534,9 +1636,7 @@ async def run_distill(
                 chapter_synthesis_semaphore = asyncio.Semaphore(
                     params.CHAPTER_SYNTHESIS_CONCURRENCY,
                 ),
-                chapter_retrieval_semaphore = asyncio.Semaphore(
-                    params.CHAPTER_RETRIEVAL_CONCURRENCY,
-                ),
+                web_search_semaphore = asyncio.Semaphore(params.WEB_SEARCH_CONCURRENCY),
             ),
             progress_callback = report_progress,
             research_enabled = bool(manifest.get("research_enabled", False)),
@@ -1628,18 +1728,15 @@ async def run_distill(
                         reset_patch.update(
                             query="",
                             include_web=False,
-                            elasticsearch_result=None,
-                            qdrant_result=None,
-                            neo4j_result=None,
                             web_search_result=None,
                             evidence=[],
                             source_status={},
                             source_queries={},
                         )
-                    elif replay_target_node in {"elasticsearch", "qdrant", "neo4j", "web_search"}:
+                    elif replay_target_node == "web_search":
                         reset_patch[f"{replay_target_node}_result"] = None
                         reset_patch.update(evidence=[], source_status={}, source_queries={})
-                    elif replay_target_node == "fuse_evidence":
+                    elif replay_target_node == "persist_search_results":
                         reset_patch.update(evidence=[], source_status={}, source_queries={})
                     if "synthesize_book" in replay_descendants:
                         reset_patch["book_synthesis_key"] = None
@@ -1653,8 +1750,7 @@ async def run_distill(
                             extracted_units = Overwrite([]),
                             completed_units = Overwrite([]),
                             chapter_refs = [],
-                            chapter_retrieval_refs = [],
-                            chapter_retrieval_results = Overwrite([]),
+                            chapter_group_refs = [],
                             logical_chapters = [],
                             report_chapters = [],
                             synthesized_chapters = Overwrite([]),
@@ -1666,8 +1762,7 @@ async def run_distill(
                             extracted_units = Overwrite([]),
                             completed_units = Overwrite([]),
                             chapter_refs = [],
-                            chapter_retrieval_refs = [],
-                            chapter_retrieval_results = Overwrite([]),
+                            chapter_group_refs = [],
                             logical_chapters = [],
                             report_chapters = [],
                             synthesized_chapters = Overwrite([]),
@@ -1678,8 +1773,7 @@ async def run_distill(
                         reset_patch.update(
                             completed_units = Overwrite([]),
                             chapter_refs = [],
-                            chapter_retrieval_refs = [],
-                            chapter_retrieval_results = Overwrite([]),
+                            chapter_group_refs = [],
                             logical_chapters = [],
                             report_chapters = [],
                             synthesized_chapters = Overwrite([]),
@@ -1689,8 +1783,7 @@ async def run_distill(
                     elif resolved_checkpoint_node_id in {"prepare_chapters", "chapter_guides"}:
                         reset_patch.update(
                             chapter_refs = [],
-                            chapter_retrieval_refs = [],
-                            chapter_retrieval_results = Overwrite([]),
+                            chapter_group_refs = [],
                             logical_chapters = [],
                             report_chapters = [],
                             synthesized_chapters = Overwrite([]),
@@ -1788,17 +1881,13 @@ async def run_distill(
         resume_from_node = _canonical_graph_node_id(manifest.get("resume_from_node"))
         chapter_stage_nodes = {
             "prepare_chapters",
-            "retrieve_chapter_context",
             "synthesize_chapter",
             "merge_chapter_parts",
             "review_chapter_coverage",
             "build_chapter_visuals",
             "prepare_retrieval",
-            "elasticsearch",
-            "qdrant",
-            "neo4j",
             "web_search",
-            "fuse_evidence",
+            "persist_search_results",
             "synthesize_book",
             "write_decision_brief",
             "research_context",
@@ -1851,6 +1940,21 @@ async def run_distill(
             content = await storage.read_text(result[key_field])
             if hashlib.sha256(content.encode("utf-8")).hexdigest() != result[hash_field]:
                 raise ValueError(f"the {key_field} artifact failed its publication integrity check")
+        _reconcile_successful_graph_progress(
+            manifest["progress"],
+            {**(completed_checkpoint_state or {}), **result},
+        )
+        manifest["progress"]["current_node"] = None
+        manifest["progress"]["current_task"] = None
+        manifest["progress"]["active_tasks"] = {}
+        _clear_active_node_progress(manifest["progress"])
+        if "publish_report" in manifest["progress"].get("node_status", {}):
+            manifest["progress"].setdefault("node_progress", {})["publish_report"] = {
+                "completed_count": manifest["progress"].get("total_units", 0),
+                "total_count": manifest["progress"].get("total_units", 0),
+                "active_count": 0,
+            }
+            manifest["progress"]["node_status"]["publish_report"] = "done"
         manifest.update(
             status = "done",
             replay_from_node = None,

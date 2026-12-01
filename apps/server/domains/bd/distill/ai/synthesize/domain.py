@@ -120,7 +120,6 @@ def fallback_chapter_synthesis(
 ) -> domains.bd.distill.ai.schemas.ChapterSynthesis:
     """Build a minimal guide from persisted source-cited learning units if structured generation fails."""
     lessons = []
-    overview_parts = []
     overview_attributions = []
     for unit in units:
         unit_id = unit.get("learning_unit_id")
@@ -144,14 +143,13 @@ def fallback_chapter_synthesis(
             attribution = attribution,
             learning_unit_ids = [unit_id],
         ))
-        overview_parts.append(f"{title.strip()}: {claim_text}")
         overview_attributions.append(attribution)
 
     if not lessons:
         raise ValueError("verified learning units cannot produce a chapter fallback")
 
     return domains.bd.distill.ai.schemas.ChapterSynthesis(
-        overview = _bounded_text("Verified lessons in this section: " + "; ".join(overview_parts), 4000),
+        overview = "This section is summarized by the verified lessons below.",
         overview_attribution = "agent_inference" if "agent_inference" in overview_attributions else "book",
         overview_learning_unit_ids = [lesson.learning_unit_ids[0] for lesson in lessons],
         lessons = lessons,

@@ -24,10 +24,10 @@ async def rewrite_queries(
     if not queries and state.get("question"):
         question = " ".join(str(state["question"]).split())
         queries = [
-            f"Direct examples, observations, data, or cited sources supporting: {question}"
+            f"Relevant passages addressing: {question}"
         ]
         if queries[0].casefold() in previous_normalized:
-            queries[0] = f"Specific passages and concrete evidence relevant to: {question}"
+            queries[0] = f"Additional relevant passages about: {question}"
     return {
         "retrieval_queries": queries[:max_questions],
         "retry_count": 1,

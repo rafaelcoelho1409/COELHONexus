@@ -26,6 +26,7 @@ import {
   DISTILL_USAGE_COUNTERS,
   distillBoardCaption,
   distillGraphConnections,
+  distillGraphEdgeLabel,
   distillGraphNodeViews,
   distillGraphPositions,
   distillNodeStatus,
@@ -228,7 +229,7 @@ export function DistillNodeBoard({
                         {currentGraph.edges.map((edge) => (
                           <li key={`${edge.source}-${edge.target}`}>
                             <code className="font-mono">{edge.source}</code>
-                            <span> — {edge.kind} → </span>
+                            <span> — {distillGraphEdgeLabel(edge)} → </span>
                             <code className="font-mono">{edge.target}</code>
                           </li>
                         ))}
@@ -307,9 +308,6 @@ export function DistillNodeBoard({
             "learning_extractor",
             "evidence_verifier",
             "chapter_synthesizer",
-            "distill_retrieval_elasticsearch",
-            "distill_retrieval_qdrant",
-            "distill_retrieval_neo4j",
             "distill_retrieval_web_search",
             "visual_artifact_builder",
             "book_synthesizer",
@@ -588,7 +586,7 @@ function DistillGraphNodeSheet({
         ? "LangGraph entry point for this graph level. Conditional routes may skip work that is already complete."
         : "LangGraph terminal point for this graph level."
       : isDispatcher
-        ? "Checkpointed graph control that fans out chapter visuals and the book report branch."
+        ? "Checkpointed graph control that routes normal runs through chapter retrieval and report synthesis; chapter visuals fan out after verified research is ready."
         : node.kind === "control"
           ? "Checkpointed control node that routes or schedules work without making an LLM call."
           : "Stage registered in the current LangGraph workflow.";
@@ -660,7 +658,7 @@ function DistillGraphNodeSheet({
               runId={runId}
               runStatus={runStatus}
               nodeIds={usageCounterIds}
-              description="Calls and token counts from the parallel branches scheduled by this node."
+              description="Calls and token counts from the report and visual stages routed after this checkpoint."
               emptyMessage="Usage appears here when Distill has a run."
               noCallsMessage="No LLM calls have been recorded for the dispatched branches."
             />

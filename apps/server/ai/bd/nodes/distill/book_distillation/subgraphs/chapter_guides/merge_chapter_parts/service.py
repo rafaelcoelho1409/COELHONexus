@@ -11,25 +11,28 @@ async def merge_chapter_parts(
     dependencies: graphs.distill.book_distillation.entities.DistillDependencies,
     state: dict[str, Any],
 ) -> dict[str, Any]:
-    """Require every planned retrieval and synthesis part before forming report chapters."""
-    retrieval_refs = state.get("chapter_retrieval_refs", [])
-    retrieval_results = {
-        ref["retrieval_id"]: ref
-        for ref in state.get("chapter_retrieval_results", [])
-    }
-    planned_retrieval_ids = {ref["retrieval_id"] for ref in retrieval_refs}
-    if set(retrieval_results) != planned_retrieval_ids:
-        raise ValueError("chapter retrieval results do not match the prepared chapter plan")
+    """Require every prepared group and synthesis part before forming report chapters."""
+    chapter_groups = state.get("chapter_group_refs", [])
+    planned_group_ids = [ref.get("structure_id") for ref in chapter_groups]
+    if (
+        any(not isinstance(group_id, str) or not group_id for group_id in planned_group_ids)
+        or len(planned_group_ids) != len(set(planned_group_ids))
+    ):
+        raise ValueError("the prepared chapter groups contain a missing or duplicate identity")
 
-    planned_parts = {
-        part["chapter_id"]: part
-        for retrieval_ref in retrieval_refs
-        for part in retrieval_ref.get("chapter_refs", [])
-    }
-    synthesized_parts = {
-        ref["chapter_id"]: ref
-        for ref in state.get("synthesized_chapters", [])
-    }
+    planned_parts = {}
+    for chapter_group in chapter_groups:
+        for part in chapter_group.get("chapter_refs", []):
+            chapter_id = part.get("chapter_id")
+            if not isinstance(chapter_id, str) or not chapter_id or chapter_id in planned_parts:
+                raise ValueError("the prepared chapter groups contain a missing or duplicate synthesis part ID")
+            planned_parts[chapter_id] = part
+    synthesized_parts = {}
+    for ref in state.get("synthesized_chapters", []):
+        chapter_id = ref.get("chapter_id")
+        if not isinstance(chapter_id, str) or not chapter_id or chapter_id in synthesized_parts:
+            raise ValueError("chapter synthesis results contain a missing or duplicate part ID")
+        synthesized_parts[chapter_id] = ref
     if set(synthesized_parts) != set(planned_parts):
         missing = set(planned_parts) - set(synthesized_parts)
         unexpected = set(synthesized_parts) - set(planned_parts)
@@ -39,19 +42,15 @@ async def merge_chapter_parts(
         )
 
     logical_chapters: list[domains.bd.distill.ai.entities.LogicalChapterRef] = []
-    for retrieval_ref in sorted(
-        retrieval_refs,
-        key = lambda ref: (ref["first_page"], ref["last_page"], ref["retrieval_id"]),
+    for chapter_group in sorted(
+        chapter_groups,
+        key = lambda ref: (ref["first_page"], ref["last_page"], ref["structure_id"]),
     ):
-        retrieval_id = retrieval_ref["retrieval_id"]
-        retrieval_result = retrieval_results[retrieval_id]
+        group_id = chapter_group["structure_id"]
         chapter_refs = sorted(
-            retrieval_ref.get("chapter_refs", []),
+            chapter_group.get("chapter_refs", []),
             key = lambda ref: (ref["part_index"], ref["chapter_id"]),
         )
-        expected_ids = {ref["chapter_id"] for ref in chapter_refs}
-        if set(retrieval_result.get("chapter_ids", [])) != expected_ids:
-            raise ValueError(f"chapter retrieval {retrieval_id!r} is missing planned parts")
 
         unit_ids: list[str] = []
         uncovered_unit_ids: list[str] = []
@@ -67,7 +66,7 @@ async def merge_chapter_parts(
                 )
             chapter_input = json.loads(await dependencies.storage.read_text(chapter_ref["input_key"]))
             if (
-                chapter_input.get("structure_id") != retrieval_ref.get("structure_id")
+                chapter_input.get("structure_id") != chapter_group.get("structure_id")
                 or chapter_input.get("part_index") != chapter_ref["part_index"]
             ):
                 raise ValueError(f"chapter input {chapter_ref['chapter_id']!r} does not match its chapter plan")
@@ -88,16 +87,20 @@ async def merge_chapter_parts(
 
         expected_part_count = len(chapter_refs)
         if any(ref.get("part_count", expected_part_count) != expected_part_count for ref in chapter_refs):
-            raise ValueError(f"chapter {retrieval_id!r} has an inconsistent synthesis part count")
+            raise ValueError(f"chapter group {group_id!r} has an inconsistent synthesis part count")
 
         logical_chapters.append({
-            "chapter_id": retrieval_ref.get("structure_id", retrieval_id),
-            "retrieval_id": retrieval_id,
-            "structure_id": retrieval_ref.get("structure_id", retrieval_id),
-            "title": retrieval_ref["title"],
-            "section_path": retrieval_ref["section_path"],
-            "first_page": retrieval_ref["first_page"],
-            "last_page": retrieval_ref["last_page"],
+            "chapter_id": group_id,
+            "structure_id": group_id,
+            "title": chapter_group["title"],
+            "section_path": chapter_group["section_path"],
+            "first_page": chapter_group["first_page"],
+            "last_page": chapter_group["last_page"],
+            **{
+                key: chapter_group[key]
+                for key in ("source_entry_id", "parent_entry_id", "chapter_order")
+                if key in chapter_group and chapter_group[key] is not None
+            },
             "unit_ids": list(dict.fromkeys(unit_ids)),
             "chapter_refs": chapter_refs,
             "review_flags": list(dict.fromkeys(review_flags)),

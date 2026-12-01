@@ -11,7 +11,6 @@ import {
   getBdDistillBookIdRunsRunIdReportQueryKey,
   getBdDistillCapabilitiesOptions,
   getBdIngestionBookIdAgenticRunsAgenticRunIdContentSelectionOptions,
-  getBdIngestionBookIdAgenticRunsAgenticRunIdContentSelectionQueryKey,
 } from "@/shared/api";
 import { useEventStream } from "@/shared/sse";
 
@@ -20,7 +19,6 @@ import {
   distillEventsUrl,
   replayDistillRunNode,
   resumeDistillRun,
-  saveContentSelection,
   startDistillRun,
   wipeDistillRun,
 } from "../api";
@@ -80,51 +78,6 @@ export function useContentSelection(bookId: string, agenticRunId: string | null)
     enabled: agenticRunId !== null,
     retry: false,
     select: (data) => contentSelectionSchema.parse(data),
-  });
-}
-
-export function useSaveContentSelection(bookId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      agenticRunId,
-      expectedRevision,
-      overrides,
-    }: {
-      agenticRunId: string;
-      expectedRevision: number;
-      overrides: { page_number: number; disposition: "include" | "exclude" }[];
-    }) => saveContentSelection(bookId, agenticRunId, expectedRevision, overrides),
-    onSuccess: (selection) => {
-      const queryKey = getBdIngestionBookIdAgenticRunsAgenticRunIdContentSelectionQueryKey({
-        path: { book_id: bookId, agentic_run_id: selection.agentic_run_id },
-      });
-      queryClient.setQueryData(queryKey, selection);
-      void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
-      void queryClient.invalidateQueries(
-        {
-          predicate: (query) =>
-            query.queryKey[0] === "bd" &&
-            query.queryKey[1] === "processed-book" &&
-            query.queryKey[2] === bookId &&
-            query.queryKey[3] === selection.agentic_run_id,
-        },
-        { cancelRefetch: false },
-      );
-    },
-    onError: (_error, variables) => {
-      const queryKey = getBdIngestionBookIdAgenticRunsAgenticRunIdContentSelectionQueryKey({
-        path: { book_id: bookId, agentic_run_id: variables.agenticRunId },
-      });
-      void queryClient.invalidateQueries({ queryKey });
-      void queryClient.invalidateQueries({
-        predicate: (query) =>
-          query.queryKey[0] === "bd" &&
-          query.queryKey[1] === "processed-book" &&
-          query.queryKey[2] === bookId &&
-          query.queryKey[3] === variables.agenticRunId,
-      });
-    },
   });
 }
 

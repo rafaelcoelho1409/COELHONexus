@@ -14,6 +14,7 @@ class DistillRetrievalContext:
     model: Any = None
     counter_run_id: str | None = None
     counter_node_prefix: str = "distill_retrieval"
+    search_session: Any = None
 
 
 class SourcePage(TypedDict):
@@ -73,38 +74,31 @@ class ChapterRef(TypedDict):
     last_page: int
     unit_ids: list[str]
     structure_id: NotRequired[str]
+    source_entry_id: NotRequired[str]
+    parent_entry_id: NotRequired[str]
+    chapter_order: NotRequired[int]
     title: NotRequired[str]
     part_count: NotRequired[int]
     existing_artifact: NotRequired[bool]
     unit_sources: NotRequired[list[dict[str, str]]]
 
 
-class ChapterRetrievalRef(TypedDict):
-    retrieval_id: str
+class ChapterGroupRef(TypedDict):
+    structure_id: str
     title: str
     section_path: list[str]
     first_page: int
     last_page: int
-    processed_page_from: int
-    processed_page_to: int
     chapter_refs: list[ChapterRef]
-    structure_id: NotRequired[str]
-
-
-class ChapterRetrievalResult(TypedDict):
-    retrieval_id: str
-    chapter_ids: list[str]
-    query: str
-    evidence: list[dict[str, Any]]
-    source_status: dict[str, str]
-    source_queries: dict[str, list[str]]
+    source_entry_id: NotRequired[str]
+    parent_entry_id: NotRequired[str]
+    chapter_order: NotRequired[int]
 
 
 class LogicalChapterRef(TypedDict):
     """One source chapter composed from bounded synthesis parts."""
 
     chapter_id: str
-    retrieval_id: str
     structure_id: str
     title: str
     section_path: list[str]
@@ -112,6 +106,9 @@ class LogicalChapterRef(TypedDict):
     last_page: int
     unit_ids: list[str]
     chapter_refs: list[ChapterRef]
+    source_entry_id: NotRequired[str]
+    parent_entry_id: NotRequired[str]
+    chapter_order: NotRequired[int]
     review_flags: NotRequired[list[str]]
     uncovered_unit_ids: NotRequired[list[str]]
 
@@ -140,27 +137,14 @@ def merge_unique_chapter_refs(
                 "first_page",
                 "last_page",
                 "unit_ids",
+                "structure_id",
+                "source_entry_id",
+                "parent_entry_id",
+                "chapter_order",
             )
         ):
             raise ValueError(f"chapter {chapter_id!r} has conflicting artifact references")
         merged_by_id[chapter_id] = cast(ChapterRef, {**previous, **ref})
-    return list(merged_by_id.values())
-
-
-def merge_unique_chapter_retrieval_results(
-    left: list[ChapterRetrievalResult],
-    right: list[ChapterRetrievalResult],
-) -> list[ChapterRetrievalResult]:
-    """Merge retrieval results by logical source chapter across graph fan-out branches."""
-    merged_by_id: dict[str, ChapterRetrievalResult] = {}
-    for result in (*left, *right):
-        retrieval_id = result.get("retrieval_id")
-        if not isinstance(retrieval_id, str) or not retrieval_id:
-            raise ValueError("chapter retrieval results must have a non-empty retrieval_id")
-        merged_by_id[retrieval_id] = cast(
-            ChapterRetrievalResult,
-            {**merged_by_id.get(retrieval_id, {}), **result},
-        )
     return list(merged_by_id.values())
 
 
@@ -180,7 +164,14 @@ def merge_unique_logical_chapter_refs(
             continue
         if any(
             previous.get(field) != ref.get(field)
-            for field in ("retrieval_id", "structure_id", "chapter_refs", "unit_ids")
+            for field in (
+                "structure_id",
+                "chapter_refs",
+                "unit_ids",
+                "source_entry_id",
+                "parent_entry_id",
+                "chapter_order",
+            )
         ):
             raise ValueError(f"logical chapter {chapter_id!r} has conflicting references")
         merged_by_id[chapter_id] = cast(LogicalChapterRef, {**previous, **ref})

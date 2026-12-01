@@ -3,10 +3,57 @@ from __future__ import annotations
 
 import base64
 import html
+import re
 from datetime import datetime, timezone
 from typing import Any
 
 from ...ai import schemas
+
+_BOOK_PAGE_CHAPTER_BULLET_START = re.compile(
+    r"^\s*(?:(?:[-*+•‣▪◦]|\d+[.)])\s*)?Book\s+page\s+\d+\s*[-–—·]\s*Chapter\s+\d+\s*:",
+    re.IGNORECASE,
+)
+_DUPLICATE_CHAPTER_OVERVIEW = re.compile(
+    r"^(?:verified lessons in this section\s*:|this section is summarized by the verified lessons below\.?\s*$)",
+    re.IGNORECASE,
+)
+
+
+def is_book_page_chapter_bullet(value: str) -> bool:
+    """Return whether a bullet item starts with a book page and chapter locator."""
+    return _BOOK_PAGE_CHAPTER_BULLET_START.match(value) is not None
+
+
+def remove_book_page_chapter_bullets(value: str) -> str:
+    """Remove bullet items that begin with a book page and chapter locator."""
+    lines: list[str] = []
+    for line in value.splitlines():
+        parts = re.split(r"([•‣▪◦])", line)
+        if len(parts) == 1:
+            if not is_book_page_chapter_bullet(line):
+                lines.append(line)
+            continue
+        retained = [parts[0]]
+        for index in range(1, len(parts), 2):
+            marker, part = parts[index], parts[index + 1]
+            if not is_book_page_chapter_bullet(part):
+                retained.extend((marker, part))
+        lines.append("".join(retained))
+    return "\n".join(lines)
+
+
+def chapter_overview_paragraphs(value: str) -> list[str]:
+    """Return learner-facing overview paragraphs without duplicated lesson summaries."""
+    return [
+        paragraph
+        for raw_paragraph in re.split(r"\n\s*\n", remove_book_page_chapter_bullets(value).strip())
+        if (paragraph := raw_paragraph.strip())
+        and not _DUPLICATE_CHAPTER_OVERVIEW.match(paragraph)
+    ]
+
+
+def _escape_report_text(value: Any) -> str:
+    return html.escape(remove_book_page_chapter_bullets(str(value)))
 
 
 def _svg_number(value: float) -> str:
@@ -46,8 +93,8 @@ def chart_svg(chart: schemas.ChartSpec, identifier: str) -> str:
             f'<svg class="report-chart" viewBox="0 0 {width} {height}" role="img" '
             f'aria-labelledby="{identifier}-title {identifier}-description">'
         ),
-        f'<title id="{identifier}-title">{html.escape(chart.title)}</title>',
-        f'<desc id="{identifier}-description">{html.escape(chart.accessible_description)}</desc>',
+        f'<title id="{identifier}-title">{_escape_report_text(chart.title)}</title>',
+        f'<desc id="{identifier}-description">{_escape_report_text(chart.accessible_description)}</desc>',
     ]
     for tick in range(5):
         tick_value = minimum + (maximum - minimum) * tick / 4
@@ -56,7 +103,7 @@ def chart_svg(chart: schemas.ChartSpec, identifier: str) -> str:
             f'<line x1="{left}" y1="{_svg_number(tick_y)}" x2="{width - right}" '
             f'y2="{_svg_number(tick_y)}" stroke="#d1d5db" />'
             f'<text x="{left - 10}" y="{_svg_number(tick_y + 4)}" text-anchor="end" '
-            f'font-size="12">{html.escape(_svg_number(tick_value))}</text>'
+            f'font-size="12">{_escape_report_text(_svg_number(tick_value))}</text>'
         )
     parts.append(
         f'<line x1="{left}" y1="{_svg_number(baseline)}" x2="{width - right}" '
@@ -70,7 +117,7 @@ def chart_svg(chart: schemas.ChartSpec, identifier: str) -> str:
             label = "" if x_value is None else str(x_value)
             parts.append(
                 f'<text x="{_svg_number(center)}" y="{height - bottom + 20}" text-anchor="middle" '
-                f'font-size="11"><title>{html.escape(label)}</title>{html.escape(label[:18])}</text>'
+                f'font-size="11"><title>{_escape_report_text(label)}</title>{_escape_report_text(label[:18])}</text>'
             )
             for series_index, field in enumerate(chart.y_fields):
                 value = row.values.get(field)
@@ -82,8 +129,8 @@ def chart_svg(chart: schemas.ChartSpec, identifier: str) -> str:
                 parts.append(
                     f'<rect x="{_svg_number(bar_x)}" y="{_svg_number(bar_y)}" '
                     f'width="{_svg_number(bar_width)}" height="{_svg_number(bar_height)}" '
-                    f'fill="{colors[series_index % len(colors)]}"><title>{html.escape(field)}: '
-                    f'{html.escape(str(value))}</title></rect>'
+                    f'fill="{colors[series_index % len(colors)]}"><title>{_escape_report_text(field)}: '
+                    f'{_escape_report_text(str(value))}</title></rect>'
                 )
     else:
         x_column = next(column for column in chart.dataset.columns if column.name == chart.x_field)
@@ -112,7 +159,8 @@ def chart_svg(chart: schemas.ChartSpec, identifier: str) -> str:
             for x_pos, y_pos, x_value, value in points:
                 parts.append(
                     f'<circle cx="{_svg_number(x_pos)}" cy="{_svg_number(y_pos)}" r="5" fill="{color}">'
-                    f'<title>{html.escape(str(x_value))}, {html.escape(field)}: {html.escape(str(value))}</title></circle>'
+                    f'<title>{_escape_report_text(str(x_value))}, '
+                    f'{_escape_report_text(field)}: {_escape_report_text(str(value))}</title></circle>'
                 )
             if not numeric_x:
                 for index, x_value in enumerate(raw_x):
@@ -120,15 +168,15 @@ def chart_svg(chart: schemas.ChartSpec, identifier: str) -> str:
                         label = "" if x_value is None else str(x_value)
                         parts.append(
                             f'<text x="{_svg_number(x_positions[index])}" y="{height - bottom + 20}" '
-                            f'text-anchor="middle" font-size="11"><title>{html.escape(label)}</title>'
-                            f'{html.escape(label[:18])}</text>'
+                            f'text-anchor="middle" font-size="11"><title>{_escape_report_text(label)}</title>'
+                            f'{_escape_report_text(label[:18])}</text>'
                         )
     for index, field in enumerate(chart.y_fields):
         x_pos = left + index * min(190, plot_width / max(1, len(chart.y_fields)))
         parts.append(
             f'<rect x="{_svg_number(x_pos)}" y="{height - 25}" width="10" height="10" '
             f'fill="{colors[index % len(colors)]}" /><text x="{_svg_number(x_pos + 15)}" '
-            f'y="{height - 16}" font-size="12">{html.escape(field)}</text>'
+            f'y="{height - 16}" font-size="12">{_escape_report_text(field)}</text>'
         )
     parts.append("</svg>")
     return "".join(parts)
@@ -184,8 +232,8 @@ def map_svg(map_spec: schemas.GeoMapSpec, identifier: str) -> str:
     parts = [
         f'<svg class="report-map" viewBox="0 0 {width} {height}" role="img" '
         f'aria-labelledby="{identifier}-title {identifier}-description">',
-        f'<title id="{identifier}-title">{html.escape(map_spec.title)}</title>',
-        f'<desc id="{identifier}-description">{html.escape(map_spec.accessible_description)}</desc>',
+        f'<title id="{identifier}-title">{_escape_report_text(map_spec.title)}</title>',
+        f'<desc id="{identifier}-description">{_escape_report_text(map_spec.accessible_description)}</desc>',
         f'<rect x="{padding}" y="{padding}" width="{width - 2 * padding}" '
         f'height="{height - 2 * padding}" fill="none" stroke="#9ca3af" />',
     ]
@@ -198,38 +246,41 @@ def map_svg(map_spec: schemas.GeoMapSpec, identifier: str) -> str:
             x, y = project(coordinates)
             parts.append(
                 f'<circle cx="{_svg_number(x)}" cy="{_svg_number(y)}" r="7" fill="{color}">'
-                f'<title>{html.escape(feature.properties.label)} · {coordinates[0]}, {coordinates[1]}</title></circle>'
+                f'<title>{_escape_report_text(feature.properties.label)} · '
+                f'{coordinates[0]}, {coordinates[1]}</title></circle>'
             )
         elif kind == "MultiPoint":
             for longitude, latitude in coordinates:
                 x, y = project((longitude, latitude))
                 parts.append(
                     f'<circle cx="{_svg_number(x)}" cy="{_svg_number(y)}" r="6" fill="{color}">'
-                    f'<title>{html.escape(feature.properties.label)} · {longitude}, {latitude}</title></circle>'
+                    f'<title>{_escape_report_text(feature.properties.label)} · {longitude}, {latitude}</title></circle>'
                 )
         elif kind == "LineString":
             parts.append(
                 f'<path d="{line_path(coordinates)}" fill="none" stroke="{color}" '
-                f'stroke-width="3"><title>{html.escape(feature.properties.label)}</title></path>'
+                f'stroke-width="3"><title>{_escape_report_text(feature.properties.label)}</title></path>'
             )
         elif kind == "MultiLineString":
             for line in coordinates:
                 parts.append(
                     f'<path d="{line_path(line)}" fill="none" stroke="{color}" '
-                    f'stroke-width="3"><title>{html.escape(feature.properties.label)}</title></path>'
+                    f'stroke-width="3"><title>{_escape_report_text(feature.properties.label)}</title></path>'
                 )
         elif kind == "Polygon":
             path = " ".join(line_path(ring, close = True) for ring in coordinates)
             parts.append(
                 f'<path d="{path}" fill="{color}" fill-opacity="0.2" stroke="{color}" '
-                f'stroke-width="2" fill-rule="evenodd"><title>{html.escape(feature.properties.label)}</title></path>'
+                f'stroke-width="2" fill-rule="evenodd">'
+                f'<title>{_escape_report_text(feature.properties.label)}</title></path>'
             )
         else:
             for polygon in coordinates:
                 path = " ".join(line_path(ring, close = True) for ring in polygon)
                 parts.append(
                     f'<path d="{path}" fill="{color}" fill-opacity="0.2" stroke="{color}" '
-                    f'stroke-width="2" fill-rule="evenodd"><title>{html.escape(feature.properties.label)}</title></path>'
+                    f'stroke-width="2" fill-rule="evenodd">'
+                    f'<title>{_escape_report_text(feature.properties.label)}</title></path>'
                 )
     parts.append(
         f'<text x="{width / 2}" y="{height - 6}" text-anchor="middle" font-size="12">'
@@ -254,8 +305,8 @@ def diagram_svg(diagram: schemas.DiagramSpec, identifier: str) -> str:
             f'<svg class="report-diagram" viewBox="0 0 {width} {height}" role="img" '
             f'aria-labelledby="{identifier}-title {identifier}-description">'
         ),
-        f'<title id="{identifier}-title">{html.escape(diagram.title)}</title>',
-        f'<desc id="{identifier}-description">{html.escape(diagram.accessible_description)}</desc>',
+        f'<title id="{identifier}-title">{_escape_report_text(diagram.title)}</title>',
+        f'<desc id="{identifier}-description">{_escape_report_text(diagram.accessible_description)}</desc>',
         (
             f'<defs><marker id="{identifier}-arrow" markerWidth="8" markerHeight="8" refX="7" '
             'refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#4b5563" /></marker></defs>'
@@ -274,7 +325,7 @@ def diagram_svg(diagram: schemas.DiagramSpec, identifier: str) -> str:
                 f'{_svg_number(loop_x)} {_svg_number(start_y + 14)}" fill="none" '
                 f'stroke="#4b5563" marker-end="url(#{identifier}-arrow)" />'
                 f'<text x="{_svg_number(loop_x + 18)}" y="{_svg_number(start_y - 20)}" '
-                f'text-anchor="middle" font-size="11">{html.escape(edge.relation.replace("_", " "))}</text>'
+                f'text-anchor="middle" font-size="11">{_escape_report_text(edge.relation.replace("_", " "))}</text>'
             )
             continue
         start_scale = min(
@@ -292,7 +343,7 @@ def diagram_svg(diagram: schemas.DiagramSpec, identifier: str) -> str:
             f'x2="{_svg_number(x2)}" y2="{_svg_number(y2)}" stroke="#4b5563" '
             f'marker-end="url(#{identifier}-arrow)" />'
             f'<text x="{_svg_number((x1 + x2) / 2)}" y="{_svg_number((y1 + y2) / 2 - 5)}" '
-            f'text-anchor="middle" font-size="11">{html.escape(edge.relation.replace("_", " "))}</text>'
+            f'text-anchor="middle" font-size="11">{_escape_report_text(edge.relation.replace("_", " "))}</text>'
         )
     for node in diagram.nodes:
         center_x, center_y = positions[node.node_id]
@@ -302,7 +353,7 @@ def diagram_svg(diagram: schemas.DiagramSpec, identifier: str) -> str:
             f'<rect x="{_svg_number(left_x)}" y="{_svg_number(top_y)}" width="{node_width}" '
             f'height="{node_height}" rx="8" fill="#f3f4f6" stroke="#4b5563" />'
             f'<text x="{_svg_number(center_x)}" y="{_svg_number(center_y + 5)}" text-anchor="middle" '
-            f'font-size="13"><title>{html.escape(node.label)}</title>{html.escape(label)}</text>'
+            f'font-size="13"><title>{_escape_report_text(node.label)}</title>{_escape_report_text(label)}</text>'
         )
     parts.append("</svg>")
     return "".join(parts)
@@ -313,7 +364,7 @@ def render_html(
     source_figure_data: dict[str, bytes] | None = None,
 ) -> str:
     """Render a static, script-free Learning Guide from the validated report model."""
-    escape = html.escape
+    escape = _escape_report_text
 
     def source_links(source_refs: list[schemas.SourceRef]) -> str:
         return " ".join(
@@ -331,6 +382,43 @@ def render_html(
             if source_id in external_sources_by_id
         )
 
+    def research_finding_html(finding: schemas.ResearchFinding) -> str:
+        return (
+            "<article><h4>" + escape(finding.title) + "</h4><p>" + escape(finding.summary)
+            + "</p><p><strong>Relation to the book:</strong> " + escape(finding.relevance_to_book)
+            + " <em>(" + escape(finding.relation_to_book) + ")</em></p>"
+            + ("<details><summary>Verified source passages</summary><ul>" + "".join(
+                "<li><q>" + escape(item.quote) + "</q> — " + external_source_links([item.source_id])
+                + (" · " + escape(item.locator) if item.locator else "") + "</li>"
+                for item in finding.evidence_quotes
+            ) + "</ul></details>" if finding.evidence_quotes else "")
+            + "<p class=\"sources\">External sources: " + external_source_links(finding.source_ids)
+            + "</p></article>"
+        )
+
+    def research_visual_map_html(chapter: schemas.ReportSection) -> str:
+        if not chapter.research_visual_findings:
+            return ""
+        rows = "".join(
+            '<li class="research-map__item"><span class="research-map__chapter">'
+            + escape(chapter.title)
+            + '</span><span class="research-map__relation">'
+            + escape(finding.relation_to_book.replace("_", " "))
+            + " →</span><article><h4>"
+            + escape(finding.title)
+            + "</h4><p>"
+            + escape(finding.summary)
+            + '</p><p class="sources">Verified sources: '
+            + external_source_links(finding.source_ids)
+            + "</p></article></li>"
+            for finding in chapter.research_visual_findings
+        )
+        return (
+            '<figure class="research-map"><figcaption><strong>Current research map</strong></figcaption>'
+            + '<p class="notice">Verified external findings connected to this book chapter.</p><ol>'
+            + rows + "</ol></figure>"
+        )
+
     def source_figure_html(item: schemas.ReportSourceFigure) -> str:
         figure_url = (
             "/api/v1/bd/ingestion/" + escape(report.book_id) + "/figures/" + escape(item.figure_name)
@@ -339,7 +427,7 @@ def render_html(
         image_data = source_figure_data.get(item.figure_name) if source_figure_data is not None else None
         image_url = (
             "data:image/png;base64," + base64.b64encode(image_data).decode("ascii")
-            if image_data is not None else figure_url if source_figure_data is None else None
+            if image_data is not None else figure_url
         )
         image = (
             '<a href="' + figure_url + '"><img src="' + image_url + '" alt="'
@@ -355,13 +443,14 @@ def render_html(
         )
 
     def lesson_html(lesson: schemas.ReportLesson) -> str:
-        attribution = "Agent inference" if lesson.attribution == "agent_inference" else "Book claim"
-        verification = "Verified evidence" if lesson.verification_status == "verified" else "Needs evidence review"
         return (
             "<article><h4>" + escape(lesson.title) + "</h4><p>" + escape(lesson.explanation).replace("\n", "<br>")
-            + "</p><p class=\"sources\">" + attribution + " · " + verification + " · " + source_links(lesson.source_refs)
-            + (" · External sources: " + external_source_links(lesson.external_source_ids) if lesson.external_source_ids else "")
-            + "</p></article>"
+            + "</p>"
+            + (
+                "<p>External sources: " + external_source_links(lesson.external_source_ids) + "</p>"
+                if lesson.external_source_ids else ""
+            )
+            + "</article>"
         )
 
     def evidence_links(evidence) -> str:
@@ -394,10 +483,26 @@ def render_html(
     chapters: list[str] = []
     for index, chapter in enumerate(report.chapters, start = 1):
         lessons = "".join(lesson_html(lesson) for lesson in chapter.lessons)
+        chapter_external_findings = "".join(
+            research_finding_html(finding)
+            for finding in chapter.external_findings
+        )
+        chapter_research_visual_map = research_visual_map_html(chapter)
+        chapter_search_sources = [
+            source
+            for source in report.research_context.sources
+            if chapter.chapter_id and chapter.chapter_id in source.chapter_ids
+        ]
+        chapter_search_results = "".join(
+            "<li><article><h4><a href=\"" + escape(source.url) + "\">" + escape(source.title)
+            + "</a></h4><p>" + escape(source.snippet) + "</p><p class=\"sources\">"
+            + escape(source.publisher or source.provider_id)
+            + (" · Published: " + escape(source.published_at) if source.published_at else "")
+            + "</p></article></li>"
+            for source in chapter_search_sources
+        )
         objectives = "".join(
-            "<li><strong>" + escape(item.outcome) + "</strong> <span class=\"notice\">(" + escape(item.kind)
-            + ", importance " + str(item.importance) + ")</span> <span class=\"sources\">"
-            + source_links(item.source_refs) + "</span></li>"
+            "<li><strong>" + escape(item.outcome) + "</strong></li>"
             for item in chapter.learning_objectives
         )
         practice_items = "".join(
@@ -409,17 +514,10 @@ def render_html(
             for item in chapter.practice_items
         )
         source_figures = "".join(source_figure_html(item) for item in chapter.source_figures)
-        coverage_review = (
-            "<p class=\"notice\">Chapter coverage review: "
-            + escape(chapter.coverage_review_status.replace("_", " "))
-            + ". This automated check does not establish learning parity.</p>"
-            + (
-                "<ul class=\"notice\">" + "".join(
-                    "<li>" + escape(item) + "</li>" for item in chapter.coverage_review_notes
-                ) + "</ul>"
-                if chapter.coverage_review_notes else ""
-            )
-        )
+        coverage_review = {
+            "review_required": "Editorial review is needed for this chapter.",
+            "unavailable": "Coverage check unavailable; verify this chapter before relying on it.",
+        }.get(chapter.coverage_review_status)
         questions = "".join(
             "<li><strong>" + escape(item.title) + "</strong>: " + escape(item.explanation)
             + (" <em>(agent inference)</em>" if item.attribution == "agent_inference" else "") + "</li>"
@@ -485,14 +583,23 @@ def render_html(
             map_html(map_spec, f"map-{index}-{map_index}")
             for map_index, map_spec in enumerate(chapter.maps, start = 1)
         )
+        overview = "".join(
+            "<p>" + escape(paragraph).replace("\n", "<br>") + "</p>"
+            for paragraph in chapter_overview_paragraphs(chapter.overview)
+        )
         chapters.append(
             f'<section id="chapter-{index}"><h2>{escape(chapter.title)}</h2>'
-            f'<p>{"<strong>Agent inference:</strong> " if chapter.overview_attribution == "agent_inference" else ""}'
-            f'{escape(chapter.overview).replace(chr(10), "<br>")}</p>'
-            f'<p class="sources">Sources: {source_links(chapter.overview_source_refs)}</p>'
-            + coverage_review
+            + overview
+            + (f'<p class="notice">{escape(coverage_review)}</p>' if coverage_review else "")
             + ("<h3>Learning objectives</h3><ul>" + objectives + "</ul>" if objectives else "")
             + lessons
+            + chapter_research_visual_map
+            + ("<h3>Current context for this chapter</h3>" + chapter_external_findings if chapter_external_findings else "")
+            + (
+                "<h3>Search results to explore</h3><p class=\"notice\">Search snippets are leads; their content has not been source-verified.</p><ul>"
+                + chapter_search_results + "</ul>"
+                if chapter_search_results else ""
+            )
             + diagrams + equations + charts + timelines + maps
             + ("<h3>Figures from the book</h3>" + source_figures if source_figures else "")
             + ("<h3>Practice with feedback</h3>" + practice_items if practice_items else "")
@@ -538,11 +645,30 @@ def render_html(
         + "</p><p class=\"sources\">Evidence: " + evidence_links(equation.evidence) + "</p></article>"
         for equation in report.equations
     )
+    report_charts = "".join(
+        "<figure><figcaption><strong>" + escape(chart.title) + "</strong><p>" + escape(chart.caption)
+        + "</p><p>" + escape(chart.accessible_description) + "</p></figcaption>"
+        + chart_svg(chart, f"book-chart-{index}")
+        + "<table><thead><tr>"
+        + "".join(
+            "<th scope=\"col\">" + escape(column.name + (f" ({column.unit})" if column.unit else "")) + "</th>"
+            for column in chart.dataset.columns
+        ) + "<th scope=\"col\">Sources</th></tr></thead><tbody>"
+        + "".join(
+            "<tr>" + "".join(
+                "<td>" + escape(str(row.values.get(column.name, ""))) + "</td>"
+                for column in chart.dataset.columns
+            ) + "<td>" + evidence_links(row.evidence) + "</td></tr>"
+            for row in chart.dataset.rows
+        ) + "</tbody></table><p class=\"sources\">" + escape(chart.dataset.title)
+        + (" · Transformations: " + escape("; ".join(chart.dataset.transformations)) if chart.dataset.transformations else "")
+        + "</p></figure>"
+        for index, chart in enumerate(report.charts, start = 1)
+    )
     report_maps = "".join(
         map_html(map_spec, f"book-map-{index}")
         for index, map_spec in enumerate(report.maps, start = 1)
     )
-    review_notes = "".join("<li>" + escape(item) + "</li>" for item in report.review_notes)
     decision_brief_html = ""
     if report.decision_brief is not None:
         decision = report.decision_brief
@@ -586,17 +712,9 @@ def render_html(
         for source in research.sources
     )
     research_findings = "".join(
-        "<article><h3>" + escape(finding.title) + "</h3><p>" + escape(finding.summary)
-        + "</p><p><strong>Relation to the book:</strong> " + escape(finding.relevance_to_book)
-        + " <em>(" + escape(finding.relation_to_book) + ")</em></p>"
-        + ("<details><summary>Verified source passages</summary><ul>" + "".join(
-            "<li><q>" + escape(item.quote) + "</q> — " + external_source_links([item.source_id])
-            + (" · " + escape(item.locator) if item.locator else "") + "</li>"
-            for item in finding.evidence_quotes
-        ) + "</ul></details>" if finding.evidence_quotes else "")
-        + "<p class=\"sources\">External sources: " + external_source_links(finding.source_ids)
-        + "</p></article>"
+        research_finding_html(finding)
         for finding in research.findings
+        if not finding.chapter_ids
     )
     research_context_html = ""
     if research.status != "disabled":
@@ -611,17 +729,25 @@ def render_html(
         research_context_html = (
             "<section id=\"research-context\"><h2>Current context and further reading</h2><p>"
             + escape(research_note) + "</p>"
+            + (
+                "<p class=\"notice\">Chapter-scoped searches: "
+                + str(research.chapters_searched) + " of " + str(research.chapters_considered) + " chapters"
+                + ("; " + str(research.chapters_skipped_by_budget) + " skipped by the search budget."
+                   if research.chapters_skipped_by_budget else ".")
+                + "</p>"
+                if research.chapters_considered else ""
+            )
             + ("<h3>External context</h3>" + research_findings if research_findings else "")
-            + ("<ul>" + research_items + "</ul>" if research_items else "")
+            + ("<h3>Retrieved sources</h3><ul>" + research_items + "</ul>" if research_items else "")
             + "</section>"
         )
     contents = "".join(
         f'<li><a href="#chapter-{index}">{escape(chapter.title)}</a></li>'
         for index, chapter in enumerate(report.chapters, start = 1)
     )
-    review = "This guide is a draft and requires human review. Source links open the extracted page."
+    review = "This guide is an AI-generated learning aid; review it before relying on it as a complete account."
     if not report.review_required:
-        review = "Source coverage checks passed. This guide still needs evaluation for learning outcomes."
+        review = "Chapter coverage checks passed. Review learning outcomes for your needs."
     return (
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
@@ -629,8 +755,13 @@ def render_html(
         "body{font:17px/1.65 system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;color:#202124}"
         "h1,h2,h3,h4{line-height:1.25}section,article{margin:2rem 0}article{border-left:3px solid #8b8b8b;padding-left:1rem}"
         ".sources,.notice{font-size:.9rem;color:#555}a{color:#154f88}li{margin:.6rem 0}"
-        "svg{display:block;width:100%;height:auto}table{border-collapse:collapse;width:100%;font-size:.9rem}"
+        "svg{display:block;width:100%;height:auto}table{border-collapse:collapse;width:100%;table-layout:fixed;"
+        "overflow-wrap:anywhere;font-size:.9rem}"
         ".source-figure{margin:1.5rem 0}"
+        ".research-map{border:1px solid #aaa;padding:.75rem 1rem}.research-map__item{display:grid;"
+        "grid-template-columns:minmax(8rem,1fr) auto minmax(14rem,2fr);align-items:center;gap:.75rem;"
+        "border-top:1px solid #ccc;padding:.5rem 0}.research-map__chapter{font-weight:600}"
+        ".research-map__relation{font-size:.9rem;color:#555}.research-map article{margin:.25rem 0}"
         ".source-figure img{display:block;max-width:100%;height:auto;margin:auto}"
         "th,td{border:1px solid #aaa;padding:.35rem;text-align:left;vertical-align:top}"
         "@page{size:A4;margin:18mm}"
@@ -641,7 +772,7 @@ def render_html(
         "</style></head><body>"
         f"<header><h1>{escape(report.title)}</h1><p class=\"notice\">{escape(review)}</p>"
         "<p class=\"report-actions\"><a href=\"report.pdf\">Download PDF</a></p>"
-        f"<p>Pages covered: {len(report.covered_pages)} / {len(report.covered_pages) + len(report.uncovered_pages)}. "
+        f"<p>Pages selected: {report.selected_page_count} / {report.source_page_count}. "
         f"Run: {escape(report.distill_run_id)}</p></header><nav aria-label=\"Learning Guide contents\"><h2>Contents</h2><ol>"
         "<li><a href=\"#central-thesis\">Central thesis</a></li>"
         + ("<li><a href=\"#decision-brief\">Decision brief</a></li>" if report.decision_brief is not None else "")
@@ -660,9 +791,9 @@ def render_html(
         f"{''.join(chapters)}"
         + (f"<section><h2>Whole-book diagrams</h2>{report_diagrams}</section>" if report_diagrams else "")
         + (f"<section><h2>Whole-book equations</h2>{report_equations}</section>" if report_equations else "")
+        + (f"<section><h2>Whole-book charts</h2>{report_charts}</section>" if report_charts else "")
         + (f"<section><h2>Whole-book maps</h2>{report_maps}</section>" if report_maps else "")
         + f"<section id=\"glossary\"><h2>Glossary</h2><dl>{glossary}</dl></section>"
-        + f"<section id=\"limitations\"><h2>Limitations</h2><ul>{limitations}</ul>"
-        + f"<h3>Review notes</h3><ul>{review_notes}</ul></section>"
+        + f"<section id=\"limitations\"><h2>Limitations</h2><ul>{limitations}</ul></section>"
         + "</main></body></html>"
     )

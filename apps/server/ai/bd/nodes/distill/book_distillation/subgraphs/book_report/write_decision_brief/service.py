@@ -168,43 +168,70 @@ async def _write_decision_brief(
         },
         "allowed_external_source_ids": sorted(usable_external_ids),
     }
-    with domains.settings.llm_counter.service.llm_context(
-        ns = "bd", run_id = state["run_id"], node_id = "decision_brief_writer", stage = "distill",
-    ):
-        result = await domains.settings.chat.service.resilient_ainvoke(
-            lambda: dependencies.decision_brief_writer.ainvoke({
-                "messages": [{
-                    "role": "user",
-                    "content": json.dumps(payload, ensure_ascii = False),
-                }],
-            }, config = {
-                "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
-            }),
-            attempts = domains.bd.distill.ai.params.AGENT_CALL_ATTEMPTS,
-            wait_base_s = domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
+    validation_issue = None
+    for attempt in range(domains.bd.distill.ai.params.DECISION_BRIEF_OUTPUT_ATTEMPTS):
+        attempt_payload = dict(payload)
+        if validation_issue is not None:
+            attempt_payload.update(
+                response_retry=(
+                    "The previous decision brief did not validate. Return exactly one complete "
+                    "DecisionBriefOutput object, keep it concise, and cite only the allowed IDs. "
+                    "Use decision_brief=null if no supported recommendation is possible."
+                ),
+                validation_issue=validation_issue[:700],
+            )
+        with domains.settings.llm_counter.service.llm_context(
+            ns = "bd", run_id = state["run_id"], node_id = "decision_brief_writer", stage = "distill",
+        ):
+            result = await domains.settings.chat.service.resilient_ainvoke(
+                lambda: dependencies.decision_brief_writer.ainvoke({
+                    "messages": [{
+                        "role": "user",
+                        "content": json.dumps(attempt_payload, ensure_ascii = False),
+                    }],
+                }, config = {
+                    "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
+                }),
+                attempts = domains.bd.distill.ai.params.AGENT_CALL_ATTEMPTS,
+                wait_base_s = domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
+            )
+        output = domains.bd.distill.ai.domain.structured_model_from_agent_result(
+            result,
+            domains.bd.distill.ai.schemas.DecisionBriefOutput,
         )
-    output = domains.bd.distill.ai.domain.structured_model_from_agent_result(
-        result,
-        domains.bd.distill.ai.schemas.DecisionBriefOutput,
-    )
-    if not isinstance(output, domains.bd.distill.ai.schemas.DecisionBriefOutput):
-        raise TypeError("decision-brief DeepAgent returned no valid DecisionBriefOutput")
-    decision = output.decision_brief
-    if decision is not None:
+        if not isinstance(output, domains.bd.distill.ai.schemas.DecisionBriefOutput):
+            validation_issue = "The response was not a valid DecisionBriefOutput object."
+            continue
+        decision = output.decision_brief
+        if decision is None:
+            return None
+
         cited_ids = set(decision.recommendation_learning_unit_ids)
         for item in [*decision.options, *decision.action_plan]:
             cited_ids.update(item.learning_unit_ids)
         cited_external_ids = set(decision.external_source_ids)
         for item in [*decision.options, *decision.action_plan]:
             cited_external_ids.update(item.external_source_ids)
-        if (
-            not cited_ids
-            or cited_ids - set(allowed_ids)
-            or cited_external_ids - usable_external_ids
-        ):
-            logger.warning(
-                "[bd-distill] omitted decision brief with unresolved book or external citations run=%s",
-                state["run_id"],
+        invalid_book_ids = cited_ids - set(allowed_ids)
+        invalid_external_ids = cited_external_ids - usable_external_ids
+        if not cited_ids or invalid_book_ids or invalid_external_ids:
+            validation_issue = (
+                "The response cited unavailable IDs: "
+                f"book={sorted(invalid_book_ids)[:8]}, external={sorted(invalid_external_ids)[:8]}."
             )
-            return None
-    return decision
+            logger.warning(
+                "[bd-distill] decision brief has unresolved citations run=%s attempt=%s/%s",
+                state["run_id"],
+                attempt + 1,
+                domains.bd.distill.ai.params.DECISION_BRIEF_OUTPUT_ATTEMPTS,
+            )
+            continue
+        return decision
+
+    if validation_issue and "unavailable IDs" in validation_issue:
+        logger.warning(
+            "[bd-distill] omitted decision brief after bounded citation repair run=%s",
+            state["run_id"],
+        )
+        return None
+    raise TypeError("decision-brief DeepAgent returned no valid DecisionBriefOutput after bounded repair")

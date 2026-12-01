@@ -62,7 +62,11 @@ async def _resolve_remote_reader(session: entities.SearchSession) -> Any | None:
     return session.remote_read_tool
 
 
-async def search_mcp_web(session: entities.SearchSession, query: str) -> str:
+async def search_mcp_web(
+    session: entities.SearchSession,
+    query: str,
+    chapter_id: str | None = None,
+) -> str:
     """Call BD's bounded Search MCP tool and retain normalized run-scoped sources."""
     normalized_query = " ".join(query.split())[:400].strip()
     if not normalized_query:
@@ -72,13 +76,14 @@ async def search_mcp_web(session: entities.SearchSession, query: str) -> str:
     async with session.lock:
         cached = session.query_results.get(normalized_query.casefold())
         if cached is not None:
+            _attach_chapter(session, cached, chapter_id)
             return json.dumps({
                 "status": session.status,
                 "provider_id": session.provider_id,
                 "query": normalized_query,
                 "sources": cached,
             })
-        if len(session.queries) >= params.MAX_QUERIES:
+        if len(session.queries) >= session.max_queries:
             session.status = "query_limit"
             return json.dumps({"status": session.status, "sources": []})
 
@@ -123,14 +128,22 @@ async def search_mcp_web(session: entities.SearchSession, query: str) -> str:
         error_type = data.get("error_type")
         if isinstance(error_type, str):
             session.error_type = error_type[:100]
-        remaining = params.MAX_SOURCES - len(session.sources)
+        remaining = session.max_sources - len(session.sources)
         source_records = domain.sources_from_retrieval_evidence(
             data.get("evidence"),
             query = normalized_query,
             limit = max(remaining, 0),
         ) if remaining > 0 else []
         for source in source_records:
-            session.sources.setdefault(source["source_id"], source)
+            if chapter_id:
+                source["chapter_ids"] = [chapter_id]
+            prior = session.sources.get(source["source_id"])
+            if prior is None:
+                session.sources[source["source_id"]] = source
+            elif chapter_id:
+                prior["chapter_ids"] = list(dict.fromkeys([
+                    *prior.get("chapter_ids", []), chapter_id,
+                ]))
         if source_records:
             session.provider_id = source_records[0]["provider_id"]
         session.status = cast(
@@ -146,6 +159,67 @@ async def search_mcp_web(session: entities.SearchSession, query: str) -> str:
             "query": normalized_query,
             "sources": source_records,
         }, ensure_ascii = False)
+
+
+def _attach_chapter(
+    session: entities.SearchSession,
+    sources: list[dict[str, Any]],
+    chapter_id: str | None,
+) -> None:
+    if not chapter_id:
+        return
+    for source in sources:
+        source["chapter_ids"] = list(dict.fromkeys([
+            *source.get("chapter_ids", []), chapter_id,
+        ]))
+        source_id = source.get("source_id")
+        if isinstance(source_id, str) and source_id in session.sources:
+            session.sources[source_id]["chapter_ids"] = source["chapter_ids"]
+
+
+def restore_search_session(
+    session: entities.SearchSession,
+    result: Any,
+) -> None:
+    """Restore source IDs from checkpointed evidence without repeating web searches."""
+    if session.queries or session.sources or not isinstance(result, dict):
+        return
+
+    queries = result.get("queries")
+    if isinstance(queries, list):
+        session.queries.extend(
+            query.strip()[:400]
+            for query in queries
+            if isinstance(query, str) and query.strip()
+        )
+    status = result.get("status")
+    allowed_statuses = {
+        "disabled",
+        "invalid_query",
+        "no_results",
+        "complete",
+        "query_limit",
+        "unavailable",
+        "unsupported_provider",
+    }
+    session.status = cast(
+        entities.SearchStatus,
+        status if isinstance(status, str) and status in allowed_statuses else "unavailable",
+    )
+    error_type = result.get("error_type")
+    if isinstance(error_type, str):
+        session.error_type = error_type[:100]
+
+    query = session.queries[0] if session.queries else "restored search result"
+    source_records = domain.sources_from_retrieval_evidence(
+        result.get("evidence"),
+        query = query,
+        limit = session.max_sources,
+    )
+    for source in source_records:
+        session.sources.setdefault(source["source_id"], source)
+    if source_records:
+        session.provider_id = source_records[0]["provider_id"]
 
 
 async def read_search_source(session: entities.SearchSession, source_id: str) -> str:

@@ -37,7 +37,7 @@ async def publish_report(
 
     return await domains.bd.distill.ai.publish_report.service.publish_report(
         dependencies.storage,
-        state,
+        {**state, "research_enabled": dependencies.research_enabled},
         review_report = review_report,
         on_unit_progress = report_unit_progress,
     )

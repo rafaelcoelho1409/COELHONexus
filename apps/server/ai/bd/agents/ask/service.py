@@ -20,6 +20,19 @@ class StructuredOutputError(ValueError):
     """A BD Ask specialist exhausted its bounded schema-repair attempts."""
 
 
+def failure_type(error: BaseException) -> str:
+    """Expose the underlying provider/admission failure instead of its wrapper."""
+    current = error
+    seen: set[int] = set()
+    while id(current) not in seen:
+        seen.add(id(current))
+        cause = current.__cause__ or current.__context__
+        if not isinstance(cause, BaseException):
+            break
+        current = cause
+    return type(current).__name__
+
+
 def build_structured_runnable(
     model: Any,
     schema: type[BaseModel],
@@ -401,6 +414,26 @@ async def invoke[Schema: BaseModel](
                 result = await agent.ainvoke(
                     {"input": user_text}
                 )
+        except ValidationError as error:
+            # Some OpenAI-compatible endpoints validate JSON-schema output inside
+            # LangChain's model call, before it can return a result for _parse_result.
+            # Treat that as a repairable structured-output failure too.
+            previous_failure = _validation_error_summary(error) or [
+                {"location": [], "type": "structured_output_validation"}
+            ]
+            logger.warning(
+                "BD Ask provider response failed structured validation "
+                "schema=%s attempt=%d validation_errors=%s",
+                schema.__name__,
+                attempt + 1,
+                previous_failure[:12],
+            )
+            if attempt + 1 < agents.ask.params.MAX_ATTEMPTS:
+                continue
+            raise StructuredOutputError(
+                f"BD Ask provider returned invalid structured {schema.__name__} "
+                f"after {agents.ask.params.MAX_ATTEMPTS} attempts"
+            ) from error
         except asyncio.TimeoutError as error:
             if deadline.expired():
                 raise TimeoutError(

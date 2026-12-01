@@ -36,11 +36,6 @@ def distill_graph(checkpointer: Any | None = None):
         domains.bd.distill.ai.params.PARALLEL_DISPATCH_NODE,
         nodes.distill.book_distillation.main.dispatch_parallel_stages.node.prepare_parallel_stages,
     )
-    workflow.add_node(
-        "build_chapter_visuals",
-        nodes.distill.book_distillation.main.build_chapter_visuals.node.build_chapter_visuals,
-        retry_policy = provider_retry_policy,
-    )
     # Subgraph
     workflow.add_node("book_retrieval", subgraphs.book_retrieval.graphs.book_retrieval_graph())
     # Subgraph
@@ -61,15 +56,11 @@ def distill_graph(checkpointer: Any | None = None):
         domains.bd.distill.ai.params.PARALLEL_DISPATCH_NODE,
         nodes.distill.book_distillation.main.dispatch_parallel_stages.node.dispatch_parallel_stages,
         [
-            "build_chapter_visuals",
             "book_retrieval",
             "book_report",
         ],
     )
     workflow.add_edge("book_retrieval", "book_report")
-    workflow.add_edge(
-        ["build_chapter_visuals", "book_report"],
-        "publish_report",
-    )
+    workflow.add_edge("book_report", "publish_report")
     workflow.add_edge("publish_report", END)
     return workflow.compile(checkpointer = checkpointer)

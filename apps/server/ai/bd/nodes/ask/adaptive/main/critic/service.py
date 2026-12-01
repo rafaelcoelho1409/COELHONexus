@@ -53,6 +53,20 @@ async def verify_answer(
             "citations": [],
             "evidence_ids": [],
         }
+    if state.get("grading_error_type"):
+        return {
+            "grounded": False,
+            "confidence_score": 0.0,
+            "verification_status": "evidence_grading_unavailable",
+            "verification_error_type": str(state["grading_error_type"])[:100],
+            "verification_diagnostics": {
+                "evidence_id_count": len(evidence_ids),
+                "document_count": len(documents),
+                "answer_chars": len(generation),
+            },
+            "citations": [],
+            "evidence_ids": [],
+        }
     if state.get("generation_abstention_reason"):
         return {
             "grounded": False,
@@ -243,7 +257,10 @@ async def verify_answer(
                 "document_count": len(documents),
                 "answer_chars": len(generation),
             },
-            "generation": "The indexed book evidence did not support a reliable answer to this question.",
+            "generation": (
+                "The retrieved passages did not establish a reliable answer. "
+                "Please specify which conclusion you want to examine."
+            ),
             "citations": [],
             "evidence_ids": [],
         }

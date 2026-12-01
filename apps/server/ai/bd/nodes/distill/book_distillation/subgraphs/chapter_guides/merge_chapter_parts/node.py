@@ -13,7 +13,7 @@ async def merge_chapter_parts(
     dependencies = runtime.context
 
     async def execute() -> dict:
-        logical_chapters = graph_state.get("chapter_retrieval_refs", [])
+        logical_chapters = graph_state.get("chapter_group_refs", [])
         total_count = len(logical_chapters)
         await graphs.service.report_node_work_plan(
             dependencies.progress_callback,

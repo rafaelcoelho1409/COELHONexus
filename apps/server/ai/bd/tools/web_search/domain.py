@@ -244,6 +244,7 @@ def sources_from_retrieval_evidence(
             for value in (title, url, snippet, provider_id)
         ):
             continue
+        source_query = citation.get("query")
         parsed = urlsplit(url)
         if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
             continue
@@ -254,10 +255,15 @@ def sources_from_retrieval_evidence(
             "title": title[:240],
             "url": url[:2048],
             "snippet": snippet[:1200],
-            "query": query[:400],
+            "query": (
+                source_query[:400]
+                if isinstance(source_query, str) and source_query.strip()
+                else query[:400]
+            ),
             "publisher": citation.get("chapter"),
             "published_at": citation.get("published_at"),
             "accessed_at": citation.get("accessed_at"),
+            "chapter_ids": citation.get("chapter_ids", []),
         })
         if len(sources) >= limit:
             break
@@ -288,8 +294,10 @@ def to_retrieval_evidence(sources: list[dict[str, Any]]) -> list[dict[str, Any]]
                 "snippet": snippet[:1000],
                 "source": "external_search",
                 "provider_id": item.get("provider_id"),
+                "query": item.get("query"),
                 "published_at": item.get("published_at"),
                 "accessed_at": item.get("accessed_at"),
+                "chapter_ids": item.get("chapter_ids", []),
             },
         })
     return evidence

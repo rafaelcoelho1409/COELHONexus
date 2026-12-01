@@ -46,6 +46,41 @@ async def generate_answer(
     runtime: Runtime[graphs.ask.adaptive.entities.AskContext],
 ) -> dict:
     domains.settings.llm_counter.service.set_node(node = "generate" if state.get("mode") != "deep" else "synthesize")
+    if state.get("grading_error_type"):
+        return {
+            "generation": (
+                "I retrieved passages from the book, but the evidence check failed, "
+                "so I can't reliably determine which passages support your question. "
+                "Please retry the question."
+            ),
+            "generation_abstention_reason": "evidence_grading_unavailable",
+            "evidence_ids": [],
+            "generation_claims": [],
+            "generation_recovery_attempted": False,
+        }
+    if state.get("retrieval_coverage") == "insufficient":
+        if state.get("external_search_status") == "unavailable":
+            return {
+                "generation": (
+                    "The configured WebSearch source was unavailable, so I couldn't verify "
+                    "current developments. The selected book's indexed passages do not provide "
+                    "relevant evidence for this topic. Please retry after the search connection is restored."
+                ),
+                "generation_abstention_reason": "external_search_unavailable",
+                "evidence_ids": [],
+                "generation_claims": [],
+                "generation_recovery_attempted": False,
+            }
+        return {
+            "generation": (
+                "I searched the indexed book but couldn't identify passages that directly "
+                "support an answer. Please name the conclusion you want to examine or narrow the question."
+            ),
+            "generation_abstention_reason": "insufficient_relevant_evidence",
+            "evidence_ids": [],
+            "generation_claims": [],
+            "generation_recovery_attempted": False,
+        }
     documents = state.get("documents") or []
     payload = {
         "book_id": runtime.context.book_id,

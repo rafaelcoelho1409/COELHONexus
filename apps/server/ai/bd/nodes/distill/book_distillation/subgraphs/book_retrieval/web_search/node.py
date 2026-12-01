@@ -1,7 +1,6 @@
 """Web-search retrieval node for the Distill pipeline."""
 from __future__ import annotations
 from . import service
-from .. import service as retrieval_service
 from ....... import graphs
 
 from langgraph.runtime import Runtime
@@ -12,9 +11,9 @@ async def web_search_retrieval(
     runtime: Runtime[graphs.distill.book_distillation.entities.DistillDependencies],
 ) -> dict:
     dependencies = runtime.context
-    return await retrieval_service.run_source_node(
+    return await graphs.service.run_node(
+        dependencies.progress_callback,
         "web_search",
-        state,
-        dependencies,
-        service.retrieve,
+        lambda: service.retrieve(state, dependencies),
+        controls = dependencies.controls,
     )

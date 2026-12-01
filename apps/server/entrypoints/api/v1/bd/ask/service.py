@@ -148,6 +148,8 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
         thinking["external_search_status"] = update["external_search_status"]
     if update.get("external_search_provider") is not None:
         thinking["external_search_provider"] = update["external_search_provider"]
+    if update.get("external_search_error") is not None:
+        thinking["external_search_error"] = str(update["external_search_error"])[:100]
     if update.get("retrieval_coverage") is not None:
         thinking["retrieval_coverage"] = update["retrieval_coverage"]
     if update.get("grading_error_type") is not None:
@@ -181,7 +183,7 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
                 if not isinstance(query, str) or not isinstance(source_results, dict):
                     continue
                 safe_source_results = {}
-                for source in ("elasticsearch", "qdrant", "neo4j"):
+                for source in ("elasticsearch", "qdrant", "neo4j", "web_search"):
                     result = source_results.get(source)
                     if not isinstance(result, dict):
                         continue
@@ -313,6 +315,7 @@ def _event(
         "planning_error_type",
         "external_search_status",
         "external_search_provider",
+        "external_search_error",
     ):
         if key in update:
             event[key] = update[key]

@@ -6,6 +6,7 @@ from ....... import graphs, tools
 
 import asyncio
 import time
+from typing import Any
 
 from langgraph.runtime import Runtime
 
@@ -47,64 +48,7 @@ async def search_external_evidence(
             "external_search_error": "SearchConnectionUnavailable",
         }
 
-    client = domains.settings.mcp.service.build_langchain_mcp_adapter(
-        connection,
-        timeout_s = params.SEARCH_TIMEOUT_S,
-    )
-    try:
-        async with client:
-            available_tools = await asyncio.wait_for(
-                client.list_tools(), timeout = params.SEARCH_TIMEOUT_S,
-            )
-        search_tools = [item for item in available_tools if "search" in item.name.casefold()]
-        read_tool = next((
-            item for item in available_tools
-            if item not in search_tools
-            and any(token in item.name.casefold() for token in ("fetch", "open_url", "read_url", "fetch_page"))
-        ), None)
-        search_tool = next(
-            (item for item in search_tools if item.name.endswith("web_search")),
-            search_tools[0] if search_tools else None,
-        )
-        if search_tool is None:
-            return {
-                "external_search_status": "unavailable",
-                "external_search_provider": connection.provider_id,
-                "external_search_error": "SearchToolUnavailable",
-            }
-        arguments = tools.web_search.domain.search_arguments(
-            search_tool,
-            query,
-            str(state.get("turn_id") or state.get("thread_id") or "bd-ask")[:100],
-        )
-        if arguments is None:
-            return {
-                "external_search_status": "unavailable",
-                "external_search_provider": connection.provider_id,
-                "external_search_error": "SearchToolSchemaUnsupported",
-            }
-        raw = await asyncio.wait_for(
-            search_tool.ainvoke(arguments), timeout = params.SEARCH_TIMEOUT_S,
-        )
-    except asyncio.CancelledError:
-        raise
-    except Exception as error:  # noqa: BLE001 — internal evidence remains available if this server is down.
-        return {
-            "external_search_status": "unavailable",
-            "external_search_provider": connection.provider_id,
-            "external_search_error": type(error).__name__,
-        }
-
-    normalized = tools.web_search.domain.normalize_sources(
-        raw,
-        provider_id = connection.provider_id,
-        query = query,
-        accessed_at = time.time(),
-        limit = params.MAX_SOURCES,
-    )
-    source_records = normalized[:params.MAX_EVIDENCE_SOURCES]
-
-    async def _read_source(source: dict) -> tuple[str, bool]:
+    async def _read_source(source: dict, read_tool: Any | None) -> tuple[str, bool]:
         if read_tool is None:
             return source["snippet"], False
         arguments = tools.web_search.domain.source_read_arguments(
@@ -121,12 +65,71 @@ async def search_external_evidence(
             )
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001 — a failed source read falls back to the search-result snippet.
+        except Exception:  # noqa: BLE001 — a failed source read falls back to its search snippet.
             return source["snippet"], False
         full_text = tools.web_search.domain.normalize_source_text(raw_source, params.MAX_SOURCE_CHARS)
         return (full_text, True) if len(full_text) >= 120 else (source["snippet"], False)
 
-    read_results = await asyncio.gather(*(_read_source(source) for source in source_records))
+    try:
+        client = domains.settings.mcp.service.build_langchain_mcp_adapter(
+            connection,
+            timeout_s = params.SEARCH_TIMEOUT_S,
+        )
+        async with client:
+            available_tools = await asyncio.wait_for(
+                client.list_tools(), timeout = params.SEARCH_TIMEOUT_S,
+            )
+            search_tools = [item for item in available_tools if "search" in item.name.casefold()]
+            read_tool = next((
+                item for item in available_tools
+                if item not in search_tools
+                and any(token in item.name.casefold() for token in ("fetch", "open_url", "read_url", "fetch_page"))
+            ), None)
+            search_tool = next(
+                (item for item in search_tools if item.name.endswith("web_search")),
+                search_tools[0] if search_tools else None,
+            )
+            if search_tool is None:
+                return {
+                    "external_search_status": "unavailable",
+                    "external_search_provider": connection.provider_id,
+                    "external_search_error": "SearchToolUnavailable",
+                }
+            arguments = tools.web_search.domain.search_arguments(
+                search_tool,
+                query,
+                str(state.get("turn_id") or state.get("thread_id") or "bd-ask")[:100],
+            )
+            if arguments is None:
+                return {
+                    "external_search_status": "unavailable",
+                    "external_search_provider": connection.provider_id,
+                    "external_search_error": "SearchToolSchemaUnsupported",
+                }
+            raw = await asyncio.wait_for(
+                search_tool.ainvoke(arguments), timeout = params.SEARCH_TIMEOUT_S,
+            )
+
+            normalized = tools.web_search.domain.normalize_sources(
+                raw,
+                provider_id = connection.provider_id,
+                query = query,
+                accessed_at = time.time(),
+                limit = params.MAX_SOURCES,
+            )
+            source_records = normalized[:params.MAX_EVIDENCE_SOURCES]
+            read_results = await asyncio.gather(
+                *(_read_source(source, read_tool) for source in source_records)
+            )
+    except asyncio.CancelledError:
+        raise
+    except Exception as error:  # noqa: BLE001 — internal evidence remains available if this server is down.
+        return {
+            "external_search_status": "unavailable",
+            "external_search_provider": connection.provider_id,
+            "external_search_error": type(error).__name__,
+        }
+
     external_documents = []
     for source, (evidence_text, source_read) in zip(source_records, read_results, strict = True):
         citation = {

@@ -1,4 +1,4 @@
-"""Create the report and visual branches after chapter guide review."""
+"""Route chapter guide output into external research and report stages."""
 from __future__ import annotations
 import domains
 from ...... import graphs
@@ -8,7 +8,7 @@ from langgraph.types import Send
 
 
 def prepare_parallel_stages(_state: graphs.distill.book_distillation.states.DistillRunState) -> dict:
-    """Create a checkpoint boundary before the report and visual branches fan out."""
+    """Create a checkpoint boundary before routing into retrieval or report replay."""
     return {}
 
 
@@ -16,11 +16,10 @@ def dispatch_parallel_stages(
     state: graphs.distill.book_distillation.states.DistillRunState,
     config: RunnableConfig,
 ) -> list[Send]:
-    """Dispatch chapter visuals alongside the appropriate report pipeline entry."""
+    """Route the run into retrieval or the requested report replay stage."""
     refs = state.get("reviewed_chapters", [])
     if not refs:
         raise ValueError("chapter coverage review produced no guide artifacts")
-    size = domains.bd.distill.ai.params.FANOUT_VISUAL_CHAPTER_BATCH_SIZE
     identity = domains.bd.distill.ai.domain.graph_identity(state)
     configurable = config.get("configurable") or {}
     replay_target_node = configurable.get("distill_replay_target")
@@ -38,7 +37,6 @@ def dispatch_parallel_stages(
     report_payload = {
         **identity,
         "report_chapters": refs,
-        "chapter_retrieval_refs": state.get("chapter_retrieval_refs", []),
         "synthesized_chapters": [
             chapter_ref
             for logical_chapter in refs
@@ -46,6 +44,20 @@ def dispatch_parallel_stages(
         ],
         "replay_target_node": replay_target_node,
     }
+    chapter_page_ranges = [
+        (chapter["first_page"], chapter["last_page"])
+        for chapter in refs
+    ]
+    report_payload["source_pages"] = [
+        page
+        for page in state.get("source_pages", [])
+        if isinstance(page, dict)
+        and type(page.get("page_number")) is int
+        and any(
+            first_page <= page["page_number"] <= last_page
+            for first_page, last_page in chapter_page_ranges
+        )
+    ]
     title = state.get("title")
     if isinstance(title, str) and title:
         report_payload["title"] = title
@@ -53,6 +65,24 @@ def dispatch_parallel_stages(
         value = state.get(key)
         if isinstance(value, str) and value:
             report_payload[key] = value
+    return [Send(report_entry_node, report_payload)]
+
+
+def dispatch_chapter_visuals(
+    state: graphs.distill.book_distillation.states.DistillRunState,
+    config: RunnableConfig,
+) -> list[Send]:
+    """Fan out chapter visuals after verified chapter research has been persisted."""
+    refs = state.get("reviewed_chapters") or state.get("report_chapters", [])
+    if not refs:
+        raise ValueError("chapter coverage review produced no guide artifacts")
+    size = domains.bd.distill.ai.params.FANOUT_VISUAL_CHAPTER_BATCH_SIZE
+    identity = domains.bd.distill.ai.domain.graph_identity(state)
+    configurable = config.get("configurable") or {}
+    replay_target_node = configurable.get("distill_replay_target")
+    if replay_target_node not in domains.bd.distill.ai.params.GRAPH_NODES:
+        replay_target_node = None
+
     visual_tasks = []
     for index in range(0, len(refs), size):
         chapter_batch = refs[index:index + size]
@@ -75,11 +105,11 @@ def dispatch_parallel_stages(
                 "source_pages": source_pages,
                 "total_logical_chapters": len(refs),
                 "replay_target_node": replay_target_node,
+                "research_context_key": state.get("research_context_key")
+                or domains.bd.distill.ai.keys.research_context_key(
+                    state["book_id"],
+                    state["run_id"],
+                ),
             },
         ))
-    if not visual_tasks:
-        visual_tasks.append(Send(
-            "build_chapter_visuals",
-            {**identity, "logical_chapter_batch": [], "replay_target_node": replay_target_node},
-        ))
-    return [Send(report_entry_node, report_payload), *visual_tasks]
+    return visual_tasks

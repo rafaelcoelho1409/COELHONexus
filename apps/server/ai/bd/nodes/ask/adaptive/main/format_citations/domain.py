@@ -50,15 +50,17 @@ def format_citations(state: dict) -> dict:
 
     answer = patterns.INLINE_CITATION_RE.sub("", str(state.get("generation", "")))
     answer = patterns.INLINE_EVIDENCE_IDS_RE.sub(render_evidence_ids, answer).strip()
-    if (
-        state.get("grounded") is True
-        and citations
-        and state.get("retrieval_coverage") in {"partial", "insufficient"}
-    ):
-        answer += (
-            "\n\nThe retrieved evidence covers only part of this question; "
-            "these supported points are representative, not exhaustive."
-        )
+    if state.get("grounded") is True and citations:
+        if state.get("retrieval_coverage") in {"partial", "insufficient"}:
+            answer += (
+                "\n\nThe retrieved evidence covers only part of this question; "
+                "these supported points are representative, not exhaustive."
+            )
+        elif state.get("retrieval_coverage") == "unknown" or state.get("grading_error_type"):
+            answer += (
+                "\n\nThe answer claims were checked against their cited passages, "
+                "but evidence coverage could not be assessed, so this summary may be incomplete."
+            )
     return {
         "generation": answer,
         "citations": citations,

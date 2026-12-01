@@ -51,6 +51,12 @@ def fuse_evidence(state: dict[str, Any]) -> dict[str, Any]:
         if web_query and web_status != "not_requested":
             source_status_by_query.setdefault(web_query, {})["web_search"] = web_status
             ranked_by_query.setdefault(web_query, []).append(web_evidence)
+            source_diagnostics_by_query.setdefault(web_query, {})["web_search"] = {
+                "status": web_status,
+                "evidence_count": len(web_evidence),
+                "error_type": str(web_result.get("error_type") or "")[:100],
+                "duration_ms": max(0, int(web_result.get("duration_ms") or 0)),
+            }
         if web_evidence:
             all_ranked_lists.append(web_evidence)
         if web_result.get("error_type"):

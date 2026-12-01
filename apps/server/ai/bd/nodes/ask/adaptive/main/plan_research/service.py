@@ -26,17 +26,16 @@ def _fallback_plan(state: dict, error: Exception) -> dict:
         secondary = [item for item in candidates if item.casefold() != question.casefold()]
         queries = list(dict.fromkeys(([question] if question else []) + secondary))[:query_limit]
     elif question:
-        queries = [question]
-        if mode != "fast":
-            queries.append(
-                f"Specific examples, observations, or data supporting: {question}"
-            )
+        queries = [
+            question,
+            f"Studies, data, and research sources the author cites to support: {question}",
+        ]
         if mode == "deep":
             queries.extend([
-                f"What conclusions does the author draw in relation to: {question}",
-                f"What limitations or alternative explanations does the author discuss for: {question}",
+                f"Clinical observations, examples, or case evidence the author uses to support: {question}",
+                f"Reasoning or qualifications the author gives about evidence for: {question}",
             ])
-        queries = queries[:max_questions]
+        queries = queries[:max_questions if mode == "deep" else 2]
     else:
         queries = []
 
@@ -51,7 +50,7 @@ def _fallback_plan(state: dict, error: Exception) -> dict:
         "queries": queries,
         "research_plan": "Planner unavailable; search the original question and scoped evidence queries.",
         "neo4j_intent": domains.bd.rag.source.retrieval.schemas.Neo4jQueryIntent().model_dump(mode = "json"),
-        "planning_error_type": type(error).__name__,
+        "planning_error_type": agents.ask.service.failure_type(error),
         "retry_count": 0,
     }
 

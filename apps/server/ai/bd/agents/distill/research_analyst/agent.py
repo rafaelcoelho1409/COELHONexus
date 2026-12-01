@@ -44,10 +44,7 @@ def research_analyst(model = None):
             general_purpose_subagent = GeneralPurposeSubagentProfile(enabled = False),
         ),
     )
-    agent_tools = [
-        tools.web_search.tools.search_mcp_web,
-        tools.web_search.tools.read_search_source,
-    ]
+    agent_tools = [tools.web_search.tools.read_search_source]
     schema = domains.bd.distill.ai.schemas.ResearchAnalysisOutput
     allowed_tools = skills.params.ALLOWED_TOOL_NAMES | {item.name for item in agent_tools}
     agent = create_deep_agent(

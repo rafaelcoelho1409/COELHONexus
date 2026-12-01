@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 QueryTerm = Annotated[str, Field(min_length = 2, max_length = 120)]
@@ -33,3 +33,25 @@ class Neo4jQueryIntent(BaseModel):
         default = "either",
         description = "Direction relative to a matched entity when selecting related graph edges.",
     )
+
+    @field_validator(
+        "entity_terms",
+        "entity_types",
+        "relationship_terms",
+        mode = "before",
+    )
+    @classmethod
+    def bound_term_lists(cls, value: object) -> object:
+        """Keep model-proposed hints within the graph query's small bounded vocabulary."""
+        if not isinstance(value, list):
+            return value
+        normalized = []
+        for item in value:
+            if isinstance(item, str):
+                item = item.strip()
+                if not item or item in normalized:
+                    continue
+            normalized.append(item)
+            if len(normalized) == 8:
+                break
+        return normalized

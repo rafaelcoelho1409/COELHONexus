@@ -21,15 +21,15 @@ async def prepare_retrieval(
         await graphs.service.report_node_item_progress(
             dependencies.progress_callback,
             "prepare_retrieval",
-            "query",
+            "chapter-search-plan",
             "running",
             total_count = 1,
         )
-        result = await service.prepare_retrieval_query(state, dependencies)
+        result = await service.prepare_retrieval(state, dependencies)
         await graphs.service.report_node_item_progress(
             dependencies.progress_callback,
             "prepare_retrieval",
-            "query",
+            "chapter-search-plan",
             "done",
             total_count = 1,
         )

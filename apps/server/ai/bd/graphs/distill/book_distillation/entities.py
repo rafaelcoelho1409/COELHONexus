@@ -16,7 +16,7 @@ class DistillRunControls:
     """Mutable, run-scoped controls shared by parallel graph nodes."""
 
     chapter_synthesis_semaphore: asyncio.Semaphore
-    chapter_retrieval_semaphore: asyncio.Semaphore
+    web_search_semaphore: asyncio.Semaphore
     node_execution_lock: asyncio.Lock = field(default_factory = asyncio.Lock)
     active_node_executions: dict[str, int] = field(default_factory = dict)
     failed_node_executions: dict[str, set[str]] = field(default_factory = dict)

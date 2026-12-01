@@ -1,6 +1,5 @@
 """Fan out visual generation after the chapter guides have been saved."""
 from __future__ import annotations
-import domains
 from . import service
 from ...... import graphs
 
@@ -11,9 +10,6 @@ async def build_chapter_visuals(
     graph_state: graphs.distill.book_distillation.states.DistillRunState,
     runtime: Runtime[graphs.distill.book_distillation.entities.DistillDependencies],
 ) -> dict:
-    if graph_state.get("replay_target_node") in domains.bd.distill.ai.params.REPORT_STAGE_NODES:
-        return {}
-
     dependencies = runtime.context
 
     async def execute() -> dict:
@@ -23,7 +19,6 @@ async def build_chapter_visuals(
             logical_chapters = [
                 {
                     "chapter_id": ref.get("structure_id", ref["chapter_id"]),
-                    "retrieval_id": ref.get("structure_id", ref["chapter_id"]),
                     "structure_id": ref.get("structure_id", ref["chapter_id"]),
                     "title": ref.get("title", "Chapter"),
                     "section_path": ref["section_path"],

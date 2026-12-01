@@ -2,17 +2,15 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import type { ReactNode } from "react";
 
 import { apiErrorMessage } from "@/shared/lib/api-error";
 
 import { ActionButton } from "../../components/action-button";
 import { bookPagesHref } from "../../params";
-import type { ContentSelection, ContentSelectionPage } from "../entities";
+import type { ContentSelection } from "../entities";
 
 const PAGE_SIZE = 20;
 type SelectionFilter = "all" | "include" | "exclude";
-type Disposition = "include" | "exclude";
 
 export function ContentSelectionReview({
   bookId,
@@ -20,26 +18,20 @@ export function ContentSelectionReview({
   selection,
   pending,
   error,
-  saving,
-  saveError,
   onRetry,
-  onSave,
 }: {
   bookId: string;
   agenticRunId: string | null;
   selection: ContentSelection | null;
   pending: boolean;
   error: unknown;
-  saving: boolean;
-  saveError: unknown;
   onRetry: () => void;
-  onSave: (expectedRevision: number, overrides: { page_number: number; disposition: Disposition }[]) => void;
 }) {
   return (
     <section aria-label="Distill page selection" className="min-w-0">
       <p className="text-sm text-muted-foreground">
-        Confident navigation, legal, blank, and noise pages are left out of the Learning Guide. The original
-        Ingestion pages stay available, and uncertain pages stay included unless you change them here.
+        Agentic Ingestion classifies pages for the Learning Guide. Confident navigation, legal, blank, and noise
+        pages are left out; uncertain pages stay included by default. These decisions are read-only here.
       </p>
 
       {agenticRunId === null ? (
@@ -60,13 +52,10 @@ export function ContentSelectionReview({
           </div>
         </div>
       ) : selection ? (
-        <SelectionEditor
+        <SelectionList
           key={`${selection.revision}:${selection.sha256}`}
           bookId={bookId}
           selection={selection}
-          saving={saving}
-          saveError={saveError}
-          onSave={onSave}
         />
       ) : (
         <p className="mt-3 rounded-sm border border-border px-3 py-2 text-sm text-muted-foreground">
@@ -77,39 +66,19 @@ export function ContentSelectionReview({
   );
 }
 
-function SelectionEditor({
+function SelectionList({
   bookId,
   selection,
-  saving,
-  saveError,
-  onSave,
 }: {
   bookId: string;
   selection: ContentSelection;
-  saving: boolean;
-  saveError: unknown;
-  onSave: (expectedRevision: number, overrides: { page_number: number; disposition: Disposition }[]) => void;
 }) {
   const [filter, setFilter] = useState<SelectionFilter>("all");
   const [pageIndex, setPageIndex] = useState(0);
-  const [drafts, setDrafts] = useState<Record<number, Disposition>>({});
   const filtered = selection.pages.filter((page) => filter === "all" || page.disposition === filter);
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentIndex = Math.min(pageIndex, pageCount - 1);
   const visiblePages = filtered.slice(currentIndex * PAGE_SIZE, (currentIndex + 1) * PAGE_SIZE);
-  const changes = Object.entries(drafts).map(([pageNumber, disposition]) => ({
-    page_number: Number(pageNumber),
-    disposition,
-  }));
-
-  const updatePage = (page: ContentSelectionPage, disposition: Disposition) => {
-    setDrafts((previous) => {
-      const next = { ...previous };
-      if (page.disposition === disposition) delete next[page.page_number];
-      else next[page.page_number] = disposition;
-      return next;
-    });
-  };
 
   const changeFilter = (next: SelectionFilter) => {
     setFilter(next);
@@ -124,47 +93,36 @@ function SelectionEditor({
         <SelectionMetric label="Book pages" count={selection.expected_page_count} />
       </dl>
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-y border-border py-3">
+      <div className="mt-3 border-y border-border py-3">
         <div>
           <p className="text-xs text-muted-foreground">
             Selection revision {selection.revision} · uncertain pages remain included by default
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            New runs pin this revision. Existing reports keep their original page selection.
+            New runs pin this revision. Existing reports keep the selection used for their run.
           </p>
         </div>
-        <ActionButton
-          onClick={() => onSave(selection.revision, changes)}
-          disabled={changes.length === 0 || saving}
-          aria-busy={saving}
-        >
-          {saving ? "Saving…" : `Save ${changes.length} change${changes.length === 1 ? "" : "s"}`}
-        </ActionButton>
       </div>
 
-      {saveError ? (
-        <p role="alert" className="mt-2 text-sm text-destructive-text">
-          Changes could not be saved — {apiErrorMessage(saveError)}
-        </p>
-      ) : null}
-      <p className="sr-only" role="status" aria-live="polite">
-        {saving
-          ? "Saving page selection."
-          : changes.length > 0
-            ? `${changes.length} unsaved page changes.`
-            : "Page selection saved."}
-      </p>
-
-      <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Filter selected pages">
-        <FilterButton active={filter === "all"} onClick={() => changeFilter("all")}>
-          All {selection.expected_page_count}
-        </FilterButton>
-        <FilterButton active={filter === "include"} onClick={() => changeFilter("include")}>
-          Included {selection.included_page_count}
-        </FilterButton>
-        <FilterButton active={filter === "exclude"} onClick={() => changeFilter("exclude")}>
-          Excluded {selection.excluded_page_count}
-        </FilterButton>
+      <div className="mt-3">
+        <label htmlFor="page-selection-filter" className="text-sm text-muted-foreground">
+          Show Agentic Ingestion decisions
+        </label>
+        <select
+          id="page-selection-filter"
+          value={filter}
+          onChange={(event) => {
+            const nextFilter = event.currentTarget.value;
+            if (nextFilter === "all" || nextFilter === "include" || nextFilter === "exclude") {
+              changeFilter(nextFilter);
+            }
+          }}
+          className="mt-1 block min-h-9 w-full rounded-sm border border-border bg-background px-2 text-sm text-foreground sm:w-auto"
+        >
+          <option value="all">All pages ({selection.expected_page_count})</option>
+          <option value="include">Included ({selection.included_page_count})</option>
+          <option value="exclude">Excluded ({selection.excluded_page_count})</option>
+        </select>
       </div>
 
       {visiblePages.length === 0 ? (
@@ -173,12 +131,11 @@ function SelectionEditor({
         </p>
       ) : (
         <ol
-          aria-label="Book page inclusion decisions"
+          aria-label="Agentic page-selection decisions"
           className="mt-3 divide-y divide-border border-y border-border"
         >
           {visiblePages.map((page) => {
-            const disposition = drafts[page.page_number] ?? page.disposition;
-            const included = disposition === "include";
+            const included = page.disposition === "include";
             return (
               <li
                 key={page.page_number}
@@ -201,18 +158,12 @@ function SelectionEditor({
                     <span className={included ? "text-xs text-success-text" : "text-xs text-warning-text"}>
                       {included ? "Included" : "Excluded"}
                     </span>
+                    {page.decision_source === "user" ? (
+                      <span className="text-xs text-warning-text">Prior manual override</span>
+                    ) : null}
                   </div>
                   <p className="mt-1 break-words text-sm text-muted-foreground">{page.rationale}</p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => updatePage(page, included ? "exclude" : "include")}
-                  aria-label={`${included ? "Exclude" : "Include"} page ${page.page_number} ${included ? "from" : "in"} Distill`}
-                  aria-pressed={drafts[page.page_number] !== undefined}
-                  className="min-h-9 shrink-0 rounded-sm border border-border px-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                >
-                  {included ? "Exclude" : "Include"}
-                </button>
               </li>
             );
           })}
@@ -251,30 +202,5 @@ function SelectionMetric({ label, count }: { label: string; count: number }) {
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="mt-1 text-lg font-semibold tabular-nums">{count.toLocaleString()}</dd>
     </div>
-  );
-}
-
-function FilterButton({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={`min-h-9 rounded-sm border px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
-        active
-          ? "border-border bg-muted text-foreground"
-          : "border-border text-muted-foreground hover:bg-muted"
-      }`}
-    >
-      {children}
-    </button>
   );
 }

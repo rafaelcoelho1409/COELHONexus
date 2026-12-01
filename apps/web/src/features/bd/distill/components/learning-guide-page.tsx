@@ -14,6 +14,7 @@ import type {
   LearningGuide,
   LearningObjective,
   ReportSection,
+  ResearchFinding,
   ResearchSource,
   SourceFigure,
 } from "../entities";
@@ -50,6 +51,49 @@ function practiceObjectiveTitle(objectiveId: string, objectives: readonly Learni
   const index = objectives.findIndex((objective) => objective.objective_id === objectiveId);
   const objective = objectives[index];
   return objective ? learningObjectiveTitle(objective, index) : "This chapter’s learning objectives";
+}
+
+function ResearchVisualMap({
+  chapterTitle,
+  findings,
+  sources,
+}: {
+  chapterTitle: string;
+  findings: readonly ResearchFinding[];
+  sources: readonly ResearchSource[];
+}) {
+  if (!findings.length) return null;
+  return (
+    <figure className="space-y-3 rounded-sm border border-border p-4">
+      <figcaption>
+        <h5 className="font-medium">Current research map</h5>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Verified external findings connected to this book chapter; these do not serve as evidence for book claims.
+        </p>
+      </figcaption>
+      <ol className="space-y-3">
+        {findings.map((finding, index) => (
+          <li
+            key={`${finding.title}-${finding.source_ids.join("-")}-${index}`}
+            className="grid gap-2 border-t border-border pt-3 md:grid-cols-[minmax(8rem,1fr)_auto_minmax(14rem,2fr)] md:items-center"
+          >
+            <span className="font-medium">{chapterTitle}</span>
+            <span
+              className="text-sm text-muted-foreground"
+              aria-label={`Relationship: ${finding.relation_to_book ?? "contextualizes"}`}
+            >
+              {finding.relation_to_book ?? "contextualizes"} →
+            </span>
+            <article>
+              <h6 className="font-medium">{finding.title}</h6>
+              <p className="mt-1 text-sm">{finding.summary}</p>
+              <ExternalCitationList sourceIds={finding.source_ids} sources={sources} />
+            </article>
+          </li>
+        ))}
+      </ol>
+    </figure>
+  );
 }
 
 export function StudyPageArticle({
@@ -330,7 +374,15 @@ function StudyPageContent({
                 : "The selected research connection is not supported by this Distill adapter."}
           </p>
         ) : null}
-        {research.findings.map((finding, findingIndex) => {
+        {research.chapters_considered > 0 ? (
+          <p className="text-xs text-muted-foreground">
+            Chapter-scoped searches: {research.chapters_searched} of {research.chapters_considered} chapters
+            {research.chapters_skipped_by_budget > 0
+              ? `; ${research.chapters_skipped_by_budget} skipped by the search budget.`
+              : "."}
+          </p>
+        ) : null}
+        {research.findings.filter((finding) => finding.chapter_ids.length === 0).map((finding, findingIndex) => {
           const sources = finding.source_ids
             .map((sourceId) => research.sources.find((source) => source.source_id === sourceId))
             .filter((source) => source !== undefined);
@@ -654,8 +706,13 @@ function StudyChapter({
       chapter.equations.length +
       chapter.charts.length +
       chapter.timelines.length +
-      chapter.maps.length >
+      chapter.maps.length +
+      chapter.research_visual_findings.length >
     0;
+  const chapterId = chapter.chapter_id;
+  const chapterSearchSources = chapterId
+    ? report.research_context.sources.filter((source) => source.chapter_ids.includes(chapterId))
+    : [];
   return (
     <section id={anchor} aria-labelledby={`${anchor}-title`} className="space-y-5">
       <h3 id={`${anchor}-title`} className="text-lg font-semibold">
@@ -705,6 +762,77 @@ function StudyChapter({
               />
             ))}
           </div>
+        </section>
+      ) : null}
+      {chapter.external_findings.length ? (
+        <section id={`${anchor}-external-context`}>
+          <h4 className="font-medium">Current context for this chapter</h4>
+          <p className="mt-1 text-xs text-muted-foreground">
+            External sources add context and do not count as evidence for claims attributed to the book.
+          </p>
+          <ResearchVisualMap
+            chapterTitle={chapter.title}
+            findings={chapter.research_visual_findings}
+            sources={report.research_context.sources}
+          />
+          <div className="mt-3 space-y-4">
+            {chapter.external_findings.map((finding, findingIndex) => (
+              <article key={`${finding.title}-${findingIndex}`} className="border-t border-border pt-3">
+                <h5 className="font-medium">{finding.title}</h5>
+                <p className="mt-1 text-sm">{finding.summary}</p>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  {finding.relation_to_book ?? "contextualizes"}: {finding.relevance_to_book}
+                </p>
+                {finding.evidence_quotes.map((quote, quoteIndex) => (
+                  <blockquote
+                    key={`${quote.source_id}-${quoteIndex}`}
+                    className="mt-2 border-l border-border pl-3 text-sm text-muted-foreground"
+                  >
+                    <Markdown text={`“${quote.quote}”`} />
+                  </blockquote>
+                ))}
+                <ExternalCitationList
+                  sourceIds={finding.source_ids}
+                  sources={report.research_context.sources}
+                />
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
+      {!chapter.external_findings.length ? (
+        <ResearchVisualMap
+          chapterTitle={chapter.title}
+          findings={chapter.research_visual_findings}
+          sources={report.research_context.sources}
+        />
+      ) : null}
+      {chapterSearchSources.length ? (
+        <section id={`${anchor}-search-results`}>
+          <h4 className="font-medium">Search results to explore</h4>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Search snippets are leads; their content has not been source-verified.
+          </p>
+          <ul className="mt-3 space-y-3">
+            {chapterSearchSources.map((source) => (
+              <li key={source.source_id} className="border-l border-border pl-3">
+                <a
+                  href={source.url}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="inline-flex min-h-9 items-center font-medium text-primary-text underline underline-offset-2"
+                >
+                  {source.title}
+                </a>
+                <p className="mt-1 text-sm text-muted-foreground">{source.snippet}</p>
+                <ResearchSourceDetails source={source} />
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {source.publisher ?? source.provider_id}
+                  {source.published_at ? ` · Published ${source.published_at}` : ""}
+                </p>
+              </li>
+            ))}
+          </ul>
         </section>
       ) : null}
       {chapter.practice_items.length ? (
@@ -901,6 +1029,11 @@ function VisualLibrary({
             className="space-y-4 border-t border-border pt-4"
           >
             {groups.length > 1 ? <h4 className="font-medium">{group.title}</h4> : null}
+            <ResearchVisualMap
+              chapterTitle={group.title}
+              findings={group.research_visual_findings}
+              sources={report.research_context.sources}
+            />
             {group.diagrams.map((diagram, visualIndex) => (
               <div
                 id={`${anchor}-diagram-${groupIndex + 1}-${visualIndex + 1}`}

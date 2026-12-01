@@ -319,6 +319,7 @@ const researchSourceSchema = z.looseObject({
   url: httpsUrlSchema,
   snippet: z.string(),
   query: z.string(),
+  chapter_ids: z.array(z.string()).catch([]),
   publisher: z.string().nullable().catch(null),
   published_at: z.string().nullable().catch(null),
   accessed_at: z.number().positive(),
@@ -336,6 +337,24 @@ const researchSourceSchema = z.looseObject({
 });
 export type ResearchSource = z.infer<typeof researchSourceSchema>;
 
+const researchFindingSchema = z.looseObject({
+  title: z.string(),
+  summary: z.string(),
+  relevance_to_book: z.string(),
+  source_ids: z.array(z.string()).catch([]),
+  chapter_ids: z.array(z.string()).catch([]),
+  relation_to_book: z.string().optional(),
+  evidence_quotes: z
+    .array(z.looseObject({
+      source_id: z.string(),
+      quote: z.string(),
+      locator: z.string().nullable().optional(),
+    }))
+    .catch([]),
+  source_refs: z.array(sourceRefSchema).catch([]),
+});
+export type ResearchFinding = z.infer<typeof researchFindingSchema>;
+
 const researchContextSchema = z.looseObject({
   status: z
     .enum(["disabled", "unavailable", "unsupported_provider", "no_results", "complete"])
@@ -343,17 +362,10 @@ const researchContextSchema = z.looseObject({
   provider_id: z.string().nullable().catch(null),
   queries: z.array(z.string()).catch([]),
   sources: z.array(researchSourceSchema).catch([]),
-  findings: z
-    .array(
-      z.looseObject({
-        title: z.string(),
-        summary: z.string(),
-        relevance_to_book: z.string(),
-        source_ids: z.array(z.string()).catch([]),
-        source_refs: z.array(sourceRefSchema).catch([]),
-      }),
-    )
-    .catch([]),
+  findings: z.array(researchFindingSchema).catch([]),
+  chapters_considered: z.number().int().nonnegative().catch(0),
+  chapters_searched: z.number().int().nonnegative().catch(0),
+  chapters_skipped_by_budget: z.number().int().nonnegative().catch(0),
   error_type: z.string().nullable().catch(null),
 });
 
@@ -367,6 +379,8 @@ const reportSectionSchema = z.looseObject({
   open_questions: z.array(reportLessonSchema).catch([]),
   learning_objectives: z.array(learningObjectiveSchema).catch([]),
   practice_items: z.array(practiceItemSchema).catch([]),
+  external_findings: z.array(researchFindingSchema).catch([]),
+  research_visual_findings: z.array(researchFindingSchema).max(4).catch([]),
   coverage_review: chapterCoverageReviewSchema.nullable().optional(),
   source_figures: z.array(sourceFigureSchema).catch([]),
   diagrams: z.array(diagramSchema).catch([]),
@@ -557,6 +571,9 @@ export const learningGuideSchema = z.looseObject({
     queries: [],
     sources: [],
     findings: [],
+    chapters_considered: 0,
+    chapters_searched: 0,
+    chapters_skipped_by_budget: 0,
     error_type: null,
   }),
   covered_pages: z.array(z.number().int().positive()).catch([]),

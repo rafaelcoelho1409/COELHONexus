@@ -14,20 +14,22 @@ _RESULT_FIELDS = (
     "neo4j_result",
     "web_search_result",
 )
-_FUSED_FIELDS = ("evidence", "source_status", "source_queries")
-PERSISTED_FIELDS = _RESULT_FIELDS + _FUSED_FIELDS
+_RESULT_SUMMARY_FIELDS = ("evidence", "source_status", "source_queries")
+PERSISTED_FIELDS = _RESULT_FIELDS + _RESULT_SUMMARY_FIELDS
 
 
 def source_context(
     book_id: str,
     ingestion_ai_run_id: str,
     counter_run_id: str,
+    search_session: Any = None,
 ) -> entities.DistillRetrievalContext:
     """Bind Distill run accounting to the ingestion index identity."""
     return entities.DistillRetrievalContext(
         book_id = book_id,
         run_id = ingestion_ai_run_id,
         counter_run_id = counter_run_id,
+        search_session = search_session,
     )
 
 
@@ -55,9 +57,9 @@ def normalize_persisted_retrieval_context(value: Any) -> dict[str, Any] | None:
 
 def persisted_retrieval_record(
     state: dict[str, Any],
-    fused: dict[str, Any],
+    result_summary: dict[str, Any],
 ) -> dict[str, Any]:
-    """Build the run-scoped record containing retrieval results and fusion."""
+    """Build the run-scoped record containing search results and their status."""
     record = {key: state.get(key) for key in _RESULT_FIELDS}
-    record.update({key: fused[key] for key in _FUSED_FIELDS if key in fused})
+    record.update({key: result_summary[key] for key in _RESULT_SUMMARY_FIELDS if key in result_summary})
     return record

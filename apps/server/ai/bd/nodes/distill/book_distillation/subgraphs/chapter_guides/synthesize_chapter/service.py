@@ -46,23 +46,6 @@ def _chapter_prompt_learning_units(units: list[dict[str, Any]]) -> list[dict[str
     ]
 
 
-def _chapter_prompt_retrieval_context(value: Any) -> list[dict[str, Any]]:
-    """Keep retrieval as bounded discovery context with clear source attribution."""
-    if not isinstance(value, dict):
-        return []
-    context = []
-    for item in value.get("evidence", [])[:domains.bd.distill.ai.params.CHAPTER_RETRIEVAL_EVIDENCE_MAX_ITEMS]:
-        if not isinstance(item, dict):
-            continue
-        citation = item.get("citation")
-        context.append({
-            "source": str(item.get("source") or "indexed book evidence"),
-            "text": str(item.get("text") or "")[:domains.bd.distill.ai.params.CHAPTER_RETRIEVAL_EVIDENCE_MAX_CHARS],
-            "citation": citation if isinstance(citation, dict) else {},
-        })
-    return context
-
-
 async def _synthesize_chapter_with_agent(
     dependencies: graphs.distill.book_distillation.entities.DistillDependencies,
     run_id: str,
@@ -138,6 +121,17 @@ async def _synthesize_chapter_with_agent(
     except TimeoutError as error:
         raise errors.ChapterSynthesisProviderError(
             "chapter synthesizer exceeded its bounded wall-clock budget",
+        ) from error
+    except domains.settings.chat.errors.ChatAdmissionTimeoutError as error:
+        logger.warning(
+            "[bd-distill] chapter synthesis could not acquire shared LLM capacity "
+            "run=%s chapter=%s error_type=%s",
+            run_id,
+            chapter_id,
+            type(error).__name__,
+        )
+        raise errors.ChapterSynthesisProviderError(
+            "chapter synthesizer could not acquire shared LLM admission capacity",
         ) from error
     except Exception as error:
         if not domains.settings.chat.domain.is_transient_provider_error(error):
@@ -246,21 +240,17 @@ async def synthesize_chapter(
             {
                 "instruction": (
                     "Write this section's learning guide. Every generated lesson, overview, question, "
-                    "objective, and practice item must use only the available learning_unit_ids. Retrieved "
-                    "passages are discovery context: use them to clarify terminology or relationships, but "
-                    "do not add unsupported facts and cite only the supplied learning_unit_ids."
+                    "objective, and practice item must use only the available learning_unit_ids. "
+                    "Do not add external facts; current external context belongs in the separately attributed research section."
                 ),
                 "section": _chapter_prompt_section(chapter_input),
                 "learning_units": _chapter_prompt_learning_units(units),
-                "retrieved_chapter_context": _chapter_prompt_retrieval_context(
-                    state.get("chapter_retrieval_context"),
-                ),
             },
         )
     except errors.ChapterSynthesisProviderError as error:
         synthesis = domains.bd.distill.ai.synthesize.domain.fallback_chapter_synthesis(units)
         synthesis_review_flags.append(
-            "The chapter synthesizer exhausted its bounded provider retry or time budget. "
+            "The chapter synthesizer could not complete within its provider, shared LLM admission, or time budget. "
             "This guide uses verified source-cited learning units and needs editorial review."
         )
         logger.warning(

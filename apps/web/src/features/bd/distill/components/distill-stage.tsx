@@ -25,7 +25,6 @@ import {
   useDistillCapabilities,
   useDistillRunStream,
   useDistillRuns,
-  useSaveContentSelection,
 } from "../hooks/use-distill-data";
 import {
   DISTILL_CANCEL_RETRY_MS,
@@ -213,7 +212,6 @@ function DistillWorkspaceView({
   const actions = useDistillActions(bookId);
   const agenticRunId = book.agentic?.status === "done" ? book.agentic.agentic_run_id : null;
   const contentSelection = useContentSelection(bookId, agenticRunId);
-  const saveSelection = useSaveContentSelection(bookId);
   const [stoppingRunId, setStoppingRunId] = useState<string | null>(null);
   const [restartingQueuedRun, setRestartingQueuedRun] = useState(false);
   const [distillProgressOpen, setDistillProgressOpen] = useState(false);
@@ -367,19 +365,6 @@ function DistillWorkspaceView({
       },
       onError: (error) => notice(apiErrorMessage(error), "error"),
     });
-  };
-  const savePageSelection = (
-    expectedRevision: number,
-    overrides: { page_number: number; disposition: "include" | "exclude" }[],
-  ) => {
-    if (!agenticRunId || overrides.length === 0) return;
-    saveSelection.mutate(
-      { agenticRunId, expectedRevision, overrides },
-      {
-        onSuccess: () => notice("Page selection saved. New Distill runs will use this revision."),
-        onError: (error) => notice(apiErrorMessage(error), "error"),
-      },
-    );
   };
   const stopRun = () => {
     if (stopDisabled || !activeRun) return;
@@ -602,10 +587,7 @@ function DistillWorkspaceView({
       selection={contentSelection.data ?? null}
       selectionPending={agenticRunId !== null && contentSelection.isPending}
       selectionError={contentSelection.isError ? contentSelection.error : null}
-      savingSelection={saveSelection.isPending}
-      saveSelectionError={saveSelection.isError ? saveSelection.error : null}
       onRetrySelection={() => void contentSelection.refetch()}
-      onSaveSelection={savePageSelection}
       run={selected}
       runState={selectedState}
       studyView={studyView}

@@ -12,17 +12,14 @@ import { STUDY_VIEW_PARAM, type StudyViewId } from "../params";
 import { ContentSelectionReview } from "./content-selection-review";
 import { DistillRunPanel } from "./distill-run-panel";
 
-/** Study separates the published guide from the editable source-page selection. */
+/** Study separates the published guide from the Agentic Ingestion page-selection record. */
 export function DistillOutputPanel({
   bookId,
   agenticRunId,
   selection,
   selectionPending,
   selectionError,
-  savingSelection,
-  saveSelectionError,
   onRetrySelection,
-  onSaveSelection,
   run,
   runState,
   studyView,
@@ -36,13 +33,7 @@ export function DistillOutputPanel({
   selection: ContentSelection | null;
   selectionPending: boolean;
   selectionError: unknown;
-  savingSelection: boolean;
-  saveSelectionError: unknown;
   onRetrySelection: () => void;
-  onSaveSelection: (
-    expectedRevision: number,
-    overrides: { page_number: number; disposition: "include" | "exclude" }[],
-  ) => void;
   run: DistillRun | null;
   runState: DistillRunViewState | null;
   studyView: StudyViewId;
@@ -60,7 +51,7 @@ export function DistillOutputPanel({
     studyView === "selection" ? (
       <SideSheet
         title="Page selection"
-        subtitle="Choose which source pages future Learning Guide runs should use."
+        subtitle="Review the source-page decisions made by Agentic Ingestion."
         closeLabel="Close page selection"
         onClose={() => {
           const nextParams = new URLSearchParams(params.toString());
@@ -92,8 +83,8 @@ export function DistillOutputPanel({
           ) : null}
           <p className="text-sm text-muted-foreground">
             {guideAvailable
-              ? "Changes here apply to future runs. The published Learning Guide keeps the page selection used for its run."
-              : "Review which extracted pages Distill should use. Original book pages remain in the Pages tab."}
+              ? "This Learning Guide keeps the page selection used for its run. Agentic Ingestion creates page decisions for future guides."
+              : "Review which extracted pages Agentic Ingestion selected for Distill. Original book pages remain in the Pages tab."}
           </p>
           <ContentSelectionReview
             bookId={bookId}
@@ -101,10 +92,7 @@ export function DistillOutputPanel({
             selection={selection}
             pending={selectionPending}
             error={selectionError}
-            saving={savingSelection}
-            saveError={saveSelectionError}
             onRetry={onRetrySelection}
-            onSave={onSaveSelection}
           />
         </div>
       </SideSheet>

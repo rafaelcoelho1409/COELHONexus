@@ -27,51 +27,81 @@ def _spread_indexes(item_count: int, maximum: int) -> list[int]:
     })
 
 
+def _spread_records(records: list[dict[str, Any]], maximum: int) -> list[dict[str, Any]]:
+    return [records[index] for index in _spread_indexes(len(records), maximum)]
+
+
 def _review_packet(
     chapter: domains.bd.distill.ai.entities.LogicalChapterRef,
     parts: list[dict[str, Any]],
     units: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    guide_parts = []
+    parsed_parts = []
+    lesson_records = []
+    objective_records = []
+    practice_records = []
+    guide_counts = {
+        "lessons": 0,
+        "open_questions": 0,
+        "learning_objectives": 0,
+        "practice_items": 0,
+    }
     selected_part_indexes = _spread_indexes(
         len(parts),
         domains.bd.distill.ai.params.COVERAGE_REVIEW_MAX_PARTS,
     )
-    item_limit = domains.bd.distill.ai.params.COVERAGE_REVIEW_MAX_GUIDE_ITEMS
-    per_part, remaining_parts = divmod(item_limit, max(1, len(selected_part_indexes)))
-    for selected_index, part_index in enumerate(selected_part_indexes):
-        part = parts[part_index]
+    selected_part_index_set = set(selected_part_indexes)
+    for part_index, part in enumerate(parts):
         synthesis = domains.bd.distill.ai.schemas.ChapterSynthesis.model_validate(part["synthesis"])
-        item_budget = per_part + (1 if selected_index < remaining_parts else 0)
-        guide_items = [
-            ("lessons", item)
-            for item in synthesis.lessons
-        ] + [
-            ("open_questions", item)
-            for item in synthesis.open_questions
-        ]
-        selected_items = guide_items[:item_budget]
-        guide_parts.append({
-            "overview": synthesis.overview[:900],
-            "lessons": [
-                {
-                    "title": lesson.title,
-                    "explanation": lesson.explanation[:450],
-                    "learning_unit_ids": lesson.learning_unit_ids,
-                }
-                for kind, lesson in selected_items
-                if kind == "lessons"
-            ],
-            "open_questions": [
-                {
-                    "title": question.title,
-                    "explanation": question.explanation[:350],
-                    "learning_unit_ids": question.learning_unit_ids,
-                }
-                for kind, question in selected_items
-                if kind == "open_questions"
-            ],
-        })
+        parsed_parts.append((part, synthesis))
+        guide_counts["lessons"] += len(synthesis.lessons)
+        guide_counts["open_questions"] += len(synthesis.open_questions)
+        guide_counts["learning_objectives"] += len(synthesis.learning_objectives)
+        guide_counts["practice_items"] += len(synthesis.practice_items)
+        if part_index not in selected_part_index_set:
+            continue
+        part_title = str(part.get("title") or chapter["title"])
+        lesson_records.extend({
+            "part_title": part_title,
+            "title": lesson.title,
+            "explanation": lesson.explanation[:450],
+            "learning_unit_ids": lesson.learning_unit_ids,
+        } for lesson in synthesis.lessons)
+        lesson_records.extend({
+            "part_title": part_title,
+            "kind": "open_question",
+            "title": question.title,
+            "explanation": question.explanation[:350],
+            "learning_unit_ids": question.learning_unit_ids,
+        } for question in synthesis.open_questions)
+        objective_records.extend({
+            "part_title": part_title,
+            "outcome": objective.outcome[:300],
+            "kind": objective.kind,
+            "importance": objective.importance,
+            "learning_unit_ids": objective.learning_unit_ids,
+        } for objective in synthesis.learning_objectives)
+        practice_records.extend({
+            "part_title": part_title,
+            "question": item.question[:240],
+            "answer": item.answer[:300],
+            "feedback": item.feedback[:300],
+            "kind": item.kind,
+            "objective_ids": item.objective_ids,
+            "learning_unit_ids": item.learning_unit_ids,
+        } for item in synthesis.practice_items)
+
+    item_limit = domains.bd.distill.ai.params.COVERAGE_REVIEW_MAX_GUIDE_ITEMS
+    objective_limit = max(4, item_limit // 2)
+    practice_limit = max(4, item_limit // 2)
+    guide_parts = [
+        {
+            "part_index": part.get("part_index", index),
+            "overview": synthesis.overview[:700],
+        }
+        for index, (part, synthesis) in enumerate(parsed_parts)
+        if index in selected_part_indexes
+    ]
     uncovered = set(chapter.get("uncovered_unit_ids", []))
     selected_units = [unit for unit in units if unit.get("learning_unit_id") in uncovered]
     if len(selected_units) < domains.bd.distill.ai.params.COVERAGE_REVIEW_MAX_UNITS:
@@ -89,6 +119,17 @@ def _review_packet(
             "last_page": chapter["last_page"],
         },
         "deterministic_findings": chapter.get("review_flags", [])[:24],
+        "coverage_scope": {
+            "total_part_count": len(parts),
+            "sampled_part_count": len(guide_parts),
+            "total_uncovered_learning_unit_count": len(uncovered),
+            "sampled_learning_unit_count": len(selected_units),
+            "guide_counts": guide_counts,
+            "sampling_note": (
+                "Guide item arrays are representative samples when their counts are lower than guide_counts. "
+                "An item omitted from a sample is not absent from the complete chapter guide."
+            ),
+        },
         "verified_learning_units": [
             {
                 "learning_unit_id": unit.get("learning_unit_id"),
@@ -105,6 +146,9 @@ def _review_packet(
         ],
         "chapter_guide": {
             "parts": guide_parts,
+            "lesson_and_question_samples": _spread_records(lesson_records, item_limit),
+            "learning_objective_samples": _spread_records(objective_records, objective_limit),
+            "practice_item_samples": _spread_records(practice_records, practice_limit),
         },
     }
 

@@ -7,12 +7,6 @@ MARKDOWN_TYPE = "text/markdown; charset=utf-8"
 MAX_SOURCE_UNIT_CHARS = 9000
 MAX_LEARNING_UNITS_PER_CHUNK = 8
 MAX_CHAPTER_UNITS_PER_REQUEST = 8
-CHAPTER_RETRIEVAL_CONCURRENCY = 2
-CHAPTER_RETRIEVAL_QUERY_MAX_CHARS = 1000
-CHAPTER_RETRIEVAL_QUERY_UNIT_SAMPLE_SIZE = 8
-CHAPTER_RETRIEVAL_QUERY_CLAIM_MAX_CHARS = 100
-CHAPTER_RETRIEVAL_EVIDENCE_MAX_ITEMS = 4
-CHAPTER_RETRIEVAL_EVIDENCE_MAX_CHARS = 500
 MAX_BOOK_SYNTHESIS_BATCH_SIZE = 8
 MAX_BOOK_SYNTHESIS_CONTEXT_CITATION_IDS = 12
 BOOK_CITATION_FIELDS = frozenset({
@@ -39,6 +33,7 @@ CHAPTER_VISUAL_MAX_UNITS = 12
 CHAPTER_VISUAL_MAX_GUIDE_ITEMS = 16
 CHAPTER_VISUAL_MAX_PARTS = 8
 BOOK_AGENT_RESPONSE_ATTEMPTS = 4
+DECISION_BRIEF_OUTPUT_ATTEMPTS = 2
 BOOK_SYNTHESIS_MAX_TOKENS = 3800
 BOOK_SYNTHESIS_TIMEOUT_S = 240.0
 RESEARCH_ENABLED = os.environ.get("BD_DISTILL_RESEARCH_ENABLED", "true").casefold() in {"1", "true", "yes"}
@@ -68,27 +63,24 @@ TRANSIENT_NODE_RETRY_INITIAL_INTERVAL_S = 5.0
 TRANSIENT_NODE_RETRY_MAX_INTERVAL_S = 30.0
 # Shared graph node ID for compilation, graph metadata, and checkpoint/replay routing.
 PARALLEL_DISPATCH_NODE = "dispatch_parallel_stages"
-RETRIEVAL_SOURCE_NODES = ("elasticsearch", "qdrant", "neo4j", "web_search")
+RETRIEVAL_SOURCE_NODES = ("web_search",)
 RETRIEVAL_RESULT_KEY_BY_SOURCE = {
-    "elasticsearch": "elasticsearch_result",
-    "qdrant": "qdrant_result",
-    "neo4j": "neo4j_result",
     "web_search": "web_search_result",
 }
-RETRIEVAL_QUERY_MAX_CHARS = 1200
-RETRIEVAL_PROMPT_EVIDENCE_MAX_ITEMS = 8
-RETRIEVAL_PROMPT_EVIDENCE_MAX_CHARS = 1200
+WEB_SEARCH_MAX_CHAPTERS = 24
+WEB_SEARCH_MAX_SOURCES = 36
+WEB_SEARCH_SOURCES_PER_CHAPTER = 3
+WEB_SEARCH_CONCURRENCY = 2
+RESEARCH_VISUAL_FINDINGS_PER_CHAPTER = 4
 LEGACY_GRAPH_NODE_ID_ALIASES = {
     "search_mcp": "web_search",
     "report_pipeline": "prepare_retrieval",
+    "fuse_evidence": "persist_search_results",
 }
 REPORT_STAGE_NODES = frozenset({
     "prepare_retrieval",
-    "elasticsearch",
-    "qdrant",
-    "neo4j",
     "web_search",
-    "fuse_evidence",
+    "persist_search_results",
     "synthesize_book",
     "research_context",
     "write_decision_brief",
@@ -100,7 +92,6 @@ LANGGRAPH_NODES = (
     "unit_extraction",
     "chapter_guides",
     PARALLEL_DISPATCH_NODE,
-    "build_chapter_visuals",
     "book_retrieval",
     "book_report",
     "publish_report",
@@ -108,31 +99,33 @@ LANGGRAPH_NODES = (
 LANGGRAPH_EDGES = (
     ("unit_extraction", "chapter_guides"),
     ("chapter_guides", PARALLEL_DISPATCH_NODE),
-    (PARALLEL_DISPATCH_NODE, "build_chapter_visuals"),
     (PARALLEL_DISPATCH_NODE, "book_retrieval"),
     (PARALLEL_DISPATCH_NODE, "book_report"),
     ("book_retrieval", "book_report"),
     ("book_report", "publish_report"),
-    ("build_chapter_visuals", "publish_report"),
 )
 SUBGRAPH_NODE_MEMBERS = {
     "unit_extraction": ("prepare_units", "extract_unit", "verify_unit"),
     "chapter_guides": (
         "prepare_chapters",
-        "retrieve_chapter_context",
         "dispatch_chapter_synthesis",
         "synthesize_chapter",
         "merge_chapter_parts",
         "review_chapter_coverage",
     ),
-    "book_retrieval": ("prepare_retrieval", *RETRIEVAL_SOURCE_NODES, "fuse_evidence"),
-    "book_report": ("synthesize_book", "research_context", "write_decision_brief"),
+    "book_retrieval": ("prepare_retrieval", *RETRIEVAL_SOURCE_NODES, "persist_search_results"),
+    "book_report": (
+        "synthesize_book",
+        "research_context",
+        "build_chapter_visuals",
+        "write_decision_brief",
+    ),
 }
 GRAPH_LEVEL_LABELS = {
     "book_distillation": "Book distillation",
     "unit_extraction": "Unit extraction",
     "chapter_guides": "Chapter guides",
-    "book_retrieval": "Book retrieval",
+    "book_retrieval": "External research",
     "book_report": "Book report",
 }
 GRAPH_LEVEL_NODE_IDS = {
@@ -149,12 +142,11 @@ GRAPH_LEVEL_EDGES = {
         ("__start__", "publish_report", "conditional", True),
         ("unit_extraction", "chapter_guides", "direct", False),
         ("chapter_guides", PARALLEL_DISPATCH_NODE, "direct", False),
-        (PARALLEL_DISPATCH_NODE, "build_chapter_visuals", "fanout", True),
-        (PARALLEL_DISPATCH_NODE, "book_retrieval", "fanout", True),
-        (PARALLEL_DISPATCH_NODE, "book_report", "fanout", True),
+        # The dispatcher routes to retrieval normally, or directly to the report on replay.
+        (PARALLEL_DISPATCH_NODE, "book_retrieval", "conditional", True),
+        (PARALLEL_DISPATCH_NODE, "book_report", "conditional", True),
         ("book_retrieval", "book_report", "direct", False),
-        ("build_chapter_visuals", "publish_report", "join", False),
-        ("book_report", "publish_report", "join", False),
+        ("book_report", "publish_report", "direct", False),
         ("publish_report", "__end__", "direct", False),
     ),
     "unit_extraction": (
@@ -167,8 +159,7 @@ GRAPH_LEVEL_EDGES = {
     ),
     "chapter_guides": (
         ("__start__", "prepare_chapters", "direct", False),
-        ("prepare_chapters", "retrieve_chapter_context", "fanout", True),
-        ("retrieve_chapter_context", "dispatch_chapter_synthesis", "direct", False),
+        ("prepare_chapters", "dispatch_chapter_synthesis", "direct", False),
         ("dispatch_chapter_synthesis", "synthesize_chapter", "fanout", True),
         ("synthesize_chapter", "merge_chapter_parts", "direct", False),
         ("merge_chapter_parts", "review_chapter_coverage", "direct", False),
@@ -176,23 +167,18 @@ GRAPH_LEVEL_EDGES = {
     ),
     "book_retrieval": (
         ("__start__", "prepare_retrieval", "direct", False),
-        ("prepare_retrieval", "elasticsearch", "fanout", False),
-        ("prepare_retrieval", "qdrant", "fanout", False),
-        ("prepare_retrieval", "neo4j", "fanout", False),
-        ("prepare_retrieval", "web_search", "fanout", False),
-        ("elasticsearch", "fuse_evidence", "join", False),
-        ("qdrant", "fuse_evidence", "join", False),
-        ("neo4j", "fuse_evidence", "join", False),
-        ("web_search", "fuse_evidence", "join", False),
-        ("fuse_evidence", "__end__", "direct", False),
+        ("prepare_retrieval", "web_search", "direct", False),
+        ("web_search", "persist_search_results", "direct", False),
+        ("persist_search_results", "__end__", "direct", False),
     ),
     "book_report": (
         ("__start__", "synthesize_book", "conditional", True),
         ("__start__", "research_context", "conditional", True),
-        ("__start__", "write_decision_brief", "conditional", True),
         ("synthesize_book", "research_context", "direct", False),
-        ("research_context", "write_decision_brief", "direct", False),
-        ("write_decision_brief", "__end__", "direct", False),
+        ("research_context", "build_chapter_visuals", "fanout", True),
+        ("research_context", "write_decision_brief", "fanout", True),
+        ("build_chapter_visuals", "__end__", "join", False),
+        ("write_decision_brief", "__end__", "join", False),
     ),
 }
 GRAPH_NODE_KINDS = {
@@ -210,18 +196,14 @@ GRAPH_NODES = (
     "extract_unit",
     "verify_unit",
     "prepare_chapters",
-    "retrieve_chapter_context",
     "dispatch_chapter_synthesis",
     "synthesize_chapter",
     "merge_chapter_parts",
     "review_chapter_coverage",
     "build_chapter_visuals",
     "prepare_retrieval",
-    "elasticsearch",
-    "qdrant",
-    "neo4j",
     "web_search",
-    "fuse_evidence",
+    "persist_search_results",
     "synthesize_book",
     "research_context",
     "write_decision_brief",
@@ -231,23 +213,16 @@ GRAPH_EDGES = (
     ("prepare_units", "extract_unit"),
     ("extract_unit", "verify_unit"),
     ("verify_unit", "prepare_chapters"),
-    ("prepare_chapters", "retrieve_chapter_context"),
-    ("retrieve_chapter_context", "dispatch_chapter_synthesis"),
+    ("prepare_chapters", "dispatch_chapter_synthesis"),
     ("dispatch_chapter_synthesis", "synthesize_chapter"),
     ("synthesize_chapter", "merge_chapter_parts"),
     ("merge_chapter_parts", "review_chapter_coverage"),
-    ("review_chapter_coverage", "build_chapter_visuals"),
     ("review_chapter_coverage", "prepare_retrieval"),
-    ("prepare_retrieval", "elasticsearch"),
-    ("prepare_retrieval", "qdrant"),
-    ("prepare_retrieval", "neo4j"),
     ("prepare_retrieval", "web_search"),
-    ("elasticsearch", "fuse_evidence"),
-    ("qdrant", "fuse_evidence"),
-    ("neo4j", "fuse_evidence"),
-    ("web_search", "fuse_evidence"),
-    ("fuse_evidence", "synthesize_book"),
+    ("web_search", "persist_search_results"),
+    ("persist_search_results", "synthesize_book"),
     ("synthesize_book", "research_context"),
+    ("research_context", "build_chapter_visuals"),
     ("research_context", "write_decision_brief"),
     ("build_chapter_visuals", "publish_report"),
     ("write_decision_brief", "publish_report"),
@@ -257,18 +232,14 @@ LLM_COUNTER_NODES_BY_GRAPH_NODE = {
     "extract_unit": ("learning_extractor",),
     "verify_unit": ("evidence_verifier",),
     "prepare_chapters": (),
-    "retrieve_chapter_context": (),
     "dispatch_chapter_synthesis": (),
     "synthesize_chapter": ("chapter_synthesizer",),
     "merge_chapter_parts": (),
     "review_chapter_coverage": ("report_reviewer",),
     "build_chapter_visuals": ("visual_artifact_builder",),
     "prepare_retrieval": (),
-    "elasticsearch": ("distill_retrieval_elasticsearch",),
-    "qdrant": ("distill_retrieval_qdrant",),
-    "neo4j": ("distill_retrieval_neo4j",),
-    "web_search": ("distill_retrieval_web_search",),
-    "fuse_evidence": (),
+    "web_search": (),
+    "persist_search_results": (),
     "synthesize_book": ("book_synthesizer",),
     "write_decision_brief": ("decision_brief_writer",),
     "research_context": ("research_analyst",),
