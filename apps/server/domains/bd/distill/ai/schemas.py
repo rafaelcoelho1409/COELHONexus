@@ -32,6 +32,7 @@ _JSON_ARRAY_FIELDS = frozenset({
     "edges",
     "equations",
     "evidence",
+    "external_evidence",
     "lessons",
     "learning_unit_ids",
     "learning_objectives",
@@ -52,6 +53,7 @@ _JSON_ARRAY_FIELDS = frozenset({
     "source_figures",
     "research_queries",
     "research_sources",
+    "chapter_results",
     "y_fields",
 })
 _JSON_OBJECT_ARRAY_FIELDS = frozenset({
@@ -62,6 +64,7 @@ _JSON_OBJECT_ARRAY_FIELDS = frozenset({
     "edges",
     "equations",
     "evidence",
+    "external_evidence",
     "lessons",
     "learning_objectives",
     "practice_items",
@@ -75,6 +78,7 @@ _JSON_OBJECT_ARRAY_FIELDS = frozenset({
     "options",
     "source_figures",
     "research_sources",
+    "chapter_results",
 })
 _JSON_OBJECT_FIELDS = frozenset({"dataset", "decision_brief", "geojson", "geometry", "properties", "values"})
 _JSON_COLLECTION_FIELDS = _JSON_ARRAY_FIELDS | _JSON_OBJECT_FIELDS
@@ -116,6 +120,14 @@ class EvidenceQuote(BaseModel):
 
     page_number: int = Field(gt = 0, strict = True)
     quote: NonEmptyText = Field(max_length = 800)
+
+
+class ResearchEvidenceQuote(BaseModel):
+    model_config = ConfigDict(extra = "forbid")
+
+    source_id: SafeSegment
+    quote: NonEmptyText = Field(max_length = 1200)
+    locator: str | None = Field(default = None, max_length = 240)
 
 
 class ExtractedLesson(BaseModel):
@@ -463,6 +475,7 @@ class ReportLesson(BaseModel):
 
     title: NonEmptyText
     explanation: NonEmptyText
+    learning_unit_ids: list[SafeSegment] = Field(default_factory = list)
     source_refs: list[SourceRef] = Field(min_length = 1)
     attribution: Literal["book", "agent_inference"] = "book"
     verification_status: Literal["verified", "unverified"] = "unverified"
@@ -477,6 +490,7 @@ class ReportLearningObjective(BaseModel):
     outcome: NonEmptyText
     kind: Literal["recall", "explain", "distinguish", "apply"]
     importance: int = Field(ge = 1, le = 3, strict = True)
+    learning_unit_ids: list[SafeSegment] = Field(default_factory = list)
     source_refs: list[SourceRef] = Field(min_length = 1)
 
 
@@ -490,6 +504,7 @@ class ReportPracticeItem(BaseModel):
     kind: Literal["recall", "explain", "compare", "apply"]
     difficulty: int = Field(ge = 1, le = 5, strict = True)
     objective_ids: list[SafeSegment] = Field(min_length = 1, max_length = 8)
+    learning_unit_ids: list[SafeSegment] = Field(default_factory = list)
     source_refs: list[SourceRef] = Field(min_length = 1)
 
 
@@ -500,6 +515,7 @@ class ReportSourceFigure(BaseModel):
     page_number: int = Field(gt = 0, strict = True)
     caption: NonEmptyText = Field(max_length = 500)
     image_sha256: Sha256Hex
+    learning_unit_ids: list[SafeSegment] = Field(default_factory = list)
     source_refs: list[SourceRef] = Field(min_length = 1)
 
 
@@ -548,7 +564,7 @@ class ResearchSource(BaseModel):
     url: NonEmptyText = Field(max_length = 2048)
     snippet: NonEmptyText = Field(max_length = 1200)
     query: NonEmptyText = Field(max_length = 400)
-    chapter_ids: list[SafeSegment] = Field(default_factory = list, max_length = 24)
+    chapter_ids: list[SafeSegment] = Field(default_factory = list)
     publisher: str | None = Field(default = None, max_length = 160)
     published_at: str | None = Field(default = None, max_length = 80)
     accessed_at: float = Field(gt = 0)
@@ -574,14 +590,6 @@ class ResearchSource(BaseModel):
         return self
 
 
-class ResearchEvidenceQuote(BaseModel):
-    model_config = ConfigDict(extra = "forbid")
-
-    source_id: SafeSegment
-    quote: NonEmptyText = Field(max_length = 1200)
-    locator: str | None = Field(default = None, max_length = 240)
-
-
 class ResearchFinding(BaseModel):
     """A concise external-context finding linked only to retrieved MCP sources."""
 
@@ -596,17 +604,40 @@ class ResearchFinding(BaseModel):
     evidence_quotes: list[ResearchEvidenceQuote] = Field(default_factory = list, max_length = 8)
 
 
+class ResearchChapterResult(BaseModel):
+    """Auditable outcome for one chapter-scoped external search."""
+
+    model_config = ConfigDict(extra = "forbid")
+
+    chapter_id: SafeSegment
+    title: NonEmptyText = Field(max_length = 240)
+    query: str = Field(default = "", max_length = 400)
+    status: Literal[
+        "disabled",
+        "invalid_query",
+        "no_results",
+        "complete",
+        "query_limit",
+        "unavailable",
+        "unsupported_provider",
+    ]
+    source_ids: list[SafeSegment] = Field(default_factory = list, max_length = 12)
+    error_type: str | None = Field(default = None, max_length = 80)
+
+
 class ResearchContext(BaseModel):
     model_config = ConfigDict(extra = "forbid")
 
     status: Literal["disabled", "unavailable", "unsupported_provider", "no_results", "complete"]
     provider_id: str | None = None
-    queries: list[NonEmptyText] = Field(default_factory = list, max_length = 24)
-    sources: list[ResearchSource] = Field(default_factory = list, max_length = 36)
+    queries: list[NonEmptyText] = Field(default_factory = list)
+    sources: list[ResearchSource] = Field(default_factory = list)
     findings: list[ResearchFinding] = Field(default_factory = list, max_length = 24)
     chapters_considered: int = Field(default = 0, ge = 0, strict = True)
     chapters_searched: int = Field(default = 0, ge = 0, strict = True)
+    chapters_with_sources: int = Field(default = 0, ge = 0, strict = True)
     chapters_skipped_by_budget: int = Field(default = 0, ge = 0, strict = True)
+    chapter_results: list[ResearchChapterResult] = Field(default_factory = list, max_length = 500)
     error_type: str | None = Field(default = None, max_length = 80)
 
 
@@ -642,6 +673,7 @@ class ReportTimelineEvent(BaseModel):
     description: NonEmptyText
     date_or_order: NonEmptyText
     attribution: Literal["book", "agent_inference"] = "book"
+    learning_unit_ids: list[SafeSegment] = Field(default_factory = list)
     source_refs: list[SourceRef] = Field(min_length = 1)
 
 
@@ -706,6 +738,7 @@ class DiagramNode(BaseModel):
 
     node_id: SafeSegment
     label: NonEmptyText
+    kind: Literal["concept", "process", "decision", "start", "end", "category", "example"] = "concept"
     attribution: Literal["book", "agent_inference"] = "book"
     learning_unit_ids: list[SafeSegment] = Field(min_length = 1)
     evidence: list[EvidenceQuote] = Field(min_length = 1, max_length = 8)
@@ -716,7 +749,11 @@ class DiagramEdge(BaseModel):
 
     source_id: SafeSegment
     target_id: SafeSegment
-    relation: Literal["supports", "requires", "defines", "contrasts", "sequence", "example_of"]
+    relation: Literal[
+        "supports", "requires", "defines", "contrasts", "sequence", "example_of",
+        "causes", "leads_to", "part_of", "precedes", "feedback", "enables", "inhibits",
+        "increases", "decreases", "yes", "no", "includes",
+    ]
     attribution: Literal["book", "agent_inference"] = "book"
     learning_unit_ids: list[SafeSegment] = Field(min_length = 1)
     evidence: list[EvidenceQuote] = Field(min_length = 1, max_length = 8)
@@ -727,6 +764,9 @@ class DiagramSpec(BaseModel):
 
     title: NonEmptyText
     accessible_description: NonEmptyText
+    diagram_type: Literal[
+        "concept_map", "process_flow", "decision_tree", "causal_chain", "feedback_loop", "classification",
+    ] = "concept_map"
     nodes: list[DiagramNode] = Field(min_length = 2, max_length = 24)
     edges: list[DiagramEdge] = Field(min_length = 1, max_length = 48)
 
@@ -766,7 +806,14 @@ class DatasetRow(BaseModel):
 
     values: dict[str, str | int | float | None]
     learning_unit_ids: list[SafeSegment] = Field(min_length = 1)
-    evidence: list[EvidenceQuote] = Field(min_length = 1, max_length = 8)
+    evidence: list[EvidenceQuote] = Field(default_factory = list, max_length = 8)
+    external_evidence: list[ResearchEvidenceQuote] = Field(default_factory = list, max_length = 8)
+
+    @model_validator(mode = "after")
+    def _require_row_evidence(self) -> DatasetRow:
+        if not self.evidence and not self.external_evidence:
+            raise ValueError("chart data rows require book or verified external evidence")
+        return self
 
 
 class Dataset(BaseModel):
@@ -813,6 +860,7 @@ class ChartSpec(BaseModel):
     caption: NonEmptyText
     accessible_description: NonEmptyText
     learning_unit_ids: list[SafeSegment] = Field(min_length = 1)
+    external_source_ids: list[SafeSegment] = Field(default_factory = list, max_length = 12)
     dataset: Dataset
 
     @model_validator(mode = "after")
@@ -825,6 +873,14 @@ class ChartSpec(BaseModel):
         }
         if self.chart_type != "table" and set(self.y_fields) - numeric_columns:
             raise ValueError("chart value encodings must use numeric dataset columns")
+        declared_external_sources = set(self.external_source_ids)
+        row_external_sources = {
+            quote.source_id
+            for row in self.dataset.rows
+            for quote in row.external_evidence
+        }
+        if row_external_sources - declared_external_sources:
+            raise ValueError("chart row cites an external source not declared by the chart")
         return self
 
 
@@ -974,7 +1030,9 @@ class VisualArtifactOutput(BaseModel):
 class StudyGuideDocument(BaseModel):
     model_config = ConfigDict(extra = "forbid")
 
-    schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10"] = versions.REPORT_SCHEMA_VERSION
+    schema_version: Literal[
+        "1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13",
+    ] = versions.REPORT_SCHEMA_VERSION
     title: NonEmptyText
     book_id: SafeSegment
     extraction_run_id: SafeSegment

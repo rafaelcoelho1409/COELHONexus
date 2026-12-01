@@ -134,7 +134,7 @@ async def search_web(query: str) -> schemas.RetrievalResult:
             status = "invalid_query", source = "external_search", query = "", evidence = [],
         )
     try:
-        connection = domains.settings.search.service.resolve_default_mcp_connection()
+        connection = await domains.settings.search.service.resolve_default_mcp_connection_async()
     except Exception as error:  # noqa: BLE001 — external search is an optional lane.
         logger.warning("BD MCP Settings search resolution failed error_type=%s", type(error).__name__)
         return schemas.RetrievalResult(
@@ -147,7 +147,8 @@ async def search_web(query: str) -> schemas.RetrievalResult:
             evidence = [], error_type = "SearchConnectionUnavailable",
         )
     try:
-        client = domains.settings.mcp.service.build_langchain_mcp_adapter(
+        await claim_web_search()
+        client = domains.settings.mcp.service.build_client(
             connection,
             timeout_s = params.WEB_SEARCH_TIMEOUT_S,
         )
@@ -155,30 +156,58 @@ async def search_web(query: str) -> schemas.RetrievalResult:
             available = await asyncio.wait_for(
                 client.list_tools(), timeout = params.WEB_SEARCH_TIMEOUT_S,
             )
-        search_tools = [tool for tool in available if "search" in tool.name.casefold()]
-        search_tool = next(
-            (tool for tool in search_tools if tool.name.endswith("web_search")),
-            search_tools[0] if search_tools else None,
-        )
-        if search_tool is None:
-            return schemas.RetrievalResult(
-                status = "unavailable", source = "external_search", query = normalized_query,
-                evidence = [], error_type = "SearchToolUnavailable",
+            search_tools = [tool for tool in available if "search" in tool.name.casefold()]
+            search_tool = next(
+                (tool for tool in search_tools if tool.name.casefold().endswith("web_search")),
+                search_tools[0] if search_tools else None,
             )
-        arguments = ai.bd.tools.web_search.domain.search_arguments(
-            search_tool,
-            normalized_query,
-            f"bd-mcp-{int(time.time())}",
-        )
-        if arguments is None:
-            return schemas.RetrievalResult(
-                status = "unavailable", source = "external_search", query = normalized_query,
-                evidence = [], error_type = "SearchToolSchemaUnsupported",
+            if search_tool is None:
+                return schemas.RetrievalResult(
+                    status = "unavailable", source = "external_search", query = normalized_query,
+                    evidence = [], error_type = "SearchToolUnavailable",
+                )
+            arguments = ai.bd.tools.web_search.domain.search_arguments(
+                search_tool,
+                normalized_query,
+                f"bd-mcp-{int(time.time())}",
             )
-        await claim_web_search()
-        raw = await asyncio.wait_for(
-            search_tool.ainvoke(arguments), timeout = params.WEB_SEARCH_TIMEOUT_S,
-        )
+            if arguments is None:
+                property_names, required_names = domains.settings.search.domain.schema_field_names(
+                    search_tool,
+                )
+                logger.warning(
+                    "BD MCP Settings search tool schema unsupported provider_id=%s tool_name=%s "
+                    "properties=%s required=%s",
+                    connection.provider_id,
+                    search_tool.name,
+                    property_names,
+                    required_names,
+                )
+                return schemas.RetrievalResult(
+                    status = "unavailable", source = "external_search", query = normalized_query,
+                    evidence = [], error_type = "SearchToolSchemaUnsupported",
+                )
+            tool_result = await asyncio.wait_for(
+                client.call_tool(search_tool.name, arguments), timeout = params.WEB_SEARCH_TIMEOUT_S,
+            )
+            if getattr(tool_result, "is_error", False) or getattr(tool_result, "isError", False):
+                logger.warning(
+                    "BD MCP Settings search tool returned an MCP error provider_id=%s tool_name=%s",
+                    connection.provider_id,
+                    search_tool.name,
+                )
+                return schemas.RetrievalResult(
+                    status = "unavailable", source = "external_search", query = normalized_query,
+                    evidence = [], error_type = "SearchToolCallFailed",
+                )
+            raw = getattr(tool_result, "data", None)
+            if raw is None:
+                raw = getattr(tool_result, "structured_content", None)
+            if raw is None:
+                raw = getattr(tool_result, "structuredContent", None)
+            if raw is None:
+                raw = getattr(tool_result, "content", tool_result)
+            raw = ai.bd.tools.retrieval.domain.to_plain_data(raw)
     except asyncio.CancelledError:
         raise
     except Exception as error:  # noqa: BLE001 — external search never blocks internal evidence.
@@ -207,14 +236,17 @@ async def search_web(query: str) -> schemas.RetrievalResult:
 async def claim_web_search() -> None:
     if not infra.redis.service.is_configured():
         raise RuntimeError("Settings-backed search requires Redis-backed request limits")
-    minute = int(time.time() // 60)
-    key = f"mcp:bd-search:web:shared:{minute}"
-    async with infra.redis.service.client(
-        connect_timeout_s = params.REDIS_TIMEOUT_S,
-        op_timeout_s = params.REDIS_TIMEOUT_S,
-    ) as redis:
-        count = await redis.incr(key)
-        if count == 1:
-            await redis.expire(key, 120)
-    if count > params.WEB_SEARCHES_PER_MINUTE:
-        raise PermissionError("The external-search request limit has been reached")
+    while True:
+        now = time.time()
+        minute = int(now // 60)
+        key = f"mcp:bd-search:web:shared:{minute}"
+        async with infra.redis.service.client(
+            connect_timeout_s = params.REDIS_TIMEOUT_S,
+            op_timeout_s = params.REDIS_TIMEOUT_S,
+        ) as redis:
+            count = await redis.incr(key)
+            if count == 1:
+                await redis.expire(key, 120)
+        if count <= params.WEB_SEARCHES_PER_MINUTE:
+            return
+        await asyncio.sleep(60 - (now % 60) + 0.25)

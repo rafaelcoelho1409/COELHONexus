@@ -6,73 +6,22 @@ import json
 from typing import Any
 from urllib.parse import urlsplit
 
+import domains
+
 
 def search_arguments(tool: Any, query: str, session_id: str) -> dict[str, Any] | None:
     """Build arguments only for fields declared by a discovered MCP search tool."""
-    schema_type = getattr(tool, "args_schema", None)
-    try:
-        schema = schema_type.model_json_schema() if schema_type is not None else {}
-    except Exception:  # noqa: BLE001 — incompatible tool schema is a safe unavailable result.
-        return None
-    properties = schema.get("properties", {}) if isinstance(schema, dict) else {}
-    required = schema.get("required", []) if isinstance(schema, dict) else []
-    if not isinstance(properties, dict) or not isinstance(required, list):
-        return None
-
-    arguments: dict[str, Any] = {}
-    for name, definition in properties.items():
-        if not isinstance(name, str) or not isinstance(definition, dict):
-            continue
-        lowered = name.casefold()
-        kind = definition.get("type")
-        if lowered in {"search_queries", "queries"}:
-            is_array = kind == "array" or (isinstance(kind, list) and "array" in kind)
-            arguments[name] = [query] if is_array else query
-        elif lowered in {"query", "search_query", "objective", "q", "question"}:
-            arguments[name] = query
-        elif lowered in {"session_id", "session", "thread_id"}:
-            arguments[name] = session_id[:100]
-        elif lowered in {"max_results", "limit", "count", "num_results", "results"}:
-            arguments[name] = 4
-
-    if any(field not in arguments for field in required if isinstance(field, str)):
-        return None
-    return arguments
+    return domains.settings.search.domain.search_arguments(tool, query, session_id)
 
 
 def source_read_arguments(tool: Any, source_url: str, session_id: str, max_chars: int) -> dict[str, Any] | None:
     """Build a source-read call using only parameters declared by the connected MCP tool."""
-    schema_type = getattr(tool, "args_schema", None)
-    try:
-        schema = schema_type.model_json_schema() if schema_type is not None else {}
-    except Exception:  # noqa: BLE001 — incompatible provider tools fail closed.
-        return None
-    properties = schema.get("properties", {}) if isinstance(schema, dict) else {}
-    required = schema.get("required", []) if isinstance(schema, dict) else []
-    if not isinstance(properties, dict) or not isinstance(required, list):
-        return None
-
-    arguments: dict[str, Any] = {}
-    has_url = False
-    for name, definition in properties.items():
-        if not isinstance(name, str) or not isinstance(definition, dict):
-            continue
-        lowered = name.casefold()
-        if lowered in {"url", "source_url", "link", "uri", "target_url", "page_url"}:
-            arguments[name] = source_url
-            has_url = True
-        elif lowered in {"max_chars", "max_length", "char_limit", "limit", "max_content_chars"}:
-            kind = definition.get("type")
-            if kind == "integer" or kind == "number":
-                arguments[name] = max_chars
-            elif kind == "string":
-                arguments[name] = str(max_chars)
-        elif lowered in {"session_id", "session", "thread_id"}:
-            arguments[name] = session_id[:100]
-
-    if not has_url or any(field not in arguments for field in required if isinstance(field, str)):
-        return None
-    return arguments
+    return domains.settings.search.domain.source_read_arguments(
+        tool,
+        source_url,
+        session_id,
+        max_chars,
+    )
 
 
 def normalize_source_text(raw: Any, max_chars: int) -> str:

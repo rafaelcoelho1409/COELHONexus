@@ -1615,8 +1615,8 @@ async def run_distill(
         learning_extractor = ai.bd.agents.distill.learning_extractor.agent.learning_extractor()
         research_search_session = ai.bd.tools.web_search.entities.SearchSession(
             run_id = run_id,
-            max_queries = params.WEB_SEARCH_MAX_CHAPTERS,
-            max_sources = params.WEB_SEARCH_MAX_SOURCES,
+            max_queries = ai.bd.tools.web_search.params.MAX_QUERIES,
+            max_sources = params.WEB_SEARCH_MAX_RESEARCH_HINTS,
         )
         dependencies = ai.bd.graphs.distill.book_distillation.entities.DistillDependencies(
             book_id = book_id,
@@ -1629,6 +1629,7 @@ async def run_distill(
             visual_artifact_builder = ai.bd.agents.distill.visual_artifact_builder.agent.visual_artifact_builder(),
             book_synthesizer = ai.bd.agents.distill.book_synthesizer.agent.book_synthesizer(),
             decision_brief_writer = ai.bd.agents.distill.decision_brief_writer.agent.decision_brief_writer(),
+            web_search_retriever = ai.bd.agents.distill.web_search_retriever.agent.web_search_retriever(),
             research_analyst = ai.bd.agents.distill.research_analyst.agent.research_analyst(),
             research_search_session = research_search_session,
             report_reviewer = ai.bd.agents.distill.report_reviewer.agent.report_reviewer(),
@@ -1637,6 +1638,7 @@ async def run_distill(
                     params.CHAPTER_SYNTHESIS_CONCURRENCY,
                 ),
                 web_search_semaphore = asyncio.Semaphore(params.WEB_SEARCH_CONCURRENCY),
+                visual_semaphore = asyncio.Semaphore(params.VISUAL_GENERATION_CONCURRENCY),
             ),
             progress_callback = report_progress,
             research_enabled = bool(manifest.get("research_enabled", False)),

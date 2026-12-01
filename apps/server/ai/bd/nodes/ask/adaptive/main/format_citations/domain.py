@@ -1,9 +1,8 @@
 """Pure answer and citation formatting rules for BD Ask."""
 from __future__ import annotations
+from . import patterns
 
 import re
-
-from . import patterns
 
 
 def format_citations(state: dict) -> dict:

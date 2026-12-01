@@ -2,7 +2,7 @@
 from __future__ import annotations
 import domains
 from . import domain, entities, params
-from ..retrieval import domain as retrieval_domain
+from .. import retrieval
 
 import asyncio
 import hashlib
@@ -19,7 +19,7 @@ async def _resolve_remote_reader(session: entities.SearchSession) -> Any | None:
     session.reader_initialized = True
 
     try:
-        connection = domains.settings.search.service.resolve_default_mcp_connection()
+        connection = await domains.settings.search.service.resolve_default_mcp_connection_async()
     except Exception as error:  # noqa: BLE001 — a settings outage should not fail the agent run.
         session.error_type = type(error).__name__
         return None
@@ -91,7 +91,7 @@ async def search_mcp_web(
         try:
             from entrypoints.mcp.server import mcp
 
-            async with Client(mcp, timeout = 100) as client:
+            async with Client(mcp, timeout = params.MCP_SEARCH_TOOL_TIMEOUT_S) as client:
                 result = await client.call_tool("bd_search_web", {"query": normalized_query})
         except asyncio.CancelledError:
             raise
@@ -105,7 +105,7 @@ async def search_mcp_web(
                 "sources": [],
             })
 
-        data = retrieval_domain.to_plain_data(result.data)
+        data = retrieval.domain.to_plain_data(result.data)
         if isinstance(data, dict) and set(data) == {"root"} and isinstance(data["root"], dict):
             data = data["root"]
         if not isinstance(data, dict):

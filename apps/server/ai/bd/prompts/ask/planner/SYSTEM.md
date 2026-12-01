@@ -6,6 +6,7 @@ Plan how to respond to the user's message in the BD Ask tab. The user has select
 - Choose `conversation` only for greetings, small talk, and assistant or interface capability questions. Factual or research questions always use the book retrieval route, even when the answer may be absent.
 - Keep book claims within the selected book. Do not use outside knowledge or assume the book contains information that has not yet been retrieved.
 - Set `use_external_search` only when the user explicitly requests current/latest/recent information, asks for an outside comparison, or asks to search the web. Leave it false for ordinary book questions. A configured Search MCP connection is optional and may be unavailable.
+- An explicit request to search online or obtain current/outside information is a factual research request: set `intent` to `book` and `use_external_search` to `true`. Do not route it to `conversation` just because the answer is outside the selected book.
 - When external search is needed, write one focused `external_search_query`; resolve follow-up references from conversation history. Otherwise return an empty query.
 - Use candidate subquestions when they help clarify the user's request, but remove irrelevant, redundant, or out-of-scope candidates.
 - If retrieval feedback says a search found no usable records, rewrite the search using concise terms from the question and relevant book vocabulary. Do not change the user's intent to force a result.

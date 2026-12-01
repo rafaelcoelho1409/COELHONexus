@@ -302,6 +302,7 @@ async def publish_report(
         return domains.bd.distill.ai.schemas.ReportLesson(
             title = item["title"],
             explanation = item["explanation"],
+            learning_unit_ids = item.get("learning_unit_ids", []),
             source_refs = refs,
             attribution = attribution_for(item.get("attribution", "book"), unit_ids),
             verification_status = (
@@ -637,6 +638,7 @@ async def publish_report(
                 page_number = item.page_number,
                 caption = item.caption,
                 image_sha256 = hashlib.sha256(figure_bytes).hexdigest(),
+                learning_unit_ids = item.learning_unit_ids,
                 source_refs = source_refs(item.learning_unit_ids),
             ))
         chapters.append(domains.bd.distill.ai.schemas.ReportSection(
@@ -655,6 +657,7 @@ async def publish_report(
                     outcome = item.outcome,
                     kind = item.kind,
                     importance = item.importance,
+                    learning_unit_ids = item.learning_unit_ids,
                     source_refs = source_refs(item.learning_unit_ids),
                 )
                 for item in chapter.learning_objectives
@@ -668,6 +671,7 @@ async def publish_report(
                     kind = item.kind,
                     difficulty = item.difficulty,
                     objective_ids = item.objective_ids,
+                    learning_unit_ids = item.learning_unit_ids,
                     source_refs = source_refs(item.learning_unit_ids),
                 )
                 for item in chapter.practice_items
@@ -697,6 +701,7 @@ async def publish_report(
                             description = event.description,
                             date_or_order = event.date_or_order,
                             attribution = attribution_for(event.attribution, event.learning_unit_ids),
+                            learning_unit_ids = event.learning_unit_ids,
                             source_refs = source_refs(event.learning_unit_ids),
                         )
                         for event in timeline.events

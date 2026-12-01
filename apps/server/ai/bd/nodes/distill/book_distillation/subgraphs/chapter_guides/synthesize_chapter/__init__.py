@@ -1,6 +1,6 @@
 """Synthesize chapter Distill node."""
 from __future__ import annotations
 
-from . import errors, node, service
+from . import errors, keys, node, service
 
-__all__ = ["errors", "node", "service"]
+__all__ = ["errors", "keys", "node", "service"]

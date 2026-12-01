@@ -7,6 +7,7 @@ from ....... import graphs
 import asyncio
 import json
 import logging
+from datetime import datetime, timezone
 from typing import Any
 
 
@@ -16,7 +17,7 @@ logger = logging.getLogger(__name__)
 async def _chapter_search_target(
     chapter: dict[str, Any],
     storage: Any,
-) -> dict[str, str] | None:
+) -> dict[str, Any] | None:
     chapter_id = chapter.get("chapter_id")
     title = chapter.get("title")
     if not isinstance(chapter_id, str) or not chapter_id or not isinstance(title, str) or not title.strip():
@@ -54,37 +55,16 @@ async def _chapter_search_target(
     ) if isinstance(section_path, list) else ""
     path = path[:80]
     objective_context = "; ".join(dict.fromkeys(objectives[:3]))[:250]
-    query_parts = [f'"{title.strip()}"']
-    if path and path.casefold() != title.strip().casefold():
-        query_parts.append(path)
-    if objective_context:
-        query_parts.append(objective_context)
-    query_suffix = "recent research and developments"
-    query_prefix = " ".join(query_parts)
     return {
         "chapter_id": chapter_id,
         "title": title.strip(),
-        "query": f"{query_prefix[:400 - len(query_suffix) - 1].rstrip()} {query_suffix}",
+        "section_path": path,
+        "learning_objectives": [objective_context] if objective_context else [],
     }
 
 
-def _bounded_chapter_targets(
-    targets: list[dict[str, str]],
-    limit: int,
-) -> list[dict[str, str]]:
-    """Spread a fixed search budget across the full book instead of front-loading it."""
-    if limit <= 0:
-        return []
-    if len(targets) <= limit:
-        return targets
-    if limit <= 1:
-        return [targets[0]]
-    indexes = [round(index * (len(targets) - 1) / (limit - 1)) for index in range(limit)]
-    return [targets[index] for index in indexes]
-
-
 async def _search_chapter(
-    target: dict[str, str],
+    target: dict[str, Any],
     dependencies: graphs.distill.book_distillation.entities.DistillDependencies,
     index: int,
     total: int,
@@ -110,27 +90,29 @@ async def _search_chapter(
             max_sources = domains.bd.distill.ai.params.WEB_SEARCH_SOURCES_PER_CHAPTER,
         )
         try:
-            result = await ai.bd.tools.web_search.service.search_mcp_web(
-                session,
-                target["query"],
-                chapter_id,
-            )
-            payload = json.loads(result)
-            result_status = payload.get("status") if isinstance(payload, dict) else None
-            valid_statuses = {
-                "disabled",
-                "invalid_query",
-                "no_results",
-                "complete",
-                "query_limit",
-                "unavailable",
-                "unsupported_provider",
+            search_request = {
+                "book_title": target.get("book_title", ""),
+                "chapter_title": target["title"],
+                "section_path": target["section_path"],
+                "learning_objectives": target["learning_objectives"],
+                "current_date": datetime.now(timezone.utc).date().isoformat(),
             }
-            status = (
-                result_status
-                if isinstance(result_status, str) and result_status in valid_statuses
-                else session.status
-            )
+            with domains.settings.llm_counter.service.llm_context(
+                ns = "bd",
+                run_id = dependencies.run_id,
+                node_id = "web_search",
+                stage = "retrieval",
+            ):
+                await dependencies.web_search_retriever.ainvoke(
+                    {"messages": [{
+                        "role": "user",
+                        "content": json.dumps(search_request, ensure_ascii = False),
+                    }]},
+                    config = {
+                        "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
+                    },
+                    context = session,
+                )
         except asyncio.CancelledError:
             raise
         except Exception as error:  # noqa: BLE001 — external research is optional to the book report.
@@ -139,23 +121,70 @@ async def _search_chapter(
                 chapter_id,
                 type(error).__name__,
             )
-            status = "unavailable"
+            if not session.queries:
+                session.error_type = type(error).__name__
+
+        # Keep the DeepAgent as the query planner, but don't silently omit chapter
+        # coverage when its model call fails before invoking the Search MCP tool.
+        if not session.queries:
+            try:
+                await ai.bd.tools.web_search.service.search_mcp_web(
+                    session,
+                    _fallback_query(target),
+                    chapter_id = chapter_id,
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:  # noqa: BLE001 — fallback research remains optional.
+                logger.warning(
+                    "BD Distill fallback chapter search failed chapter_id=%s error_type=%s",
+                    chapter_id,
+                    type(error).__name__,
+                )
+                session.status = "unavailable"
+                session.error_type = type(error).__name__
+        if not session.queries:
+            session.status = "unavailable"
+            session.error_type = session.error_type or "SearchQueryNotGenerated"
+        status = session.status
+        for source in session.sources.values():
+            source["chapter_ids"] = list(dict.fromkeys([
+                *source.get("chapter_ids", []),
+                chapter_id,
+            ]))
 
     await graphs.service.report_node_item_progress(
         progress,
         "web_search",
         chapter_id,
-        "done",
+        "done" if status in {"complete", "no_results"} else "failed",
         total_count = total,
     )
     return {
         "chapter_id": chapter_id,
         "title": target["title"],
-        "query": target["query"],
+        "query": session.queries[0] if session.queries else "",
         "status": status,
         "sources": list(session.sources.values()),
         "session": session,
     }
+
+
+def _fallback_query(target: dict[str, Any]) -> str:
+    """Build one focused fallback query without spending another LLM call."""
+    parts = [target["title"]]
+    book_title = target.get("book_title")
+    if isinstance(book_title, str) and book_title.strip():
+        parts.append(book_title.strip())
+    objectives = target.get("learning_objectives")
+    if isinstance(objectives, list):
+        parts.extend(
+            objective.strip()
+            for objective in objectives[:2]
+            if isinstance(objective, str) and objective.strip()
+        )
+    parts.extend(("recent research evidence", str(datetime.now(timezone.utc).year)))
+    return " ".join(dict.fromkeys(parts))[:400]
 
 
 async def retrieve(
@@ -180,10 +209,17 @@ async def retrieve(
         if isinstance(chapter, dict):
             target = await _chapter_search_target(chapter, dependencies.storage)
             if target is not None:
+                book_title = state.get("title")
+                target["book_title"] = book_title if isinstance(book_title, str) else ""
                 targets.append(target)
-    selected = _bounded_chapter_targets(
-        targets,
-        domains.bd.distill.ai.params.WEB_SEARCH_MAX_CHAPTERS,
+    selected = targets
+    dependencies.research_search_session.max_queries = max(
+        dependencies.research_search_session.max_queries,
+        len(selected),
+    )
+    dependencies.research_search_session.max_sources = max(
+        dependencies.research_search_session.max_sources,
+        len(selected) * domains.bd.distill.ai.params.WEB_SEARCH_SOURCES_PER_CHAPTER,
     )
     progress = dependencies.progress_callback
     await graphs.service.report_node_work_plan(progress, "web_search", len(selected))
@@ -196,6 +232,8 @@ async def retrieve(
             "chapter_queries": [],
             "chapters_considered": len(targets),
             "chapters_searched": 0,
+            "chapters_with_sources": 0,
+            "chapters_skipped_by_budget": 0,
         }}
 
     results = await asyncio.gather(*(
@@ -209,6 +247,7 @@ async def retrieve(
             "query": result["query"],
             "status": result["status"],
             "source_ids": [source["source_id"] for source in result["sources"]],
+            "error_type": result["session"].error_type,
         }
         for result in results
     ]
@@ -231,18 +270,14 @@ async def retrieve(
                 *source.get("chapter_ids", []),
             ]))
 
+    # Preserve the bounded top results for every chapter instead of reducing the
+    # entire run to one source per chapter when Search MCP returns several results.
     ranked_sources: list[dict[str, Any]] = []
-    for source_index in range(domains.bd.distill.ai.params.WEB_SEARCH_SOURCES_PER_CHAPTER):
-        for result in results:
-            if source_index < len(result["sources"]):
-                source = result["sources"][source_index]
-                source_id = source.get("source_id")
-                if isinstance(source_id, str) and source_id in sources_by_id:
-                    ranked_sources.append(sources_by_id.pop(source_id))
-                if len(ranked_sources) >= domains.bd.distill.ai.params.WEB_SEARCH_MAX_SOURCES:
-                    break
-        if len(ranked_sources) >= domains.bd.distill.ai.params.WEB_SEARCH_MAX_SOURCES:
-            break
+    for result in results:
+        for source in result["sources"][:domains.bd.distill.ai.params.WEB_SEARCH_SOURCES_PER_CHAPTER]:
+            source_id = source.get("source_id")
+            if isinstance(source_id, str) and source_id in sources_by_id:
+                ranked_sources.append(sources_by_id.pop(source_id))
 
     ranked_source_ids = {item["source_id"] for item in ranked_sources}
     for chapter_query in chapter_queries:
@@ -271,7 +306,18 @@ async def retrieve(
         (item.get("provider_id") for item in ranked_sources if item.get("provider_id")),
         session.provider_id,
     )
-    session.status = "complete" if ranked_sources else _result_status(results)
+    completed_chapters = sum(
+        result["status"] in {"complete", "no_results"}
+        for result in results
+    )
+    failed_chapters = completed_chapters < len(results)
+    session.status = (
+        "unavailable"
+        if ranked_sources and failed_chapters
+        else "complete"
+        if ranked_sources
+        else _result_status(results)
+    )
     session.error_type = next(
         (
             result["session"].error_type
@@ -288,7 +334,11 @@ async def retrieve(
         "queries": session.queries,
         "chapter_queries": chapter_queries,
         "chapters_considered": len(targets),
-        "chapters_searched": len(selected),
+        "chapters_searched": sum(
+            result["status"] in {"complete", "no_results"}
+            for result in results
+        ),
+        "chapters_with_sources": sum(bool(item["source_ids"]) for item in chapter_queries),
         "chapters_skipped_by_budget": max(0, len(targets) - len(selected)),
         "error_type": session.error_type,
     }}

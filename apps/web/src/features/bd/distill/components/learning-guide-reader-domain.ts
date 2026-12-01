@@ -5,8 +5,72 @@ import type {
   ReportChart,
   ReportDiagram,
   ReportMap,
+  ReportSection,
   ReportTimeline,
 } from "../entities";
+
+export type ChapterVisualReference = {
+  kind: "diagram" | "equation" | "chart" | "timeline" | "map" | "source_figure";
+  index: number;
+};
+
+export function chapterVisualPlacements(chapter: ReportSection): {
+  byLesson: Map<number, ChapterVisualReference[]>;
+  unplaced: ChapterVisualReference[];
+} {
+  const visuals: { reference: ChapterVisualReference; unitIds: Set<string> }[] = [];
+  chapter.diagrams.forEach((diagram, index) => {
+    visuals.push({
+      reference: { kind: "diagram", index },
+      unitIds: new Set([
+        ...diagram.nodes.flatMap((node) => node.learning_unit_ids),
+        ...diagram.edges.flatMap((edge) => edge.learning_unit_ids),
+      ]),
+    });
+  });
+  chapter.equations.forEach((equation, index) => {
+    visuals.push({ reference: { kind: "equation", index }, unitIds: new Set(equation.learning_unit_ids) });
+  });
+  chapter.charts.forEach((chart, index) => {
+    visuals.push({ reference: { kind: "chart", index }, unitIds: new Set(chart.learning_unit_ids) });
+  });
+  chapter.timelines.forEach((timeline, index) => {
+    visuals.push({
+      reference: { kind: "timeline", index },
+      unitIds: new Set(timeline.events.flatMap((event) => event.learning_unit_ids)),
+    });
+  });
+  chapter.maps.forEach((map, index) => {
+    visuals.push({
+      reference: { kind: "map", index },
+      unitIds: new Set(map.geojson.features.flatMap((feature) => feature.properties.learning_unit_ids)),
+    });
+  });
+  chapter.source_figures.forEach((figure, index) => {
+    visuals.push({ reference: { kind: "source_figure", index }, unitIds: new Set(figure.learning_unit_ids) });
+  });
+
+  const lessonIds = chapter.lessons.map((lesson) => new Set(lesson.learning_unit_ids));
+  const byLesson = new Map<number, ChapterVisualReference[]>();
+  const unplaced: ChapterVisualReference[] = [];
+  for (const visual of visuals) {
+    let target = -1;
+    let bestScore = 0;
+    lessonIds.forEach((unitIds, lessonIndex) => {
+      const overlap = [...visual.unitIds].filter((unitId) => unitIds.has(unitId)).length;
+      if (overlap >= bestScore && overlap > 0) {
+        target = lessonIndex;
+        bestScore = overlap;
+      }
+    });
+    if (target < 0) {
+      unplaced.push(visual.reference);
+      continue;
+    }
+    byLesson.set(target, [...(byLesson.get(target) ?? []), visual.reference]);
+  }
+  return { byLesson, unplaced };
+}
 
 export type StudyPage = {
   id: string;

@@ -1,7 +1,7 @@
 """FastMCP handlers for BD Distill workflow and retrieval operations."""
 from __future__ import annotations
 import domains
-from . import params, schemas, service
+from . import schemas, service
 
 from typing import Annotated, Literal
 
@@ -121,8 +121,4 @@ class DistillBookRetrievalTools:
         )
 
     async def search_web(self, query: str) -> schemas.RetrievalResult:
-        if not params.WEB_SEARCH_ENABLED:
-            return schemas.RetrievalResult(
-                status = "disabled", source = "external_search", query = "", evidence = [],
-            )
         return await service.search_web(query)

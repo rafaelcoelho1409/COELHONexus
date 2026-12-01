@@ -3,14 +3,15 @@ from __future__ import annotations
 
 import base64
 import html
+import math
 import re
 from datetime import datetime, timezone
 from typing import Any
 
 from ...ai import schemas
 
-_BOOK_PAGE_CHAPTER_BULLET_START = re.compile(
-    r"^\s*(?:(?:[-*+•‣▪◦]|\d+[.)])\s*)?Book\s+page\s+\d+\s*[-–—·]\s*Chapter\s+\d+\s*:",
+_BOOK_PAGE_LOCATOR_BULLET_START = re.compile(
+    r"^\s*(?:(?:[-*+•‣▪◦]|\d+[.)])\s*)?Book\s+page\s+\d+\s*(?:[·:–—-]|$)",
     re.IGNORECASE,
 )
 _DUPLICATE_CHAPTER_OVERVIEW = re.compile(
@@ -19,24 +20,24 @@ _DUPLICATE_CHAPTER_OVERVIEW = re.compile(
 )
 
 
-def is_book_page_chapter_bullet(value: str) -> bool:
-    """Return whether a bullet item starts with a book page and chapter locator."""
-    return _BOOK_PAGE_CHAPTER_BULLET_START.match(value) is not None
+def is_book_page_locator_bullet(value: str) -> bool:
+    """Return whether a bullet item starts with a book-page locator."""
+    return _BOOK_PAGE_LOCATOR_BULLET_START.match(value) is not None
 
 
-def remove_book_page_chapter_bullets(value: str) -> str:
-    """Remove bullet items that begin with a book page and chapter locator."""
+def remove_book_page_locator_bullets(value: str) -> str:
+    """Remove bullet items that begin with a book-page locator."""
     lines: list[str] = []
     for line in value.splitlines():
         parts = re.split(r"([•‣▪◦])", line)
         if len(parts) == 1:
-            if not is_book_page_chapter_bullet(line):
+            if not is_book_page_locator_bullet(line):
                 lines.append(line)
             continue
         retained = [parts[0]]
         for index in range(1, len(parts), 2):
             marker, part = parts[index], parts[index + 1]
-            if not is_book_page_chapter_bullet(part):
+            if not is_book_page_locator_bullet(part):
                 retained.extend((marker, part))
         lines.append("".join(retained))
     return "\n".join(lines)
@@ -46,14 +47,71 @@ def chapter_overview_paragraphs(value: str) -> list[str]:
     """Return learner-facing overview paragraphs without duplicated lesson summaries."""
     return [
         paragraph
-        for raw_paragraph in re.split(r"\n\s*\n", remove_book_page_chapter_bullets(value).strip())
+        for raw_paragraph in re.split(r"\n\s*\n", remove_book_page_locator_bullets(value).strip())
         if (paragraph := raw_paragraph.strip())
         and not _DUPLICATE_CHAPTER_OVERVIEW.match(paragraph)
     ]
 
 
+def chapter_visual_placements(
+    chapter: schemas.ReportSection,
+) -> tuple[dict[int, list[tuple[str, int]]], list[tuple[str, int]]]:
+    """Place each chapter visual after the lesson with the strongest evidence-ID overlap."""
+    visuals: list[tuple[str, int, set[str]]] = []
+    for index, diagram in enumerate(chapter.diagrams):
+        unit_ids = {
+            unit_id
+            for item in [*diagram.nodes, *diagram.edges]
+            for unit_id in item.learning_unit_ids
+        }
+        visuals.append(("diagram", index, unit_ids))
+    visuals.extend(
+        ("equation", index, set(equation.learning_unit_ids))
+        for index, equation in enumerate(chapter.equations)
+    )
+    visuals.extend(
+        ("chart", index, set(chart.learning_unit_ids))
+        for index, chart in enumerate(chapter.charts)
+    )
+    for index, timeline in enumerate(chapter.timelines):
+        unit_ids = {
+            unit_id
+            for event in timeline.events
+            for unit_id in event.learning_unit_ids
+        }
+        visuals.append(("timeline", index, unit_ids))
+    for index, map_spec in enumerate(chapter.maps):
+        unit_ids = {
+            unit_id
+            for feature in map_spec.geojson.features
+            for unit_id in feature.properties.learning_unit_ids
+        }
+        visuals.append(("map", index, unit_ids))
+    visuals.extend(
+        ("source_figure", index, set(figure.learning_unit_ids))
+        for index, figure in enumerate(chapter.source_figures)
+    )
+
+    lesson_ids = [set(lesson.learning_unit_ids) for lesson in chapter.lessons]
+    placements: dict[int, list[tuple[str, int]]] = {}
+    unplaced: list[tuple[str, int]] = []
+    for kind, index, unit_ids in visuals:
+        if not unit_ids or not lesson_ids:
+            unplaced.append((kind, index))
+            continue
+        target, score = max(
+            enumerate(len(unit_ids & ids) for ids in lesson_ids),
+            key = lambda item: (item[1], item[0]),
+        )
+        if score == 0:
+            unplaced.append((kind, index))
+            continue
+        placements.setdefault(target, []).append((kind, index))
+    return placements, unplaced
+
+
 def _escape_report_text(value: Any) -> str:
-    return html.escape(remove_book_page_chapter_bullets(str(value)))
+    return html.escape(remove_book_page_locator_bullets(str(value)))
 
 
 def _svg_number(value: float) -> str:
@@ -289,17 +347,194 @@ def map_svg(map_spec: schemas.GeoMapSpec, identifier: str) -> str:
     return "".join(parts)
 
 
-def diagram_svg(diagram: schemas.DiagramSpec, identifier: str) -> str:
-    width, columns, node_width, node_height = 760, 4, 160, 68
-    rows = (len(diagram.nodes) + columns - 1) // columns
-    height = max(150, rows * 132 + 32)
-    positions = {
-        node.node_id: (
-            20 + (index % columns) * 185 + node_width / 2,
-            20 + (index // columns) * 132 + node_height / 2,
+def _diagram_label_lines(value: str, maximum: int = 24) -> list[str]:
+    words = value.split()
+    lines: list[str] = []
+    current = ""
+    for word in words:
+        pieces = [word[index:index + maximum] for index in range(0, len(word), maximum)]
+        for piece in pieces:
+            candidate = f"{current} {piece}".strip()
+            if current and len(candidate) > maximum:
+                lines.append(current)
+                current = piece
+            else:
+                current = candidate
+    if current:
+        lines.append(current)
+    return lines or [""]
+
+
+def _diagram_layers(diagram: schemas.DiagramSpec) -> list[list[str]]:
+    """Lay out directed concepts by dependency depth, keeping siblings together."""
+    node_order = {node.node_id: index for index, node in enumerate(diagram.nodes)}
+    incoming = {node.node_id: set() for node in diagram.nodes}
+    outgoing = {node.node_id: set() for node in diagram.nodes}
+    for edge in diagram.edges:
+        if edge.source_id in node_order and edge.target_id in node_order:
+            outgoing[edge.source_id].add(edge.target_id)
+            incoming[edge.target_id].add(edge.source_id)
+
+    indegree = {node_id: len(sources) for node_id, sources in incoming.items()}
+    ready = sorted(
+        (node_id for node_id, count in indegree.items() if count == 0),
+        key = node_order.__getitem__,
+    )
+    ranks = {node_id: 0 for node_id in ready}
+    visited: list[str] = []
+    while ready:
+        node_id = ready.pop(0)
+        visited.append(node_id)
+        for target_id in sorted(outgoing[node_id], key = node_order.__getitem__):
+            ranks[target_id] = max(ranks.get(target_id, 0), ranks[node_id] + 1)
+            indegree[target_id] -= 1
+            if indegree[target_id] == 0:
+                ready.append(target_id)
+                ready.sort(key = node_order.__getitem__)
+
+    if len(visited) != len(diagram.nodes):
+        # Preserve a readable deterministic sequence if a proposed diagram has a cycle.
+        return [[node.node_id] for node in diagram.nodes]
+
+    grouped: dict[int, list[str]] = {}
+    for node_id in visited:
+        grouped.setdefault(ranks[node_id], []).append(node_id)
+    layers = [grouped[rank] for rank in sorted(grouped)]
+    horizontal_positions: dict[str, float] = {}
+    for layer in layers:
+        if layer and incoming[layer[0]]:
+            layer.sort(key = lambda node_id: (
+                sum(horizontal_positions[parent] for parent in incoming[node_id])
+                / max(1, len(incoming[node_id])),
+                node_order[node_id],
+            ))
+        for index, node_id in enumerate(layer):
+            horizontal_positions[node_id] = float(index)
+    return layers
+
+
+def _diagram_edge_anchor(
+    center: tuple[float, float],
+    toward: tuple[float, float],
+    *,
+    half_width: float,
+    half_height: float,
+) -> tuple[float, float]:
+    dx, dy = toward[0] - center[0], toward[1] - center[1]
+    if dx == 0 and dy == 0:
+        return center
+    scale_x = half_width / abs(dx) if dx else float("inf")
+    scale_y = half_height / abs(dy) if dy else float("inf")
+    scale = min(scale_x, scale_y)
+    return center[0] + dx * scale, center[1] + dy * scale
+
+
+def _diagram_relation_label(relation: str) -> str:
+    return {
+        "sequence": "then",
+        "example_of": "example of",
+        "leads_to": "leads to",
+        "part_of": "part of",
+        "precedes": "precedes",
+        "feedback": "feeds back",
+        "increases": "increases",
+        "decreases": "decreases",
+    }.get(relation, relation.replace("_", " "))
+
+
+def _diagram_node_shape(
+    node: schemas.DiagramNode,
+    *,
+    left: float,
+    top: float,
+    center_x: float,
+    center_y: float,
+    width: float,
+    height: float,
+    fill: str,
+    stroke: str,
+) -> str:
+    if node.kind == "decision":
+        points = (
+            f"{_svg_number(center_x)},{_svg_number(top)} "
+            f"{_svg_number(left + width)},{_svg_number(center_y)} "
+            f"{_svg_number(center_x)},{_svg_number(top + height)} "
+            f"{_svg_number(left)},{_svg_number(center_y)}"
         )
-        for index, node in enumerate(diagram.nodes)
-    }
+        return f'<polygon points="{points}" fill="{fill}" stroke="{stroke}" stroke-width="1.5" />'
+    if node.kind == "category":
+        inset = 18
+        points = (
+            f"{_svg_number(left + inset)},{_svg_number(top)} "
+            f"{_svg_number(left + width - inset)},{_svg_number(top)} "
+            f"{_svg_number(left + width)},{_svg_number(center_y)} "
+            f"{_svg_number(left + width - inset)},{_svg_number(top + height)} "
+            f"{_svg_number(left + inset)},{_svg_number(top + height)} "
+            f"{_svg_number(left)},{_svg_number(center_y)}"
+        )
+        return f'<polygon points="{points}" fill="{fill}" stroke="{stroke}" stroke-width="1.5" />'
+    if node.kind == "example":
+        return (
+            f'<ellipse cx="{_svg_number(center_x)}" cy="{_svg_number(center_y)}" '
+            f'rx="{_svg_number(width / 2)}" ry="{_svg_number(height / 2)}" '
+            f'fill="{fill}" stroke="{stroke}" stroke-width="1.5" />'
+        )
+    rx = height / 2 if node.kind in {"start", "end"} else 7 if node.kind == "process" else 11
+    return (
+        f'<rect x="{_svg_number(left)}" y="{_svg_number(top)}" width="{_svg_number(width)}" '
+        f'height="{_svg_number(height)}" rx="{_svg_number(rx)}" fill="{fill}" '
+        f'stroke="{stroke}" stroke-width="1.5" />'
+    )
+
+
+def diagram_svg(diagram: schemas.DiagramSpec, identifier: str) -> str:
+    node_width = 208
+    node_height = max(
+        78,
+        max(len(_diagram_label_lines(node.label)) for node in diagram.nodes) * 16 + 24,
+    )
+    horizontal_gap, vertical_gap, padding = 54, 70, 42
+    layers = _diagram_layers(diagram)
+    widest_layer = max(map(len, layers), default = 1)
+    positions: dict[str, tuple[float, float]] = {}
+    orientation = "vertical"
+    layout_center: tuple[float, float] | None = None
+    if diagram.diagram_type == "feedback_loop":
+        node_count = max(2, len(diagram.nodes))
+        radius = max(
+            190.0,
+            (node_width + 30) / (2 * math.sin(math.pi / node_count)),
+        )
+        width = 2 * (radius + node_width / 2 + padding)
+        height = 2 * (radius + node_height / 2 + padding)
+        center_x, center_y = width / 2, height / 2
+        layout_center = (center_x, center_y)
+        for index, node in enumerate(diagram.nodes):
+            angle = -math.pi / 2 + index * 2 * math.pi / node_count
+            positions[node.node_id] = (
+                center_x + radius * math.cos(angle),
+                center_y + radius * math.sin(angle),
+            )
+        orientation = "radial"
+    elif diagram.diagram_type in {"process_flow", "causal_chain"}:
+        orientation = "horizontal"
+        width = max(760, padding * 2 + len(layers) * node_width + max(0, len(layers) - 1) * horizontal_gap)
+        height = padding * 2 + widest_layer * node_height + max(0, widest_layer - 1) * vertical_gap
+        for layer_index, layer in enumerate(layers):
+            layer_height = len(layer) * node_height + max(0, len(layer) - 1) * vertical_gap
+            start_y = (height - layer_height) / 2 + node_height / 2
+            center_x = padding + node_width / 2 + layer_index * (node_width + horizontal_gap)
+            for node_index, node_id in enumerate(layer):
+                positions[node_id] = (center_x, start_y + node_index * (node_height + vertical_gap))
+    else:
+        width = max(760, padding * 2 + widest_layer * node_width + max(0, widest_layer - 1) * horizontal_gap)
+        height = padding * 2 + len(layers) * node_height + max(0, len(layers) - 1) * vertical_gap
+        for layer_index, layer in enumerate(layers):
+            layer_width = len(layer) * node_width + max(0, len(layer) - 1) * horizontal_gap
+            start_x = (width - layer_width) / 2 + node_width / 2
+            center_y = padding + node_height / 2 + layer_index * (node_height + vertical_gap)
+            for node_index, node_id in enumerate(layer):
+                positions[node_id] = (start_x + node_index * (node_width + horizontal_gap), center_y)
     parts = [
         (
             f'<svg class="report-diagram" viewBox="0 0 {width} {height}" role="img" '
@@ -313,47 +548,100 @@ def diagram_svg(diagram: schemas.DiagramSpec, identifier: str) -> str:
         ),
     ]
     for edge in diagram.edges:
-        start_x, start_y = positions[edge.source_id]
-        end_x, end_y = positions[edge.target_id]
-        delta_x, delta_y = end_x - start_x, end_y - start_y
-        if delta_x == 0 and delta_y == 0:
-            loop_x = start_x + node_width / 2
-            parts.append(
-                f'<path d="M {_svg_number(loop_x)} {_svg_number(start_y - 14)} '
-                f'C {_svg_number(loop_x + 20)} {_svg_number(start_y - 14)}, '
-                f'{_svg_number(loop_x + 20)} {_svg_number(start_y + 14)}, '
-                f'{_svg_number(loop_x)} {_svg_number(start_y + 14)}" fill="none" '
-                f'stroke="#4b5563" marker-end="url(#{identifier}-arrow)" />'
-                f'<text x="{_svg_number(loop_x + 18)}" y="{_svg_number(start_y - 20)}" '
-                f'text-anchor="middle" font-size="11">{_escape_report_text(edge.relation.replace("_", " "))}</text>'
+        source_center = positions[edge.source_id]
+        target_center = positions[edge.target_id]
+        source_x, source_y = source_center
+        target_x, target_y = target_center
+        if edge.source_id == edge.target_id:
+            x1, y1 = source_x + node_width * 0.32, source_y - node_height * 0.42
+            x2, y2 = source_x + node_width * 0.32, source_y + node_height * 0.42
+            control_x = source_x + node_width
+            path = (
+                f"M {_svg_number(x1)} {_svg_number(y1)} C {_svg_number(control_x)} "
+                f"{_svg_number(source_y - node_height)}, {_svg_number(control_x)} "
+                f"{_svg_number(source_y + node_height)}, {_svg_number(x2)} {_svg_number(y2)}"
             )
-            continue
-        start_scale = min(
-            (node_width / 2) / abs(delta_x) if delta_x else float("inf"),
-            (node_height / 2) / abs(delta_y) if delta_y else float("inf"),
-        )
-        end_scale = min(
-            (node_width / 2) / abs(delta_x) if delta_x else float("inf"),
-            (node_height / 2) / abs(delta_y) if delta_y else float("inf"),
-        )
-        x1, y1 = start_x + delta_x * start_scale, start_y + delta_y * start_scale
-        x2, y2 = end_x - delta_x * end_scale, end_y - delta_y * end_scale
+        else:
+            x1, y1 = _diagram_edge_anchor(
+                source_center,
+                target_center,
+                half_width = node_width / 2,
+                half_height = node_height / 2,
+            )
+            x2, y2 = _diagram_edge_anchor(
+                target_center,
+                source_center,
+                half_width = node_width / 2,
+                half_height = node_height / 2,
+            )
+            if orientation == "horizontal":
+                control_x = (x1 + x2) / 2
+                path = (
+                    f"M {_svg_number(x1)} {_svg_number(y1)} C {_svg_number(control_x)} "
+                    f"{_svg_number(y1)}, {_svg_number(control_x)} {_svg_number(y2)}, "
+                    f"{_svg_number(x2)} {_svg_number(y2)}"
+                )
+            elif orientation == "radial" and layout_center is not None:
+                mid_x, mid_y = (x1 + x2) / 2, (y1 + y2) / 2
+                radial_x, radial_y = mid_x - layout_center[0], mid_y - layout_center[1]
+                radial_length = max(math.hypot(radial_x, radial_y), 1.0)
+                control_x = mid_x + radial_x / radial_length * 36
+                control_y = mid_y + radial_y / radial_length * 36
+                path = (
+                    f"M {_svg_number(x1)} {_svg_number(y1)} Q {_svg_number(control_x)} "
+                    f"{_svg_number(control_y)} {_svg_number(x2)} {_svg_number(y2)}"
+                )
+            else:
+                control_y = (y1 + y2) / 2
+                path = (
+                    f"M {_svg_number(x1)} {_svg_number(y1)} C {_svg_number(x1)} "
+                    f"{_svg_number(control_y)}, {_svg_number(x2)} {_svg_number(control_y)}, "
+                    f"{_svg_number(x2)} {_svg_number(y2)}"
+                )
+        relation = _diagram_relation_label(edge.relation)
+        label_x, label_y = (x1 + x2) / 2, (y1 + y2) / 2
+        label_width = max(42, len(relation) * 6 + 12)
+        source_label = next(node.label for node in diagram.nodes if node.node_id == edge.source_id)
+        target_label = next(node.label for node in diagram.nodes if node.node_id == edge.target_id)
         parts.append(
-            f'<line x1="{_svg_number(x1)}" y1="{_svg_number(y1)}" '
-            f'x2="{_svg_number(x2)}" y2="{_svg_number(y2)}" stroke="#4b5563" '
-            f'marker-end="url(#{identifier}-arrow)" />'
-            f'<text x="{_svg_number((x1 + x2) / 2)}" y="{_svg_number((y1 + y2) / 2 - 5)}" '
-            f'text-anchor="middle" font-size="11">{_escape_report_text(edge.relation.replace("_", " "))}</text>'
+            f'<path d="{path}" fill="none" stroke="#64748b" stroke-width="1.7" '
+            f'marker-end="url(#{identifier}-arrow)"><title>'
+            f'{_escape_report_text(source_label)} — {_escape_report_text(relation)} — '
+            f'{_escape_report_text(target_label)}</title></path>'
+            f'<rect x="{_svg_number(label_x - label_width / 2)}" y="{_svg_number(label_y - 17)}" '
+            f'width="{_svg_number(label_width)}" height="17" rx="8" fill="#ffffff" />'
+            f'<text x="{_svg_number(label_x)}" y="{_svg_number(label_y - 5)}" '
+            f'text-anchor="middle" font-size="10" fill="#334155">{_escape_report_text(relation)}</text>'
         )
     for node in diagram.nodes:
         center_x, center_y = positions[node.node_id]
         left_x, top_y = center_x - node_width / 2, center_y - node_height / 2
-        label = node.label if len(node.label) <= 28 else node.label[:27] + "…"
+        label_lines = _diagram_label_lines(node.label)
+        first_line_y = center_y - (len(label_lines) - 1) * 8
+        fill = "#eff6ff" if node.attribution == "book" else "#f5f3ff"
+        stroke = "#456b91" if node.attribution == "book" else "#7655a2"
+        shape = _diagram_node_shape(
+            node,
+            left = left_x,
+            top = top_y,
+            center_x = center_x,
+            center_y = center_y,
+            width = node_width,
+            height = node_height,
+            fill = fill,
+            stroke = stroke,
+        )
         parts.append(
-            f'<rect x="{_svg_number(left_x)}" y="{_svg_number(top_y)}" width="{node_width}" '
-            f'height="{node_height}" rx="8" fill="#f3f4f6" stroke="#4b5563" />'
-            f'<text x="{_svg_number(center_x)}" y="{_svg_number(center_y + 5)}" text-anchor="middle" '
-            f'font-size="13"><title>{_escape_report_text(node.label)}</title>{_escape_report_text(label)}</text>'
+            f'<g role="group" aria-label="{_escape_report_text(node.kind)}: {_escape_report_text(node.label)}">'
+            f'<title>{_escape_report_text(node.label)}</title>{shape}'
+            f'<text x="{_svg_number(center_x)}" y="{_svg_number(first_line_y)}" text-anchor="middle" '
+            f'font-size="13" fill="#1e293b">'
+            + "".join(
+                f'<tspan x="{_svg_number(center_x)}" dy="{0 if index == 0 else 16}">'
+                f'{_escape_report_text(line)}</tspan>'
+                for index, line in enumerate(label_lines)
+            )
+            + "</text></g>"
         )
     parts.append("</svg>")
     return "".join(parts)
@@ -459,6 +747,21 @@ def render_html(
             for item in evidence
         )
 
+    def chart_row_evidence(row: schemas.DatasetRow) -> str:
+        book_links = evidence_links(row.evidence)
+        external_quotes = "".join(
+            "<li><q>" + escape(item.quote) + "</q> — "
+            + external_source_links([item.source_id])
+            + (" · " + escape(item.locator) if item.locator else "") + "</li>"
+            for item in row.external_evidence
+        )
+        external_details = (
+            "<details><summary>Verified external evidence</summary><ul>"
+            + external_quotes + "</ul></details>"
+            if external_quotes else ""
+        )
+        return book_links + external_details
+
     def map_html(map_spec: schemas.GeoMapSpec, identifier: str) -> str:
         features = "".join(
             "<li><strong>" + escape(feature.properties.label) + "</strong>"
@@ -482,7 +785,6 @@ def render_html(
 
     chapters: list[str] = []
     for index, chapter in enumerate(report.chapters, start = 1):
-        lessons = "".join(lesson_html(lesson) for lesson in chapter.lessons)
         chapter_external_findings = "".join(
             research_finding_html(finding)
             for finding in chapter.external_findings
@@ -513,7 +815,6 @@ def render_html(
             + escape(item.feedback) + "</p></details></article>"
             for item in chapter.practice_items
         )
-        source_figures = "".join(source_figure_html(item) for item in chapter.source_figures)
         coverage_review = {
             "review_required": "Editorial review is needed for this chapter.",
             "unavailable": "Coverage check unavailable; verify this chapter before relying on it.",
@@ -523,7 +824,7 @@ def render_html(
             + (" <em>(agent inference)</em>" if item.attribution == "agent_inference" else "") + "</li>"
             for item in chapter.open_questions
         )
-        diagrams = "".join(
+        diagram_html = [
             "<article><h3>" + escape(diagram.title) + "</h3><p>" + escape(diagram.accessible_description)
             + "</p>" + diagram_svg(diagram, f"diagram-{index}-{diagram_index}") + "<ul>" + "".join(
                 "<li>" + ("Agent inference: " if node.attribution == "agent_inference" else "")
@@ -538,18 +839,20 @@ def render_html(
                 + " <span class=\"sources\">" + evidence_links(edge.evidence) + "</span></li>" for edge in diagram.edges
             ) + "</ol></article>"
             for diagram_index, diagram in enumerate(chapter.diagrams, start = 1)
-        )
-        equations = "".join(
+        ]
+        equation_html = [
             "<article><h3>" + escape(equation.title) + "</h3><pre>" + escape(equation.latex)
             + "</pre><p>" + escape(equation.explanation)
             + (" <strong>(agent inference)</strong>" if equation.attribution == "agent_inference" else "")
             + "</p><p class=\"sources\">Evidence: "
             + evidence_links(equation.evidence) + "</p></article>"
             for equation in chapter.equations
-        )
-        charts = "".join(
+        ]
+        chart_html = [
             "<figure><figcaption><strong>" + escape(chart.title) + "</strong><p>" + escape(chart.caption)
             + "</p><p>" + escape(chart.accessible_description) + "</p></figcaption>"
+            + ("<p class=\"notice\">Current external data; not evidence for claims attributed to the book.</p>"
+               if chart.external_source_ids else "")
             + chart_svg(chart, f"chart-{index}-{chart_index}")
             + "<table><thead><tr>"
             + "".join(
@@ -560,14 +863,15 @@ def render_html(
                 "<tr>" + "".join(
                     "<td>" + escape(str(row.values.get(column.name, ""))) + "</td>"
                     for column in chart.dataset.columns
-                ) + "<td>" + evidence_links(row.evidence) + "</td></tr>"
+                ) + "<td class=\"sources\">" + chart_row_evidence(row) + "</td></tr>"
                 for row in chart.dataset.rows
             ) + "</tbody></table><p class=\"sources\">" + escape(chart.dataset.title)
             + (" · Transformations: " + escape("; ".join(chart.dataset.transformations)) if chart.dataset.transformations else "")
+            + (" · External sources: " + external_source_links(chart.external_source_ids) if chart.external_source_ids else "")
             + "</p></figure>"
             for chart_index, chart in enumerate(chapter.charts, start = 1)
-        )
-        timelines = "".join(
+        ]
+        timeline_html = [
             "<article class=\"timeline\"><h3>" + escape(timeline.title) + "</h3><p>"
             + escape(timeline.accessible_description) + "</p><ol>"
             + "".join(
@@ -578,10 +882,37 @@ def render_html(
                 for event in timeline.events
             ) + "</ol></article>"
             for timeline in chapter.timelines
-        )
-        maps = "".join(
+        ]
+        map_html_items = [
             map_html(map_spec, f"map-{index}-{map_index}")
             for map_index, map_spec in enumerate(chapter.maps, start = 1)
+        ]
+        source_figure_html_items = [source_figure_html(item) for item in chapter.source_figures]
+        visual_html = {
+            "diagram": diagram_html,
+            "equation": equation_html,
+            "chart": chart_html,
+            "timeline": timeline_html,
+            "map": map_html_items,
+            "source_figure": source_figure_html_items,
+        }
+        visual_placements, unplaced_visuals = chapter_visual_placements(chapter)
+        placed_visuals: set[tuple[str, int]] = set()
+        lesson_content = []
+        for lesson_index, lesson in enumerate(chapter.lessons):
+            lesson_content.append(lesson_html(lesson))
+            for kind, visual_index in visual_placements.get(lesson_index, []):
+                lesson_content.append(visual_html[kind][visual_index])
+                placed_visuals.add((kind, visual_index))
+        lessons = "".join(lesson_content)
+        additional_visual_html = [
+            visual_html[kind][visual_index]
+            for kind, visual_index in unplaced_visuals
+            if (kind, visual_index) not in placed_visuals
+        ]
+        additional_visuals = (
+            "<h3>Additional chapter visuals</h3>" + "".join(additional_visual_html)
+            if additional_visual_html else ""
         )
         overview = "".join(
             "<p>" + escape(paragraph).replace("\n", "<br>") + "</p>"
@@ -600,8 +931,7 @@ def render_html(
                 + chapter_search_results + "</ul>"
                 if chapter_search_results else ""
             )
-            + diagrams + equations + charts + timelines + maps
-            + ("<h3>Figures from the book</h3>" + source_figures if source_figures else "")
+            + additional_visuals
             + ("<h3>Practice with feedback</h3>" + practice_items if practice_items else "")
             + f'<h3>Recall questions</h3><ol>{questions}</ol></section>'
         )
@@ -648,6 +978,8 @@ def render_html(
     report_charts = "".join(
         "<figure><figcaption><strong>" + escape(chart.title) + "</strong><p>" + escape(chart.caption)
         + "</p><p>" + escape(chart.accessible_description) + "</p></figcaption>"
+        + ("<p class=\"notice\">Current external data; not evidence for claims attributed to the book.</p>"
+           if chart.external_source_ids else "")
         + chart_svg(chart, f"book-chart-{index}")
         + "<table><thead><tr>"
         + "".join(
@@ -658,10 +990,11 @@ def render_html(
             "<tr>" + "".join(
                 "<td>" + escape(str(row.values.get(column.name, ""))) + "</td>"
                 for column in chart.dataset.columns
-            ) + "<td>" + evidence_links(row.evidence) + "</td></tr>"
+            ) + "<td class=\"sources\">" + chart_row_evidence(row) + "</td></tr>"
             for row in chart.dataset.rows
         ) + "</tbody></table><p class=\"sources\">" + escape(chart.dataset.title)
         + (" · Transformations: " + escape("; ".join(chart.dataset.transformations)) if chart.dataset.transformations else "")
+        + (" · External sources: " + external_source_links(chart.external_source_ids) if chart.external_source_ids else "")
         + "</p></figure>"
         for index, chart in enumerate(report.charts, start = 1)
     )
@@ -716,12 +1049,27 @@ def render_html(
         for finding in research.findings
         if not finding.chapter_ids
     )
+    chapter_search_results = "".join(
+        "<li><strong>" + escape(item.title) + "</strong> — "
+        + escape(item.status.replace("_", " ")) + ", "
+        + str(len(item.source_ids)) + " source(s)"
+        + (" · " + escape(item.error_type) if item.error_type else "")
+        + (
+            "<details><summary>Search query</summary><p>" + escape(item.query) + "</p></details>"
+            if item.query else "<p>No search query was generated.</p>"
+        ) + "</li>"
+        for item in research.chapter_results
+    )
     research_context_html = ""
     if research.status != "disabled":
         if research.status == "unsupported_provider":
             research_note = "The selected search connection is not supported by this Distill MCP adapter."
         elif research.status == "unavailable":
-            research_note = "External search was unavailable; the source-grounded guide is unaffected."
+            research_note = (
+                "External search was incomplete; returned sources are retained and the source-grounded guide is unaffected."
+                if research.sources else
+                "External search was unavailable; the source-grounded guide is unaffected."
+            )
         elif research.status == "no_results":
             research_note = "External search returned no usable sources."
         else:
@@ -732,11 +1080,14 @@ def render_html(
             + (
                 "<p class=\"notice\">Chapter-scoped searches: "
                 + str(research.chapters_searched) + " of " + str(research.chapters_considered) + " chapters"
+                + "; usable sources in " + str(research.chapters_with_sources) + " chapters"
                 + ("; " + str(research.chapters_skipped_by_budget) + " skipped by the search budget."
                    if research.chapters_skipped_by_budget else ".")
                 + "</p>"
                 if research.chapters_considered else ""
             )
+            + ("<details><summary>Chapter-by-chapter search outcomes</summary><ul>"
+               + chapter_search_results + "</ul></details>" if chapter_search_results else "")
             + ("<h3>External context</h3>" + research_findings if research_findings else "")
             + ("<h3>Retrieved sources</h3><ul>" + research_items + "</ul>" if research_items else "")
             + "</section>"

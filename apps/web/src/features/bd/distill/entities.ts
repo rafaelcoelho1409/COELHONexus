@@ -22,6 +22,7 @@ export type SourceRef = z.infer<typeof sourceRefSchema>;
 const reportLessonSchema = z.looseObject({
   title: z.string(),
   explanation: z.string(),
+  learning_unit_ids: z.array(z.string()).catch([]),
   source_refs: z.array(sourceRefSchema),
   external_source_ids: z.array(z.string()).catch([]),
   attribution: z.enum(["book", "agent_inference"]).catch("book"),
@@ -101,6 +102,7 @@ export type SourceFigure = z.infer<typeof sourceFigureSchema>;
 const diagramNodeSchema = z.looseObject({
   node_id: z.string(),
   label: z.string(),
+  kind: z.enum(["concept", "process", "decision", "start", "end", "category", "example"]).catch("concept"),
   attribution: z.enum(["book", "agent_inference"]).catch("book"),
   learning_unit_ids: z.array(z.string()).catch([]),
   evidence: z.array(evidenceQuoteSchema).catch([]),
@@ -109,7 +111,26 @@ const diagramNodeSchema = z.looseObject({
 const diagramEdgeSchema = z.looseObject({
   source_id: z.string(),
   target_id: z.string(),
-  relation: z.enum(["supports", "requires", "defines", "contrasts", "sequence", "example_of"]),
+  relation: z.enum([
+    "supports",
+    "requires",
+    "defines",
+    "contrasts",
+    "sequence",
+    "example_of",
+    "causes",
+    "leads_to",
+    "part_of",
+    "precedes",
+    "feedback",
+    "enables",
+    "inhibits",
+    "increases",
+    "decreases",
+    "yes",
+    "no",
+    "includes",
+  ]),
   attribution: z.enum(["book", "agent_inference"]).catch("book"),
   learning_unit_ids: z.array(z.string()).catch([]),
   evidence: z.array(evidenceQuoteSchema).catch([]),
@@ -118,6 +139,9 @@ const diagramEdgeSchema = z.looseObject({
 const diagramSchema = z.looseObject({
   title: z.string(),
   accessible_description: z.string(),
+  diagram_type: z
+    .enum(["concept_map", "process_flow", "decision_tree", "causal_chain", "feedback_loop", "classification"])
+    .catch("concept_map"),
   nodes: z.array(diagramNodeSchema),
   edges: z.array(diagramEdgeSchema),
 });
@@ -172,6 +196,7 @@ const reportTimelineEventSchema = z.looseObject({
   description: z.string(),
   date_or_order: z.string(),
   attribution: z.enum(["book", "agent_inference"]).catch("book"),
+  learning_unit_ids: z.array(z.string()).catch([]),
   source_refs: z.array(sourceRefSchema).catch([]),
 });
 
@@ -355,6 +380,15 @@ const researchFindingSchema = z.looseObject({
 });
 export type ResearchFinding = z.infer<typeof researchFindingSchema>;
 
+const researchChapterResultSchema = z.looseObject({
+  chapter_id: z.string(),
+  title: z.string(),
+  query: z.string().catch(""),
+  status: z.string(),
+  source_ids: z.array(z.string()).catch([]),
+  error_type: z.string().nullable().catch(null),
+});
+
 const researchContextSchema = z.looseObject({
   status: z
     .enum(["disabled", "unavailable", "unsupported_provider", "no_results", "complete"])
@@ -365,7 +399,9 @@ const researchContextSchema = z.looseObject({
   findings: z.array(researchFindingSchema).catch([]),
   chapters_considered: z.number().int().nonnegative().catch(0),
   chapters_searched: z.number().int().nonnegative().catch(0),
+  chapters_with_sources: z.number().int().nonnegative().catch(0),
   chapters_skipped_by_budget: z.number().int().nonnegative().catch(0),
+  chapter_results: z.array(researchChapterResultSchema).catch([]),
   error_type: z.string().nullable().catch(null),
 });
 
@@ -573,7 +609,9 @@ export const learningGuideSchema = z.looseObject({
     findings: [],
     chapters_considered: 0,
     chapters_searched: 0,
+    chapters_with_sources: 0,
     chapters_skipped_by_budget: 0,
+    chapter_results: [],
     error_type: null,
   }),
   covered_pages: z.array(z.number().int().positive()).catch([]),

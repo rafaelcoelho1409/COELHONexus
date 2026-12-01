@@ -28,18 +28,6 @@ export function learningGuideHtmlUrl(bookId: string, runId: string): string {
   });
 }
 
-export async function fetchLearningGuideHtml(bookId: string, runId: string): Promise<string> {
-  const result = await client.request<string, unknown, true>({
-    method: "GET",
-    url: "/api/v1/bd/distill/{book_id}/runs/{run_id}/report.html",
-    path: { book_id: bookId, run_id: runId },
-    parseAs: "text",
-    throwOnError: true,
-  });
-  if (typeof result.data !== "string") throw new Error("The Learning Guide HTML was unavailable.");
-  return result.data;
-}
-
 export type LearningGuidePdfResult = { kind: "pdf"; blob: Blob } | { kind: "error"; message: string };
 
 export async function fetchLearningGuidePdf(bookId: string, runId: string): Promise<LearningGuidePdfResult> {

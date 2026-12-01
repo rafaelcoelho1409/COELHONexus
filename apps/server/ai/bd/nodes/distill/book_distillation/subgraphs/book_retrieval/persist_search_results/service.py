@@ -15,7 +15,7 @@ async def persist_search_results(state: dict[str, Any], dependencies: Any) -> di
         "evidence": result.get("evidence") if isinstance(result.get("evidence"), list) else [],
         "source_status": {"web_search": str(result.get("status") or "unavailable")},
         "source_queries": {
-            "web_search": [str(value)[:1000] for value in result.get("queries", [])[:24]]
+            "web_search": [str(value)[:1000] for value in result.get("queries", [])]
             if isinstance(result.get("queries"), list)
             else [],
         },

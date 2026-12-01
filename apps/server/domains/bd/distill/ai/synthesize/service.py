@@ -178,11 +178,14 @@ async def prepare_chapters(
             ):
                 continue
             section_path = item.get("section_path")
-            if not (
+            if (
                 isinstance(section_path, list)
                 and all(isinstance(part, str) for part in section_path)
-                and section_path
             ):
+                section_path = [part.strip() for part in section_path if part.strip()]
+            else:
+                section_path = []
+            if not section_path:
                 section_path = [title.strip()]
             source_entry_id = item.get("source_entry_id")
             if not isinstance(source_entry_id, str) or not source_entry_id:
@@ -217,9 +220,9 @@ async def prepare_chapters(
             })
 
         # Structure extraction can split one continuous heading into adjacent
-        # spans. Coalesce only the same contents entry (or legacy entries with
-        # no IDs); separate repeated headings remain distinct source chapters.
-        coalesced_source_chapters: list[dict[str, Any]] = []
+        # spans with different entry IDs. Merge touching spans by their full
+        # heading path, while keeping repeated headings with a page gap distinct.
+        coalesced_by_heading: dict[tuple[str, ...], list[dict[str, Any]]] = {}
         for chapter in sorted(
             valid_source_chapters,
             key = lambda item: (
@@ -229,27 +232,17 @@ async def prepare_chapters(
                 item["source_entry_id"] or item["title"].casefold(),
             ),
         ):
-            previous = coalesced_source_chapters[-1] if coalesced_source_chapters else None
-            same_entry = (
-                previous is not None
-                and (
-                    previous["source_entry_id"] == chapter["source_entry_id"]
-                    if previous["source_entry_id"] is not None or chapter["source_entry_id"] is not None
-                    else True
-                )
+            heading_key = (
+                chapter["title"].casefold(),
+                *(part.casefold() for part in chapter["section_path"]),
             )
-            same_heading = (
-                previous is not None
-                and same_entry
-                and previous["title"].casefold() == chapter["title"].casefold()
-                and tuple(part.casefold() for part in previous["section_path"])
-                == tuple(part.casefold() for part in chapter["section_path"])
-            )
+            same_heading_groups = coalesced_by_heading.setdefault(heading_key, [])
+            previous = same_heading_groups[-1] if same_heading_groups else None
             ranges_touch = (
                 previous is not None
                 and chapter["first_page"] <= previous["last_page"] + 1
             )
-            if same_heading and ranges_touch:
+            if ranges_touch:
                 if chapter["first_page"] == previous["first_page"]:
                     starts = [
                         value for value in (previous["start_char"], chapter["start_char"])
@@ -261,7 +254,13 @@ async def prepare_chapters(
                     previous["end_char"] = chapter["end_char"]
                 previous["last_page"] = max(previous["last_page"], chapter["last_page"])
             else:
-                coalesced_source_chapters.append(dict(chapter))
+                same_heading_groups.append(dict(chapter))
+
+        coalesced_source_chapters = [
+            chapter
+            for heading_groups in coalesced_by_heading.values()
+            for chapter in heading_groups
+        ]
 
         # When several contents headings share a page and OCR could not locate
         # separate text boundaries, synthesize their page as one explicit

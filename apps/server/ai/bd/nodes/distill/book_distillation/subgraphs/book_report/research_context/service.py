@@ -26,7 +26,38 @@ def _web_search_research_hints(state: dict[str, Any]) -> list[dict[str, str]]:
         and isinstance(item.get("chapter_id"), str)
         and isinstance(item.get("title"), str)
     } if isinstance(result, dict) and isinstance(result.get("chapter_queries"), list) else {}
-    for record in records[:domains.bd.distill.ai.params.WEB_SEARCH_MAX_SOURCES]:
+    hint_limit = domains.bd.distill.ai.params.WEB_SEARCH_MAX_RESEARCH_HINTS
+    if len(records) > hint_limit:
+        # Preserve at least one lead from every chapter when the hint budget allows;
+        # then fill the remaining slots in result order. Search output is already
+        # bounded per chapter, so this avoids over-representing a few early chapters.
+        selected_indexes: list[int] = []
+        selected_index_set: set[int] = set()
+        covered_chapter_ids: set[str] = set()
+        for chapter_id in chapter_titles:
+            if chapter_id in covered_chapter_ids:
+                continue
+            for index, record in enumerate(records):
+                citation = record.get("citation") if isinstance(record, dict) else None
+                chapter_ids = citation.get("chapter_ids") if isinstance(citation, dict) else None
+                if isinstance(chapter_ids, list) and chapter_id in chapter_ids:
+                    if index not in selected_index_set:
+                        selected_indexes.append(index)
+                        selected_index_set.add(index)
+                    covered_chapter_ids.update(
+                        item for item in chapter_ids if isinstance(item, str)
+                    )
+                    break
+            if len(selected_indexes) >= hint_limit:
+                break
+        for index in range(len(records)):
+            if len(selected_indexes) >= hint_limit:
+                break
+            if index not in selected_index_set:
+                selected_indexes.append(index)
+                selected_index_set.add(index)
+        records = [records[index] for index in selected_indexes]
+    for record in records:
         if not isinstance(record, dict):
             continue
         text = record.get("text")
@@ -87,6 +118,14 @@ async def _write_research_context(
             )
         if isinstance(retrieval_context, dict):
             state = {**state, **retrieval_context}
+        web_search_result = state.get("web_search_result")
+        if isinstance(web_search_result, dict):
+            queries = web_search_result.get("queries")
+            evidence = web_search_result.get("evidence")
+            if isinstance(queries, list):
+                search_session.max_queries = max(search_session.max_queries, len(queries))
+            if isinstance(evidence, list):
+                search_session.max_sources = max(search_session.max_sources, len(evidence))
         ai.bd.tools.web_search.service.restore_search_session(
             search_session,
             state.get("web_search_result"),
@@ -200,7 +239,9 @@ async def _write_research_context(
             findings = findings,
             chapters_considered = _count(state.get("web_search_result"), "chapters_considered"),
             chapters_searched = _count(state.get("web_search_result"), "chapters_searched"),
+            chapters_with_sources = _chapters_with_sources(state.get("web_search_result")),
             chapters_skipped_by_budget = _count(state.get("web_search_result"), "chapters_skipped_by_budget"),
+            chapter_results = _chapter_results(state.get("web_search_result")),
             error_type = search_session.error_type or analysis_error_type,
         )
     await dependencies.storage.write(
@@ -216,6 +257,30 @@ def _count(value: Any, key: str) -> int:
         return 0
     count = value.get(key)
     return count if type(count) is int and count >= 0 else 0
+
+
+def _chapter_results(value: Any) -> list[domains.bd.distill.ai.schemas.ResearchChapterResult]:
+    if not isinstance(value, dict):
+        return []
+    raw_results = value.get("chapter_queries")
+    if not isinstance(raw_results, list):
+        return []
+    results = []
+    for item in raw_results:
+        if not isinstance(item, dict):
+            continue
+        try:
+            results.append(domains.bd.distill.ai.schemas.ResearchChapterResult.model_validate(item))
+        except Exception:  # noqa: BLE001 — malformed optional search metadata must not block report publication.
+            continue
+    return results
+
+
+def _chapters_with_sources(value: Any) -> int:
+    explicit = _count(value, "chapters_with_sources")
+    if explicit or not isinstance(value, dict):
+        return explicit
+    return sum(bool(item.source_ids) for item in _chapter_results(value))
 
 
 async def research_context(

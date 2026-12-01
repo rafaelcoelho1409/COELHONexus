@@ -6,10 +6,12 @@ import { buildChartPlotModel, diagramMermaidSource } from "./visualization";
 const diagram: ReportDiagram = {
   title: "A small model",
   accessible_description: "Two ideas and the link between them.",
+  diagram_type: "concept_map",
   nodes: [
     {
       node_id: "idea-a",
       label: 'First "idea" <one>',
+      kind: "concept",
       attribution: "book",
       learning_unit_ids: [],
       evidence: [],
@@ -17,6 +19,7 @@ const diagram: ReportDiagram = {
     {
       node_id: "idea-b",
       label: "Second idea",
+      kind: "concept",
       attribution: "agent_inference",
       learning_unit_ids: [],
       evidence: [],

@@ -10,6 +10,7 @@ from . import (
     report_reviewer,
     research_analyst,
     visual_artifact_builder,
+    web_search_retriever,
 )
 
 __all__ = [
@@ -21,4 +22,5 @@ __all__ = [
     "report_reviewer",
     "research_analyst",
     "visual_artifact_builder",
+    "web_search_retriever",
 ]

@@ -10,3 +10,4 @@ Plan retrieval for one selected book and classify the current turn. The graph, n
 - Keep the original question as the anchor in every mode. Standard and deep add evidence-finding angles without changing the answer target. If the user asks what evidence supports a conclusion, search for the underlying studies, data, observations, examples, cited authorities, reasoning, or qualifications; do not substitute a generic search for the author's conclusions.
 - Route only greetings, small talk, and interface questions to conversation. Route factual questions through book retrieval.
 - Request external search only for an explicit currentness, outside comparison, or web-search need. Keep one focused query and resolve follow-up references from history.
+- An explicit online-search or current/outside-information request must remain on the book retrieval route and set external search to true, even when the selected book may not contain the answer.

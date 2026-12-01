@@ -38,7 +38,7 @@ _MATH_ENVIRONMENT_RE = re.compile(r"\\(begin|end)\s*\{([^{}]+)\}")
 
 def _inlines(value: str) -> list[dict[str, Any]]:
     """Encode plain text as Pandoc inline nodes so source text is never raw markup."""
-    value = domains.bd.distill.source.rendering.domain.remove_book_page_chapter_bullets(value)
+    value = domains.bd.distill.source.rendering.domain.remove_book_page_locator_bullets(value)
     result: list[dict[str, Any]] = []
     for token in re.findall(r"[^\s]+|\r\n|\r|\n|[^\S\r\n]+", value):
         if token in {"\n", "\r", "\r\n"}:
@@ -71,7 +71,7 @@ def _bullet_list(items: list[str | list[dict[str, Any]]]) -> dict[str, Any]:
         item for item in items
         if not (
             isinstance(item, str)
-            and domains.bd.distill.source.rendering.domain.is_book_page_chapter_bullet(item)
+            and domains.bd.distill.source.rendering.domain.is_book_page_locator_bullet(item)
         )
     ]
     if not retained_items:
@@ -309,12 +309,15 @@ def _equation_blocks(equation: domains.bd.distill.ai.schemas.EquationBlock) -> l
 def _chart_blocks(
     chart: domains.bd.distill.ai.schemas.ChartSpec,
     assets: list[entities.ReportAsset],
+    external_sources: dict[str, domains.bd.distill.ai.schemas.ResearchSource],
 ) -> list[dict[str, Any]]:
     blocks = [
         _header(3, chart.title),
         _para(chart.caption),
         _para([_strong("How to read this visual: "), *_inlines(chart.accessible_description)]),
     ]
+    if chart.external_source_ids:
+        blocks.append(_para("Current external data; not evidence for claims attributed to the book."))
     image = _add_svg_asset(
         domains.bd.distill.source.rendering.domain.chart_svg(chart, f"latex-chart-{len(assets) + 1}"),
         assets,
@@ -326,9 +329,15 @@ def _chart_blocks(
     row_items = []
     for row_index, row in enumerate(chart.dataset.rows, start = 1):
         values = [f"{column.name}: {row.values.get(column.name, '')}" for column in chart.dataset.columns]
-        evidence = "; ".join(f"p. {item.page_number}: “{item.quote}”" for item in row.evidence)
+        evidence_parts = [f"Book p. {item.page_number}: “{item.quote}”" for item in row.evidence]
+        evidence_parts.extend(
+            f"{external_sources[item.source_id].title if item.source_id in external_sources else item.source_id}: “{item.quote}”"
+            for item in row.external_evidence
+        )
+        evidence = "; ".join(evidence_parts)
         row_items.append(f"Row {row_index} — " + " · ".join(values) + f". Evidence: {evidence}")
     blocks.append(_ordered_list([_inlines(item) for item in row_items]))
+    blocks.extend(_external_source_blocks(chart.external_source_ids, external_sources))
     if chart.dataset.transformations:
         blocks.append(_para([_strong("Transformations: "), *_inlines("; ".join(chart.dataset.transformations))]))
     if chart.dataset.assumptions:
@@ -461,7 +470,11 @@ def build_document(
             _header(1, "Current context and further reading"),
             _para({
                 "unsupported_provider": "The selected search connection is not supported by this Distill MCP adapter.",
-                "unavailable": "External search was unavailable; book-grounded lessons are unaffected.",
+                "unavailable": (
+                    "External search was incomplete; returned sources are retained and book-grounded lessons are unaffected."
+                    if research.sources else
+                    "External search was unavailable; book-grounded lessons are unaffected."
+                ),
                 "no_results": "External search returned no usable sources.",
                 "complete": "External references add current context; they do not establish claims attributed to the book.",
             }.get(research.status, "External research is separate from evidence quoted from the book.")),
@@ -475,7 +488,17 @@ def build_document(
                 coverage += f"; {research.chapters_skipped_by_budget} were skipped by the search budget."
             else:
                 coverage += "."
+            coverage += f" Usable sources were returned for {research.chapters_with_sources} chapters."
             blocks.append(_para(coverage))
+        if research.chapter_results:
+            blocks.extend([
+                _header(2, "Chapter-by-chapter search outcomes"),
+                _ordered_list([_inlines(
+                    f"{item.title} — {item.status.replace('_', ' ')}; "
+                    f"{len(item.source_ids)} source(s)"
+                    + (f"; {item.error_type}" if item.error_type else "")
+                ) for item in research.chapter_results]),
+            ])
         global_findings = [finding for finding in research.findings if not finding.chapter_ids]
         if global_findings:
             blocks.append(_header(2, "Research findings"))
@@ -508,7 +531,46 @@ def build_document(
                 item.outcome
                 for item in chapter.learning_objectives
             ])])
-        blocks.extend(_lesson_list("Lessons", chapter.lessons, external_sources))
+        visual_placements, unplaced_visuals = domains.bd.distill.source.rendering.domain.chapter_visual_placements(chapter)
+        visual_blocks_by_key: dict[tuple[str, int], list[dict[str, Any]]] = {}
+
+        def chapter_visual_blocks(kind: str, visual_index: int) -> list[dict[str, Any]]:
+            key = (kind, visual_index)
+            if key in visual_blocks_by_key:
+                return visual_blocks_by_key[key]
+            if kind == "diagram":
+                result = _diagram_blocks(chapter.diagrams[visual_index], assets)
+            elif kind == "equation":
+                result = _equation_blocks(chapter.equations[visual_index])
+            elif kind == "chart":
+                result = _chart_blocks(chapter.charts[visual_index], assets, external_sources)
+            elif kind == "timeline":
+                result = _timeline_blocks(chapter.timelines[visual_index])
+            elif kind == "map":
+                result = _map_blocks(chapter.maps[visual_index], assets)
+            else:
+                figure = chapter.source_figures[visual_index]
+                result = [
+                    _header(3, f"Figure from page {figure.page_number}"),
+                    _para(figure.caption),
+                ]
+                image = _add_source_figure(figure, source_figure_data, assets)
+                if image is not None:
+                    result.append(image)
+                result.append(_para(f"Source page {figure.page_number}."))
+            visual_blocks_by_key[key] = result
+            return result
+
+        if chapter.lessons:
+            blocks.append(_header(2, "Lessons"))
+        for lesson_index, lesson in enumerate(chapter.lessons):
+            blocks.extend(_lesson_blocks(lesson, external_sources))
+            for kind, visual_index in visual_placements.get(lesson_index, []):
+                blocks.extend(chapter_visual_blocks(kind, visual_index))
+        if unplaced_visuals:
+            blocks.append(_header(2, "Additional chapter visuals"))
+            for kind, visual_index in unplaced_visuals:
+                blocks.extend(chapter_visual_blocks(kind, visual_index))
         if chapter.external_findings:
             blocks.append(_header(2, "Current context for this chapter"))
             for finding in chapter.external_findings:
@@ -538,36 +600,7 @@ def build_document(
             ])
             for source in chapter_search_sources:
                 blocks.extend(_research_source_blocks(source))
-        if chapter.diagrams:
-            blocks.append(_header(2, "Concept diagrams"))
-            for diagram in chapter.diagrams:
-                blocks.extend(_diagram_blocks(diagram, assets))
-        if chapter.equations:
-            blocks.append(_header(2, "Equations"))
-            for equation in chapter.equations:
-                blocks.extend(_equation_blocks(equation))
-        if chapter.charts:
-            blocks.append(_header(2, "Charts and data"))
-            for chart in chapter.charts:
-                blocks.extend(_chart_blocks(chart, assets))
-        if chapter.timelines:
-            blocks.append(_header(2, "Timelines"))
-            for timeline in chapter.timelines:
-                blocks.extend(_timeline_blocks(timeline))
-        if chapter.maps:
-            blocks.append(_header(2, "Maps"))
-            for map_spec in chapter.maps:
-                blocks.extend(_map_blocks(map_spec, assets))
         blocks.extend(_lesson_list("Open questions", chapter.open_questions, external_sources))
-        if chapter.source_figures:
-            blocks.append(_header(2, "Figures from the book"))
-            for figure in chapter.source_figures:
-                blocks.append(_header(3, f"Figure from page {figure.page_number}"))
-                blocks.append(_para(figure.caption))
-                image = _add_source_figure(figure, source_figure_data, assets)
-                if image is not None:
-                    blocks.append(image)
-                blocks.append(_para(f"Source page {figure.page_number}."))
         if chapter.practice_items:
             blocks.append(_header(2, "Practice with feedback"))
             for practice in chapter.practice_items:
@@ -584,7 +617,7 @@ def build_document(
         for equation in report.equations:
             blocks.extend(_equation_blocks(equation))
         for chart in report.charts:
-            blocks.extend(_chart_blocks(chart, assets))
+            blocks.extend(_chart_blocks(chart, assets, external_sources))
         for map_spec in report.maps:
             blocks.extend(_map_blocks(map_spec, assets))
 

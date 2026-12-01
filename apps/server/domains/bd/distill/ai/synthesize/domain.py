@@ -380,10 +380,17 @@ def merge_visual_artifacts(
 def visual_evidence_issues(
     synthesis: domains.bd.distill.ai.schemas.ChapterSynthesis,
     units: list[dict[str, Any]],
+    external_evidence_quotes: dict[str, set[str]] | None = None,
 ) -> list[tuple[str, int, str, str]]:
     """Return unsupported optional visual items without invalidating chapter prose."""
     by_id = {unit["learning_unit_id"]: unit for unit in units}
     available_ids = set(by_id)
+    external_evidence_quotes = external_evidence_quotes or {}
+    allowed_external_source_ids = set(external_evidence_quotes)
+    normalized_external_quotes = {
+        source_id: {_normalize_evidence_quote(quote) for quote in quotes}
+        for source_id, quotes in external_evidence_quotes.items()
+    }
     issues: list[tuple[str, int, str, str]] = []
 
     for index, diagram in enumerate(synthesis.diagrams):
@@ -431,23 +438,38 @@ def visual_evidence_issues(
             issue = "chart cites an unavailable learning unit"
         elif not set(chart.dataset.learning_unit_ids) <= available_ids:
             issue = "chart dataset cites an unavailable learning unit"
+        elif not set(chart.external_source_ids) <= allowed_external_source_ids:
+            issue = "chart cites an external source without verified research evidence"
         for row in chart.dataset.rows:
             if issue is not None:
                 break
-            if not set(row.learning_unit_ids) <= set(by_id) or not _evidence_matches(
-                row.evidence, row.learning_unit_ids, by_id,
-            ):
+            if not set(row.learning_unit_ids) <= available_ids:
+                issue = "chart row cites an unavailable learning unit"
+                break
+            if row.evidence and not _evidence_matches(row.evidence, row.learning_unit_ids, by_id):
                 issue = "chart row evidence does not match its cited learning units"
                 break
+            for quote in row.external_evidence:
+                allowed_quotes = normalized_external_quotes.get(quote.source_id)
+                if (
+                    quote.source_id not in chart.external_source_ids
+                    or allowed_quotes is None
+                    or _normalize_evidence_quote(quote.quote) not in allowed_quotes
+                ):
+                    issue = "chart row external evidence is not a verified research quotation"
+                    break
+            if issue is not None:
+                break
+            row_evidence = [*row.evidence, *row.external_evidence]
             for value in row.values.values():
                 if isinstance(value, (int, float)) and not isinstance(value, bool):
-                    if not _number_occurs_in_evidence(value, row.evidence):
+                    if not _number_occurs_in_evidence(value, row_evidence):
                         issue = "chart row contains a number absent from its cited evidence"
                         break
                 elif isinstance(value, str) and not any(
                     _normalize_evidence_quote(value).casefold()
                     in _normalize_evidence_quote(item.quote).casefold()
-                    for item in row.evidence
+                    for item in row_evidence
                 ):
                     issue = "chart row contains text absent from its cited evidence"
                     break

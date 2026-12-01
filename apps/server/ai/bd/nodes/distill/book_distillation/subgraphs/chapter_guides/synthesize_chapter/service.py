@@ -1,39 +1,23 @@
 """Synthesize source-grounded chapter learning guides."""
 from __future__ import annotations
+import domains
+from . import errors, keys
+from ....... import graphs
+
 import asyncio
 import json
 import logging
 from typing import Any
 
-import domains
-from ....... import graphs
-from . import errors
 
 logger = logging.getLogger(__name__)
-
-_CHAPTER_PROMPT_SECTION_FIELDS = (
-    "title",
-    "section_path",
-    "first_page",
-    "last_page",
-    "subsection_paths",
-)
-_CHAPTER_PROMPT_UNIT_FIELDS = (
-    "learning_unit_id",
-    "kind",
-    "title",
-    "claim",
-    "explanation",
-    "attribution",
-    "evidence",
-)
 
 
 def _chapter_prompt_section(chapter_input: dict[str, Any]) -> dict[str, Any]:
     """Keep only section context needed to interpret its verified learning units."""
     return {
         field: chapter_input[field]
-        for field in _CHAPTER_PROMPT_SECTION_FIELDS
+        for field in keys.CHAPTER_PROMPT_SECTION_FIELDS
         if field in chapter_input
     }
 
@@ -41,7 +25,7 @@ def _chapter_prompt_section(chapter_input: dict[str, Any]) -> dict[str, Any]:
 def _chapter_prompt_learning_units(units: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Drop storage and bookkeeping metadata while retaining every source-grounding field."""
     return [
-        {field: unit[field] for field in _CHAPTER_PROMPT_UNIT_FIELDS if field in unit}
+        {field: unit[field] for field in keys.CHAPTER_PROMPT_UNIT_FIELDS if field in unit}
         for unit in units
     ]
 

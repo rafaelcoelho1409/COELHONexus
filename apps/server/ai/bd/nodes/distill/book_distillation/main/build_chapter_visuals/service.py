@@ -1,29 +1,15 @@
 """Build and validate visual artifacts for saved chapter guides."""
 from __future__ import annotations
-import domains
-from ...... import graphs
-
 import hashlib
 import json
 import logging
 from typing import Any
 
+import domains
+from ...... import agents, graphs
+
 
 logger = logging.getLogger(__name__)
-
-
-def _spread_indexes(item_count: int, maximum: int) -> list[int]:
-    """Select stable positions across an ordered sequence."""
-    if maximum < 1:
-        return []
-    if item_count <= maximum:
-        return list(range(item_count))
-    if maximum == 1:
-        return [item_count // 2]
-    return sorted({
-        round(index * (item_count - 1) / (maximum - 1))
-        for index in range(maximum)
-    })
 
 
 async def _build_visual_artifacts(
@@ -66,22 +52,25 @@ async def _build_visual_artifacts(
 
 def _visual_prompt_units(
     units: list[dict[str, Any]],
+    preferred_unit_ids: list[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Select source-grounded units across the chapter and keep their exact quotes."""
-    limit = domains.bd.distill.ai.params.CHAPTER_VISUAL_MAX_UNITS
-    units = [units[index] for index in _spread_indexes(len(units), limit)]
+    """Give the visual agent a compact, complete index of the chapter's evidence."""
+    preferred_ids = set(preferred_unit_ids or [])
     fields = (
         "learning_unit_id",
         "kind",
         "title",
         "attribution",
+        "source_page_number",
+        "section_path",
     )
     return [
         {
             **{field: unit[field] for field in fields if field in unit},
-            "claim": str(unit.get("claim", ""))[:600],
-            "explanation": str(unit.get("explanation", ""))[:700],
-            "evidence": unit.get("evidence", [])[:2],
+            "covered_by_guide": unit.get("learning_unit_id") in preferred_ids,
+            "claim": str(unit.get("claim", ""))[:450],
+            "explanation": str(unit.get("explanation", ""))[:500],
+            "evidence": unit.get("evidence", [])[:1],
         }
         for unit in units
     ]
@@ -90,55 +79,33 @@ def _visual_prompt_units(
 def _visual_prompt_synthesis(
     syntheses: list[domains.bd.distill.ai.schemas.ChapterSynthesis],
 ) -> dict[str, Any]:
-    """Build a compact cross-part guide context for the one chapter visual call."""
-    maximum_parts = domains.bd.distill.ai.params.CHAPTER_VISUAL_MAX_PARTS
-    selected_indexes = _spread_indexes(len(syntheses), maximum_parts)
-    selected_syntheses = [syntheses[index] for index in selected_indexes]
-    maximum_items = domains.bd.distill.ai.params.CHAPTER_VISUAL_MAX_GUIDE_ITEMS
+    """Build a compact context from every saved part of the logical chapter."""
     return {
         "overview_by_part": [
             {
                 "part": index + 1,
-                "overview": synthesis.overview[:700],
+                "overview": synthesis.overview[:900],
             }
-            for index, synthesis in zip(selected_indexes, selected_syntheses, strict = True)
+            for index, synthesis in enumerate(syntheses)
         ],
         "lessons": [
             {
                 "title": item.title,
-                "explanation": item.explanation[:600],
+                "explanation": item.explanation[:700],
                 "learning_unit_ids": item.learning_unit_ids,
             }
-            for synthesis in selected_syntheses
+            for synthesis in syntheses
             for item in synthesis.lessons
-        ][:maximum_items],
-        "open_questions": [
-            {
-                "title": item.title,
-                "explanation": item.explanation[:400],
-                "learning_unit_ids": item.learning_unit_ids,
-            }
-            for synthesis in selected_syntheses
-            for item in synthesis.open_questions
-        ][:maximum_items],
+        ],
         "learning_objectives": [
             {
                 "objective_id": item.objective_id,
-                "outcome": item.outcome[:350],
+                "outcome": item.outcome[:400],
                 "learning_unit_ids": item.learning_unit_ids,
             }
-            for synthesis in selected_syntheses
+            for synthesis in syntheses
             for item in synthesis.learning_objectives
-        ][:maximum_items],
-        "practice_items": [
-            {
-                "question": item.question[:350],
-                "answer": item.answer[:500],
-                "learning_unit_ids": item.learning_unit_ids,
-            }
-            for synthesis in selected_syntheses
-            for item in synthesis.practice_items
-        ][:maximum_items],
+        ],
     }
 
 
@@ -191,6 +158,43 @@ async def _research_visual_findings(
         if len(findings) >= domains.bd.distill.ai.params.RESEARCH_VISUAL_FINDINGS_PER_CHAPTER:
             break
     return findings, None
+
+
+async def _source_figure_transcription(
+    storage: Any,
+    state: dict[str, Any],
+    figure_name: str,
+    page_number: int,
+) -> dict[str, Any] | None:
+    """Load a validated, successfully converted ingestion figure for chapter context."""
+    ingestion_run_id = state.get("ingestion_ai_run_id")
+    if not isinstance(ingestion_run_id, str) or not ingestion_run_id:
+        return None
+    key = domains.bd.ingestion.source.storage.keys.agentic_visual_figure_key(
+        state["book_id"],
+        ingestion_run_id,
+        page_number,
+        figure_name,
+    )
+    try:
+        if not await storage.exists(key):
+            return None
+        saved = json.loads(await storage.read_text(key))
+        outcome = saved.get("outcome") if isinstance(saved, dict) else None
+        if not isinstance(outcome, dict) or not isinstance(outcome.get("markdown"), str):
+            return None
+        result = agents.schemas.VisualExtractionResult.model_validate(outcome.get("result"))
+        if result.decision != "convert" or result.kind is None:
+            return None
+        return result.model_dump(mode = "json", exclude_defaults = True)
+    except Exception as error:  # noqa: BLE001 — converted figure context is optional.
+        logger.warning(
+            "[bd-distill] converted source figure transcription unavailable page=%s figure=%s error_type=%s",
+            page_number,
+            figure_name,
+            type(error).__name__,
+        )
+        return None
 
 
 async def build_chapter_visuals(
@@ -247,12 +251,23 @@ async def build_chapter_visuals(
             for source in chapter_input.get("unit_sources", [])
         ],
     )
-    visual_units = _visual_prompt_units(units)
-    allowed_ids = {unit["learning_unit_id"] for unit in visual_units}
     syntheses = [
         domains.bd.distill.ai.schemas.ChapterSynthesis.model_validate(artifact["synthesis"])
         for _, artifact in artifacts
     ]
+    preferred_unit_ids = list(dict.fromkeys(
+        unit_id
+        for synthesis in syntheses
+        for item in [
+            *synthesis.lessons,
+            *synthesis.open_questions,
+            *synthesis.learning_objectives,
+            *synthesis.practice_items,
+        ]
+        for unit_id in item.learning_unit_ids
+    ))
+    visual_units = _visual_prompt_units(units, preferred_unit_ids)
+    allowed_ids = {unit["learning_unit_id"] for unit in visual_units}
     visual_fields = ("source_figures", "diagrams", "equations", "charts", "timelines", "maps")
     text_synthesis = domains.bd.distill.ai.schemas.ChapterSynthesis.model_validate({
         **syntheses[0].model_dump(mode = "python"),
@@ -267,6 +282,14 @@ async def build_chapter_visuals(
         and type(figure.get("page_number")) is int
     ))
     visual_request: dict[str, Any] = {
+        "visual_design_goal": (
+            "Review every supplied learning unit and every guide part. Create zero or more visuals only for distinct "
+            "learning needs where a diagram, equation, chart, timeline, map, or original source figure makes a "
+            "relationship, comparison, mechanism, decision, classification, cycle, sequence, quantitative pattern, "
+            "or spatial structure easier to learn. Choose a specialized diagram type when its structure is supported; "
+            "Avoid decoration and repetition. Each visual must cite the smallest relevant set of learning-unit IDs; "
+            "the report will place it beside the lesson with the strongest ID overlap."
+        ),
         "section": {
             "title": logical_chapter["title"],
             "section_path": logical_chapter["section_path"],
@@ -295,6 +318,21 @@ async def build_chapter_visuals(
         state,
         logical_chapter["chapter_id"],
     )
+    verified_external_evidence = [
+        {
+            "title": finding.title,
+            "relation_to_book": finding.relation_to_book,
+            "summary": finding.summary,
+            "relevance_to_book": finding.relevance_to_book,
+            "source_ids": finding.source_ids,
+            "evidence_quotes": [
+                quote.model_dump(mode = "json")
+                for quote in finding.evidence_quotes
+            ],
+        }
+        for finding in research_visual_findings
+    ]
+    visual_request["verified_external_research"] = verified_external_evidence
     visual_review_flags: list[str] = []
     if research_visual_issue:
         visual_review_flags.append(research_visual_issue)
@@ -331,12 +369,19 @@ async def build_chapter_visuals(
         position = source_text.find(figure_name)
         start = max(0, position - 700) if position >= 0 else 0
         end = min(len(source_text), position + 1100) if position >= 0 else min(len(source_text), 1800)
+        converted_transcription = await _source_figure_transcription(
+            storage,
+            state,
+            figure_name,
+            page_number,
+        )
         source_figure_context.append({
             "figure_name": figure_name,
             "page_number": page_number,
             "text": source_text[start:end],
+            "converted_transcription": converted_transcription,
         })
-        if len(source_figure_context) == 12:
+        if len(source_figure_context) == 6:
             break
     visual_request["source_figure_context"] = source_figure_context
 
@@ -394,27 +439,40 @@ async def build_chapter_visuals(
     )
     visual_generation_unavailable = False
     try:
-        visual_output = await _build_visual_artifacts(
-            dependencies,
-            state["run_id"],
-            visual_request,
-        )
+        async with dependencies.controls.visual_semaphore:
+            visual_output = await _build_visual_artifacts(
+                dependencies,
+                state["run_id"],
+                visual_request,
+            )
         visual_output = await retain_verified_source_figures(visual_output)
     except Exception as error:  # noqa: BLE001 — optional visuals cannot invalidate the saved chapter guide.
+        root_error = error.__cause__ or error
+        failure_type = type(root_error).__name__
+        failure_status = getattr(root_error, "status_code", None)
         visual_generation_unavailable = True
         visual_review_flags.append(
-            f"Visual generation was unavailable ({type(error).__name__}); the chapter guide remains text-only."
+            f"Visual generation was unavailable ({failure_type}); the chapter guide remains text-only."
         )
         logger.warning(
             "[bd-distill] optional visual generation failed; retaining text-only chapter "
-            "chapter=%s error_type=%s",
+            "chapter=%s error_type=%s status_code=%s",
             logical_chapter["chapter_id"],
-            type(error).__name__,
+            failure_type,
+            failure_status,
         )
     synthesis = text_synthesis
     if not visual_generation_unavailable:
         synthesis = domains.bd.distill.ai.synthesize.domain.merge_visual_artifacts(synthesis, visual_output)
-    visual_issues = domains.bd.distill.ai.synthesize.domain.visual_evidence_issues(synthesis, visual_units)
+    allowed_external_quotes: dict[str, set[str]] = {}
+    for finding in research_visual_findings:
+        for quote in finding.evidence_quotes:
+            allowed_external_quotes.setdefault(quote.source_id, set()).add(quote.quote)
+    visual_issues = domains.bd.distill.ai.synthesize.domain.visual_evidence_issues(
+        synthesis,
+        visual_units,
+        allowed_external_quotes,
+    )
     if visual_issues:
         synthesis, omitted_visual_flags = domains.bd.distill.ai.synthesize.domain.omit_unsupported_visuals(
             synthesis, visual_issues,

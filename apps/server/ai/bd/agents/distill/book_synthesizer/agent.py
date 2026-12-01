@@ -17,49 +17,6 @@ from langchain.agents.structured_output import ToolStrategy
 from langchain_openai import ChatOpenAI
 
 
-def _build_agent(model: ChatOpenAI, *, name: str, structured_output: bool, system_prompt: str):
-    response_format = (
-        ToolStrategy(
-            schema = domains.bd.distill.ai.schemas.BookSynthesisOutput,
-            handle_errors = True,
-        )
-        if structured_output
-        else None
-    )
-    agent = create_deep_agent(
-        model = model,
-        tools = [],
-        system_prompt = system_prompt,
-        middleware = [
-            middlewares.middleware.ToolAllowlistMiddleware(
-                frozenset({domains.bd.distill.ai.schemas.BookSynthesisOutput.__name__})
-                if structured_output
-                else frozenset(),
-            ),
-            ModelCallLimitMiddleware(
-                run_limit = params.MAX_MODEL_CALLS,
-                exit_behavior = "end",
-            ),
-        ],
-        response_format = response_format,
-        skills = [],
-        permissions = [],
-        backend = StateBackend(),
-        name = name,
-    )
-    tool_node = agent.nodes.get("tools")
-    available_tools = getattr(getattr(tool_node, "bound", None), "_tools_by_name", None)
-    error_message = f"DeepAgents exposed an unreviewed tool to {name}"
-    if not isinstance(available_tools, dict):
-        raise TypeError(error_message)
-    unreviewed_tools = set(available_tools) - (
-        params.DEFAULT_TOOL_NAMES | skills.params.ALLOWED_TOOL_NAMES
-    )
-    if unreviewed_tools:
-        raise RuntimeError(f"{error_message}: {', '.join(sorted(unreviewed_tools))}")
-    return agent
-
-
 def book_synthesizer(model = None) -> entities.BookSynthesizer:
     """Build bounded structured and JSON-text DeepAgents for book synthesis."""
     if model is None:
@@ -96,17 +53,56 @@ def book_synthesizer(model = None) -> entities.BookSynthesizer:
         f"{prompts.distill.book_synthesizer.prompts.SYSTEM_PROMPT}"
         f"\n\nWhole-book synthesis skill:\n{skill_content}"
     )
+    schema = domains.bd.distill.ai.schemas.BookSynthesisOutput
+    structured = create_deep_agent(
+        model = model,
+        tools = [],
+        system_prompt = system_prompt,
+        middleware = [
+            middlewares.middleware.ToolAllowlistMiddleware(frozenset({schema.__name__})),
+            ModelCallLimitMiddleware(
+                run_limit = params.MAX_MODEL_CALLS,
+                exit_behavior = "end",
+            ),
+        ],
+        response_format = ToolStrategy(schema = schema, handle_errors = True),
+        skills = [],
+        permissions = [],
+        backend = StateBackend(),
+        name = "bd_book_synthesizer",
+    )
+    text_fallback = create_deep_agent(
+        model = model,
+        tools = [],
+        system_prompt = system_prompt,
+        middleware = [
+            middlewares.middleware.ToolAllowlistMiddleware(frozenset()),
+            ModelCallLimitMiddleware(
+                run_limit = params.MAX_MODEL_CALLS,
+                exit_behavior = "end",
+            ),
+        ],
+        response_format = None,
+        skills = [],
+        permissions = [],
+        backend = StateBackend(),
+        name = "bd_book_synthesizer_json_fallback",
+    )
+    for agent, name in (
+        (structured, "bd_book_synthesizer"),
+        (text_fallback, "bd_book_synthesizer_json_fallback"),
+    ):
+        tool_node = agent.nodes.get("tools")
+        available_tools = getattr(getattr(tool_node, "bound", None), "_tools_by_name", None)
+        error_message = f"DeepAgents exposed an unreviewed tool to {name}"
+        if not isinstance(available_tools, dict):
+            raise TypeError(error_message)
+        unreviewed_tools = set(available_tools) - (
+            params.DEFAULT_TOOL_NAMES | skills.params.ALLOWED_TOOL_NAMES
+        )
+        if unreviewed_tools:
+            raise RuntimeError(f"{error_message}: {', '.join(sorted(unreviewed_tools))}")
     return entities.BookSynthesizer(
-        structured = _build_agent(
-            model,
-            name = "bd_book_synthesizer",
-            structured_output = True,
-            system_prompt = system_prompt,
-        ),
-        text_fallback = _build_agent(
-            model,
-            name = "bd_book_synthesizer_json_fallback",
-            structured_output = False,
-            system_prompt = system_prompt,
-        ),
+        structured = structured,
+        text_fallback = text_fallback,
     )

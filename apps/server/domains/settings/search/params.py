@@ -137,3 +137,5 @@ PROVIDERS: tuple[SearchProvider, ...] = (
 
 SEARCH_REQUEST_TIMEOUT_S = 12.0
 MAX_DISCOVERED_TOOLS = 40
+MCP_SCHEMA_CHECK_VERSION = 1
+MCP_PROVIDER_IDS = frozenset({"coelho_search", "parallel"})

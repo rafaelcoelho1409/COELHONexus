@@ -111,6 +111,7 @@ def resolve_default_mcp_connection() -> domains.settings.mcp.entities.MCPConnect
         return None
     if (
         not record.get("last_test_ok")
+        or not _provider_check_is_current(provider_id, record)
         or record.get("endpoint_fingerprint") != endpoint_fingerprint(provider_id, settings)
         or record.get("credential_fingerprint") != credential_fingerprint(provider_id)
         or (definition.key_required and not credential)
@@ -124,6 +125,67 @@ def resolve_default_mcp_connection() -> domains.settings.mcp.entities.MCPConnect
     )
 
 
+async def resolve_default_mcp_connection_async() -> domains.settings.mcp.entities.MCPConnection | None:
+    """Resolve the selected MCP connection, upgrading only stale schema checks.
+
+    Schema-aware checks were introduced after earlier connection records had
+    already been saved. When the selected provider's endpoint and credentials
+    are unchanged, recheck its tools once and persist the result instead of
+    silently disabling WebSearch until the user visits Settings.
+    """
+    connection = resolve_default_mcp_connection()
+    if connection is not None:
+        return connection
+
+    store = domains.settings.credentials.service.get_store()
+    settings = store.read_settings() or {}
+    provider_id = _records(settings).get("default_provider")
+    if provider_id not in params.MCP_PROVIDER_IDS:
+        return None
+
+    definition = _provider(provider_id)
+    record = _provider_records(settings).get(provider_id)
+    if not isinstance(record, dict) or not record.get("last_test_ok"):
+        return None
+
+    fingerprint = endpoint_fingerprint(provider_id, settings)
+    credential_hash = credential_fingerprint(provider_id)
+    if (
+        _provider_check_is_current(provider_id, record)
+        or fingerprint is None
+        or record.get("endpoint_fingerprint") != fingerprint
+        or record.get("credential_fingerprint") != credential_hash
+        or (definition.key_required and credential_hash is None)
+    ):
+        return None
+
+    result = await test_provider(provider_id)
+
+    # Do not let a delayed connection check overwrite a newer user selection
+    # or provider configuration saved while the remote check was in flight.
+    latest_settings = store.read_settings() or {}
+    latest_record = _provider_records(latest_settings).get(provider_id)
+    if (
+        _records(latest_settings).get("default_provider") != provider_id
+        or endpoint_fingerprint(provider_id, latest_settings) != fingerprint
+        or credential_fingerprint(provider_id) != credential_hash
+        or not isinstance(latest_record, dict)
+        or latest_record.get("endpoint_fingerprint") != fingerprint
+        or latest_record.get("credential_fingerprint") != credential_hash
+        or not latest_record.get("last_test_ok")
+    ):
+        return None
+
+    await asyncio.to_thread(
+        record_test,
+        provider_id,
+        result,
+        fingerprint,
+        credential_hash,
+    )
+    return resolve_default_mcp_connection()
+
+
 def _records(settings: dict[str, Any]) -> dict[str, Any]:
     value = settings.get("search_mcp")
     return value if isinstance(value, dict) else {}
@@ -132,6 +194,14 @@ def _records(settings: dict[str, Any]) -> dict[str, Any]:
 def _provider_records(settings: dict[str, Any]) -> dict[str, Any]:
     value = _records(settings).get("providers")
     return value if isinstance(value, dict) else {}
+
+
+def _provider_check_is_current(provider_id: str, record: dict[str, Any]) -> bool:
+    """Invalidate old MCP checks that verified names but not input schemas."""
+    return (
+        provider_id not in params.MCP_PROVIDER_IDS
+        or record.get("mcp_schema_check_version") == params.MCP_SCHEMA_CHECK_VERSION
+    )
 
 
 def read_settings_view() -> dict[str, Any]:
@@ -151,6 +221,12 @@ def read_settings_view() -> dict[str, Any]:
         if type(checked_at) not in {int, float}:
             checked_at = None
         last_error = record.get("last_test_error")
+        if (
+            not isinstance(last_error, str)
+            and record.get("last_test_ok")
+            and not _provider_check_is_current(definition.provider_id, record)
+        ):
+            last_error = "Retest this MCP connection to validate its search tool schema."
         providers.append({
             "provider_id": definition.provider_id,
             "name": definition.name,
@@ -163,6 +239,7 @@ def read_settings_view() -> dict[str, Any]:
             "key_last4": status.last4,
             "connected": (
                 bool(record.get("last_test_ok"))
+                and _provider_check_is_current(definition.provider_id, record)
                 and endpoint is not None
                 and record.get("endpoint_fingerprint") == expected_fingerprint
                 and record.get("credential_fingerprint") == expected_credential_fingerprint
@@ -238,6 +315,7 @@ def set_default_provider(provider_id: str | None) -> dict[str, Any]:
         if (
             not isinstance(record, dict)
             or not record.get("last_test_ok")
+            or not _provider_check_is_current(provider_id, record)
             or _endpoint(_provider(provider_id), settings) is None
             or record.get("endpoint_fingerprint") != endpoint_fingerprint(provider_id, settings)
             or record.get("credential_fingerprint") != credential_fingerprint(provider_id)
@@ -260,7 +338,7 @@ def record_test(
     search_settings = _records(settings)
     provider_records = _provider_records(settings)
     prior = provider_records.get(provider_id)
-    provider_records[provider_id] = {
+    provider_record = {
         **(prior if isinstance(prior, dict) else {}),
         "last_test_ok": bool(result.get("ok")),
         "last_checked_at": time.time(),
@@ -269,6 +347,9 @@ def record_test(
         "tools": result.get("tools", []),
         "last_test_error": result.get("error"),
     }
+    if provider_id in params.MCP_PROVIDER_IDS:
+        provider_record["mcp_schema_check_version"] = params.MCP_SCHEMA_CHECK_VERSION
+    provider_records[provider_id] = provider_record
     search_settings["providers"] = provider_records
     search_settings.setdefault("default_provider", None)
     settings["search_mcp"] = search_settings
@@ -347,17 +428,39 @@ async def _test_mcp_provider(
         )
         tool_names = sorted({tool.name for tool in discovered if isinstance(tool.name, str)})
         definition = _provider(provider_id)
-        if provider_id == "coelho_search":
-            has_search = any("search" in name.casefold() for name in tool_names)
-        else:
-            has_search = any(name in tool_names for name in definition.required_search_tools)
-        if not tool_names or not has_search:
+        search_tools = [
+            tool for tool in discovered
+            if isinstance(getattr(tool, "name", None), str)
+            and (
+                "search" in tool.name.casefold()
+                if provider_id == "coelho_search"
+                else tool.name in definition.required_search_tools
+            )
+        ]
+        selected_tool = next(
+            (tool for tool in search_tools if tool.name.casefold().endswith("web_search")),
+            search_tools[0] if search_tools else None,
+        )
+        if not tool_names or selected_tool is None:
             return {
                 "ok": False,
                 "provider_id": provider_id,
                 "latency_ms": int((time.monotonic() - started_at) * 1000),
                 "tools": tool_names[:params.MAX_DISCOVERED_TOOLS],
                 "error": "The connection responded, but no supported search tool was found.",
+            }
+        arguments = domains.settings.search.domain.search_arguments(
+            selected_tool,
+            "COELHO Nexus connection check",
+            "settings-test",
+        )
+        if arguments is None:
+            return {
+                "ok": False,
+                "provider_id": provider_id,
+                "latency_ms": int((time.monotonic() - started_at) * 1000),
+                "tools": tool_names[:params.MAX_DISCOVERED_TOOLS],
+                "error": "The search tool is available, but its input schema is not supported.",
             }
         return {
             "ok": True,

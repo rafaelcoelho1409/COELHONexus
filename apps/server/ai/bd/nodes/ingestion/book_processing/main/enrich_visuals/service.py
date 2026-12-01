@@ -1,7 +1,7 @@
 """Vision calls, resumable figure artifacts, and page-level Markdown replacement."""
 from __future__ import annotations
 import domains
-from . import domain
+from . import domain, keys
 from ...... import agents, graphs
 
 import asyncio
@@ -23,37 +23,6 @@ PageReader = Callable[[str], str | None | Awaitable[str | None]]
 FigureReader = Callable[[str], bytes | None | Awaitable[bytes | None]]
 ArtifactWriter = Callable[[str, str, str], Any]
 ArtifactExists = Callable[[str], Awaitable[bool]]
-ImageMarker = re.compile(r"<!--\s*image\s*-->", re.IGNORECASE)
-_VISUAL_PAYLOAD_FIELDS = frozenset({
-    "decision",
-    "kind",
-    "confidence",
-    "rationale",
-    "diagram_nodes",
-    "diagram_edges",
-    "table_headers",
-    "table_rows",
-    "chart_rows",
-    "map_features",
-    "equation_latex",
-    "code_text",
-    "transcribed_text",
-    "timeline_events",
-})
-_VISUAL_RESPONSE_WRAPPER_KEYS = (
-    "structured_response",
-    "output",
-    "result",
-    "data",
-    "args",
-    "arguments",
-    "function",
-    "function_call",
-    "tool_calls",
-    "parsed",
-    "json",
-    "text",
-)
 
 
 class VisualExtractor(Protocol):
@@ -131,7 +100,7 @@ async def enrich_visuals(
         markdown = await _read(read_page, normalized_key)
         if not isinstance(markdown, str):
             continue
-        markers = list(ImageMarker.finditer(markdown))
+        markers = list(patterns.IMAGE_COMMENT_RE.finditer(markdown))
         paired_names = names[:len(markers)]
         if not all(isinstance(name, str) and name.strip() for name in paired_names):
             continue
@@ -566,7 +535,7 @@ def _visual_response_candidates(response: Any) -> list[Any]:
         if mapping is not None:
             if _looks_like_visual_payload(mapping):
                 candidates.append(mapping)
-            for key in _VISUAL_RESPONSE_WRAPPER_KEYS:
+            for key in keys.VISUAL_RESPONSE_WRAPPER_KEYS:
                 nested = mapping.get(key)
                 if nested is not None:
                     queue.append((nested, depth + 1))
@@ -591,7 +560,7 @@ def _visual_response_candidates(response: Any) -> list[Any]:
 
 
 def _looks_like_visual_payload(value: Mapping[str, Any]) -> bool:
-    return bool(_VISUAL_PAYLOAD_FIELDS.intersection(value))
+    return bool(keys.VISUAL_PAYLOAD_FIELDS.intersection(value))
 
 
 def _is_assistant_message(value: Any) -> bool:

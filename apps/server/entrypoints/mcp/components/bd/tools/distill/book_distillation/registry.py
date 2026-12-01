@@ -136,7 +136,7 @@ def register_tools(mcp: FastMCP) -> None:
         name="bd_search_web",
         description="Search the selected Settings Search MCP provider for bounded external context.",
         annotations=_OPEN_WORLD,
-        timeout=params.WEB_SEARCH_TIMEOUT_S,
+        timeout=params.WEB_SEARCH_TOOL_TIMEOUT_S,
     )
     async def search_web(query: str) -> schemas.RetrievalResult:
         """Search external sources for context beyond the published BD index.

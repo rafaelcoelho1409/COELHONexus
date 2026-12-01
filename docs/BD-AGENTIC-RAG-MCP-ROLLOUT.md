@@ -25,7 +25,7 @@ The single FastMCP server registers BD tools, resources, and prompts by default 
 
 The endpoint has no MCP authentication, per-book allowlist, or read-only mode. All registered BD capabilities, including lifecycle mutations, are available to connected clients.
 
-Settings-backed web search is off by default. Enabling it requires `BD_MCP_WEB_SEARCH_ENABLED=true` and Redis for a request budget of 10 searches per minute. This path uses the existing selected Settings connection.
+The Distill web-search tool is registered with the server and resolves the selected Settings Search MCP connection when called. BD Distill invokes it only when the run has external research enabled. A shared Redis limit queues requests above 10 per minute instead of dropping later chapter searches; a missing provider returns an unavailable result.
 
 ## Agent rollout
 
@@ -33,7 +33,7 @@ Settings-backed web search is off by default. Enabling it requires `BD_MCP_WEB_S
 
 The graph can include Search MCP by passing `include_web=true`; callers must explicitly choose this because web evidence is external and may use a configured provider. BD Ask's existing external-search stage remains in place during the canary.
 
-Distill's current Search MCP stage stays separate. It validates quotations against full source text, while the new web MCP tool returns bounded search snippets. Distill should receive cross-book retrieval only after the product has a tenant/corpus authorization contract and citation schema for internal RAG evidence. Searching the current book again would duplicate the source already used to build the guide and would not satisfy related-corpus retrieval.
+Distill runs one bounded Search MCP query for each logical chapter. Search snippets are retained as chapter-linked leads, while verified external findings still require the selected provider to expose readable source text and exact supporting quotes. Snippet-only providers can populate the leads but cannot support verified external findings or online-informed visuals. Distill does not use internal book RAG as a substitute for this external research lane.
 
 BD Query's raw database workbench remains separate from the safe evidence tools. Query and other MCP clients can call the shared retrieval tools directly; raw query execution is not exposed through the RAG MCP surface.
 

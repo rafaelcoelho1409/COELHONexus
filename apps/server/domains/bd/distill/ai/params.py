@@ -29,14 +29,12 @@ CHAPTER_SYNTHESIS_AGENT_RETRY_ATTEMPTS = 1
 CHAPTER_SYNTHESIS_NODE_RETRY_ATTEMPTS = 2
 # Bound the full structured-output workflow, including its repair turn.
 CHAPTER_SYNTHESIS_TIMEOUT_S = 360.0
-CHAPTER_VISUAL_MAX_UNITS = 12
-CHAPTER_VISUAL_MAX_GUIDE_ITEMS = 16
-CHAPTER_VISUAL_MAX_PARTS = 8
 BOOK_AGENT_RESPONSE_ATTEMPTS = 4
 DECISION_BRIEF_OUTPUT_ATTEMPTS = 2
 BOOK_SYNTHESIS_MAX_TOKENS = 3800
 BOOK_SYNTHESIS_TIMEOUT_S = 240.0
 RESEARCH_ENABLED = os.environ.get("BD_DISTILL_RESEARCH_ENABLED", "true").casefold() in {"1", "true", "yes"}
+RESEARCH_VISUAL_FINDINGS_PER_CHAPTER = 4
 # Keep LLM fan-out bounded; high parallelism caused repeated upstream 504s on long book runs.
 GRAPH_CONCURRENCY = 4
 # Keep extraction batches compact and schedule one visual task per logical chapter.
@@ -67,11 +65,10 @@ RETRIEVAL_SOURCE_NODES = ("web_search",)
 RETRIEVAL_RESULT_KEY_BY_SOURCE = {
     "web_search": "web_search_result",
 }
-WEB_SEARCH_MAX_CHAPTERS = 24
-WEB_SEARCH_MAX_SOURCES = 36
+WEB_SEARCH_MAX_RESEARCH_HINTS = 36
 WEB_SEARCH_SOURCES_PER_CHAPTER = 3
 WEB_SEARCH_CONCURRENCY = 2
-RESEARCH_VISUAL_FINDINGS_PER_CHAPTER = 4
+VISUAL_GENERATION_CONCURRENCY = 2
 LEGACY_GRAPH_NODE_ID_ALIASES = {
     "search_mcp": "web_search",
     "report_pipeline": "prepare_retrieval",

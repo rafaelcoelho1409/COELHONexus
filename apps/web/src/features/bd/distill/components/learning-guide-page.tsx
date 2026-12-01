@@ -25,8 +25,9 @@ import {
   GuideFact,
   Lesson,
 } from "./learning-guide-elements";
-import type { GuideQuality, StudyPage } from "./learning-guide-reader-domain";
+import type { ChapterVisualReference, GuideQuality, StudyPage } from "./learning-guide-reader-domain";
 import {
+  chapterVisualPlacements,
   guideMetrics,
   needsReview,
   pageAnchor,
@@ -368,7 +369,9 @@ function StudyPageContent({
         {research.status !== "complete" ? (
           <p className="text-sm text-muted-foreground">
             {research.status === "unavailable"
-              ? "External research was unavailable for this run. The book-grounded report remains unchanged."
+              ? research.sources.length > 0
+                ? "External research was incomplete. Returned sources are retained; the book-grounded report remains unchanged."
+                : "External research was unavailable for this run. The book-grounded report remains unchanged."
               : research.status === "no_results"
                 ? "No usable external sources were found."
                 : "The selected research connection is not supported by this Distill adapter."}
@@ -377,10 +380,34 @@ function StudyPageContent({
         {research.chapters_considered > 0 ? (
           <p className="text-xs text-muted-foreground">
             Chapter-scoped searches: {research.chapters_searched} of {research.chapters_considered} chapters
+            ; usable sources in {research.chapters_with_sources} chapters
             {research.chapters_skipped_by_budget > 0
               ? `; ${research.chapters_skipped_by_budget} skipped by the search budget.`
               : "."}
           </p>
+        ) : null}
+        {research.chapter_results.length > 0 ? (
+          <details className="rounded-md border border-border px-3 py-2">
+            <summary className="min-h-9 cursor-pointer py-2 text-sm font-medium">
+              Chapter-by-chapter search outcomes
+            </summary>
+            <ol className="list-decimal space-y-2 pb-2 pl-6 text-sm">
+              {research.chapter_results.map((item) => (
+                <li key={item.chapter_id}>
+                  <span className="font-medium">{item.title}</span>
+                  <span className="text-muted-foreground">
+                    {` — ${item.status.replaceAll("_", " ")}; ${item.source_ids.length} source(s)`}
+                    {item.error_type ? `; ${item.error_type}` : ""}
+                  </span>
+                  {item.query ? (
+                    <p className="mt-1 text-xs text-muted-foreground">Query: {item.query}</p>
+                  ) : (
+                    <p className="mt-1 text-xs text-muted-foreground">No search query was generated.</p>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </details>
         ) : null}
         {research.findings.filter((finding) => finding.chapter_ids.length === 0).map((finding, findingIndex) => {
           const sources = finding.source_ids
@@ -701,18 +728,60 @@ function StudyChapter({
   pageHref: (page: number) => string;
   anchor: string;
 }) {
-  const hasVisuals =
-    chapter.diagrams.length +
-      chapter.equations.length +
-      chapter.charts.length +
-      chapter.timelines.length +
-      chapter.maps.length +
-      chapter.research_visual_findings.length >
-    0;
+  const { byLesson: visualPlacements, unplaced: unplacedVisuals } = chapterVisualPlacements(chapter);
   const chapterId = chapter.chapter_id;
   const chapterSearchSources = chapterId
     ? report.research_context.sources.filter((source) => source.chapter_ids.includes(chapterId))
     : [];
+  const renderChapterVisual = (visual: ChapterVisualReference) => {
+    const visualId = `${anchor}-visual-${visual.kind}-${visual.index + 1}`;
+    switch (visual.kind) {
+      case "diagram": {
+        const diagram = chapter.diagrams[visual.index];
+        return diagram ? (
+          <div id={visualId} key={visualId}>
+            <ReportDiagramView diagram={diagram} pageHref={pageHref} />
+          </div>
+        ) : null;
+      }
+      case "equation": {
+        const equation = chapter.equations[visual.index];
+        return equation ? <EquationView key={visualId} equation={equation} pageHref={pageHref} /> : null;
+      }
+      case "chart": {
+        const chart = chapter.charts[visual.index];
+        return chart ? (
+          <div id={visualId} key={visualId}>
+            <ReportChartView chart={chart} pageHref={pageHref} />
+          </div>
+        ) : null;
+      }
+      case "timeline": {
+        const timeline = chapter.timelines[visual.index];
+        return timeline ? (
+          <div id={visualId} key={visualId}>
+            <TimelineView timeline={timeline} pageHref={pageHref} />
+          </div>
+        ) : null;
+      }
+      case "map": {
+        const map = chapter.maps[visual.index];
+        return map ? (
+          <div id={visualId} key={visualId}>
+            <ReportMapView map={map} pageHref={pageHref} />
+          </div>
+        ) : null;
+      }
+      case "source_figure": {
+        const figure = chapter.source_figures[visual.index];
+        return figure ? (
+          <div id={visualId} key={visualId}>
+            <SourceFigureView figure={figure} report={report} pageHref={pageHref} />
+          </div>
+        ) : null;
+      }
+    }
+  };
   return (
     <section id={anchor} aria-labelledby={`${anchor}-title`} className="space-y-5">
       <h3 id={`${anchor}-title`} className="text-lg font-semibold">
@@ -751,17 +820,28 @@ function StudyChapter({
       {chapter.lessons.length ? (
         <section id={`${anchor}-lessons`}>
           <h4 className="font-medium">Key lessons</h4>
-          <div className="mt-3 space-y-4">
+          <div className="mt-3 space-y-6">
             {chapter.lessons.map((lesson, lessonIndex) => (
-              <Lesson
+              <div
                 key={`${lesson.title}-${lesson.source_refs.map((source) => source.chunk_id).join("-")}`}
-                id={`${anchor}-lesson-${lessonIndex + 1}`}
-                lesson={lesson}
-                pageHref={pageHref}
-                externalSources={report.research_context.sources}
-              />
+                className="space-y-4"
+              >
+                <Lesson
+                  id={`${anchor}-lesson-${lessonIndex + 1}`}
+                  lesson={lesson}
+                  pageHref={pageHref}
+                  externalSources={report.research_context.sources}
+                />
+                {visualPlacements.get(lessonIndex)?.map(renderChapterVisual)}
+              </div>
             ))}
           </div>
+        </section>
+      ) : null}
+      {unplacedVisuals.length ? (
+        <section id={`${anchor}-additional-visuals`} className="space-y-4">
+          <h4 className="font-medium">Additional chapter visuals</h4>
+          {unplacedVisuals.map(renderChapterVisual)}
         </section>
       ) : null}
       {chapter.external_findings.length ? (
@@ -940,64 +1020,6 @@ function StudyChapter({
           pageHref={pageHref}
           anchor={anchor}
         />
-      ) : null}
-      {chapter.source_figures.length ? (
-        <section id={`${anchor}-source-figures`}>
-          <h4 className="font-medium">Figures from the book</h4>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Original page figures are shown as source material and linked to their book pages.
-          </p>
-          <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2">
-            {chapter.source_figures.map((figure, figureIndex) => (
-              <SourceFigureView
-                key={
-                  figure.figure_id ?? figure.name ?? figure.filename ?? `${figure.page_number}-${figureIndex}`
-                }
-                figure={figure}
-                report={report}
-                pageHref={pageHref}
-              />
-            ))}
-          </div>
-        </section>
-      ) : null}
-      {hasVisuals ? (
-        <section id={`${anchor}-visuals`} className="space-y-4">
-          <h4 className="font-medium">Visuals and data structures</h4>
-          {chapter.diagrams.map((diagram, visualIndex) => (
-            <div
-              id={`${anchor}-visual-${visualIndex + 1}`}
-              key={`diagram-${diagram.title}-${diagram.nodes.map((node) => node.node_id).join("-")}`}
-            >
-              <ReportDiagramView diagram={diagram} pageHref={pageHref} />
-            </div>
-          ))}
-          {chapter.equations.map((equation) => (
-            <EquationView
-              key={`equation-${equation.title}-${equation.learning_unit_ids.join("-")}`}
-              equation={equation}
-              pageHref={pageHref}
-            />
-          ))}
-          {chapter.charts.map((chart, visualIndex) => (
-            <div
-              id={`${anchor}-chart-${visualIndex + 1}`}
-              key={`chart-${chart.title}-${chart.dataset.dataset_id}`}
-            >
-              <ReportChartView chart={chart} pageHref={pageHref} />
-            </div>
-          ))}
-          {chapter.timelines.map((timeline, visualIndex) => (
-            <div id={`${anchor}-timeline-${visualIndex + 1}`} key={`timeline-${timeline.title}`}>
-              <TimelineView timeline={timeline} pageHref={pageHref} />
-            </div>
-          ))}
-          {chapter.maps.map((map, visualIndex) => (
-            <div id={`${anchor}-map-${visualIndex + 1}`} key={`map-${map.title}`}>
-              <ReportMapView map={map} pageHref={pageHref} />
-            </div>
-          ))}
-        </section>
       ) : null}
     </section>
   );

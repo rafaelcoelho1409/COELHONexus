@@ -3,14 +3,14 @@ from __future__ import annotations
 import logging
 import re
 import domains
+from . import patterns
 from .. import format_citations
 from ...... import agents, graphs
 
 from langgraph.runtime import Runtime
 
-logger = logging.getLogger(__name__)
 
-_PROTOCOL_LEAK_RE = re.compile(r"<\s*(?:tool_call|function_call)\s*>", re.IGNORECASE)
+logger = logging.getLogger(__name__)
 
 
 async def verify_answer(
@@ -80,7 +80,7 @@ async def verify_answer(
             "citations": [],
             "evidence_ids": [],
         }
-    if _PROTOCOL_LEAK_RE.search(generation):
+    if patterns.PROTOCOL_LEAK_RE.search(generation):
         return {
             "grounded": False,
             "confidence_score": 0.0,

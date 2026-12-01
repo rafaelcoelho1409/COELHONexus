@@ -1,23 +1,20 @@
 """Bounded structured model invocation for BD Ask specialists."""
 from __future__ import annotations
 import domains
+from . import errors
 from ... import agents
 
 import asyncio
 import json
 import logging
+import time
 from typing import Any
 
-from langchain_core.messages import SystemMessage
-from langchain_core.prompts import ChatPromptTemplate
+from langchain.agents.structured_output import StructuredOutputValidationError
 from pydantic import BaseModel, ValidationError
 
 
 logger = logging.getLogger(__name__)
-
-
-class StructuredOutputError(ValueError):
-    """A BD Ask specialist exhausted its bounded schema-repair attempts."""
 
 
 def failure_type(error: BaseException) -> str:
@@ -31,34 +28,6 @@ def failure_type(error: BaseException) -> str:
             break
         current = cause
     return type(current).__name__
-
-
-def build_structured_runnable(
-    model: Any,
-    schema: type[BaseModel],
-    system_prompt: str,
-) -> Any:
-    """Create a single-call structured specialist without a tool harness."""
-    schema_contract = json.dumps(schema.model_json_schema(), ensure_ascii = False)
-    prompt = ChatPromptTemplate.from_messages(
-        [
-            SystemMessage(
-                content=(
-                    f"{system_prompt.strip()}\n\n"
-                    "Return one JSON object matching this schema exactly. "
-                    "Do not use Markdown fences or call tools.\n"
-                    f"JSON Schema:\n{schema_contract}"
-                )
-            ),
-            ("human", "{input}"),
-        ]
-    )
-    structured_model = model.with_structured_output(
-        schema,
-        method = "json_schema",
-        include_raw = True,
-    )
-    return prompt | structured_model
 
 
 def _compact_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -387,6 +356,8 @@ async def invoke[Schema: BaseModel](
     agent: Any,
     schema: type[Schema],
     payload: dict[str, Any],
+    *,
+    timeout_s: float | None = None,
 ) -> Schema:
     compact_payload = _compact_payload(payload)
     allowed_evidence_ids = tuple(
@@ -397,8 +368,17 @@ async def invoke[Schema: BaseModel](
     text = json.dumps(compact_payload, ensure_ascii = False, default = str)
     schema_contract = json.dumps(schema.model_json_schema(), ensure_ascii = False)
     previous_failure: list[dict[str, Any]] = []
+    attempt_budget_s = timeout_s if timeout_s is not None else agents.ask.params.AGENT_TIMEOUT_S
+    invocation_deadline = time.monotonic() + attempt_budget_s
     for attempt in range(agents.ask.params.MAX_ATTEMPTS):
-        deadline = asyncio.timeout(agents.ask.params.AGENT_TIMEOUT_S)
+        remaining_s = invocation_deadline - time.monotonic()
+        if remaining_s <= 0:
+            raise TimeoutError(
+                f"BD Ask {schema.__name__} agent exceeded its {attempt_budget_s:.0f}-second deadline"
+            )
+        deadline = asyncio.timeout(remaining_s)
+        select_attempt = getattr(agent, "for_attempt", None)
+        attempt_agent = select_attempt(attempt) if callable(select_attempt) else agent
         try:
             user_text = text
             if attempt:
@@ -407,18 +387,27 @@ async def invoke[Schema: BaseModel](
                     "Correct these field/type issues and return the requested result directly; "
                     "do not call unrelated tools:\n"
                     f"{json.dumps(previous_failure, ensure_ascii = False)}\n"
-                    "Return one JSON object matching this schema exactly:\n"
-                    f"{schema_contract}\nDo not use Markdown fences."
+                    "Return one structured result matching this schema exactly:\n"
+                    f"{schema_contract}\nDo not add Markdown or commentary."
                 )
+            agent_input: dict[str, Any] = {"input": user_text}
+            if getattr(attempt_agent, "nodes", None) is not None:
+                # DeepAgents use the LangGraph messages state; structured
+                # runnables used by the other Ask specialists use `input`.
+                agent_input = {
+                    "messages": [{"role": "user", "content": user_text}]
+                }
             async with deadline:
-                result = await agent.ainvoke(
-                    {"input": user_text}
-                )
-        except ValidationError as error:
+                result = await attempt_agent.ainvoke(agent_input)
+        except (ValidationError, StructuredOutputValidationError) as error:
             # Some OpenAI-compatible endpoints validate JSON-schema output inside
             # LangChain's model call, before it can return a result for _parse_result.
-            # Treat that as a repairable structured-output failure too.
-            previous_failure = _validation_error_summary(error) or [
+            # ToolStrategy can also report its schema failure at the graph boundary.
+            previous_failure = (
+                _validation_error_summary(error)
+                if isinstance(error, ValidationError)
+                else []
+            ) or [
                 {"location": [], "type": "structured_output_validation"}
             ]
             logger.warning(
@@ -430,7 +419,7 @@ async def invoke[Schema: BaseModel](
             )
             if attempt + 1 < agents.ask.params.MAX_ATTEMPTS:
                 continue
-            raise StructuredOutputError(
+            raise errors.StructuredOutputError(
                 f"BD Ask provider returned invalid structured {schema.__name__} "
                 f"after {agents.ask.params.MAX_ATTEMPTS} attempts"
             ) from error
@@ -438,7 +427,7 @@ async def invoke[Schema: BaseModel](
             if deadline.expired():
                 raise TimeoutError(
                     f"BD Ask {schema.__name__} agent exceeded its "
-                    f"{agents.ask.params.AGENT_TIMEOUT_S:.0f}-second deadline"
+                    f"{attempt_budget_s:.0f}-second deadline"
                 ) from error
             detail = str(error).strip() or "the provider request timed out"
             raise RuntimeError(
@@ -513,7 +502,7 @@ async def invoke[Schema: BaseModel](
             {"location": [], "type": "no_valid_structured_response"}
         ]
 
-    raise StructuredOutputError(
+    raise errors.StructuredOutputError(
         f"BD Ask agent returned no valid {schema.__name__} after "
         f"{agents.ask.params.MAX_ATTEMPTS} attempts"
     )

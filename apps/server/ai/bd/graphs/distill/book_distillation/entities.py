@@ -17,6 +17,7 @@ class DistillRunControls:
 
     chapter_synthesis_semaphore: asyncio.Semaphore
     web_search_semaphore: asyncio.Semaphore
+    visual_semaphore: asyncio.Semaphore
     node_execution_lock: asyncio.Lock = field(default_factory = asyncio.Lock)
     active_node_executions: dict[str, int] = field(default_factory = dict)
     failed_node_executions: dict[str, set[str]] = field(default_factory = dict)
@@ -34,6 +35,7 @@ class DistillDependencies:
     visual_artifact_builder: Any
     book_synthesizer: Any
     decision_brief_writer: Any
+    web_search_retriever: Any
     research_analyst: Any
     research_search_session: Any
     report_reviewer: Any
