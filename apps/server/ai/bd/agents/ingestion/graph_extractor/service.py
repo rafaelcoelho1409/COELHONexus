@@ -3,6 +3,7 @@ from __future__ import annotations
 from . import entities, errors, schemas
 
 import asyncio
+from concurrent.futures import TimeoutError as FutureTimeoutError
 import json
 import logging
 import tempfile
@@ -14,6 +15,7 @@ from typing import Any, Iterator, Literal, Mapping
 import json_repair
 from docling_graph import PipelineConfig, run_pipeline
 from docling_graph.llm_clients.schema_utils import normalize_schema_for_response_format
+import httpx
 from langchain_core.messages import HumanMessage, SystemMessage
 import tiktoken
 
@@ -37,6 +39,7 @@ class GraphExtractionAgent:
 
     model: Any
     instructions: str
+    timeout_s: float = 180.0
 
     def count_input_tokens(self, text: str) -> int:
         """Use the configured model tokenizer, with a conservative fallback."""
@@ -59,6 +62,7 @@ class GraphExtractionAgent:
             self.model,
             instructions=self.instructions,
             source_name=source_name,
+            timeout_s=self.timeout_s,
         )
 
 
@@ -70,11 +74,55 @@ class ChatModelJSONClient:
         model: Any,
         *,
         instructions: str = "",
+        event_loop: asyncio.AbstractEventLoop | None = None,
+        timeout_s: float = 180.0,
+        source_name: str = "source.md",
     ) -> None:
         self.model = model
         self.instructions = instructions.strip()
+        self.event_loop = event_loop
+        self.timeout_s = timeout_s
+        self.source_name = source_name
         self.output_limit_hit = False
         self.last_model_error: Exception | None = None
+
+    def _invoke(self, request: Any, messages: list[Any]) -> Any:
+        """Invoke through the owning loop, with cancellable async network I/O.
+
+        Docling Graph's client contract is synchronous. Production calls come
+        from its worker thread, so bridge those calls back to the task's event
+        loop instead of using ChatOpenAI's synchronous HTTP client. The loop
+        owns the pooled async client and can enforce a wall-clock deadline.
+        """
+        if self.event_loop is None:
+            return request.invoke(messages)
+        if not self.event_loop.is_running():
+            raise RuntimeError("graph extraction event loop is not running")
+
+        async def invoke_with_deadline() -> Any:
+            try:
+                async with asyncio.timeout(self.timeout_s):
+                    return await request.ainvoke(messages)
+            except TimeoutError as error:
+                raise httpx.ReadTimeout(
+                    f"Graph extraction LLM request exceeded {self.timeout_s:.0f}s"
+                ) from error
+
+        future = asyncio.run_coroutine_threadsafe(invoke_with_deadline(), self.event_loop)
+        try:
+            # Allow a short cleanup window after asyncio.timeout cancels the
+            # underlying HTTP request and its LangChain callbacks.
+            return future.result(timeout=self.timeout_s + 10.0)
+        except FutureTimeoutError as error:
+            future.cancel()
+            logger.error(
+                "[bd:graph-extractor] async LLM bridge exceeded its %.0fs deadline source=%s",
+                self.timeout_s,
+                self.source_name,
+            )
+            raise httpx.ReadTimeout(
+                f"Graph extraction LLM bridge exceeded {self.timeout_s:.0f}s"
+            ) from error
 
     def get_json_response(
         self,
@@ -116,7 +164,7 @@ class ChatModelJSONClient:
         try:
             self.output_limit_hit = False
             self.last_model_error = None
-            response = request.invoke(messages)
+            response = self._invoke(request, messages)
         except Exception as error:
             self.last_model_error = error
             error_description = f"{type(error).__name__}: {error}"
@@ -236,6 +284,8 @@ def extract_text(
     *,
     instructions: str = "",
     source_name: str = "source.md",
+    event_loop: asyncio.AbstractEventLoop | None = None,
+    timeout_s: float = 180.0,
 ) -> entities.GraphExtraction:
     """Run the complete Docling Graph pipeline on an in-memory text document."""
     if not text.strip():
@@ -254,6 +304,9 @@ def extract_text(
         client = ChatModelJSONClient(
             model,
             instructions=instructions,
+            event_loop=event_loop,
+            timeout_s=timeout_s,
+            source_name=source_name,
         )
         config = PipelineConfig(
             source=source_path,
@@ -321,12 +374,16 @@ async def aextract_text(
     *,
     instructions: str = "",
     source_name: str = "source.md",
+    timeout_s: float = 180.0,
 ) -> entities.GraphExtraction:
-    """Run Docling Graph outside the event loop's thread."""
+    """Run Docling Graph off-loop while keeping its LLM I/O cancellable."""
+    event_loop = asyncio.get_running_loop()
     return await asyncio.to_thread(
         extract_text,
         text,
         model,
         instructions=instructions,
         source_name=source_name,
+        event_loop=event_loop,
+        timeout_s=timeout_s,
     )

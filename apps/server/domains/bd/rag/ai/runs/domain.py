@@ -52,6 +52,7 @@ def initial_manifest(
         "neo4j_pages_completed": 0,
         "graph_batches_completed": 0,
         "graph_batches_total": 0,
+        "graph_batches_active": 0,
         "graph_batches_empty_count": 0,
         "graph_batches_entity_only_count": 0,
         "graph_extraction_split_count": 0,

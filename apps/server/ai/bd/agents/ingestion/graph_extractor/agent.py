@@ -7,7 +7,7 @@ from .... import prompts
 from typing import Any
 
 
-def graph_extractor(model: Any) -> service.GraphExtractionAgent:
+def graph_extractor(model: Any, *, timeout_s: float = 180.0) -> service.GraphExtractionAgent:
     """Build the BD graph extraction agent with usage attribution and prompt."""
     configured_model = model.with_config(
         config = {
@@ -17,4 +17,5 @@ def graph_extractor(model: Any) -> service.GraphExtractionAgent:
     return service.GraphExtractionAgent(
         model = configured_model,
         instructions = prompts.ingestion.graph_extractor.prompts.SYSTEM_PROMPT,
+        timeout_s = timeout_s,
     )

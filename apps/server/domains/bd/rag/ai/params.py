@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
+# Allow one graph-extraction LLM request enough time to handle large sections;
+# bounded transient retries and request cancellation handle stalled calls.
 GRAPH_EXTRACTION_TIMEOUT_S = 650.0
 GRAPH_EXTRACTION_CONCURRENCY = 2
 GRAPH_EXTRACTION_RETRY_ATTEMPTS = 3
@@ -58,6 +60,7 @@ NODE_OUTPUT_DEFAULTS: dict[str, dict[str, Any]] = {
         "neo4j_relationship_count": 0,
         "graph_batches_completed": 0,
         "graph_batches_total": 0,
+        "graph_batches_active": 0,
         "graph_batches_empty_count": 0,
         "graph_batches_entity_only_count": 0,
         "graph_extraction_split_count": 0,

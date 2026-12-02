@@ -214,6 +214,7 @@ export const retrievalIndexStatusSchema = z.looseObject({
   neo4j_relationship_count: z.number().int().nonnegative().catch(0),
   graph_batches_completed: z.number().int().nonnegative().catch(0),
   graph_batches_total: z.number().int().nonnegative().catch(0),
+  graph_batches_active: z.number().int().nonnegative().catch(0),
   graph_batches_empty_count: z.number().int().nonnegative().catch(0),
   graph_batches_entity_only_count: z.number().int().nonnegative().catch(0),
   graph_extraction_split_count: z.number().int().nonnegative().catch(0),

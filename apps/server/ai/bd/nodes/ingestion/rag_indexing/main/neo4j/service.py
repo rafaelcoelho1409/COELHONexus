@@ -192,13 +192,14 @@ async def index_book_graph(
             "neo4j_stage_total": pages_total,
             "graph_batches_completed": 0,
             "graph_batches_total": len(batches),
+            "graph_batches_active": 0,
             "neo4j_pages_completed": pages_completed,
         },
     )
     extraction_semaphore = asyncio.Semaphore(domains.bd.rag.ai.params.GRAPH_EXTRACTION_CONCURRENCY)
     progress_lock = asyncio.Lock()
     completed_batches = 0
-    active_llm_calls = 0
+    active_batches = 0
     graph_batches_empty_count = 0
     graph_batches_entity_only_count = 0
     graph_extraction_split_count = 0
@@ -206,8 +207,9 @@ async def index_book_graph(
     async def extract_batch(
         section_title: str,
         batch_rows: list[dict[str, Any]],
+        batch_number: int,
     ) -> dict[str, Any]:
-        nonlocal active_llm_calls, completed_batches, pages_completed
+        nonlocal active_batches, completed_batches, pages_completed
         nonlocal graph_batches_empty_count, graph_batches_entity_only_count
         nonlocal graph_extraction_split_count
         extraction: dict[str, list[dict[str, Any]]] | None = None
@@ -222,13 +224,20 @@ async def index_book_graph(
                 registered = False
                 try:
                     async with progress_lock:
-                        active_llm_calls += 1
+                        active_batches += 1
                         registered = True
                         await context.progress_callback(
                             "neo4j",
                             "running",
-                            {"neo4j_llm_calls_active": active_llm_calls},
+                            {"graph_batches_active": active_batches},
                         )
+                    logger.info(
+                        "[bd:neo4j] graph batch %d/%d started section=%r pages=%s",
+                        batch_number,
+                        len(batches),
+                        section_title,
+                        page_numbers,
+                    )
                     with domains.settings.llm_counter.service.llm_context(
                         ns = "bd",
                         run_id = domains.bd.rag.ai.keys.usage_run_id(
@@ -254,11 +263,11 @@ async def index_book_graph(
                 finally:
                     if registered:
                         async with progress_lock:
-                            active_llm_calls -= 1
+                            active_batches -= 1
                             await context.progress_callback(
                                 "neo4j",
                                 "running",
-                                {"neo4j_llm_calls_active": active_llm_calls},
+                                {"graph_batches_active": active_batches},
                             )
 
             if retry_error is None:
@@ -326,18 +335,27 @@ async def index_book_graph(
                     "neo4j_stage_total": pages_total,
                     "graph_batches_completed": completed_batches,
                     "graph_batches_total": len(batches),
+                    "graph_batches_active": active_batches,
                     "graph_batches_empty_count": graph_batches_empty_count,
                     "graph_batches_entity_only_count": graph_batches_entity_only_count,
                     "graph_extraction_split_count": graph_extraction_split_count,
                     "neo4j_pages_completed": pages_completed,
-                    "neo4j_llm_calls_active": active_llm_calls,
                 },
             )
+        logger.info(
+            "[bd:neo4j] graph batch %d/%d completed section=%r pages=%s entities=%d relationships=%d",
+            batch_number,
+            len(batches),
+            section_title,
+            page_numbers,
+            entity_count,
+            relationship_count,
+        )
         return {"section_title": section_title, "rows": batch_rows, "extraction": extraction}
 
     extractions = await _gather_cancel_on_failure(
-        extract_batch(section_title, batch_rows)
-        for section_title, batch_rows in batches
+        extract_batch(section_title, batch_rows, batch_number)
+        for batch_number, (section_title, batch_rows) in enumerate(batches, start = 1)
     )
     if graph_batches_empty_count or graph_batches_entity_only_count or graph_extraction_split_count:
         logger.info(
@@ -357,6 +375,7 @@ async def index_book_graph(
             "neo4j_stage_total": 1,
             "graph_batches_completed": len(batches),
             "graph_batches_total": len(batches),
+            "graph_batches_active": 0,
             "graph_batches_empty_count": graph_batches_empty_count,
             "graph_batches_entity_only_count": graph_batches_entity_only_count,
             "graph_extraction_split_count": graph_extraction_split_count,
@@ -445,6 +464,7 @@ async def index_book_graph(
             "neo4j_stage": "complete",
             "neo4j_stage_completed": 1,
             "neo4j_stage_total": 1,
+            "graph_batches_active": 0,
             "neo4j_node_write_batches_completed": node_write_batches_completed,
             "neo4j_node_write_batches_total": node_write_batches_total,
             "neo4j_relationship_write_batches_completed": relationship_write_batches_completed,
@@ -461,6 +481,7 @@ async def index_book_graph(
         "neo4j_stage": "complete",
         "neo4j_stage_completed": 1,
         "neo4j_stage_total": 1,
+        "graph_batches_active": 0,
         "neo4j_node_write_batches_completed": node_write_batches_completed,
         "neo4j_node_write_batches_total": node_write_batches_total,
         "neo4j_relationship_write_batches_completed": relationship_write_batches_completed,

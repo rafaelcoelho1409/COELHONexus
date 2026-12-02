@@ -151,6 +151,7 @@ export function RetrievalIndexPanel({ bookId, run, index }: Props) {
   const selectedNodeUsage = usageForNode(usage.data, selectedNodeId);
   const completedCount = views.filter((node) => node.status === "done").length;
   const statusText = retrievalIndexStatusLabel(index, run);
+  const activeNodeId = activeRetrievalNode(index);
   const replayPending = replayNode.isPending || resumeIndex.isPending;
   const canReplay = Boolean(
     index && !live && !indexOutdated && ["done", "failed", "cancelled"].includes(index.status),
@@ -267,7 +268,7 @@ export function RetrievalIndexPanel({ bookId, run, index }: Props) {
               />
               <Metric
                 label="Active stage"
-                value={index?.current_node ? nodeLabel(index.current_node) : "—"}
+                value={activeNodeId ? nodeLabel(activeNodeId) : "—"}
               />
               <Metric
                 label="Elasticsearch documents"
@@ -288,7 +289,7 @@ export function RetrievalIndexPanel({ bookId, run, index }: Props) {
                 <>
                   <Metric
                     label="Graph extraction batches"
-                    value={`${index.graph_batches_completed.toLocaleString()} / ${index.graph_batches_total.toLocaleString()}`}
+                    value={graphBatchSummary(index)}
                   />
                   <Metric label="Batches with no facts" value={index.graph_batches_empty_count.toLocaleString()} />
                   <Metric
@@ -332,7 +333,7 @@ export function RetrievalIndexPanel({ bookId, run, index }: Props) {
                 <>
                   <Metric
                     label="Graph extraction batches"
-                    value={`${index.graph_batches_completed.toLocaleString()} / ${index.graph_batches_total.toLocaleString()}`}
+                    value={graphBatchSummary(index)}
                   />
                   <Metric label="Batches with no facts" value={index.graph_batches_empty_count.toLocaleString()} />
                   <Metric
@@ -477,15 +478,22 @@ function neo4jNodeProgress(
     return { current: 1, total: 1, label: "graph stored", active: 0 };
   }
   if (index.neo4j_stage === "extracting") {
-    const activeLlmCalls = index.neo4j_llm_calls_active;
-    const activeLabel =
-      activeLlmCalls === null ? undefined : activeLlmCalls === 1 ? "LLM call active" : "LLM calls active";
+    if (index.graph_batches_total > 0) {
+      const activeBatches = status === "running" ? graphBatchesActive(index) : 0;
+      return {
+        current: Math.min(index.graph_batches_completed, index.graph_batches_total),
+        total: index.graph_batches_total,
+        label: "graph batches complete",
+        active: activeBatches,
+        activeLabel:
+          activeBatches > 0 ? (activeBatches === 1 ? "batch active" : "batches active") : undefined,
+      };
+    }
     return {
       current: Math.min(index.neo4j_pages_completed, totalPages),
       total: totalPages,
       label: "pages analyzed",
-      active: status === "running" && activeLlmCalls !== null ? activeLlmCalls : 0,
-      activeLabel: status === "running" && activeLlmCalls !== null ? activeLabel : undefined,
+      active: 0,
     };
   }
   if (index.neo4j_stage === "building_graph") {
@@ -537,6 +545,26 @@ function neo4jNodeProgress(
     label: "pages analyzed",
     active: 0,
   };
+}
+
+function graphBatchSummary(index: RetrievalIndexStatus): string {
+  const active = index.status === "running" ? graphBatchesActive(index) : 0;
+  const summary = `${index.graph_batches_completed.toLocaleString()} / ${index.graph_batches_total.toLocaleString()}`;
+  return active > 0 ? `${summary} · ${active.toLocaleString()} active` : summary;
+}
+
+function graphBatchesActive(index: RetrievalIndexStatus): number {
+  // Read the old field during rolling deploys; it counted concurrent extraction batches.
+  return Math.max(index.graph_batches_active, index.neo4j_llm_calls_active ?? 0);
+}
+
+function activeRetrievalNode(index: RetrievalIndexStatus | null): string | null {
+  if (!index) return null;
+  return (
+    index.current_node ??
+    Object.entries(index.node_status).find(([, status]) => status === "running")?.[0] ??
+    null
+  );
 }
 
 function neo4jStageLabel(stage: RetrievalIndexStatus["neo4j_stage"]): string {

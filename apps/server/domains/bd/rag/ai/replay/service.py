@@ -212,6 +212,7 @@ async def replay_index_node(book_id: str, agentic_run_id: str, node_id: str) -> 
         if "neo4j" in descendants:
             manifest["graph_batches_completed"] = 0
             manifest["graph_batches_total"] = 0
+            manifest["graph_batches_active"] = 0
         for node, field in (
             ("pin_sources", "pin_sources_pages_completed"),
             ("elasticsearch", "elasticsearch_pages_completed"),

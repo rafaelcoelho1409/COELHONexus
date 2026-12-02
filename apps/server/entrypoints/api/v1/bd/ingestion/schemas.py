@@ -142,6 +142,7 @@ class RetrievalIndexStatus(BaseModel):
     neo4j_relationship_count: int = 0
     graph_batches_completed: int = 0
     graph_batches_total: int = 0
+    graph_batches_active: int = 0
     graph_batches_empty_count: int = 0
     graph_batches_entity_only_count: int = 0
     graph_extraction_split_count: int = 0

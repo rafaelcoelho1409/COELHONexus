@@ -177,6 +177,9 @@ def index_processed_book(self, book_id: str, agentic_run_id: str) -> dict:
                     "qdrant_pages_completed": manifest.get("qdrant_pages_completed", 0),
                     "neo4j_node_count": manifest.get("neo4j_node_count", 0),
                     "neo4j_relationship_count": manifest.get("neo4j_relationship_count", 0),
+                    "graph_batches_completed": manifest.get("graph_batches_completed", 0),
+                    "graph_batches_total": manifest.get("graph_batches_total", 0),
+                    "graph_batches_active": manifest.get("graph_batches_active", 0),
                     "graph_batches_empty_count": manifest.get("graph_batches_empty_count", 0),
                     "graph_batches_entity_only_count": manifest.get("graph_batches_entity_only_count", 0),
                     "graph_extraction_split_count": manifest.get("graph_extraction_split_count", 0),
@@ -240,18 +243,29 @@ def index_processed_book(self, book_id: str, agentic_run_id: str) -> dict:
                                     neo4j_stage="idle",
                                     neo4j_stage_completed=0,
                                     neo4j_stage_total=0,
+                                    graph_batches_completed=0,
+                                    graph_batches_total=0,
                                     neo4j_llm_calls_active=0,
                                     graph_batches_empty_count=0,
                                     graph_batches_entity_only_count=0,
                                     graph_extraction_split_count=0,
+                                    graph_batches_active=0,
                                     neo4j_node_write_batches_completed=0,
                                     neo4j_node_write_batches_total=0,
                                     neo4j_relationship_write_batches_completed=0,
                                     neo4j_relationship_write_batches_total=0,
                                 )
-                        current["current_node"] = node if status == "running" else (
-                            None if current.get("current_node") == node else current.get("current_node")
-                        )
+                        if status == "running":
+                            current["current_node"] = node
+                        elif current.get("current_node") == node:
+                            current["current_node"] = next(
+                                (
+                                    active_node
+                                    for active_node in params.NODE_ORDER
+                                    if node_status.get(active_node) == "running"
+                                ),
+                                None,
+                            )
                         current["cancel_requested"] = await runs.service.cancel_requested(
                             book_id,
                             agentic_run_id,
@@ -274,6 +288,7 @@ def index_processed_book(self, book_id: str, agentic_run_id: str) -> dict:
                                 "neo4j_relationship_count",
                                 "graph_batches_completed",
                                 "graph_batches_total",
+                                "graph_batches_active",
                                 "graph_batches_empty_count",
                                 "graph_batches_entity_only_count",
                                 "graph_extraction_split_count",
@@ -299,6 +314,7 @@ def index_processed_book(self, book_id: str, agentic_run_id: str) -> dict:
                 graph_extractor = (
                     ai.bd.agents.ingestion.graph_extractor.agent.graph_extractor(
                         _build_graph_extractor_model(),
+                        timeout_s = params.GRAPH_EXTRACTION_TIMEOUT_S,
                     )
                     if manifest.get("node_status", {}).get("neo4j") != "done"
                     else None
