@@ -33,6 +33,7 @@ export type ReportLesson = z.infer<typeof reportLessonSchema>;
 
 const learningObjectiveSchema = z.looseObject({
   objective_id: z.string().optional(),
+  outcome: z.string().optional(),
   learning_objective: z.string().optional(),
   title: z.string().optional(),
   objective: z.string().optional(),
@@ -370,11 +371,13 @@ const researchFindingSchema = z.looseObject({
   chapter_ids: z.array(z.string()).catch([]),
   relation_to_book: z.string().optional(),
   evidence_quotes: z
-    .array(z.looseObject({
-      source_id: z.string(),
-      quote: z.string(),
-      locator: z.string().nullable().optional(),
-    }))
+    .array(
+      z.looseObject({
+        source_id: z.string(),
+        quote: z.string(),
+        locator: z.string().nullable().optional(),
+      }),
+    )
     .catch([]),
   source_refs: z.array(sourceRefSchema).catch([]),
 });

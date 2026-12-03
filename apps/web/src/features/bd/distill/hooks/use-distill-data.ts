@@ -11,9 +11,10 @@ import {
   getBdDistillBookIdRunsRunIdReportQueryKey,
   getBdDistillCapabilitiesOptions,
   getBdIngestionBookIdAgenticRunsAgenticRunIdContentSelectionOptions,
+  getBdIngestionBookIdAgenticRunsAgenticRunIdPagesPageNoOptions,
 } from "@/shared/api";
 import { useEventStream } from "@/shared/sse";
-
+import { pageBodySchema } from "../../entities";
 import {
   cancelDistillRun,
   distillEventsUrl,
@@ -78,6 +79,24 @@ export function useContentSelection(bookId: string, agenticRunId: string | null)
     enabled: agenticRunId !== null,
     retry: false,
     select: (data) => contentSelectionSchema.parse(data),
+  });
+}
+
+/** Fetches the exact source page version used by the selected Learning Guide. */
+export function useLearningGuideSourcePage(
+  bookId: string,
+  ingestionAiRunId: string,
+  page: number | null,
+  enabled: boolean,
+) {
+  return useQuery({
+    ...getBdIngestionBookIdAgenticRunsAgenticRunIdPagesPageNoOptions({
+      path: { book_id: bookId, agentic_run_id: ingestionAiRunId, page_no: page ?? 0 },
+    }),
+    enabled: enabled && page !== null,
+    retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
+    select: (data) => pageBodySchema.parse(data),
   });
 }
 

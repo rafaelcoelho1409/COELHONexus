@@ -1,5 +1,5 @@
-import Link from "next/link";
 import type { ReportMap } from "../entities";
+import { SourcePageReference } from "./learning-guide-elements";
 
 type Feature = ReportMap["geojson"]["features"][number];
 type Geometry = Feature["geometry"];
@@ -16,7 +16,15 @@ const MAP_COLORS = [
   "var(--chart-5)",
 ] as const;
 
-export function ReportMapView({ map, pageHref }: { map: ReportMap; pageHref: (page: number) => string }) {
+export function ReportMapView({
+  map,
+  pageHref,
+  onPreviewPage,
+}: {
+  map: ReportMap;
+  pageHref: (page: number) => string;
+  onPreviewPage?: (page: number, quote?: string) => void;
+}) {
   const positions = map.geojson.features.flatMap((feature) => geometryPositions(feature.geometry));
   if (positions.length === 0) return null;
 
@@ -88,9 +96,12 @@ export function ReportMapView({ map, pageHref }: { map: ReportMap; pageHref: (pa
               {feature.properties.evidence.map((item) => (
                 <li key={`${item.page_number}-${item.quote}`}>
                   “{item.quote}” —{" "}
-                  <Link href={pageHref(item.page_number)} className="underline underline-offset-2">
-                    Page {item.page_number}
-                  </Link>
+                  <SourcePageReference
+                    page={item.page_number}
+                    quote={item.quote}
+                    pageHref={pageHref}
+                    onPreviewPage={onPreviewPage}
+                  />
                 </li>
               ))}
             </ul>
@@ -120,10 +131,10 @@ function FeatureGeometry({
     );
   }
   if (geometry.type === "MultiPoint") {
-    return geometry.coordinates.map((coordinate, index) => {
+    return geometry.coordinates.map((coordinate) => {
       const [x, y] = project(coordinate);
       return (
-        <circle key={`${feature.id}-${index}`} cx={x} cy={y} r="6" fill={color}>
+        <circle key={`${feature.id}-${coordinate[0]}-${coordinate[1]}`} cx={x} cy={y} r="6" fill={color}>
           <title>{feature.properties.label}</title>
         </circle>
       );
@@ -137,9 +148,9 @@ function FeatureGeometry({
     );
   }
   if (geometry.type === "MultiLineString") {
-    return geometry.coordinates.map((line, index) => (
+    return geometry.coordinates.map((line) => (
       <path
-        key={`${feature.id}-${index}`}
+        key={`${feature.id}-${line.map((position) => position.join(",")).join(";")}`}
         d={linePath(line, project)}
         fill="none"
         stroke={color}

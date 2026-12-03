@@ -48,6 +48,11 @@ _DISTILL_PART_PREFIX = re.compile(
     r"^part\s+(?:[ivxlcdm]+|\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*[:.)—–-]*\s*",
     re.IGNORECASE,
 )
+_NUMBERED_CHAPTER_PREFIX = re.compile(
+    r"^(?P<prefix>\s*(?:(?:chapter|strategy)\s+)?\d{1,3}(?:[.)]\s*|[:—–-]\s*|\s+))(?P<title>.+)$",
+    re.IGNORECASE,
+)
+_HEADING_SENTENCE_END = re.compile(r"[.!?][\"'”’)]*\s+(?=[A-Z])")
 _BOOK_SYNTHESIS_OUTPUT_ALIASES = {"connections": "cross_chapter_connections"}
 _BOOK_SYNTHESIS_OUTPUT_ITEMS = {
     "key_takeaways": "Key takeaway",
@@ -619,6 +624,35 @@ def stable_id(*parts: str) -> str:
     return hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()[:24]
 
 
+def clean_numbered_chapter_title(value: str) -> str:
+    """Trim a prose sentence accidentally appended to a long numbered heading.
+
+    This intentionally handles only long, numbered chapter headings with a clear
+    sentence boundary, a short heading phrase, and a substantial prose tail.
+    Ordinary long titles and unnumbered headings are preserved verbatim.
+    """
+    normalized = " ".join(value.split())
+    if len(normalized) <= 120:
+        return value
+    match = _NUMBERED_CHAPTER_PREFIX.match(normalized)
+    if match is None:
+        return value
+    heading_text = match.group("title")
+    for boundary in _HEADING_SENTENCE_END.finditer(heading_text):
+        title_end = boundary.end()
+        candidate = heading_text[:title_end].strip()
+        body = heading_text[title_end:].strip()
+        title_words = candidate.rstrip(".!?\"'”’)]").split()
+        body_words = body.split()
+        if (
+            len(candidate) <= 100
+            and 2 <= len(title_words) <= 14
+            and len(body_words) >= 8
+        ):
+            return f"{match.group('prefix').strip()} {candidate}"
+    return value
+
+
 def chapter_structure_id(
     title: str,
     section_path: Iterable[str],
@@ -642,8 +676,13 @@ def chapter_structure_id(
     return stable_id(*identity)
 
 
-def source_heading_offsets(markdown: str, title: str) -> list[int]:
-    """Find exact standalone heading matches while retaining offsets in the source page."""
+def source_heading_offsets(
+    markdown: str,
+    title: str,
+    *,
+    allow_prefix: bool = False,
+) -> list[int]:
+    """Find exact headings or a cleaned title at the start of a run-on heading."""
     normalized_title = _normalize_source_quote(title).casefold()
     if not normalized_title:
         return []
@@ -668,6 +707,14 @@ def source_heading_offsets(markdown: str, title: str) -> list[int]:
             candidate_lines.append(candidate_line)
             candidate = _normalize_source_quote(" ".join(candidate_lines)).casefold()
             if candidate == normalized_title:
+                offsets.append(heading_offset)
+                break
+            if (
+                allow_prefix
+                and candidate.startswith(normalized_title)
+                and len(candidate) > len(normalized_title)
+                and candidate[len(normalized_title)] in " \t:—–-"
+            ):
                 offsets.append(heading_offset)
                 break
             if len(candidate) > len(normalized_title) or not normalized_title.startswith(candidate):

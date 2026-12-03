@@ -158,6 +158,110 @@ export function createStudyPages(report: LearningGuide): StudyPage[] {
   return pages;
 }
 
+const SEARCH_OMIT_KEYS = new Set([
+  "accessed_at",
+  "book_id",
+  "chapter_id",
+  "chunk_id",
+  "confidence",
+  "content",
+  "dataset_id",
+  "extraction_run_id",
+  "figure_id",
+  "full_text",
+  "image_sha256",
+  "ingestion_ai_run_id",
+  "learning_unit_ids",
+  "page_number",
+  "practice_id",
+  "provider_id",
+  "query",
+  "run_id",
+  "sha256",
+  "source_id",
+  "source_key",
+  "source_sha256",
+  "url",
+]);
+
+function collectSearchableText(value: unknown, output: string[], parentKey?: string): void {
+  if (parentKey && SEARCH_OMIT_KEYS.has(parentKey)) return;
+  if (typeof value === "string") {
+    if (value.trim()) output.push(value.trim());
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectSearchableText(item, output);
+    return;
+  }
+  if (value && typeof value === "object") {
+    for (const [key, item] of Object.entries(value)) collectSearchableText(item, output, key);
+  }
+}
+
+/** Text corpus for client-side Study search; excludes opaque ids and long raw web payloads. */
+export function studyPageSearchText(page: StudyPage, report: LearningGuide): string {
+  let content: unknown;
+  if (page.kind === "overview") {
+    content = {
+      central_thesis: report.central_thesis,
+      key_takeaways: report.key_takeaways,
+      chapters: report.chapters.map(({ title, overview }) => ({ title, overview })),
+      review_notes: report.review_notes,
+    };
+  } else if (page.kind === "thesis") {
+    content = { central_thesis: report.central_thesis, source_refs: report.central_thesis_source_refs };
+  } else if (page.kind === "takeaways") {
+    content = report.key_takeaways;
+  } else if (page.kind === "connections") {
+    content = report.cross_chapter_connections;
+  } else if (page.kind === "decision-brief") {
+    content = report.decision_brief;
+  } else if (page.kind === "research-context") {
+    content = {
+      findings: report.research_context.findings,
+      sources: report.research_context.sources.map(({ title, snippet, passages, publisher }) => ({
+        title,
+        snippet,
+        passages,
+        publisher,
+      })),
+      chapters: report.research_context.chapter_results.map(({ title, status, error_type }) => ({
+        title,
+        status,
+        error_type,
+      })),
+    };
+  } else if (page.kind === "chapter") {
+    content = report.chapters[page.chapterIndex ?? -1];
+  } else if (page.kind === "glossary") {
+    content = report.glossary;
+  } else if (page.kind === "limitations") {
+    content = report.limitation_notes;
+  } else {
+    content = {
+      diagrams: report.diagrams,
+      equations: report.equations,
+      charts: report.charts,
+      maps: report.maps,
+      chapters: report.chapters.map(
+        ({ title, diagrams, equations, charts, timelines, maps, source_figures }) => ({
+          title,
+          diagrams,
+          equations,
+          charts,
+          timelines,
+          maps,
+          source_figures,
+        }),
+      ),
+    };
+  }
+  const output: string[] = [page.group, page.title];
+  collectSearchableText(content, output);
+  return output.join(" ").replaceAll(/\s+/g, " ");
+}
+
 export function pageAnchor(page: StudyPage): string {
   return `study-${page.id}-content`;
 }
@@ -217,7 +321,9 @@ export function pageOutline(page: StudyPage, report: LearningGuide): TocEntry[] 
       ...(chapter.research_visual_findings.length && !chapter.external_findings.length
         ? [entry(`${anchor}-research-map`, "Current research map")]
         : []),
-      ...(chapterSearchSources.length ? [entry(`${anchor}-search-results`, "Search results to explore")] : []),
+      ...(chapterSearchSources.length
+        ? [entry(`${anchor}-search-results`, "Search results to explore")]
+        : []),
       ...(chapter.practice_items.length ? [entry(`${anchor}-practice`, "Practice and feedback")] : []),
       ...(chapter.open_questions.length ? [entry(`${anchor}-questions`, "Open questions")] : []),
       ...(chapter.coverage_review ? [entry(`${anchor}-coverage`, "Chapter coverage review")] : []),
@@ -396,10 +502,7 @@ export function guideMetrics(report: LearningGuide, quality: GuideQuality) {
     0,
   );
   const practiceItems = report.chapters.reduce((total, chapter) => total + chapter.practice_items.length, 0);
-  const figures = report.chapters.reduce(
-    (total, chapter) => total + chapter.source_figures.length,
-    0,
-  );
+  const figures = report.chapters.reduce((total, chapter) => total + chapter.source_figures.length, 0);
   const coverageRate =
     quality?.page_coverage_rate ?? (expectedPages > 0 ? coveredPages / expectedPages : null);
   return [

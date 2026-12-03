@@ -15,11 +15,13 @@ export function GuideFact({ label, value, detail }: { label: string; value: stri
 export function Lesson({
   lesson,
   pageHref,
+  onPreviewPage,
   id,
   externalSources,
 }: {
   lesson: ReportLesson;
   pageHref: (page: number) => string;
+  onPreviewPage?: (page: number, quote?: string) => void;
   id?: string;
   externalSources?: readonly ResearchSource[];
 }) {
@@ -34,7 +36,7 @@ export function Lesson({
         {lesson.verification_status === "verified" ? "Evidence checked" : "Evidence needs review"} ·
         confidence {Math.round(lesson.confidence * 100)}%
       </p>
-      <CitationList sources={lesson.source_refs} pageHref={pageHref} />
+      <CitationList sources={lesson.source_refs} pageHref={pageHref} onPreviewPage={onPreviewPage} />
       <ExternalCitationList sourceIds={lesson.external_source_ids} sources={externalSources ?? []} />
     </section>
   );
@@ -51,9 +53,11 @@ export function Attribution({ value }: { value: "book" | "agent_inference" }) {
 export function CitationList({
   sources,
   pageHref,
+  onPreviewPage,
 }: {
   sources: readonly SourceRef[];
   pageHref: (page: number) => string;
+  onPreviewPage?: (page: number, quote?: string) => void;
 }) {
   if (sources.length === 0) return null;
   const pages = [...new Set(sources.map((source) => source.page_number))].sort((left, right) => left - right);
@@ -61,15 +65,38 @@ export function CitationList({
     <p className="mt-2 flex flex-wrap gap-x-2 gap-y-1 text-xs">
       <span className="text-muted-foreground">Sources:</span>
       {pages.map((page) => (
-        <Link
+        <SourcePageReference
           key={page}
-          href={pageHref(page)}
-          className="inline-flex min-h-9 items-center text-primary-text underline underline-offset-2"
-        >
-          Page {page}
-        </Link>
+          page={page}
+          quote={sources.find((source) => source.page_number === page)?.quote}
+          pageHref={pageHref}
+          onPreviewPage={onPreviewPage}
+        />
       ))}
     </p>
+  );
+}
+
+export function SourcePageReference({
+  page,
+  pageHref,
+  quote,
+  onPreviewPage,
+}: {
+  page: number;
+  pageHref: (page: number) => string;
+  quote?: string;
+  onPreviewPage?: (page: number, quote?: string) => void;
+}) {
+  const className = "inline-flex min-h-9 items-center text-primary-text underline underline-offset-2";
+  return onPreviewPage ? (
+    <button type="button" onClick={() => onPreviewPage(page, quote)} className={className}>
+      Page {page}
+    </button>
+  ) : (
+    <Link href={pageHref(page)} className={className}>
+      Page {page}
+    </Link>
   );
 }
 

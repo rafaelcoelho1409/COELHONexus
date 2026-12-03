@@ -169,6 +169,9 @@ def _normalize_progress(manifest: dict[str, Any]) -> dict[str, Any]:
         "completed_chapter_visuals",
         "completed_chapters",
         "total_chapters",
+        "chapters_with_visuals",
+        "visual_artifact_count",
+        "chapters_without_visuals",
     ):
         progress_state.setdefault(field, 0)
     _reconcile_completed_node_statuses(progress_state)
@@ -920,6 +923,10 @@ async def queue_node_replay(book_id: str, run_id: str, node_id: str) -> dict[str
         progress_state["active_tasks"] = {}
         for downstream_node in downstream | {resolved_checkpoint_node_id}:
             progress_state.setdefault("node_progress", {}).pop(downstream_node, None)
+        if "build_chapter_visuals" in replay_output_nodes:
+            progress_state["chapters_with_visuals"] = 0
+            progress_state["visual_artifact_count"] = 0
+            progress_state["chapters_without_visuals"] = 0
         artifact_ids = await _persisted_artifact_ids(storage, prefix)
         progress_state["completed_extractions"] = len(artifact_ids["extractions"])
         progress_state["completed_units"] = len(artifact_ids["units"])
@@ -1362,7 +1369,7 @@ async def run_distill(
     qa_content = await storage.read_text(manifest["ingestion_ai_manifest_key"])
     if hashlib.sha256(qa_content.encode("utf-8")).hexdigest() != manifest["ingestion_ai_manifest_sha256"]:
         raise ValueError("the ingestion QA manifest changed after this Distill run was created")
-    if manifest.get("schema_version") in {"1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8"}:
+    if manifest.get("schema_version") in {"1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9"}:
         selection_content = await storage.read_text(manifest["content_selection_key"])
         if hashlib.sha256(selection_content.encode("utf-8")).hexdigest() != manifest["content_selection_sha256"]:
             raise ValueError("the content-selection revision changed after this Distill run was created")
@@ -1378,7 +1385,7 @@ async def run_distill(
             )
         ):
             raise ValueError("the pinned content-selection revision does not match this Distill run")
-    if manifest.get("schema_version") in {"1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8"}:
+    if manifest.get("schema_version") in {"1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9"}:
         processed_content = await storage.read_text(manifest["processed_book_key"])
         if hashlib.sha256(processed_content.encode("utf-8")).hexdigest() != manifest["processed_book_sha256"]:
             raise ValueError("the pinned processed-book manifest failed its integrity check")
@@ -1973,6 +1980,28 @@ async def run_distill(
         _reconcile_successful_graph_progress(
             manifest["progress"],
             {**(completed_checkpoint_state or {}), **result},
+        )
+        report_document = schemas.StudyGuideDocument.model_validate_json(
+            await storage.read_text(result["report_key"]),
+        )
+        chapter_visual_counts = [
+            sum(len(getattr(chapter, field)) for field in (
+                "diagrams",
+                "equations",
+                "charts",
+                "timelines",
+                "maps",
+                "source_figures",
+                "research_visual_findings",
+            ))
+            for chapter in report_document.chapters
+        ]
+        manifest["progress"]["chapters_with_visuals"] = sum(
+            count > 0 for count in chapter_visual_counts
+        )
+        manifest["progress"]["visual_artifact_count"] = sum(chapter_visual_counts)
+        manifest["progress"]["chapters_without_visuals"] = sum(
+            count == 0 for count in chapter_visual_counts
         )
         manifest["progress"]["current_node"] = None
         manifest["progress"]["current_task"] = None

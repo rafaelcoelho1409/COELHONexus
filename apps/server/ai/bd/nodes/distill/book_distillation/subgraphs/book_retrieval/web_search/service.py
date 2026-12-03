@@ -68,6 +68,7 @@ async def _search_chapter(
     dependencies: graphs.distill.book_distillation.entities.DistillDependencies,
     index: int,
     total: int,
+    retry_attempt: int = 0,
 ) -> dict[str, Any]:
     chapter_id = target["chapter_id"]
     progress = dependencies.progress_callback
@@ -85,7 +86,11 @@ async def _search_chapter(
             f"Searching chapter {index} of {total}: {target['title']}",
         )
         session = ai.bd.tools.web_search.entities.SearchSession(
-            run_id = f"{dependencies.run_id}-{chapter_id}",
+            run_id = (
+                f"{dependencies.run_id}-{chapter_id}"
+                if retry_attempt == 0
+                else f"{dependencies.run_id}-{chapter_id}-retry-{retry_attempt}"
+            ),
             max_queries = 1,
             max_sources = domains.bd.distill.ai.params.WEB_SEARCH_SOURCES_PER_CHAPTER,
         )
@@ -167,6 +172,8 @@ async def _search_chapter(
         "status": status,
         "sources": list(session.sources.values()),
         "session": session,
+        "query_limit_reached": session.query_limit_reached,
+        "retry_attempts": retry_attempt,
     }
 
 
@@ -240,6 +247,40 @@ async def retrieve(
         _search_chapter(target, dependencies, index, len(selected))
         for index, target in enumerate(selected, start = 1)
     ))
+    results_by_chapter_id = {result["chapter_id"]: result for result in results}
+    chapter_positions = {
+        target["chapter_id"]: index
+        for index, target in enumerate(selected, start = 1)
+    }
+    retry_targets = [
+        target
+        for target in selected
+        if results_by_chapter_id[target["chapter_id"]]["status"] == "query_limit"
+        and not results_by_chapter_id[target["chapter_id"]]["sources"]
+    ]
+    for retry_attempt in range(1, domains.bd.distill.ai.params.WEB_SEARCH_CHAPTER_RETRY_ATTEMPTS + 1):
+        if not retry_targets:
+            break
+        await asyncio.sleep(domains.bd.distill.ai.params.WEB_SEARCH_CHAPTER_RETRY_WAIT_S)
+        retry_results = await asyncio.gather(*(
+            _search_chapter(
+                target,
+                dependencies,
+                chapter_positions[target["chapter_id"]],
+                len(selected),
+                retry_attempt = retry_attempt,
+            )
+            for target in retry_targets
+        ))
+        for result in retry_results:
+            results_by_chapter_id[result["chapter_id"]] = result
+        retry_targets = [
+            target
+            for target in retry_targets
+            if results_by_chapter_id[target["chapter_id"]]["status"] == "query_limit"
+            and not results_by_chapter_id[target["chapter_id"]]["sources"]
+        ]
+    results = [results_by_chapter_id[target["chapter_id"]] for target in selected]
     chapter_queries = [
         {
             "chapter_id": result["chapter_id"],
@@ -248,6 +289,8 @@ async def retrieve(
             "status": result["status"],
             "source_ids": [source["source_id"] for source in result["sources"]],
             "error_type": result["session"].error_type,
+            "query_limit_reached": result["query_limit_reached"],
+            "retry_attempts": result["retry_attempts"],
         }
         for result in results
     ]
@@ -339,6 +382,9 @@ async def retrieve(
             for result in results
         ),
         "chapters_with_sources": sum(bool(item["source_ids"]) for item in chapter_queries),
+        "query_limit_reached_chapters": sum(
+            bool(item["query_limit_reached"]) for item in chapter_queries
+        ),
         "chapters_skipped_by_budget": max(0, len(targets) - len(selected)),
         "error_type": session.error_type,
     }}

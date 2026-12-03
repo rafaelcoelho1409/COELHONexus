@@ -8,6 +8,7 @@ import { apiErrorMessage } from "@/shared/lib/api-error";
 import { useBdOverlays } from "../../hooks/use-overlays";
 import { PAGE_PARAM, parsePageParam } from "../../params";
 import { fetchLearningGuidePdf, learningGuideHtmlUrl } from "../api";
+import { learningGuideMarkdown, learningGuideMarkdownFilename } from "../domain/learning-guide-markdown";
 import { selectDistillRun } from "../domain/run-state";
 import { useDistillRuns, useLearningGuide } from "../hooks/use-distill-data";
 import { DISTILL_RUN_PARAM, distillStudyHref, STUDY_VIEW_PARAM } from "../params";
@@ -31,6 +32,9 @@ export function StudyNavbar({
   return (
     <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-4 gap-y-1 max-sm:w-full">
       {pdfPending ? <PdfProgress /> : null}
+      {bookId ? (
+        <StudyRunSelector bookId={bookId} runId={runId} page={page} pageSelectionOpen={pageSelectionOpen} />
+      ) : null}
       {bookId ? (
         <StudyReportActions
           bookId={bookId}
@@ -106,6 +110,25 @@ function StudyReportActions({
       </a>
       <button
         type="button"
+        disabled={!report.data}
+        onClick={() => {
+          if (!report.data) return;
+          const blob = new Blob([learningGuideMarkdown(report.data)], {
+            type: "text/markdown;charset=utf-8",
+          });
+          const objectUrl = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          link.href = objectUrl;
+          link.download = learningGuideMarkdownFilename(report.data.title);
+          link.click();
+          window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1_000);
+        }}
+        className="inline-flex min-h-9 items-center border-r border-border px-3 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        Markdown
+      </button>
+      <button
+        type="button"
         disabled={pdfPending}
         aria-busy={pdfPending}
         onClick={() => void downloadPdf()}
@@ -115,6 +138,51 @@ function StudyReportActions({
         {pdfPending ? "Preparing PDF…" : "PDF"}
       </button>
     </fieldset>
+  );
+}
+
+function StudyRunSelector({
+  bookId,
+  runId,
+  page,
+  pageSelectionOpen,
+}: {
+  bookId: string;
+  runId: string | null;
+  page: number | null;
+  pageSelectionOpen: boolean;
+}) {
+  const router = useRouter();
+  const runs = useDistillRuns(bookId);
+  const selected = selectDistillRun(runs.data ?? [], runId);
+  if (!selected || (runs.data?.length ?? 0) < 2) return null;
+
+  return (
+    <label className="inline-flex min-h-9 min-w-0 items-center gap-2 text-sm">
+      <span className="shrink-0 text-muted-foreground">Guide version</span>
+      <select
+        aria-label="Learning Guide version"
+        value={selected.run_id}
+        onChange={(event) => {
+          router.push(
+            distillStudyHref(
+              bookId,
+              event.currentTarget.value,
+              page,
+              pageSelectionOpen ? "selection" : "guide",
+            ),
+            { scroll: false },
+          );
+        }}
+        className="h-9 max-w-52 min-w-36 rounded-sm border border-border bg-background px-2 text-sm"
+      >
+        {runs.data?.map((run) => (
+          <option key={run.run_id} value={run.run_id}>
+            {statusLabel(run.status)} · {formatRunDate(run.created_at)} · {run.run_id.slice(-8)}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -158,4 +226,17 @@ function learningGuidePdfFilename(title: string): string {
     .replace(/^-|-$/g, "")
     .toLowerCase();
   return `${readableTitle || "learning-guide"}.pdf`;
+}
+
+function statusLabel(status: "queued" | "running" | "done" | "failed" | "cancelled"): string {
+  if (status === "done") return "Complete";
+  if (status === "queued") return "Queued";
+  if (status === "running") return "Running";
+  if (status === "failed") return "Failed";
+  return "Cancelled";
+}
+
+function formatRunDate(timestamp: number): string {
+  const date = new Date(timestamp * 1_000);
+  return Number.isNaN(date.getTime()) ? "Date unavailable" : date.toLocaleString();
 }

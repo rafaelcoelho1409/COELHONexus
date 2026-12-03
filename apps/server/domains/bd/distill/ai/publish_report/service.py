@@ -518,7 +518,8 @@ async def publish_report(
             "coverage_review_notes": list(dict.fromkeys(
                 note
                 for artifact in part_artifacts
-                for note in artifact.get("coverage_review_notes", [])
+                for field in ("coverage_review_notes", "coverage_auto_repairs")
+                for note in artifact.get(field, [])
                 if isinstance(note, str) and note
             ))[:8],
             "visual_review_flags": list(dict.fromkeys(

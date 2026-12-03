@@ -47,13 +47,18 @@ async def _resolve_remote_reader(session: entities.SearchSession) -> Any | None:
         session.error_type = type(error).__name__
         return None
 
-    session.mcp_client = client
-    session.remote_tools = tools
+    session.remote_connection = connection
     session.remote_read_tool = next(
         (
             item for item in tools
             if "search" not in item.name.casefold()
-            and any(token in item.name.casefold() for token in ("fetch", "open_url", "read_url", "fetch_page"))
+            and any(token in item.name.casefold() for token in ("fetch", "open", "read", "page", "content"))
+            and domain.source_read_arguments(
+                item,
+                "https://source.invalid/",
+                session.run_id,
+                params.MAX_SOURCE_TEXT_CHARS,
+            ) is not None
         ),
         None,
     )
@@ -84,8 +89,13 @@ async def search_mcp_web(
                 "sources": cached,
             })
         if len(session.queries) >= session.max_queries:
-            session.status = "query_limit"
-            return json.dumps({"status": session.status, "sources": []})
+            session.query_limit_reached = True
+            return json.dumps({
+                "status": "query_limit",
+                "effective_status": session.status,
+                "query_limit_reached": True,
+                "sources": list(session.sources.values()),
+            })
 
         session.queries.append(normalized_query)
         try:
@@ -125,6 +135,8 @@ async def search_mcp_web(
             "unsupported_provider",
         }:
             result_status = "unavailable"
+        if result_status == "query_limit":
+            session.query_limit_reached = True
         error_type = data.get("error_type")
         if isinstance(error_type, str):
             session.error_type = error_type[:100]
@@ -206,6 +218,14 @@ def restore_search_session(
         entities.SearchStatus,
         status if isinstance(status, str) and status in allowed_statuses else "unavailable",
     )
+    chapter_queries = result.get("chapter_queries")
+    session.query_limit_reached = (
+        isinstance(chapter_queries, list)
+        and any(
+            isinstance(item, dict) and item.get("query_limit_reached") is True
+            for item in chapter_queries
+        )
+    )
     error_type = result.get("error_type")
     if isinstance(error_type, str):
         session.error_type = error_type[:100]
@@ -256,10 +276,22 @@ async def read_search_source(session: entities.SearchSession, source_id: str) ->
             return json.dumps({"status": "full_source_read_unsupported", "source_id": normalized_id})
         session.read_source_ids.add(normalized_id)
         try:
-            raw = await asyncio.wait_for(
-                read_tool.ainvoke(arguments),
-                timeout = params.SEARCH_TIMEOUT_S,
-            )
+            connection = session.remote_connection
+            if connection is None:
+                return json.dumps({
+                    "status": "full_source_read_unsupported",
+                    "source_id": normalized_id,
+                    "error_type": "SearchConnectionUnavailable",
+                })
+            async with domains.settings.mcp.service.build_client(
+                connection,
+                timeout_s = params.SEARCH_TIMEOUT_S,
+            ) as client:
+                result = await asyncio.wait_for(
+                    client.call_tool(read_tool.name, arguments),
+                    timeout = params.SEARCH_TIMEOUT_S,
+                )
+            raw = result.data
         except asyncio.CancelledError:
             raise
         except Exception as error:  # noqa: BLE001 — source-read failures do not fail the guide.

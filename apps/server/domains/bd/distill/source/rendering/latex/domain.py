@@ -489,6 +489,8 @@ def build_document(
             else:
                 coverage += "."
             coverage += f" Usable sources were returned for {research.chapters_with_sources} chapters."
+            if research.query_limit_reached_chapters:
+                coverage += f" A query limit was reached in {research.query_limit_reached_chapters} chapters."
             blocks.append(_para(coverage))
         if research.chapter_results:
             blocks.extend([
@@ -496,6 +498,8 @@ def build_document(
                 _ordered_list([_inlines(
                     f"{item.title} — {item.status.replace('_', ' ')}; "
                     f"{len(item.source_ids)} source(s)"
+                    + ("; query limit reached" if item.query_limit_reached else "")
+                    + (f"; retried {item.retry_attempts} time(s)" if item.retry_attempts else "")
                     + (f"; {item.error_type}" if item.error_type else "")
                 ) for item in research.chapter_results]),
             ])

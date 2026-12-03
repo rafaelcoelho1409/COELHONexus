@@ -12,6 +12,90 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 
+def _prioritized_source_ids(result: dict[str, Any], maximum: int) -> list[str]:
+    """Choose source leads across chapters before taking additional sources per chapter."""
+    chapter_queries = result.get("chapter_queries")
+    if not isinstance(chapter_queries, list) or maximum <= 0:
+        return []
+    source_lists = [
+        list(dict.fromkeys(
+            source_id for source_id in item.get("source_ids", [])
+            if isinstance(source_id, str) and source_id
+        ))
+        for item in chapter_queries
+        if isinstance(item, dict) and isinstance(item.get("source_ids"), list)
+    ]
+    selected: list[str] = []
+    selected_set: set[str] = set()
+    offset = 0
+    while len(selected) < maximum:
+        added = False
+        for source_ids in source_lists:
+            if offset >= len(source_ids):
+                continue
+            source_id = source_ids[offset]
+            if source_id not in selected_set:
+                selected.append(source_id)
+                selected_set.add(source_id)
+                added = True
+                if len(selected) == maximum:
+                    break
+        if not added:
+            break
+        offset += 1
+    return selected
+
+
+async def _read_research_source_leads(
+    search_session: ai.bd.tools.web_search.entities.SearchSession,
+    result: dict[str, Any],
+) -> list[dict[str, str]]:
+    """Open a small, chapter-balanced set of results before asking the analyst to synthesize them."""
+    source_ids = _prioritized_source_ids(
+        result,
+        ai.bd.tools.web_search.params.MAX_SOURCE_READS,
+    )
+    readable = []
+    for source_id in source_ids:
+        try:
+            response = json.loads(
+                await ai.bd.tools.web_search.service.read_search_source(search_session, source_id),
+            )
+        except Exception as error:  # noqa: BLE001 — optional external research must not block the book guide.
+            logger.warning(
+                "[bd-distill] could not open a preliminary research source source_id=%s error_type=%s",
+                source_id,
+                type(error).__name__,
+            )
+            continue
+        text = response.get("text") if isinstance(response, dict) else None
+        source = search_session.sources.get(source_id)
+        if (
+            not isinstance(response, dict)
+            or response.get("status") != "complete"
+            or response.get("source_id") != source_id
+            or not isinstance(text, str)
+            or source is None
+            or not isinstance(source.get("full_text_sha256"), str)
+            or response.get("full_text_sha256") != source.get("full_text_sha256")
+        ):
+            continue
+        chapter_ids = source.get("chapter_ids")
+        if not isinstance(chapter_ids, list):
+            chapter_ids = []
+        readable.append({
+            "source_id": source_id,
+            "title": str(source.get("title") or "")[:240],
+            "url": str(source.get("url") or "")[:2048],
+            "chapter_ids": ", ".join(
+                item for item in chapter_ids if isinstance(item, str)
+            )[:500],
+            "full_text_sha256": str(source["full_text_sha256"]),
+            "text": text[:6000],
+        })
+    return readable
+
+
 def _web_search_research_hints(state: dict[str, Any]) -> list[dict[str, str]]:
     """Bound retrieval results so the Research Analyst can verify promising search leads."""
     result = state.get("web_search_result")
@@ -130,14 +214,20 @@ async def _write_research_context(
             search_session,
             state.get("web_search_result"),
         )
+        preloaded_sources = await _read_research_source_leads(
+            search_session,
+            web_search_result if isinstance(web_search_result, dict) else {},
+        )
         try:
             research_payload = {
                 "book_title": title,
                 "book_synthesis": domains.bd.distill.ai.synthesize.domain.book_summary(synthesis),
                 "preliminary_search_results": _web_search_research_hints(state),
+                "verified_full_text_sources": preloaded_sources,
                 "preliminary_search_results_instructions": (
-                    "Treat preliminary results as unverified leads. Open or search the full sources through your configured tools "
-                    "and cite only sources and quotations captured in the current Search MCP session. Each result carries "
+                    "Treat preliminary results as unverified leads. The verified_full_text_sources array contains sources "
+                    "already opened through Search MCP; use exact quotations only from their text and cite their source IDs. "
+                    "You may read additional supplied sources through the read_search_source tool. Each result carries "
                     "chapter_ids and chapter_titles; assign findings to the supported chapter IDs in chapter_ids. Use an "
                     "empty chapter_ids list only for a genuinely cross-chapter finding. Do not use external sources as "
                     "evidence for claims made by the book."
@@ -240,6 +330,10 @@ async def _write_research_context(
             chapters_considered = _count(state.get("web_search_result"), "chapters_considered"),
             chapters_searched = _count(state.get("web_search_result"), "chapters_searched"),
             chapters_with_sources = _chapters_with_sources(state.get("web_search_result")),
+            query_limit_reached_chapters = _count(
+                state.get("web_search_result"),
+                "query_limit_reached_chapters",
+            ),
             chapters_skipped_by_budget = _count(state.get("web_search_result"), "chapters_skipped_by_budget"),
             chapter_results = _chapter_results(state.get("web_search_result")),
             error_type = search_session.error_type or analysis_error_type,

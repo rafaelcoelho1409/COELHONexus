@@ -11,7 +11,8 @@ import {
   Search,
   TriangleAlert,
 } from "lucide-react";
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { useScrollSpy } from "@/shared/lib/use-scroll-spy";
 import { ActionButton } from "../../components/action-button";
@@ -19,11 +20,18 @@ import { BookReadingMode } from "../../components/book-reading-mode";
 import { BookReadingProgress } from "../../components/book-reading-progress";
 import { PageOutline } from "../../components/page-outline";
 import { useReaderLayout } from "../../hooks/use-reader-layout";
+import { SideSheet } from "../../rag/components/side-sheet";
 import type { LearningGuide } from "../entities";
-import { STUDY_LAST_SECTION_STORAGE_PREFIX } from "../params";
+import { STUDY_LAST_SECTION_STORAGE_PREFIX, STUDY_SECTION_PARAM } from "../params";
 import { StudyPageArticle } from "./learning-guide-page";
 import type { GuideQuality, StudyPage } from "./learning-guide-reader-domain";
-import { createStudyPages, needsReview, pageOutline } from "./learning-guide-reader-domain";
+import {
+  createStudyPages,
+  needsReview,
+  pageOutline,
+  studyPageSearchText,
+} from "./learning-guide-reader-domain";
+import { SourcePagePreview } from "./source-page-preview";
 
 const COLUMNS = {
   both: "lg:grid-cols-[16rem_minmax(0,1fr)_14rem]",
@@ -40,53 +48,92 @@ const EMPTY_STUDY_PAGE: StudyPage = {
   kind: "overview",
 };
 
+function subscribeToStudySectionStorage(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  return () => window.removeEventListener("storage", onChange);
+}
+
+function storedStudySection(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function noStoredStudySection(): null {
+  return null;
+}
+
 /** Reads Distill's report as a section-by-section book, keeping its source citations connected to BD Pages. */
 export function LearningGuideReader({ report, quality }: { report: LearningGuide; quality: GuideQuality }) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const pages = useMemo(() => createStudyPages(report), [report]);
+  const requestedSection = searchParams.get(STUDY_SECTION_PARAM);
+  const urlSection = pages.some((candidate) => candidate.id === requestedSection) ? requestedSection : null;
   const storageKey = `${STUDY_LAST_SECTION_STORAGE_PREFIX}${report.book_id}:${report.distill_run_id}`;
-  const [currentId, setCurrentId] = useState(pages[0]?.id ?? "guide-overview");
-  const [restored, setRestored] = useState(false);
+  const rememberedSection = useSyncExternalStore(
+    subscribeToStudySectionStorage,
+    () => storedStudySection(storageKey),
+    noStoredStudySection,
+  );
+  const [sectionSelection, setSectionSelection] = useState<{
+    runId: string;
+    sectionId: string;
+  } | null>(null);
+  const rememberedPage = pages.some((candidate) => candidate.id === rememberedSection)
+    ? rememberedSection
+    : null;
+  const currentId =
+    sectionSelection?.runId === report.distill_run_id
+      ? sectionSelection.sectionId
+      : (rememberedPage ?? pages[0]?.id ?? "guide-overview");
   const [search, setSearch] = useState("");
   const [reading, setReading] = useState<{ startId: string | null } | null>(null);
+  const [mobileContentsOpen, setMobileContentsOpen] = useState(false);
+  const [sourcePreview, setSourcePreview] = useState<{ page: number; quote: string | null } | null>(null);
   const searchInput = useRef<HTMLInputElement | null>(null);
+  const mobileSearchInput = useRef<HTMLInputElement | null>(null);
   const { layout, update: updateLayout } = useReaderLayout();
   const updateLayoutRef = useRef(updateLayout);
   updateLayoutRef.current = updateLayout;
 
   useEffect(() => {
-    try {
-      const remembered = window.localStorage.getItem(storageKey);
-      if (remembered && pages.some((page) => page.id === remembered)) setCurrentId(remembered);
-    } catch {
-      // Storage may be blocked; the Guide still opens at its overview.
-    }
-    setRestored(true);
-  }, [pages, storageKey]);
-
-  useEffect(() => {
-    if (!restored) return;
-    try {
-      window.localStorage.setItem(storageKey, currentId);
-    } catch {
-      // Storage may be blocked; keep the current section in memory for this visit.
-    }
-  }, [currentId, restored, storageKey]);
+    const nextSection =
+      requestedSection === null ? rememberedPage : urlSection === null ? null : requestedSection;
+    if (nextSection === requestedSection) return;
+    const next = new URLSearchParams(searchParams.toString());
+    if (nextSection) next.set(STUDY_SECTION_PARAM, nextSection);
+    else next.delete(STUDY_SECTION_PARAM);
+    const query = next.toString();
+    router.replace(query ? `/bd/study?${query}` : "/bd/study", { scroll: false });
+  }, [rememberedPage, requestedSection, router, searchParams, urlSection]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        updateLayoutRef.current(reading ? { readingContents: true } : { contents: true });
-        window.requestAnimationFrame(() => searchInput.current?.focus());
+        if (reading) {
+          updateLayoutRef.current({ readingContents: true });
+          window.requestAnimationFrame(() => searchInput.current?.focus());
+        } else if (window.innerWidth < 1024) {
+          setMobileContentsOpen(true);
+          window.setTimeout(() => mobileSearchInput.current?.focus(), 0);
+        } else {
+          updateLayoutRef.current({ contents: true });
+          window.requestAnimationFrame(() => searchInput.current?.focus());
+        }
       }
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [reading]);
 
+  const activePageId = urlSection ?? currentId;
   const currentIndex = Math.max(
     0,
-    pages.findIndex((page) => page.id === currentId),
+    pages.findIndex((page) => page.id === activePageId),
   );
   const page = pages[currentIndex] ?? EMPTY_STUDY_PAGE;
 
@@ -109,15 +156,49 @@ export function LearningGuideReader({ report, quality }: { report: LearningGuide
   const nextReviewIndex =
     reviewPages.find((index) => index > currentIndex) ??
     (needsReview(page, report) ? null : (reviewPages[0] ?? null));
+  const searchIndex = useMemo(
+    () =>
+      pages.map((studyPage, index) => ({
+        page: studyPage,
+        index,
+        text: studyPageSearchText(studyPage, report),
+      })),
+    [pages, report],
+  );
+  const searchResults = useMemo(() => {
+    const terms = search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    if (!terms.length) return searchIndex.map(({ page, index }) => ({ page, index, snippet: "" }));
+    return searchIndex.flatMap(({ page: studyPage, index, text }) => {
+      const normalized = text.toLocaleLowerCase();
+      if (!terms.every((term) => normalized.includes(term))) return [];
+      return [{ page: studyPage, index, snippet: studySearchSnippet(text, terms[0] ?? "") }];
+    });
+  }, [search, searchIndex]);
   const navigation = (
     <StudyContents
       pages={pages}
-      report={report}
       currentId={page.id}
       search={search}
       searchInput={searchInput}
+      searchInputId="study-section-search"
+      results={searchResults}
       onSearch={setSearch}
-      onChoose={(nextPageIndex) => choosePage(nextPageIndex)}
+      onChoose={choosePage}
+    />
+  );
+  const mobileNavigation = (
+    <StudyContents
+      pages={pages}
+      currentId={page.id}
+      search={search}
+      searchInput={mobileSearchInput}
+      searchInputId="study-section-search-mobile"
+      results={searchResults}
+      onSearch={setSearch}
+      onChoose={(index) => {
+        choosePage(index);
+        setMobileContentsOpen(false);
+      }}
     />
   );
   const outlineView = hasOutline ? <PageOutline entries={outline} activeId={activeHeading} /> : null;
@@ -152,9 +233,19 @@ export function LearningGuideReader({ report, quality }: { report: LearningGuide
           <span className="hidden sm:inline">Next to review</span>
         </ActionButton>
       ) : null}
+      <ActionButton
+        className="lg:hidden"
+        aria-haspopup="dialog"
+        aria-expanded={mobileContentsOpen}
+        onClick={() => setMobileContentsOpen(true)}
+      >
+        <PanelLeftOpen aria-hidden />
+        Contents
+      </ActionButton>
       {!layout.contents ? (
         <ActionButton
           iconOnly
+          className="hidden lg:inline-flex"
           aria-label="Search Study contents"
           title="Search Study contents"
           onClick={() => {
@@ -167,6 +258,7 @@ export function LearningGuideReader({ report, quality }: { report: LearningGuide
       ) : null}
       <ActionButton
         iconOnly
+        className="hidden lg:inline-flex"
         aria-expanded={layout.contents}
         aria-label={layout.contents ? "Hide contents" : "Show contents"}
         title={layout.contents ? "Hide contents" : "Show contents"}
@@ -199,7 +291,16 @@ export function LearningGuideReader({ report, quality }: { report: LearningGuide
 
   function choosePage(index: number) {
     const target = pages[index];
-    if (target) setCurrentId(target.id);
+    if (!target) return;
+    setSectionSelection({ runId: report.distill_run_id, sectionId: target.id });
+    try {
+      window.localStorage.setItem(storageKey, target.id);
+    } catch {
+      // The shareable section URL still preserves this choice if storage is unavailable.
+    }
+    const next = new URLSearchParams(searchParams.toString());
+    next.set(STUDY_SECTION_PARAM, target.id);
+    router.push(`/bd/study?${next.toString()}`, { scroll: false });
   }
 
   function exitReading() {
@@ -236,6 +337,9 @@ export function LearningGuideReader({ report, quality }: { report: LearningGuide
             page={page}
             index={currentIndex}
             total={pages.length}
+            onPreviewPage={(sourcePage, quote) =>
+              setSourcePreview({ page: sourcePage, quote: quote ?? null })
+            }
           />
         </BookReadingMode>
       ) : (
@@ -243,7 +347,18 @@ export function LearningGuideReader({ report, quality }: { report: LearningGuide
           className={`flex min-h-0 min-w-0 flex-1 flex-col gap-4 lg:grid lg:grid-rows-[minmax(0,1fr)] ${columns}`}
         >
           {layout.contents ? (
-            <aside className={`flex min-w-0 flex-col gap-3 ${STICKY_COLUMN}`}>{navigation}</aside>
+            <aside className={`hidden min-w-0 flex-col gap-3 lg:flex ${STICKY_COLUMN}`}>{navigation}</aside>
+          ) : null}
+          {mobileContentsOpen ? (
+            <SideSheet
+              title="Learning Guide contents"
+              subtitle="Search the guide and jump to a section."
+              closeLabel="Close Learning Guide contents"
+              side="left"
+              onClose={() => setMobileContentsOpen(false)}
+            >
+              {mobileNavigation}
+            </SideSheet>
           ) : null}
           <StudyPageArticle
             report={report}
@@ -253,6 +368,9 @@ export function LearningGuideReader({ report, quality }: { report: LearningGuide
             total={pages.length}
             scrollable
             toolbar={toolbar}
+            onPreviewPage={(sourcePage, quote) =>
+              setSourcePreview({ page: sourcePage, quote: quote ?? null })
+            }
           />
           {showOutline ? (
             <div className="hidden lg:block">
@@ -261,68 +379,75 @@ export function LearningGuideReader({ report, quality }: { report: LearningGuide
           ) : null}
         </div>
       )}
+      <SourcePagePreview
+        bookId={report.book_id}
+        ingestionAiRunId={report.ingestion_ai_run_id}
+        page={sourcePreview?.page ?? null}
+        quote={sourcePreview?.quote ?? null}
+        onClose={() => setSourcePreview(null)}
+      />
     </section>
   );
 }
 
 function StudyContents({
   pages,
-  report,
   currentId,
   search,
   searchInput,
+  searchInputId,
+  results,
   onSearch,
   onChoose,
 }: {
   pages: readonly StudyPage[];
-  report: LearningGuide;
   currentId: string;
   search: string;
   searchInput: RefObject<HTMLInputElement | null>;
+  searchInputId: string;
+  results: readonly { page: StudyPage; index: number; snippet: string }[];
   onSearch: (value: string) => void;
   onChoose: (index: number) => void;
 }) {
   const groups = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase();
-    const visible = pages
-      .map((page, index) => ({ page, index }))
-      .filter(({ page }) => !query || `${page.group} ${page.title}`.toLocaleLowerCase().includes(query));
-    return [...new Set(visible.map(({ page }) => page.group))].map((group) => ({
+    return [...new Set(results.map(({ page }) => page.group))].map((group) => ({
       group,
-      pages: visible.filter((entry) => entry.page.group === group),
+      pages: results.filter((entry) => entry.page.group === group),
     }));
-  }, [pages, search]);
+  }, [results]);
 
   return (
     <section className="rounded-md border border-border bg-card p-3" aria-label="Learning Guide contents">
       <div className="flex items-center justify-between gap-2">
         <h3 className="mono-label">Guide contents · {pages.length} sections</h3>
-        <span className="tabular text-xs text-muted-foreground">
-          {groups.reduce((n, group) => n + group.pages.length, 0)} shown
+        <span role="status" aria-live="polite" className="tabular text-xs text-muted-foreground">
+          {results.length} shown
         </span>
       </div>
-      <label className="sr-only" htmlFor="study-section-search">
-        Search Study sections
+      <label htmlFor={searchInputId} className="mt-2 block text-xs font-medium text-muted-foreground">
+        Search the Learning Guide
       </label>
       <input
         ref={searchInput}
-        id="study-section-search"
+        id={searchInputId}
         type="search"
-        aria-label="Search Study sections"
-        placeholder="Search sections"
+        aria-label="Search Learning Guide sections and content"
+        placeholder="Search lessons, chapters, and evidence"
         value={search}
         onChange={(event) => onSearch(event.currentTarget.value)}
-        className="mt-2 h-9 w-full min-w-0 rounded-sm border border-border bg-background px-2 text-sm"
+        className="mt-1 h-9 w-full min-w-0 rounded-sm border border-border bg-background px-2 text-sm"
       />
       <nav aria-label="Learning Guide sections" className="mt-3 max-h-[min(65dvh,48rem)] overflow-auto">
         {groups.length === 0 ? (
-          <p className="py-3 text-sm text-muted-foreground">No Study sections match that search.</p>
+          <p role="status" className="py-3 text-sm text-muted-foreground">
+            No Study sections match that search.
+          </p>
         ) : (
           groups.map(({ group, pages: groupPages }) => (
             <section key={group} className="mb-3 last:mb-0">
               <h4 className="mb-1 px-2 text-xs font-medium text-muted-foreground">{group}</h4>
               <ol>
-                {groupPages.map(({ page, index }) => (
+                {groupPages.map(({ page, index, snippet }) => (
                   <li key={page.id}>
                     <button
                       type="button"
@@ -337,11 +462,11 @@ function StudyContents({
                       <span className="min-w-0 flex-1 truncate" title={page.title}>
                         {page.title}
                       </span>
-                      {needsReview(page, report) ? (
-                        <TriangleAlert aria-hidden className="size-3.5 shrink-0 text-warning-text" />
-                      ) : null}
                       <span className="tabular shrink-0 text-xs">{index + 1}</span>
                     </button>
+                    {search.trim() && snippet ? (
+                      <p className="px-3 pb-2 text-xs leading-relaxed text-muted-foreground">{snippet}</p>
+                    ) : null}
                   </li>
                 ))}
               </ol>
@@ -351,4 +476,12 @@ function StudyContents({
       </nav>
     </section>
   );
+}
+
+function studySearchSnippet(text: string, term: string): string {
+  const index = text.toLocaleLowerCase().indexOf(term);
+  if (index < 0) return text.slice(0, 180);
+  const start = Math.max(0, index - 70);
+  const end = Math.min(text.length, index + term.length + 110);
+  return `${start > 0 ? "…" : ""}${text.slice(start, end).trim()}${end < text.length ? "…" : ""}`;
 }

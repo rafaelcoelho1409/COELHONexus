@@ -234,6 +234,26 @@ async def prepare_units(
         )
 
     for chapter in source_chapters:
+        title = chapter.get("title")
+        if not isinstance(title, str):
+            continue
+        cleaned_title = domains.bd.distill.ai.domain.clean_numbered_chapter_title(title)
+        if cleaned_title == title:
+            continue
+        chapter["title"] = cleaned_title
+        chapter["title_boundary_trimmed"] = True
+        section_path = chapter.get("section_path")
+        if isinstance(section_path, list):
+            for index in range(len(section_path) - 1, -1, -1):
+                if isinstance(section_path[index], str) and section_path[index].casefold() == title.casefold():
+                    section_path[index] = cleaned_title
+                    break
+        chapter_mapping_notes.append(
+            f"Removed a trailing prose sentence from the numbered chapter heading on pages "
+            f"{chapter.get('first_page')}–{chapter.get('last_page')}; source text remains unchanged."
+        )
+
+    for chapter in source_chapters:
         section_path = chapter.get("section_path")
         if not (
             isinstance(section_path, list)
@@ -309,7 +329,11 @@ async def prepare_units(
             located_starts = []
             previous_heading_offset = -1
             for chapter in chapter_starts:
-                offsets = domains.bd.distill.ai.domain.source_heading_offsets(page_text, chapter["title"])
+                offsets = domains.bd.distill.ai.domain.source_heading_offsets(
+                    page_text,
+                    chapter["title"],
+                    allow_prefix = chapter.get("title_boundary_trimmed") is True,
+                )
                 heading_offset = next((offset for offset in offsets if offset > previous_heading_offset), None)
                 if heading_offset is None:
                     located_starts = []

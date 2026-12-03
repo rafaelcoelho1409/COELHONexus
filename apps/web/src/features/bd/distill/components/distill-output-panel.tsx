@@ -185,14 +185,9 @@ function DistillWorkflowProgress({
   progress: DistillRun["progress"] | null;
 }) {
   const nodeViews = distillNodeViews(status, progress);
-  const stageProgress = nodeViews.reduce(
-    (total, node) => total + stageCompletion(node.id, node.status, node.progress, progress),
-    0,
-  );
-  const completedStageCount = nodeViews.filter(
-    (node) => stageCompletion(node.id, node.status, node.progress, progress) >= 1,
+  const completedStageCount = nodeViews.filter((node) =>
+    isStageComplete(node.id, node.status, progress),
   ).length;
-  const percent = Math.round((stageProgress / DISTILL_NODES.length) * 100);
   const activeNode =
     DISTILL_NODES.find((node) => node.id === progress?.current_node) ??
     DISTILL_NODES.find((node) => nodeViews.find((view) => view.id === node.id)?.status === "running");
@@ -207,23 +202,21 @@ function DistillWorkflowProgress({
   return (
     <div className="mt-5 w-full max-w-prose space-y-2 text-left">
       <div className="flex items-center justify-between gap-3 text-xs">
-        <span className="font-medium text-foreground">Distill workflow</span>
-        <span className="tabular-nums text-muted-foreground">{percent}%</span>
+        <span className="font-medium text-foreground">Learning Guide workflow</span>
+        <span className="tabular-nums text-muted-foreground">
+          {completedStageCount} of {DISTILL_NODES.length} stages complete
+        </span>
       </div>
       <div
         role="progressbar"
-        aria-label="Learning Guide workflow progress"
+        aria-label="Learning Guide workflow status"
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuenow={percent}
         aria-valuetext={`${completedStageCount} of ${DISTILL_NODES.length} workflow stages complete; ${activeStage} is active.`}
         className="h-2 w-full overflow-hidden rounded-sm bg-muted"
       >
-        <div className="h-full bg-primary" style={{ width: `${percent}%` }} />
+        <div aria-hidden="true" className="h-full w-1/3 bg-primary animate-status" />
       </div>
-      <p className="text-xs text-muted-foreground">
-        {completedStageCount} of {DISTILL_NODES.length} workflow stages complete
-      </p>
       <div className="space-y-1 text-sm">
         <p className="font-medium text-foreground">
           {status === "queued" ? "Waiting for a worker" : activeStage}
@@ -248,39 +241,4 @@ function isStageComplete(
   progress: DistillRun["progress"] | null,
 ): boolean {
   return status === "done" || progress?.node_status[nodeId] === "skipped";
-}
-
-function stageCompletion(
-  nodeId: string,
-  status: ReturnType<typeof distillNodeViews>[number]["status"],
-  nodeProgress: ReturnType<typeof distillNodeViews>[number]["progress"],
-  progress: DistillRun["progress"] | null,
-): number {
-  if (isStageComplete(nodeId, status, progress)) return 1;
-
-  const recorded = progress?.node_progress?.[nodeId];
-  if (recorded && recorded.total_count > 0) {
-    return Math.min(recorded.completed_count, recorded.total_count) / recorded.total_count;
-  }
-  if (nodeProgress && nodeProgress.total > 0) {
-    return Math.min(nodeProgress.current, nodeProgress.total) / nodeProgress.total;
-  }
-  if (!progress) return 0;
-  if (nodeId === "extract_unit" && progress.total_units > 0) {
-    return Math.min(progress.completed_extractions, progress.total_units) / progress.total_units;
-  }
-  if (nodeId === "verify_unit" && progress.total_units > 0) {
-    return Math.min(progress.completed_units, progress.total_units) / progress.total_units;
-  }
-  if (progress.total_chapters <= 0) return 0;
-  if (nodeId === "prepare_chapters") {
-    return Math.min(progress.completed_chapters, progress.total_chapters) / progress.total_chapters;
-  }
-  if (nodeId === "synthesize_chapter") {
-    return Math.min(progress.completed_chapter_guides, progress.total_chapters) / progress.total_chapters;
-  }
-  if (nodeId === "build_chapter_visuals") {
-    return Math.min(progress.completed_chapter_visuals, progress.total_chapters) / progress.total_chapters;
-  }
-  return 0;
 }

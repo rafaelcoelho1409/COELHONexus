@@ -2,6 +2,7 @@
 
 import { apiErrorMessage } from "@/shared/lib/api-error";
 import type { StreamStatus } from "@/shared/sse";
+import { ActionButton } from "../../components/action-button";
 import type { DistillRunViewState } from "../domain/run-state";
 import type { DistillRun } from "../entities";
 import { useLearningGuide } from "../hooks/use-distill-data";
@@ -40,11 +41,14 @@ export function DistillRunPanel({
       ) : report.isError ? (
         <section
           role="alert"
-          className="flex min-h-0 flex-1 flex-col items-center justify-center p-4 text-sm"
+          className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-4 text-sm"
         >
           <p className="text-destructive-text">
             The Learning Guide could not be opened — {apiErrorMessage(report.error)}
           </p>
+          <ActionButton disabled={report.isFetching} onClick={() => void report.refetch()}>
+            {report.isFetching ? "Retrying…" : "Try again"}
+          </ActionButton>
         </section>
       ) : (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">

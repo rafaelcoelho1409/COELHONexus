@@ -1,16 +1,17 @@
-import Link from "next/link";
-
 import { Markdown } from "@/shared/markdown";
 
 import { diagramMermaidSource } from "../domain/visualization";
 import type { ReportDiagram as ReportDiagramData } from "../entities";
+import { SourcePageReference } from "./learning-guide-elements";
 
 export function ReportDiagram({
   diagram,
   pageHref,
+  onPreviewPage,
 }: {
   diagram: ReportDiagramData;
   pageHref: (page: number) => string;
+  onPreviewPage?: (page: number, quote?: string) => void;
 }) {
   const source = diagramMermaidSource(diagram);
 
@@ -33,7 +34,7 @@ export function ReportDiagram({
           <li key={node.node_id}>
             <span className="font-medium">{node.label}</span>
             <Attribution value={node.attribution} />
-            <EvidenceQuotes evidence={node.evidence} pageHref={pageHref} />
+            <EvidenceQuotes evidence={node.evidence} pageHref={pageHref} onPreviewPage={onPreviewPage} />
           </li>
         ))}
       </ol>
@@ -51,7 +52,7 @@ export function ReportDiagram({
               >
                 {sourceNode?.label ?? edge.source_id} — {edge.relation.replaceAll("_", " ")} →{" "}
                 {targetNode?.label ?? edge.target_id}
-                <EvidenceQuotes evidence={edge.evidence} pageHref={pageHref} />
+                <EvidenceQuotes evidence={edge.evidence} pageHref={pageHref} onPreviewPage={onPreviewPage} />
               </li>
             );
           })}
@@ -72,9 +73,11 @@ function Attribution({ value }: { value: "book" | "agent_inference" }) {
 function EvidenceQuotes({
   evidence,
   pageHref,
+  onPreviewPage,
 }: {
   evidence: readonly { page_number: number; quote: string }[];
   pageHref: (page: number) => string;
+  onPreviewPage?: (page: number, quote?: string) => void;
 }) {
   if (evidence.length === 0) return null;
   return (
@@ -82,9 +85,12 @@ function EvidenceQuotes({
       {evidence.map((item) => (
         <li key={`${item.page_number}-${item.quote}`}>
           “{item.quote}” —{" "}
-          <Link href={pageHref(item.page_number)} className="underline underline-offset-2">
-            Page {item.page_number}
-          </Link>
+          <SourcePageReference
+            page={item.page_number}
+            quote={item.quote}
+            pageHref={pageHref}
+            onPreviewPage={onPreviewPage}
+          />
         </li>
       ))}
     </ul>

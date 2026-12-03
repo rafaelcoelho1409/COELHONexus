@@ -1,12 +1,12 @@
 "use client";
 
+import { X } from "lucide-react";
 import Image from "next/image";
-import Link from "next/link";
-import type { ReactNode } from "react";
-import { useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Markdown } from "@/shared/markdown";
 import { readerFont } from "@/shared/markdown/reader-font";
 import { ReaderPageFrame } from "../../components/reader-page-frame";
+import { useModalDialog } from "../../hooks/use-modal-dialog";
 import { bookPagesHref } from "../../params";
 import { sourceFigureUrl } from "../api";
 import type {
@@ -24,6 +24,7 @@ import {
   ExternalCitationList,
   GuideFact,
   Lesson,
+  SourcePageReference,
 } from "./learning-guide-elements";
 import type { ChapterVisualReference, GuideQuality, StudyPage } from "./learning-guide-reader-domain";
 import {
@@ -38,14 +39,28 @@ import { ReportChart as ReportChartView } from "./report-chart";
 import { ReportDiagram as ReportDiagramView } from "./report-diagram";
 import { ReportMapView } from "./report-map";
 
+function objectiveStatement(objective: LearningObjective): string | undefined {
+  const placeholder = /^objective\s*\d+$/i;
+  return [
+    objective.outcome,
+    objective.learning_objective,
+    objective.statement,
+    objective.objective,
+    objective.description,
+    objective.title,
+  ]
+    .find((value) => value?.trim() && !placeholder.test(value.trim()))
+    ?.trim();
+}
+
 function learningObjectiveTitle(objective: LearningObjective, index: number): string {
-  return (
-    objective.title ??
-    objective.objective ??
-    objective.learning_objective ??
-    objective.statement ??
-    `Objective ${index + 1}`
-  );
+  return objectiveStatement(objective) ?? `Objective ${index + 1}`;
+}
+
+function learningObjectiveHeading(objective: LearningObjective, statement: string): string | undefined {
+  const title = objective.title?.trim();
+  if (!title || /^objective\s*\d+$/i.test(title) || title === statement) return undefined;
+  return title;
 }
 
 function practiceObjectiveTitle(objectiveId: string, objectives: readonly LearningObjective[]): string {
@@ -69,20 +84,18 @@ function ResearchVisualMap({
       <figcaption>
         <h5 className="font-medium">Current research map</h5>
         <p className="mt-1 text-xs text-muted-foreground">
-          Verified external findings connected to this book chapter; these do not serve as evidence for book claims.
+          Verified external findings connected to this book chapter; these do not serve as evidence for book
+          claims.
         </p>
       </figcaption>
       <ol className="space-y-3">
-        {findings.map((finding, index) => (
+        {findings.map((finding) => (
           <li
-            key={`${finding.title}-${finding.source_ids.join("-")}-${index}`}
+            key={`${finding.title}-${finding.source_ids.join("-")}`}
             className="grid gap-2 border-t border-border pt-3 md:grid-cols-[minmax(8rem,1fr)_auto_minmax(14rem,2fr)] md:items-center"
           >
             <span className="font-medium">{chapterTitle}</span>
-            <span
-              className="text-sm text-muted-foreground"
-              aria-label={`Relationship: ${finding.relation_to_book ?? "contextualizes"}`}
-            >
+            <span className="text-sm text-muted-foreground">
               {finding.relation_to_book ?? "contextualizes"} →
             </span>
             <article>
@@ -105,6 +118,7 @@ export function StudyPageArticle({
   total,
   toolbar,
   scrollable = false,
+  onPreviewPage,
 }: {
   report: LearningGuide;
   quality: GuideQuality;
@@ -113,6 +127,7 @@ export function StudyPageArticle({
   total: number;
   toolbar?: ReactNode;
   scrollable?: boolean;
+  onPreviewPage?: (page: number, quote?: string) => void;
 }) {
   const anchor = pageAnchor(page);
   const facts = pageFacts(page, report);
@@ -136,7 +151,13 @@ export function StudyPageArticle({
       }
     >
       <div className={`${readerFont.className} reader-prose min-w-0`}>
-        <StudyPageContent report={report} quality={quality} page={page} anchor={anchor} />
+        <StudyPageContent
+          report={report}
+          quality={quality}
+          page={page}
+          anchor={anchor}
+          onPreviewPage={onPreviewPage}
+        />
       </div>
     </ReaderPageFrame>
   );
@@ -147,11 +168,13 @@ function StudyPageContent({
   quality,
   page,
   anchor,
+  onPreviewPage,
 }: {
   report: LearningGuide;
   quality: GuideQuality;
   page: StudyPage;
   anchor: string;
+  onPreviewPage?: (page: number, quote?: string) => void;
 }) {
   const pageHref = (number: number) => bookPagesHref(report.book_id, number);
 
@@ -189,9 +212,20 @@ function StudyPageContent({
             {report.uncovered_pages.length.toLocaleString()} not covered.
           </p>
           {report.uncovered_pages.length ? (
-            <p className="mt-1 break-words text-xs text-muted-foreground">
-              Pages to inspect: {report.uncovered_pages.join(", ")}
-            </p>
+            <div className="mt-2">
+              <p className="text-xs text-muted-foreground">Pages to inspect:</p>
+              <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                {report.uncovered_pages.map((sourcePage) => (
+                  <li key={sourcePage}>
+                    <SourcePageReference
+                      page={sourcePage}
+                      pageHref={pageHref}
+                      onPreviewPage={onPreviewPage}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : null}
           {report.review_notes.length ? (
             <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
@@ -218,7 +252,11 @@ function StudyPageContent({
         {report.central_thesis_source_refs.length ? (
           <section id={`${anchor}-sources`} className="mt-4 border-t border-border pt-3">
             <h4 className="font-medium">Source references</h4>
-            <CitationList sources={report.central_thesis_source_refs} pageHref={pageHref} />
+            <CitationList
+              sources={report.central_thesis_source_refs}
+              pageHref={pageHref}
+              onPreviewPage={onPreviewPage}
+            />
           </section>
         ) : null}
       </section>
@@ -240,6 +278,7 @@ function StudyPageContent({
               id={`${anchor}-lesson-${lessonIndex + 1}`}
               lesson={lesson}
               pageHref={pageHref}
+              onPreviewPage={onPreviewPage}
               externalSources={report.research_context.sources}
             />
           ))}
@@ -268,6 +307,7 @@ function StudyPageContent({
             lesson={brief.recommendation}
             id={`${anchor}-recommendation-lesson`}
             pageHref={pageHref}
+            onPreviewPage={onPreviewPage}
             externalSources={report.research_context.sources}
           />
           <ExternalCitationList
@@ -296,7 +336,11 @@ function StudyPageContent({
                   {option.risks.length ? (
                     <p className="mt-1 text-sm text-muted-foreground">Risks: {option.risks.join(" · ")}</p>
                   ) : null}
-                  <CitationList sources={option.source_refs} pageHref={pageHref} />
+                  <CitationList
+                    sources={option.source_refs}
+                    pageHref={pageHref}
+                    onPreviewPage={onPreviewPage}
+                  />
                   <ExternalCitationList
                     sourceIds={option.external_source_ids}
                     sources={report.research_context.sources}
@@ -345,7 +389,11 @@ function StudyPageContent({
                   <p className="mt-1 text-sm text-muted-foreground">
                     Success measure: {step.success_measure}
                   </p>
-                  <CitationList sources={step.source_refs} pageHref={pageHref} />
+                  <CitationList
+                    sources={step.source_refs}
+                    pageHref={pageHref}
+                    onPreviewPage={onPreviewPage}
+                  />
                   <ExternalCitationList
                     sourceIds={step.external_source_ids}
                     sources={report.research_context.sources}
@@ -379,8 +427,7 @@ function StudyPageContent({
         ) : null}
         {research.chapters_considered > 0 ? (
           <p className="text-xs text-muted-foreground">
-            Chapter-scoped searches: {research.chapters_searched} of {research.chapters_considered} chapters
-            ; usable sources in {research.chapters_with_sources} chapters
+            {`Chapter-scoped searches: ${research.chapters_searched} of ${research.chapters_considered} chapters; usable sources in ${research.chapters_with_sources} chapters`}
             {research.chapters_skipped_by_budget > 0
               ? `; ${research.chapters_skipped_by_budget} skipped by the search budget.`
               : "."}
@@ -409,45 +456,51 @@ function StudyPageContent({
             </ol>
           </details>
         ) : null}
-        {research.findings.filter((finding) => finding.chapter_ids.length === 0).map((finding, findingIndex) => {
-          const sources = finding.source_ids
-            .map((sourceId) => research.sources.find((source) => source.source_id === sourceId))
-            .filter((source) => source !== undefined);
-          return (
-            <article
-              id={`${anchor}-finding-${findingIndex + 1}`}
-              key={`${finding.title}-${finding.summary}`}
-              className="border-t border-border pt-3"
-            >
-              <h4 className="font-medium">{finding.title}</h4>
-              <p className="mt-1 text-sm">{finding.summary}</p>
-              <p className="mt-2 text-sm text-muted-foreground">
-                Relation to this book: {finding.relevance_to_book}
-              </p>
-              <CitationList sources={finding.source_refs} pageHref={pageHref} />
-              <ul className="mt-3 space-y-3">
-                {sources.map((source) => (
-                  <li key={source.source_id} className="border-l border-border pl-3">
-                    <a
-                      href={source.url}
-                      target="_blank"
-                      rel="noreferrer noopener"
-                      className="inline-flex min-h-9 items-center font-medium text-primary-text underline underline-offset-2"
-                    >
-                      {source.title}
-                    </a>
-                    <p className="mt-1 text-sm text-muted-foreground">{source.snippet}</p>
-                    <ResearchSourceDetails source={source} />
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {source.publisher ?? source.provider_id}
-                      {source.published_at ? ` · Published ${source.published_at}` : ""}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            </article>
-          );
-        })}
+        {research.findings
+          .filter((finding) => finding.chapter_ids.length === 0)
+          .map((finding, findingIndex) => {
+            const sources = finding.source_ids
+              .map((sourceId) => research.sources.find((source) => source.source_id === sourceId))
+              .filter((source) => source !== undefined);
+            return (
+              <article
+                id={`${anchor}-finding-${findingIndex + 1}`}
+                key={`${finding.title}-${finding.summary}`}
+                className="border-t border-border pt-3"
+              >
+                <h4 className="font-medium">{finding.title}</h4>
+                <p className="mt-1 text-sm">{finding.summary}</p>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  Relation to this book: {finding.relevance_to_book}
+                </p>
+                <CitationList
+                  sources={finding.source_refs}
+                  pageHref={pageHref}
+                  onPreviewPage={onPreviewPage}
+                />
+                <ul className="mt-3 space-y-3">
+                  {sources.map((source) => (
+                    <li key={source.source_id} className="border-l border-border pl-3">
+                      <a
+                        href={source.url}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className="inline-flex min-h-9 items-center font-medium text-primary-text underline underline-offset-2"
+                      >
+                        {source.title}
+                      </a>
+                      <p className="mt-1 text-sm text-muted-foreground">{source.snippet}</p>
+                      <ResearchSourceDetails source={source} />
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {source.publisher ?? source.provider_id}
+                        {source.published_at ? ` · Published ${source.published_at}` : ""}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </article>
+            );
+          })}
         {research.sources.length ? (
           <section id={`${anchor}-sources`}>
             <h4 className="font-medium">Retrieved sources</h4>
@@ -479,7 +532,15 @@ function StudyPageContent({
   if (page.kind === "chapter") {
     const chapter = report.chapters[page.chapterIndex ?? -1];
     if (!chapter) return null;
-    return <StudyChapter report={report} chapter={chapter} pageHref={pageHref} anchor={anchor} />;
+    return (
+      <StudyChapter
+        report={report}
+        chapter={chapter}
+        pageHref={pageHref}
+        anchor={anchor}
+        onPreviewPage={onPreviewPage}
+      />
+    );
   }
 
   if (page.kind === "glossary") {
@@ -498,7 +559,7 @@ function StudyPageContent({
               <dt className="font-medium">{entry.term}</dt>
               <dd className="mt-1 text-sm text-muted-foreground">{entry.definition}</dd>
               <Attribution value={entry.attribution} />
-              <CitationList sources={entry.source_refs} pageHref={pageHref} />
+              <CitationList sources={entry.source_refs} pageHref={pageHref} onPreviewPage={onPreviewPage} />
               {entry.verification_status === "unverified" ? (
                 <p className="mt-1 text-xs text-warning-text">Evidence needs review</p>
               ) : null}
@@ -522,6 +583,7 @@ function StudyPageContent({
               id={`${anchor}-lesson-${lessonIndex + 1}`}
               lesson={lesson}
               pageHref={pageHref}
+              onPreviewPage={onPreviewPage}
               externalSources={report.research_context.sources}
             />
           ))}
@@ -530,7 +592,7 @@ function StudyPageContent({
     );
   }
 
-  return <VisualLibrary report={report} anchor={anchor} pageHref={pageHref} />;
+  return <VisualLibrary report={report} anchor={anchor} pageHref={pageHref} onPreviewPage={onPreviewPage} />;
 }
 
 function ResearchSourceDetails({ source }: { source: ResearchSource }) {
@@ -570,11 +632,13 @@ function ChapterCoverageReview({
   objectives,
   pageHref,
   anchor,
+  onPreviewPage,
 }: {
   review: ChapterCoverageReviewData;
   objectives: readonly LearningObjective[];
   pageHref: (page: number) => string;
   anchor: string;
+  onPreviewPage?: (page: number, quote?: string) => void;
 }) {
   const reviewNeeded =
     review.review_required === true ||
@@ -653,7 +717,7 @@ function ChapterCoverageReview({
           ))}
         </ul>
       ) : null}
-      <CitationList sources={review.source_refs} pageHref={pageHref} />
+      <CitationList sources={review.source_refs} pageHref={pageHref} onPreviewPage={onPreviewPage} />
     </section>
   );
 }
@@ -662,12 +726,18 @@ function SourceFigureView({
   figure,
   report,
   pageHref,
+  onPreviewPage,
 }: {
   figure: SourceFigure;
   report: LearningGuide;
   pageHref: (page: number) => string;
+  onPreviewPage?: (page: number, quote?: string) => void;
 }) {
   const [imageFailed, setImageFailed] = useState(false);
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const zoomDialog = useModalDialog();
+  const zoomDialogId = useId();
+  const zoomTitleId = useId();
   const name = figure.name ?? figure.filename ?? figure.file_name ?? figure.figure_name ?? figure.figure_id;
   const sourceRef = figure.source_refs[0];
   const sha256 = figure.sha256 ?? figure.source_sha256 ?? figure.image_sha256;
@@ -681,16 +751,26 @@ function SourceFigureView({
   return (
     <figure className="min-w-0 border-t border-border pt-3">
       {imageUrl && !imageFailed ? (
-        <Image
-          src={imageUrl}
-          alt={altText}
-          width={640}
-          height={480}
-          unoptimized
-          sizes="(max-width: 768px) 100vw, 50vw"
-          onError={() => setImageFailed(true)}
-          className="mx-auto h-auto max-h-[32rem] max-w-full object-contain"
-        />
+        <button
+          type="button"
+          aria-label={`View larger figure: ${altText}`}
+          aria-haspopup="dialog"
+          aria-expanded={zoomOpen}
+          aria-controls={zoomDialogId}
+          onClick={() => setZoomOpen(true)}
+          className="mx-auto block min-h-9 max-w-full rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          <Image
+            src={imageUrl}
+            alt={altText}
+            width={640}
+            height={480}
+            unoptimized
+            sizes="(max-width: 768px) 100vw, 50vw"
+            onError={() => setImageFailed(true)}
+            className="mx-auto h-auto max-h-[32rem] max-w-full object-contain"
+          />
+        </button>
       ) : (
         <p className="rounded-sm border border-border p-3 text-sm text-muted-foreground">
           {imageFailed
@@ -703,16 +783,55 @@ function SourceFigureView({
         {pageNumber ? (
           <span>
             {" · "}
-            <Link
-              href={pageHref(pageNumber)}
-              className="inline-flex min-h-9 items-center text-primary-text underline underline-offset-2"
-            >
-              Book page {pageNumber}
-            </Link>
+            <SourcePageReference page={pageNumber} pageHref={pageHref} onPreviewPage={onPreviewPage} />
           </span>
         ) : null}
       </figcaption>
-      {figure.source_refs.length ? <CitationList sources={figure.source_refs} pageHref={pageHref} /> : null}
+      {figure.source_refs.length ? (
+        <CitationList sources={figure.source_refs} pageHref={pageHref} onPreviewPage={onPreviewPage} />
+      ) : null}
+      {zoomOpen && imageUrl && !imageFailed ? (
+        <dialog
+          id={zoomDialogId}
+          ref={zoomDialog}
+          aria-labelledby={zoomTitleId}
+          onCancel={(event) => {
+            event.preventDefault();
+            setZoomOpen(false);
+          }}
+          className="fixed inset-0 m-auto max-h-[94dvh] w-[min(96vw,80rem)] max-w-none overflow-auto border border-border bg-background p-0 text-foreground backdrop:bg-background/80"
+        >
+          <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-border bg-background px-4 py-3">
+            <h4 id={zoomTitleId} className="min-w-0 flex-1 truncate text-sm font-medium">
+              {figure.caption ?? name ?? "Source figure"}
+            </h4>
+            <button
+              type="button"
+              onClick={() => setZoomOpen(false)}
+              aria-label="Close enlarged figure"
+              className="inline-flex size-9 shrink-0 items-center justify-center rounded-sm border border-border hover:bg-muted"
+            >
+              <X aria-hidden className="size-4" />
+            </button>
+          </header>
+          <figure className="p-4">
+            <Image
+              src={imageUrl}
+              alt={altText}
+              width={1280}
+              height={960}
+              unoptimized
+              sizes="96vw"
+              onError={() => setImageFailed(true)}
+              className="mx-auto h-auto max-h-[78dvh] max-w-full object-contain"
+            />
+            <figcaption className="mt-3 text-sm text-muted-foreground">
+              {figure.caption ?? altText}
+              {pageNumber ? ` · Book page ${pageNumber}` : ""}
+            </figcaption>
+          </figure>
+        </dialog>
+      ) : null}
     </figure>
   );
 }
@@ -722,11 +841,13 @@ function StudyChapter({
   chapter,
   pageHref,
   anchor,
+  onPreviewPage,
 }: {
   report: LearningGuide;
   chapter: ReportSection;
   pageHref: (page: number) => string;
   anchor: string;
+  onPreviewPage?: (page: number, quote?: string) => void;
 }) {
   const { byLesson: visualPlacements, unplaced: unplacedVisuals } = chapterVisualPlacements(chapter);
   const chapterId = chapter.chapter_id;
@@ -740,19 +861,26 @@ function StudyChapter({
         const diagram = chapter.diagrams[visual.index];
         return diagram ? (
           <div id={visualId} key={visualId}>
-            <ReportDiagramView diagram={diagram} pageHref={pageHref} />
+            <ReportDiagramView diagram={diagram} pageHref={pageHref} onPreviewPage={onPreviewPage} />
           </div>
         ) : null;
       }
       case "equation": {
         const equation = chapter.equations[visual.index];
-        return equation ? <EquationView key={visualId} equation={equation} pageHref={pageHref} /> : null;
+        return equation ? (
+          <EquationView
+            key={visualId}
+            equation={equation}
+            pageHref={pageHref}
+            onPreviewPage={onPreviewPage}
+          />
+        ) : null;
       }
       case "chart": {
         const chart = chapter.charts[visual.index];
         return chart ? (
           <div id={visualId} key={visualId}>
-            <ReportChartView chart={chart} pageHref={pageHref} />
+            <ReportChartView chart={chart} pageHref={pageHref} onPreviewPage={onPreviewPage} />
           </div>
         ) : null;
       }
@@ -760,7 +888,7 @@ function StudyChapter({
         const timeline = chapter.timelines[visual.index];
         return timeline ? (
           <div id={visualId} key={visualId}>
-            <TimelineView timeline={timeline} pageHref={pageHref} />
+            <TimelineView timeline={timeline} pageHref={pageHref} onPreviewPage={onPreviewPage} />
           </div>
         ) : null;
       }
@@ -768,7 +896,7 @@ function StudyChapter({
         const map = chapter.maps[visual.index];
         return map ? (
           <div id={visualId} key={visualId}>
-            <ReportMapView map={map} pageHref={pageHref} />
+            <ReportMapView map={map} pageHref={pageHref} onPreviewPage={onPreviewPage} />
           </div>
         ) : null;
       }
@@ -776,7 +904,12 @@ function StudyChapter({
         const figure = chapter.source_figures[visual.index];
         return figure ? (
           <div id={visualId} key={visualId}>
-            <SourceFigureView figure={figure} report={report} pageHref={pageHref} />
+            <SourceFigureView
+              figure={figure}
+              report={report}
+              pageHref={pageHref}
+              onPreviewPage={onPreviewPage}
+            />
           </div>
         ) : null;
       }
@@ -793,24 +926,31 @@ function StudyChapter({
         <div className="mt-2">
           <Markdown text={chapter.overview} />
         </div>
-        <CitationList sources={chapter.overview_source_refs} pageHref={pageHref} />
+        <CitationList
+          sources={chapter.overview_source_refs}
+          pageHref={pageHref}
+          onPreviewPage={onPreviewPage}
+        />
       </section>
       {chapter.learning_objectives.length ? (
         <section id={`${anchor}-objectives`}>
           <h4 className="font-medium">Learning objectives</h4>
           <ol className="mt-3 list-decimal space-y-3 pl-5">
             {chapter.learning_objectives.map((objective, objectiveIndex) => {
-              const title = learningObjectiveTitle(objective, objectiveIndex);
-              const description = objective.description;
+              const statement =
+                objectiveStatement(objective) ?? learningObjectiveTitle(objective, objectiveIndex);
+              const heading = learningObjectiveHeading(objective, statement);
               return (
-                <li key={objective.objective_id ?? `${title}-${objectiveIndex}`}>
-                  <h5 className="font-medium">{title}</h5>
-                  {description && description !== title ? (
-                    <div className="mt-1 text-sm text-muted-foreground">
-                      <Markdown text={description} />
-                    </div>
-                  ) : null}
-                  <CitationList sources={objective.source_refs} pageHref={pageHref} />
+                <li key={objective.objective_id ?? `${statement}-${objectiveIndex}`}>
+                  {heading ? <h5 className="font-medium">{heading}</h5> : null}
+                  <div className={`${heading ? "mt-1 " : ""}text-sm`}>
+                    <Markdown text={statement} />
+                  </div>
+                  <CitationList
+                    sources={objective.source_refs}
+                    pageHref={pageHref}
+                    onPreviewPage={onPreviewPage}
+                  />
                 </li>
               );
             })}
@@ -830,6 +970,7 @@ function StudyChapter({
                   id={`${anchor}-lesson-${lessonIndex + 1}`}
                   lesson={lesson}
                   pageHref={pageHref}
+                  onPreviewPage={onPreviewPage}
                   externalSources={report.research_context.sources}
                 />
                 {visualPlacements.get(lessonIndex)?.map(renderChapterVisual)}
@@ -856,16 +997,16 @@ function StudyChapter({
             sources={report.research_context.sources}
           />
           <div className="mt-3 space-y-4">
-            {chapter.external_findings.map((finding, findingIndex) => (
-              <article key={`${finding.title}-${findingIndex}`} className="border-t border-border pt-3">
+            {chapter.external_findings.map((finding) => (
+              <article key={`${finding.title}-${finding.summary}`} className="border-t border-border pt-3">
                 <h5 className="font-medium">{finding.title}</h5>
                 <p className="mt-1 text-sm">{finding.summary}</p>
                 <p className="mt-2 text-sm text-muted-foreground">
                   {finding.relation_to_book ?? "contextualizes"}: {finding.relevance_to_book}
                 </p>
-                {finding.evidence_quotes.map((quote, quoteIndex) => (
+                {finding.evidence_quotes.map((quote) => (
                   <blockquote
-                    key={`${quote.source_id}-${quoteIndex}`}
+                    key={`${quote.source_id}-${quote.quote}`}
                     className="mt-2 border-l border-border pl-3 text-sm text-muted-foreground"
                   >
                     <Markdown text={`“${quote.quote}”`} />
@@ -991,7 +1132,7 @@ function StudyChapter({
                     </div>
                   </div>
                 ) : null}
-                <CitationList sources={item.source_refs} pageHref={pageHref} />
+                <CitationList sources={item.source_refs} pageHref={pageHref} onPreviewPage={onPreviewPage} />
               </li>
             ))}
           </ol>
@@ -1007,6 +1148,7 @@ function StudyChapter({
                 id={`${anchor}-question-${lessonIndex + 1}`}
                 lesson={lesson}
                 pageHref={pageHref}
+                onPreviewPage={onPreviewPage}
                 externalSources={report.research_context.sources}
               />
             ))}
@@ -1019,6 +1161,7 @@ function StudyChapter({
           objectives={chapter.learning_objectives}
           pageHref={pageHref}
           anchor={anchor}
+          onPreviewPage={onPreviewPage}
         />
       ) : null}
     </section>
@@ -1029,10 +1172,12 @@ function VisualLibrary({
   report,
   anchor,
   pageHref,
+  onPreviewPage,
 }: {
   report: LearningGuide;
   anchor: string;
   pageHref: (page: number) => string;
+  onPreviewPage?: (page: number, quote?: string) => void;
 }) {
   const groups = visualGroups(report);
   return (
@@ -1061,7 +1206,7 @@ function VisualLibrary({
                 id={`${anchor}-diagram-${groupIndex + 1}-${visualIndex + 1}`}
                 key={`diagram-${diagram.title}-${diagram.nodes.map((node) => node.node_id).join("-")}`}
               >
-                <ReportDiagramView diagram={diagram} pageHref={pageHref} />
+                <ReportDiagramView diagram={diagram} pageHref={pageHref} onPreviewPage={onPreviewPage} />
               </div>
             ))}
             {group.equations.map((equation, visualIndex) => (
@@ -1069,7 +1214,7 @@ function VisualLibrary({
                 id={`${anchor}-equation-${groupIndex + 1}-${visualIndex + 1}`}
                 key={`equation-${equation.title}-${equation.learning_unit_ids.join("-")}`}
               >
-                <EquationView equation={equation} pageHref={pageHref} />
+                <EquationView equation={equation} pageHref={pageHref} onPreviewPage={onPreviewPage} />
               </div>
             ))}
             {group.charts.map((chart, visualIndex) => (
@@ -1077,7 +1222,7 @@ function VisualLibrary({
                 id={`${anchor}-chart-${groupIndex + 1}-${visualIndex + 1}`}
                 key={`chart-${chart.title}-${chart.dataset.dataset_id}`}
               >
-                <ReportChartView chart={chart} pageHref={pageHref} />
+                <ReportChartView chart={chart} pageHref={pageHref} onPreviewPage={onPreviewPage} />
               </div>
             ))}
             {group.timelines.map((timeline, visualIndex) => (
@@ -1085,12 +1230,12 @@ function VisualLibrary({
                 id={`${anchor}-timeline-${groupIndex + 1}-${visualIndex + 1}`}
                 key={`timeline-${timeline.title}`}
               >
-                <TimelineView timeline={timeline} pageHref={pageHref} />
+                <TimelineView timeline={timeline} pageHref={pageHref} onPreviewPage={onPreviewPage} />
               </div>
             ))}
             {group.maps.map((map, visualIndex) => (
               <div id={`${anchor}-map-${groupIndex + 1}-${visualIndex + 1}`} key={`map-${map.title}`}>
-                <ReportMapView map={map} pageHref={pageHref} />
+                <ReportMapView map={map} pageHref={pageHref} onPreviewPage={onPreviewPage} />
               </div>
             ))}
           </section>
@@ -1103,9 +1248,11 @@ function VisualLibrary({
 function TimelineView({
   timeline,
   pageHref,
+  onPreviewPage,
 }: {
   timeline: LearningGuide["chapters"][number]["timelines"][number];
   pageHref: (page: number) => string;
+  onPreviewPage?: (page: number, quote?: string) => void;
 }) {
   return (
     <section aria-label={`Timeline: ${timeline.title}`} className="border-t border-border pt-4">
@@ -1119,7 +1266,7 @@ function TimelineView({
             </h5>
             <p className="mt-1 text-sm">{event.description}</p>
             <Attribution value={event.attribution} />
-            <CitationList sources={event.source_refs} pageHref={pageHref} />
+            <CitationList sources={event.source_refs} pageHref={pageHref} onPreviewPage={onPreviewPage} />
           </li>
         ))}
       </ol>
@@ -1130,9 +1277,11 @@ function TimelineView({
 function EquationView({
   equation,
   pageHref,
+  onPreviewPage,
 }: {
   equation: LearningGuide["equations"][number];
   pageHref: (page: number) => string;
+  onPreviewPage?: (page: number, quote?: string) => void;
 }) {
   return (
     <section className="border-t border-border pt-3">
@@ -1161,9 +1310,12 @@ function EquationView({
           {equation.evidence.map((item) => (
             <li key={`${item.page_number}-${item.quote}`}>
               “{item.quote}” —{" "}
-              <Link className="underline underline-offset-2" href={pageHref(item.page_number)}>
-                Page {item.page_number}
-              </Link>
+              <SourcePageReference
+                page={item.page_number}
+                quote={item.quote}
+                pageHref={pageHref}
+                onPreviewPage={onPreviewPage}
+              />
             </li>
           ))}
         </ul>

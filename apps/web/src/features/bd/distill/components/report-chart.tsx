@@ -1,7 +1,6 @@
-import Link from "next/link";
-
 import { buildChartPlotModel } from "../domain/visualization";
 import type { ReportChart as ReportChartData } from "../entities";
+import { SourcePageReference } from "./learning-guide-elements";
 
 const WIDTH = 720;
 const HEIGHT = 360;
@@ -22,9 +21,11 @@ const SERIES_COLORS: readonly [string, ...string[]] = [
 export function ReportChart({
   chart,
   pageHref,
+  onPreviewPage,
 }: {
   chart: ReportChartData;
   pageHref: (page: number) => string;
+  onPreviewPage?: (page: number, quote?: string) => void;
 }) {
   const model = buildChartPlotModel(chart);
 
@@ -223,12 +224,12 @@ export function ReportChart({
                   {row.evidence.map((item) => (
                     <p key={`${item.page_number}-${item.quote}`} className="mb-2 last:mb-0 text-xs">
                       “{item.quote}” —{" "}
-                      <Link
-                        href={pageHref(item.page_number)}
-                        className="text-primary-text underline underline-offset-2"
-                      >
-                        Page {item.page_number}
-                      </Link>
+                      <SourcePageReference
+                        page={item.page_number}
+                        quote={item.quote}
+                        pageHref={pageHref}
+                        onPreviewPage={onPreviewPage}
+                      />
                     </p>
                   ))}
                   {row.evidence.length === 0 ? (

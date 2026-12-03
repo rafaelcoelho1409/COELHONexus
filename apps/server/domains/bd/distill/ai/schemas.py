@@ -623,6 +623,8 @@ class ResearchChapterResult(BaseModel):
     ]
     source_ids: list[SafeSegment] = Field(default_factory = list, max_length = 12)
     error_type: str | None = Field(default = None, max_length = 80)
+    query_limit_reached: bool = False
+    retry_attempts: int = Field(default = 0, ge = 0, strict = True)
 
 
 class ResearchContext(BaseModel):
@@ -636,6 +638,7 @@ class ResearchContext(BaseModel):
     chapters_considered: int = Field(default = 0, ge = 0, strict = True)
     chapters_searched: int = Field(default = 0, ge = 0, strict = True)
     chapters_with_sources: int = Field(default = 0, ge = 0, strict = True)
+    query_limit_reached_chapters: int = Field(default = 0, ge = 0, strict = True)
     chapters_skipped_by_budget: int = Field(default = 0, ge = 0, strict = True)
     chapter_results: list[ResearchChapterResult] = Field(default_factory = list, max_length = 500)
     error_type: str | None = Field(default = None, max_length = 80)
@@ -1031,7 +1034,7 @@ class StudyGuideDocument(BaseModel):
     model_config = ConfigDict(extra = "forbid")
 
     schema_version: Literal[
-        "1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13",
+        "1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14",
     ] = versions.REPORT_SCHEMA_VERSION
     title: NonEmptyText
     book_id: SafeSegment
@@ -1087,6 +1090,9 @@ class DistillProgress(BaseModel):
     completed_chapter_visuals: int = 0
     completed_chapters: int = 0
     total_chapters: int = 0
+    chapters_with_visuals: int = 0
+    visual_artifact_count: int = 0
+    chapters_without_visuals: int = 0
 
 
 class DistillFailureContext(BaseModel):
@@ -1130,7 +1136,7 @@ class StructuralQuality(BaseModel):
 class DistillRunManifest(BaseModel):
     model_config = ConfigDict(extra = "forbid")
 
-    schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8"] = versions.MANIFEST_SCHEMA_VERSION
+    schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9"] = versions.MANIFEST_SCHEMA_VERSION
     workflow_version: NonEmptyText = versions.WORKFLOW_VERSION
     prompt_version: NonEmptyText = versions.PROMPT_VERSION
     renderer_version: NonEmptyText = versions.RENDERER_VERSION
@@ -1180,14 +1186,14 @@ class DistillRunManifest(BaseModel):
     def _validate_terminal_state(self) -> DistillRunManifest:
         if self.pdf_renderer_version is not None and (self.pdf_key is None or self.pdf_sha256 is None):
             raise ValueError("versioned Learning Guide PDFs require an object key and integrity hash")
-        if self.schema_version in {"1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8"} and any(value is None for value in (
+        if self.schema_version in {"1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9"} and any(value is None for value in (
             self.selected_page_count,
             self.content_selection_key,
             self.content_selection_sha256,
             self.content_selection_revision,
         )):
             raise ValueError("Distill runs from schema 1.1 onward must pin their content-selection revision")
-        if self.schema_version in {"1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8"} and any(value is None for value in (
+        if self.schema_version in {"1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9"} and any(value is None for value in (
             self.selected_page_count,
             self.content_selection_key,
             self.content_selection_sha256,

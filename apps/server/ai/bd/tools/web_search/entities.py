@@ -25,15 +25,15 @@ class SearchSession:
     max_queries: int = 3
     max_sources: int = 12
     status: SearchStatus = "no_results"
+    query_limit_reached: bool = False
     provider_id: str | None = None
     queries: list[str] = field(default_factory = list)
     sources: dict[str, dict[str, Any]] = field(default_factory = dict)
     query_results: dict[str, list[dict[str, Any]]] = field(default_factory = dict)
     error_type: str | None = None
     reader_initialized: bool = False
-    mcp_client: Any = None
     remote_read_tool: Any = None
-    remote_tools: list[Any] = field(default_factory = list)
+    remote_connection: Any = None
     source_texts: dict[str, str] = field(default_factory = dict)
     read_source_ids: set[str] = field(default_factory = set)
     lock: asyncio.Lock = field(default_factory = asyncio.Lock)

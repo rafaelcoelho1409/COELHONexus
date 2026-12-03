@@ -46,6 +46,9 @@ AGENT_CALL_ATTEMPTS = 1
 AGENT_CALL_RETRY_WAIT_BASE_S = 5.0
 # Optional external research catches failures and falls back inside its node, so it owns a small retry loop.
 OPTIONAL_RESEARCH_PROVIDER_ATTEMPTS = 3
+# A source-grounded quality repair gets one provider retry before retaining the
+# original lesson as unverified.
+QUALITY_REPAIR_PROVIDER_ATTEMPTS = 2
 # Chapter coverage review is optional; report a visible fallback rather than
 # holding downstream report stages open through repeated provider retries.
 COVERAGE_REVIEW_CONCURRENCY = 2
@@ -68,6 +71,8 @@ RETRIEVAL_RESULT_KEY_BY_SOURCE = {
 WEB_SEARCH_MAX_RESEARCH_HINTS = 36
 WEB_SEARCH_SOURCES_PER_CHAPTER = 3
 WEB_SEARCH_CONCURRENCY = 2
+WEB_SEARCH_CHAPTER_RETRY_ATTEMPTS = 1
+WEB_SEARCH_CHAPTER_RETRY_WAIT_S = 5.0
 VISUAL_GENERATION_CONCURRENCY = 2
 LEGACY_GRAPH_NODE_ID_ALIASES = {
     "search_mcp": "web_search",

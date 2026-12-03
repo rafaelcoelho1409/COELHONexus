@@ -1053,6 +1053,8 @@ def render_html(
         "<li><strong>" + escape(item.title) + "</strong> — "
         + escape(item.status.replace("_", " ")) + ", "
         + str(len(item.source_ids)) + " source(s)"
+        + (" · Query limit reached" if item.query_limit_reached else "")
+        + (f" · Retried {item.retry_attempts} time(s)" if item.retry_attempts else "")
         + (" · " + escape(item.error_type) if item.error_type else "")
         + (
             "<details><summary>Search query</summary><p>" + escape(item.query) + "</p></details>"
@@ -1081,6 +1083,10 @@ def render_html(
                 "<p class=\"notice\">Chapter-scoped searches: "
                 + str(research.chapters_searched) + " of " + str(research.chapters_considered) + " chapters"
                 + "; usable sources in " + str(research.chapters_with_sources) + " chapters"
+                + (
+                    "; query limit reached in " + str(research.query_limit_reached_chapters) + " chapters"
+                    if research.query_limit_reached_chapters else ""
+                )
                 + ("; " + str(research.chapters_skipped_by_budget) + " skipped by the search budget."
                    if research.chapters_skipped_by_budget else ".")
                 + "</p>"

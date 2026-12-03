@@ -119,12 +119,27 @@ def _review_packet(
             "last_page": chapter["last_page"],
         },
         "deterministic_findings": chapter.get("review_flags", [])[:24],
+        "deterministic_coverage": {
+            "required_learning_unit_count": len(chapter.get("unit_ids", [])),
+            "covered_learning_unit_count": max(
+                0,
+                len(chapter.get("unit_ids", [])) - len(uncovered),
+            ),
+            "uncovered_learning_unit_ids": sorted(uncovered),
+            "automatic_source_grounded_repairs": chapter.get("coverage_auto_repairs", []),
+        },
         "coverage_scope": {
             "total_part_count": len(parts),
             "sampled_part_count": len(guide_parts),
             "total_uncovered_learning_unit_count": len(uncovered),
             "sampled_learning_unit_count": len(selected_units),
             "guide_counts": guide_counts,
+            "sample_counts": {
+                "parts": len(guide_parts),
+                "lesson_and_question_items": min(len(lesson_records), item_limit),
+                "learning_objectives": min(len(objective_records), objective_limit),
+                "practice_items": min(len(practice_records), practice_limit),
+            },
             "sampling_note": (
                 "Guide item arrays are representative samples when their counts are lower than guide_counts. "
                 "An item omitted from a sample is not absent from the complete chapter guide."
@@ -219,7 +234,7 @@ async def _review_one(
                 for item in (actionable or findings)[:6]
             )
             if actionable:
-                review_notes.append("The flagged chapter needs human review; automated corrections were skipped.")
+                review_notes.append("Editorial findings are retained with this chapter.")
         except Exception as error:  # noqa: BLE001 — editorial review does not block grounded publication.
             review_status = "unavailable"
             review_notes.append(f"Chapter coverage review was unavailable ({type(error).__name__}).")
