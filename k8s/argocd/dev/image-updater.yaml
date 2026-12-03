@@ -8,14 +8,14 @@ spec:
     - namePattern: coelhonexus
       images:
         - alias: server
-          imageName: localhost:5001/coelhonexus-server:latest
+          imageName: localhost:5002/coelhonexus-server:latest
           commonUpdateSettings:
             updateStrategy: digest
           manifestTargets:
             helm:
               spec: server.image  # Full image reference (repo:tag@digest)
         - alias: web
-          imageName: localhost:5001/coelhonexus-web:latest
+          imageName: localhost:5002/coelhonexus-web:latest
           commonUpdateSettings:
             updateStrategy: digest
           manifestTargets:

@@ -18,7 +18,7 @@ spec:
       valueFiles:
         - values.yaml
       parameters:
-        # Seed the image refs in the Image Updater's watched (localhost:5001/…)
+        # Seed the image refs in the Image Updater's watched (localhost:5002/…)
         # form so its name-match always succeeds. Without this, stale
         # write-backs in the resolved-registry form (…@sha256:<old-digest>) can
         # pin the app forever: the updater skips the mismatched name and never
@@ -31,10 +31,10 @@ spec:
         # COELHOSearchMCP / COELHOLLMRotator.
         - name: server.image
           forceString: true
-          value: localhost:5001/coelhonexus-server:latest
+          value: localhost:5002/coelhonexus-server:latest
         - name: web.image
           forceString: true
-          value: localhost:5001/coelhonexus-web:latest
+          value: localhost:5002/coelhonexus-web:latest
   destination:
     server: https://kubernetes.default.svc
     namespace: coelhonexus
