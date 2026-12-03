@@ -59,9 +59,19 @@ def index_processed_book(self, book_id: str, agentic_run_id: str) -> dict:
 
             def qdrant_will_run(current_manifest: dict) -> bool:
                 replay_from_node = current_manifest.get("replay_from_node")
+                if replay_from_node in {"qdrant", "neo4j"}:
+                    return current_manifest.get("node_status", {}).get("qdrant") != "done"
                 if replay_from_node:
                     return "qdrant" in params.REPLAY_DESCENDANTS.get(replay_from_node, ())
                 return current_manifest.get("node_status", {}).get("qdrant") != "done"
+
+            def neo4j_will_run(current_manifest: dict) -> bool:
+                replay_from_node = current_manifest.get("replay_from_node")
+                if replay_from_node in {"qdrant", "neo4j"}:
+                    return current_manifest.get("node_status", {}).get("neo4j") != "done"
+                if replay_from_node:
+                    return "neo4j" in params.REPLAY_DESCENDANTS.get(replay_from_node, ())
+                return current_manifest.get("node_status", {}).get("neo4j") != "done"
 
             try:
                 async with redis.lock(
@@ -175,6 +185,8 @@ def index_processed_book(self, book_id: str, agentic_run_id: str) -> dict:
                     "embedding_dimensions": manifest.get("embedding_dimensions", 0),
                     "qdrant_point_count": manifest.get("qdrant_point_count", 0),
                     "qdrant_pages_completed": manifest.get("qdrant_pages_completed", 0),
+                    "qdrant_status": manifest["node_status"].get("qdrant", "pending"),
+                    "qdrant_error": None,
                     "neo4j_node_count": manifest.get("neo4j_node_count", 0),
                     "neo4j_relationship_count": manifest.get("neo4j_relationship_count", 0),
                     "graph_batches_completed": manifest.get("graph_batches_completed", 0),
@@ -197,14 +209,34 @@ def index_processed_book(self, book_id: str, agentic_run_id: str) -> dict:
                     "neo4j_relationship_write_batches_total": manifest.get(
                         "neo4j_relationship_write_batches_total", 0,
                     ),
+                    "neo4j_status": manifest["node_status"].get("neo4j", "pending"),
+                    "neo4j_error": None,
                 }
                 snapshot = await graph.aget_state(config)
                 replay_from_node = manifest.get("replay_from_node")
                 if replay_from_node:
-                    config = await replay.service.prepare_graph_replay(graph, config, replay_from_node)
+                    config = await replay.service.prepare_graph_replay(
+                        graph,
+                        config,
+                        replay_from_node,
+                        store_statuses = manifest["node_status"],
+                    )
                     manifest["replay_from_node"] = None
                     manifest = await runs.service.write_manifest(manifest, storage = storage)
                     snapshot = await graph.aget_state(config)
+                if snapshot.next:
+                    saved_values = snapshot.values if isinstance(snapshot.values, dict) else {}
+                    state_updates = {
+                        field: manifest["node_status"].get(node, "pending")
+                        for node, field in (
+                            ("qdrant", "qdrant_status"),
+                            ("neo4j", "neo4j_status"),
+                        )
+                        if field not in saved_values
+                    }
+                    if state_updates:
+                        config = await graph.aupdate_state(config, state_updates)
+                        snapshot = await graph.aget_state(config)
                 progress_lock = asyncio.Lock()
 
                 async def ensure_lease() -> None:
@@ -316,7 +348,7 @@ def index_processed_book(self, book_id: str, agentic_run_id: str) -> dict:
                         _build_graph_extractor_model(),
                         timeout_s = params.GRAPH_EXTRACTION_TIMEOUT_S,
                     )
-                    if manifest.get("node_status", {}).get("neo4j") != "done"
+                    if neo4j_will_run(manifest)
                     else None
                 )
                 context = ai.bd.graphs.ingestion.rag_indexing.entities.ProcessedBookIndexDependencies(
@@ -340,6 +372,12 @@ def index_processed_book(self, book_id: str, agentic_run_id: str) -> dict:
                 completed = await runs.service.read_index(book_id, agentic_run_id, storage = storage)
                 if completed is None:
                     raise FileNotFoundError("retrieval-index manifest disappeared after execution")
+                incomplete_stores = [
+                    node for node in ("qdrant", "neo4j")
+                    if completed["node_status"].get(node) != "done"
+                ]
+                if incomplete_stores:
+                    raise errors.StoreIndexingIncompleteError(incomplete_stores)
                 completed.update(
                     status = "done",
                     cancel_requested = False,
@@ -349,6 +387,14 @@ def index_processed_book(self, book_id: str, agentic_run_id: str) -> dict:
                     error = None,
                 )
                 completed = await runs.service.write_manifest(completed, storage = storage)
+                try:
+                    await storage.delete_prefix(keys.neo4j_resume_root(book_id, agentic_run_id))
+                except Exception:
+                    logger.warning(
+                        "[bd-retrieval-index] could not clean completed Neo4j resume artifacts for %s",
+                        agentic_run_id,
+                        exc_info=True,
+                    )
                 if completed.get("qdrant_collection"):
                     try:
                         removed_points = await source.indexes.qdrant_index.service.prune_stale_book_points(
@@ -411,7 +457,10 @@ def index_processed_book(self, book_id: str, agentic_run_id: str) -> dict:
                         finished_at = max(time.time(), failed["created_at"]),
                         error = None if cancelled else (
                             str(error)
-                            if isinstance(error, errors.EmbeddingPreflightError)
+                            if isinstance(
+                                error,
+                                (errors.EmbeddingPreflightError, errors.StoreIndexingIncompleteError),
+                            )
                             else f"Retrieval indexing failed ({type(error).__name__})."
                         ),
                     )

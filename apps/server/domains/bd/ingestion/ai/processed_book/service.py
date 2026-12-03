@@ -118,7 +118,13 @@ async def materialize_processed_book(
         })
 
     candidate = await make_candidate(
-        {"pages": source_page_refs, "book_id": book_id, "extraction_id": extraction_run_id},
+        {
+            "pages": source_page_refs,
+            "outline": (state.get("source_metadata") or {}).get("outline", []),
+            "outline_provenance": (state.get("source_metadata") or {}).get("outline_provenance", {}),
+            "book_id": book_id,
+            "extraction_id": extraction_run_id,
+        },
         selection,
         selection_key,
         selection_sha256,
@@ -408,8 +414,12 @@ async def make_candidate(
         selection_revision = selection.revision,
         expected_source_page_count = selection.expected_page_count,
         pages = pages,
-        heading_candidates = domain.canonical_heading_candidates(evidence),
+        heading_candidates = domain.canonical_heading_candidates(
+            evidence,
+            source_manifest.get("outline", []),
+        ),
         heading_candidates_built = True,
+        outline_provenance = source_manifest.get("outline_provenance", {}),
         created_at = time.time(),
     )
 
@@ -501,6 +511,7 @@ async def publish_manifest(
         contents = contents,
         contents_status = contents_status,
         contents_agent_version = agent_version,
+        outline_provenance = candidate.outline_provenance,
         created_at = time.time(),
     )
     content = _json(manifest.model_dump(mode = "json"))

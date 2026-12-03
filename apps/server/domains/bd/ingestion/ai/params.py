@@ -1,7 +1,7 @@
 """Limits and workflow identifiers for agentic Book Distiller ingestion."""
 from __future__ import annotations
 
-PAGE_AUDIT_CONCURRENCY = 16
+PAGE_AUDIT_CONCURRENCY = 8
 PAGE_REPAIR_CONCURRENCY = 8
 MAX_METADATA_SOURCE_PAGES = 3
 MAX_METADATA_SOURCE_CHARS = 12000
@@ -14,6 +14,8 @@ METADATA_ACCEPT_CONFIDENCE = 0.85
 # A specialist checks its patches itself (`check_patches`), so a second full attempt only covers a failed or unreadable answer.
 SPECIALIST_ATTEMPTS = 2
 PAGE_AUDIT_ATTEMPTS = 3
+PAGE_AUDIT_RETRY_INITIAL_DELAY_S = 1.0
+PAGE_AUDIT_RETRY_MAX_DELAY_S = 8.0
 # LLM counters of a one-page audit run outside a book run (the auditor evaluation) are billed to this id.
 PAGE_AUDIT_EVALUATION_RUN_ID = "page-audit-evaluation"
 AGENT_MODEL_CALL_LIMIT = 4

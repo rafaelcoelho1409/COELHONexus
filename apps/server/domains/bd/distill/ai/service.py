@@ -791,12 +791,55 @@ async def queue_node_replay(book_id: str, run_id: str, node_id: str) -> dict[str
             raise ValueError("stop the active Distill run before replaying a node")
         progress_state = _normalize_progress(manifest)
         node_status = progress_state["node_status"]
+        checkpoint_node_id = (
+            params.PARALLEL_DISPATCH_NODE
+            if node_id in params.PARALLEL_STAGE_REPLAY_NODES
+            else params.SUBGRAPH_BY_GRAPH_NODE.get(node_id, node_id)
+        )
+        checkpointer = infra.postgres.service.get_checkpointer()
+        graph = ai.bd.graphs.distill.book_distillation.service.distill_graph(checkpointer = checkpointer)
+        graph_config = {"configurable": {
+            "thread_id": keys.thread_id(book_id, manifest["extraction_run_id"], run_id),
+        }}
+        replay_checkpoint_config, resolved_checkpoint_node_id = (
+            await _checkpoint_before_replay_node(graph, graph_config, checkpoint_node_id)
+        )
         predecessors = set(params.REPLAY_PREDECESSORS[node_id])
         incomplete_predecessors = [
             predecessor
             for predecessor in params.GRAPH_NODES
             if predecessor in predecessors and node_status.get(predecessor) != "done"
         ]
+        if node_id == "publish_report":
+            # The flattened leaf-stage status can lag the real graph checkpoint
+            # after a partial web search or an interrupted publication. A saved
+            # checkpoint scheduling publish_report is authoritative only when it
+            # contains the report inputs that the publication resume path needs.
+            checkpoint = await graph.aget_state(replay_checkpoint_config)
+            required_checkpoint_fields = {
+                "book_id",
+                "run_id",
+                "extraction_run_id",
+                "ingestion_ai_run_id",
+                "book_synthesis_key",
+                "source_pages",
+                "completed_units",
+                "completed_chapters",
+            }
+            checkpoint_values = checkpoint.values if isinstance(checkpoint.values, dict) else {}
+            missing_checkpoint_fields = sorted(required_checkpoint_fields - checkpoint_values.keys())
+            if resolved_checkpoint_node_id != "publish_report":
+                raise ValueError(
+                    "Cannot replay publish_report: the saved checkpoint does not schedule "
+                    "publish_report. Resume the run from its saved checkpoint."
+                )
+            if missing_checkpoint_fields:
+                missing = ", ".join(missing_checkpoint_fields)
+                raise ValueError(
+                    f"Cannot replay publish_report: the saved checkpoint is missing {missing}. "
+                    "Resume the run from its saved checkpoint."
+                )
+            incomplete_predecessors = []
         if incomplete_predecessors:
             predecessor = incomplete_predecessors[0]
             raise ValueError(
@@ -804,11 +847,6 @@ async def queue_node_replay(book_id: str, run_id: str, node_id: str) -> dict[str
                 f"Resume the run from its saved checkpoint or replay {predecessor}."
             )
 
-        checkpoint_node_id = (
-            params.PARALLEL_DISPATCH_NODE
-            if node_id in params.PARALLEL_STAGE_REPLAY_NODES
-            else params.SUBGRAPH_BY_GRAPH_NODE.get(node_id, node_id)
-        )
         replay_output_nodes = set(params.REPLAY_DESCENDANTS[node_id])
         replay_execution_nodes = set(params.REPLAY_DESCENDANTS[node_id])
         subgraph = params.SUBGRAPH_BY_GRAPH_NODE.get(node_id)
@@ -816,16 +854,6 @@ async def queue_node_replay(book_id: str, run_id: str, node_id: str) -> dict[str
             replay_output_nodes.update(params.SUBGRAPH_NODE_MEMBERS[subgraph])
             replay_execution_nodes.update(params.SUBGRAPH_NODE_MEMBERS[subgraph])
 
-        checkpointer = infra.postgres.service.get_checkpointer()
-        graph = ai.bd.graphs.distill.book_distillation.service.distill_graph(checkpointer = checkpointer)
-        graph_config = {"configurable": {
-            "thread_id": keys.thread_id(book_id, manifest["extraction_run_id"], run_id),
-        }}
-        _, resolved_checkpoint_node_id = await _checkpoint_before_replay_node(
-            graph,
-            graph_config,
-            checkpoint_node_id,
-        )
         if node_id in params.PARALLEL_STAGE_REPLAY_NODES:
             replay_execution_nodes = set(params.REPLAY_DESCENDANTS[node_id])
             if resolved_checkpoint_node_id == "review_chapter_coverage":

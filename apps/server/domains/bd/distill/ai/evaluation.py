@@ -111,7 +111,9 @@ def assess_report_structure(
         errors.append("research_source_urls_are_not_unique")
     if research.status == "complete" and not research.sources:
         errors.append("complete_research_context_has_no_sources")
-    if research.status != "complete" and research.sources:
+    # A partial external-search failure is marked unavailable while preserving
+    # sources collected successfully from the other chapters.
+    if research.status in {"disabled", "no_results", "unsupported_provider"} and research.sources:
         errors.append("research_sources_have_an_inconsistent_status")
     research_source_ids = set(research_ids)
     research_sources_by_id = {source.source_id: source for source in research.sources}
@@ -135,7 +137,7 @@ def assess_report_structure(
             errors.append("research_finding_lacks_verified_full_source_evidence")
         else:
             verified_external_ids.update(quote_source_ids)
-    if research.findings and research.status != "complete":
+    if research.findings and research.status not in {"complete", "unavailable"}:
         errors.append("research_findings_have_an_inconsistent_status")
     if report.decision_brief is not None:
         decision_external_ids = set(report.decision_brief.recommendation.external_source_ids)

@@ -28,8 +28,8 @@ NODE_ORDER = (
 REPLAY_PREREQUISITES = {
     "pin_sources": frozenset(),
     "elasticsearch": frozenset({"pin_sources"}),
-    "qdrant": frozenset({"elasticsearch", "neo4j"}),
-    "neo4j": frozenset({"elasticsearch", "qdrant"}),
+    "qdrant": frozenset({"elasticsearch"}),
+    "neo4j": frozenset({"elasticsearch"}),
     "publish_retrieval_index": frozenset({"qdrant", "neo4j"}),
 }
 REPLAY_DESCENDANTS = {
@@ -54,6 +54,8 @@ NODE_OUTPUT_DEFAULTS: dict[str, dict[str, Any]] = {
         "embedding_dimensions": 0,
         "qdrant_point_count": 0,
         "qdrant_pages_completed": 0,
+        "qdrant_status": "pending",
+        "qdrant_error": None,
     },
     "neo4j": {
         "neo4j_node_count": 0,
@@ -73,6 +75,8 @@ NODE_OUTPUT_DEFAULTS: dict[str, dict[str, Any]] = {
         "neo4j_node_write_batches_total": 0,
         "neo4j_relationship_write_batches_completed": 0,
         "neo4j_relationship_write_batches_total": 0,
+        "neo4j_status": "pending",
+        "neo4j_error": None,
     },
     "publish_retrieval_index": {},
 }

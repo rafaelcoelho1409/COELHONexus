@@ -308,7 +308,7 @@ export function DistillNodeBoard({
             "learning_extractor",
             "evidence_verifier",
             "chapter_synthesizer",
-            "distill_retrieval_web_search",
+            "web_search",
             "visual_artifact_builder",
             "book_synthesizer",
             "decision_brief_writer",

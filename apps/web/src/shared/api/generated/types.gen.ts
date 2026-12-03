@@ -572,6 +572,10 @@ export type ChartSpec = {
      * Learning Unit Ids
      */
     learning_unit_ids: Array<string>;
+    /**
+     * External Source Ids
+     */
+    external_source_ids?: Array<string>;
     dataset: Dataset;
 };
 
@@ -748,7 +752,11 @@ export type DatasetRow = {
     /**
      * Evidence
      */
-    evidence: Array<EvidenceQuote>;
+    evidence?: Array<EvidenceQuote>;
+    /**
+     * External Evidence
+     */
+    external_evidence?: Array<ResearchEvidenceQuote>;
 };
 
 /**
@@ -815,7 +823,7 @@ export type DiagramEdge = {
     /**
      * Relation
      */
-    relation: 'supports' | 'requires' | 'defines' | 'contrasts' | 'sequence' | 'example_of';
+    relation: 'supports' | 'requires' | 'defines' | 'contrasts' | 'sequence' | 'example_of' | 'causes' | 'leads_to' | 'part_of' | 'precedes' | 'feedback' | 'enables' | 'inhibits' | 'increases' | 'decreases' | 'yes' | 'no' | 'includes';
     /**
      * Attribution
      */
@@ -843,6 +851,10 @@ export type DiagramNode = {
      */
     label: string;
     /**
+     * Kind
+     */
+    kind?: 'concept' | 'process' | 'decision' | 'start' | 'end' | 'category' | 'example';
+    /**
      * Attribution
      */
     attribution?: 'book' | 'agent_inference';
@@ -868,6 +880,10 @@ export type DiagramSpec = {
      * Accessible Description
      */
     accessible_description: string;
+    /**
+     * Diagram Type
+     */
+    diagram_type?: 'concept_map' | 'process_flow' | 'decision_tree' | 'causal_chain' | 'feedback_loop' | 'classification';
     /**
      * Nodes
      */
@@ -1475,6 +1491,12 @@ export type Manifest = {
      * Chapters
      */
     chapters: Array<ChapterRange>;
+    /**
+     * Outline Provenance
+     */
+    outline_provenance?: {
+        [key: string]: unknown;
+    };
     /**
      * Pages
      */
@@ -2294,6 +2316,10 @@ export type ReportLearningObjective = {
      */
     importance: number;
     /**
+     * Learning Unit Ids
+     */
+    learning_unit_ids?: Array<string>;
+    /**
      * Source Refs
      */
     source_refs: Array<SourceRef>;
@@ -2311,6 +2337,10 @@ export type ReportLesson = {
      * Explanation
      */
     explanation: string;
+    /**
+     * Learning Unit Ids
+     */
+    learning_unit_ids?: Array<string>;
     /**
      * Source Refs
      */
@@ -2366,6 +2396,10 @@ export type ReportPracticeItem = {
      */
     objective_ids: Array<string>;
     /**
+     * Learning Unit Ids
+     */
+    learning_unit_ids?: Array<string>;
+    /**
      * Source Refs
      */
     source_refs: Array<SourceRef>;
@@ -2411,6 +2445,14 @@ export type ReportSection = {
      * Practice Items
      */
     practice_items?: Array<ReportPracticeItem>;
+    /**
+     * External Findings
+     */
+    external_findings?: Array<ResearchFinding>;
+    /**
+     * Research Visual Findings
+     */
+    research_visual_findings?: Array<ResearchFinding>;
     /**
      * Source Figures
      */
@@ -2466,6 +2508,10 @@ export type ReportSourceFigure = {
      */
     image_sha256: string;
     /**
+     * Learning Unit Ids
+     */
+    learning_unit_ids?: Array<string>;
+    /**
      * Source Refs
      */
     source_refs: Array<SourceRef>;
@@ -2510,9 +2556,45 @@ export type ReportTimelineEvent = {
      */
     attribution?: 'book' | 'agent_inference';
     /**
+     * Learning Unit Ids
+     */
+    learning_unit_ids?: Array<string>;
+    /**
      * Source Refs
      */
     source_refs: Array<SourceRef>;
+};
+
+/**
+ * ResearchChapterResult
+ *
+ * Auditable outcome for one chapter-scoped external search.
+ */
+export type ResearchChapterResult = {
+    /**
+     * Chapter Id
+     */
+    chapter_id: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Query
+     */
+    query?: string;
+    /**
+     * Status
+     */
+    status: 'disabled' | 'invalid_query' | 'no_results' | 'complete' | 'query_limit' | 'unavailable' | 'unsupported_provider';
+    /**
+     * Source Ids
+     */
+    source_ids?: Array<string>;
+    /**
+     * Error Type
+     */
+    error_type?: string | null;
 };
 
 /**
@@ -2539,6 +2621,26 @@ export type ResearchContext = {
      * Findings
      */
     findings?: Array<ResearchFinding>;
+    /**
+     * Chapters Considered
+     */
+    chapters_considered?: number;
+    /**
+     * Chapters Searched
+     */
+    chapters_searched?: number;
+    /**
+     * Chapters With Sources
+     */
+    chapters_with_sources?: number;
+    /**
+     * Chapters Skipped By Budget
+     */
+    chapters_skipped_by_budget?: number;
+    /**
+     * Chapter Results
+     */
+    chapter_results?: Array<ResearchChapterResult>;
     /**
      * Error Type
      */
@@ -2586,6 +2688,10 @@ export type ResearchFinding = {
      */
     source_ids: Array<string>;
     /**
+     * Chapter Ids
+     */
+    chapter_ids?: Array<string>;
+    /**
      * Relation To Book
      */
     relation_to_book?: 'supports' | 'updates' | 'challenges' | 'contextualizes';
@@ -2623,6 +2729,10 @@ export type ResearchSource = {
      * Query
      */
     query: string;
+    /**
+     * Chapter Ids
+     */
+    chapter_ids?: Array<string>;
     /**
      * Publisher
      */
@@ -2759,6 +2869,10 @@ export type RetrievalIndexStatus = {
      * Graph Batches Total
      */
     graph_batches_total?: number;
+    /**
+     * Graph Batches Active
+     */
+    graph_batches_active?: number;
     /**
      * Graph Batches Empty Count
      */
@@ -3263,7 +3377,7 @@ export type StudyGuideDocument = {
     /**
      * Schema Version
      */
-    schema_version?: '1.0' | '1.1' | '1.2' | '1.3' | '1.4' | '1.5' | '1.6' | '1.7' | '1.8';
+    schema_version?: '1.0' | '1.1' | '1.2' | '1.3' | '1.4' | '1.5' | '1.6' | '1.7' | '1.8' | '1.9' | '1.10' | '1.11' | '1.12' | '1.13';
     /**
      * Title
      */

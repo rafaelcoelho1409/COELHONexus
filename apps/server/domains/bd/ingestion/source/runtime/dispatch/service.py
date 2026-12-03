@@ -517,6 +517,9 @@ async def _extract(r, storage, manifest: dict, run_id: str, refresh: bool) -> di
         await asyncio.to_thread(_write_file, source_path, data)
 
         epub_result = None
+        outline_candidates: dict = {}
+        outline_provenance: dict = {}
+        original_pdf_outline = []
         try:
             if source_format == "epub":
                 info = await asyncio.to_thread(source.outline.service.inspect_epub, source_path)
@@ -536,13 +539,103 @@ async def _extract(r, storage, manifest: dict, run_id: str, refresh: bool) -> di
                 )
                 if await source.runtime.cancel.service.is_cancelled(r, book_id):
                     raise source.errors.Cancelled(book_id)
-                epub_result = await asyncio.to_thread(source.extract.service.convert_epub, source_path)
+                epub_result = await asyncio.to_thread(
+                    source.extract.service.convert_epub,
+                    source_path,
+                    info.navigation,
+                )
                 n_pages = len(epub_result.pages)
-                outline = source.outline.domain.from_content_units(epub_result.pages)
+                navigation_outline, mapped_navigation_entries = source.outline.domain.map_epub_navigation(
+                    epub_result.pages,
+                    info.navigation,
+                )
+                docling_outline = source.outline.domain.from_content_units(epub_result.pages)
+                navigation_source = info.navigation_source
+                navigation_quality = source.outline.domain.assess_outline(
+                    navigation_outline,
+                    n_pages,
+                    source = navigation_source,
+                    source_entry_count = len(info.navigation),
+                    mapped_entry_count = mapped_navigation_entries,
+                )
+                docling_quality = source.outline.domain.assess_outline(
+                    docling_outline,
+                    n_pages,
+                    source = "docling_headings",
+                )
+                fallback_reason = None
+                select_docling = not navigation_outline or (
+                    navigation_quality["status"] in {
+                        "missing", "unmapped", "collapsed", "sparse", "partial", "unusable",
+                    }
+                    and docling_quality["chapter_count"] >= 2
+                    and docling_quality["chapter_count"] > navigation_quality["chapter_count"]
+                )
+                if select_docling:
+                    outline = docling_outline
+                    selected_source = "docling_headings"
+                    fallback_reason = (
+                        "publisher_navigation_missing_or_unmapped"
+                        if not info.navigation or not mapped_navigation_entries
+                        else (
+                            "publisher_navigation_incomplete; docling_heading_structure_selected"
+                            if navigation_quality["status"] == "partial"
+                            else "publisher_navigation_collapsed; docling_heading_structure_selected"
+                        )
+                    )
+                else:
+                    outline = navigation_outline
+                    selected_source = navigation_source
+                if navigation_source == "missing":
+                    outline_provenance = source.outline.domain.assess_outline(
+                        outline,
+                        n_pages,
+                        source = "docling_headings" if selected_source == "docling_headings" else "missing",
+                        source_entry_count = len(docling_outline) if selected_source == "docling_headings" else 0,
+                        mapped_entry_count = len(docling_outline) if selected_source == "docling_headings" else 0,
+                        selected_source = selected_source,
+                        fallback_reason = fallback_reason,
+                    )
+                else:
+                    outline_provenance = source.outline.domain.assess_outline(
+                        outline,
+                        n_pages,
+                        source = navigation_source,
+                        source_entry_count = len(info.navigation),
+                        mapped_entry_count = mapped_navigation_entries,
+                        selected_source = selected_source,
+                        fallback_reason = fallback_reason,
+                    )
+                outline_provenance["navigation_source"] = navigation_source
+                outline_provenance["docling_candidate_chapter_count"] = docling_quality["chapter_count"]
+                outline_candidates = {
+                    "publisher_navigation": [
+                        {
+                            "level": item.level,
+                            "title": item.title,
+                            "target": item.target,
+                            "target_heading": item.target_heading,
+                        }
+                        for item in info.navigation
+                    ],
+                    "mapped_navigation": source.outline.domain.to_dicts(navigation_outline),
+                    "docling_headings": source.outline.domain.to_dicts(docling_outline),
+                }
                 title = info.title
             else:
                 info = await asyncio.to_thread(source.outline.service.inspect_pdf, source_path)
                 n_pages, outline, title = info.n_pages, list(info.outline), info.title
+                original_pdf_outline = list(outline)
+                outline_candidates = {"pdf_bookmarks": source.outline.domain.to_dicts(original_pdf_outline)}
+                outline_provenance = source.outline.domain.assess_outline(
+                    outline,
+                    n_pages,
+                    source = "pdf_bookmarks" if outline else "missing",
+                    source_entry_count = len(outline),
+                    mapped_entry_count = len(outline),
+                    selected_source = "pdf_bookmarks" if outline else "pending_docling_headings",
+                    fallback_reason = "bookmark_outline_missing" if not outline else None,
+                )
         except source.errors.Cancelled:
             raise
         except Exception as e:  # document readers raise format-specific errors
@@ -557,6 +650,8 @@ async def _extract(r, storage, manifest: dict, run_id: str, refresh: bool) -> di
             manifest, title = title, n_pages = n_pages,
             outline = source.outline.domain.to_dicts(outline),
             chapters = source.outline.domain.chapter_ranges(outline, n_pages), now = time.time(),
+            outline_candidates = outline_candidates,
+            outline_provenance = outline_provenance,
         )
         manifest = source.storage.domain.with_status(
             manifest, source.storage.params.STATUS_EXTRACTING, time.time(),
@@ -569,6 +664,7 @@ async def _extract(r, storage, manifest: dict, run_id: str, refresh: bool) -> di
         await source.runtime.progress.service.emit(
             book_id, "started", title = manifest["title"], n_pages = n_pages,
             outline = manifest["outline"], chapters = manifest["chapters"],
+            outline_provenance = manifest.get("outline_provenance", {}),
             resumed = bool(manifest["pages"]), completed = len(manifest["pages"]),
         )
 
@@ -604,6 +700,124 @@ async def _extract(r, storage, manifest: dict, run_id: str, refresh: bool) -> di
             await source.runtime.progress.service.emit(
                 book_id, "slice_done", first = first, last = last, seconds = round(time.time() - started, 2),
             )
+        if source_format == "pdf":
+            headings_by_page = {}
+            docling_entries = []
+            for page_entry in manifest.get("pages", []):
+                page_number = page_entry.get("page")
+                if type(page_number) is not int:
+                    continue
+                heading_rows = page_entry.get("heading_evidence")
+                if page_entry.get("heading_evidence_captured") is not True:
+                    markdown = await source.storage.service.read_page(storage, book_id, page_number)
+                    heading_rows = source.extract.domain.markdown_heading_evidence(markdown or "")
+                headings_by_page[page_number] = [
+                    row["title"]
+                    for row in heading_rows
+                    if isinstance(row, dict) and isinstance(row.get("title"), str) and row["title"].strip()
+                ]
+                for row in heading_rows:
+                    if not isinstance(row, dict) or not isinstance(row.get("title"), str):
+                        continue
+                    docling_entries.append(source.outline.entities.OutlineEntry(
+                        level = row.get("level") if type(row.get("level")) is int else 1,
+                        title = row["title"],
+                        page = page_number,
+                    ))
+
+            original = source.outline.domain.from_dicts(outline_candidates.get("pdf_bookmarks", []))
+            aligned, aligned_count = source.outline.domain.align_outline_to_headings(
+                original,
+                headings_by_page,
+                n_pages,
+            )
+            docling_outline = source.outline.domain.normalize(docling_entries, n_pages)
+            bookmark_quality = source.outline.domain.assess_outline(
+                original,
+                n_pages,
+                source = "pdf_bookmarks" if original else "missing",
+                source_entry_count = len(original),
+                mapped_entry_count = len(original),
+            )
+            docling_quality = source.outline.domain.assess_outline(
+                docling_outline,
+                n_pages,
+                source = "docling_headings",
+            )
+            use_docling = (
+                bookmark_quality["status"] in {
+                    "missing", "unmapped", "collapsed", "sparse", "partial", "unusable",
+                }
+                and docling_quality["chapter_count"] >= 2
+                and docling_quality["chapter_count"] > bookmark_quality["chapter_count"]
+            )
+            selected_outline = docling_outline if use_docling else aligned
+            selected_source = (
+                "docling_headings"
+                if use_docling
+                else "pdf_bookmarks"
+                if original
+                else "missing"
+            )
+            if not original and use_docling:
+                provenance = source.outline.domain.assess_outline(
+                    selected_outline,
+                    n_pages,
+                    source = "docling_headings",
+                    selected_source = selected_source,
+                    fallback_reason = "bookmark_outline_missing; docling_heading_structure_selected",
+                )
+            else:
+                provenance = source.outline.domain.assess_outline(
+                    selected_outline,
+                    n_pages,
+                    source = "pdf_bookmarks" if original else "missing",
+                    source_entry_count = len(original),
+                    mapped_entry_count = len(original),
+                    selected_source = selected_source,
+                    fallback_reason = (
+                        f"bookmark_outline_{bookmark_quality['status']}; docling_heading_structure_selected"
+                        if use_docling
+                        else "bookmark_outline_missing"
+                        if not original
+                        else None
+                    ),
+                )
+            provenance["heading_alignment_matches"] = aligned_count
+            provenance["heading_alignment_coverage"] = (
+                round(aligned_count / len(original), 4) if original else 0.0
+            )
+            provenance["docling_candidate_chapter_count"] = docling_quality["chapter_count"]
+            provenance["source_outline_initial_status"] = bookmark_quality["status"]
+            provenance["source_outline_initial_issues"] = bookmark_quality["issues"]
+            if not use_docling and bookmark_quality["status"] == "unusable":
+                provenance["status"] = "unusable"
+                provenance["issues"] = list(dict.fromkeys([
+                    *provenance["issues"],
+                    "source_outline_page_order_regresses",
+                ]))
+            outline_candidates["docling_headings"] = source.outline.domain.to_dicts(docling_outline)
+            manifest = source.storage.domain.with_outline(
+                manifest,
+                outline = source.outline.domain.to_dicts(selected_outline),
+                chapters = source.outline.domain.chapter_ranges(selected_outline, n_pages),
+                outline_candidates = outline_candidates,
+                outline_provenance = provenance,
+                now = time.time(),
+            )
+            await source.storage.service.write_manifest(storage, manifest)
+            await _report(r, manifest, run_id)
+            await source.runtime.progress.service.emit(
+                book_id,
+                "started",
+                title = manifest["title"],
+                n_pages = n_pages,
+                outline = manifest["outline"],
+                chapters = manifest["chapters"],
+                outline_provenance = manifest["outline_provenance"],
+                resumed = bool(manifest["pages"]),
+                completed = len(manifest["pages"]),
+            )
     return manifest
 
 
@@ -616,10 +830,17 @@ async def _store_slice(storage, manifest: dict, outline, first: int, last: int, 
         key = await source.storage.service.write_page(
             storage, book_id, page.page_no, page.markdown, manifest["extraction_id"],
         )
+        heading_evidence = [
+            {"level": heading.level, "title": heading.text}
+            for heading in page.headings
+        ]
+        if not heading_evidence:
+            heading_evidence = source.extract.domain.markdown_heading_evidence(page.markdown)
         entries.append(source.storage.domain.page_entry(
-            page_no = page.page_no, key = key, chars = len(page.markdown), headings = len(page.headings),
+            page_no = page.page_no, key = key, chars = len(page.markdown), headings = len(heading_evidence),
             tables = page.tables, pictures = page.pictures, formulas = page.formulas, figures = list(page.figures),
             section_path = source.outline.domain.section_path(outline, page.page_no),
+            heading_evidence = heading_evidence,
         ))
     await source.storage.service.write_figures(storage, book_id, result.figures, manifest["extraction_id"])
     if result.structured is not None:

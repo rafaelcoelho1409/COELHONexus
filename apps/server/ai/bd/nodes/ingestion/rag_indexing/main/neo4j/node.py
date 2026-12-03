@@ -17,4 +17,5 @@ async def index_book_graph(
         context,
         "neo4j",
         lambda: service.index_book_graph(graph_state, context),
+        capture_failure=True,
     )

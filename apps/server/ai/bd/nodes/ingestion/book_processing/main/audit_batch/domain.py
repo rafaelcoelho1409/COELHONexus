@@ -7,7 +7,7 @@ from ...... import agents
 import json
 import hashlib
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import Any
 from pydantic import ValidationError
 
@@ -16,18 +16,22 @@ def extract_assessment_response(
     result: Any,
 ) -> agents.schemas.PageAuditResponse | agents.schemas.PageAssessment:
     """Validate structured auditor output or recover a JSON response from its last message."""
-    structured = result.get("structured_response") if isinstance(result, dict) else None
-    if structured is not None:
-        return _validate_assessment_response(structured)
+    last_error: ValidationError | None = None
+    for structured in _structured_assessment_candidates(result):
+        try:
+            return _validate_assessment_response(structured)
+        except ValidationError as error:
+            last_error = error
 
     messages = result.get("messages") if isinstance(result, dict) else None
     content = _last_assistant_content(messages)
     if content is None:
+        if last_error is not None:
+            raise ValueError("page auditor returned structured data that did not match its response schema") from last_error
         raise ValueError("page auditor returned no structured response or assistant message")
     if "model call limit" in content.casefold():
         raise errors.ModelCallLimitReachedError("page auditor reached its model-call limit")
 
-    last_error: ValidationError | None = None
     for value in _json_objects(content):
         try:
             return _validate_assessment_response(value)
@@ -36,6 +40,38 @@ def extract_assessment_response(
     if last_error is not None:
         raise ValueError("page auditor returned JSON that did not match its response schema") from last_error
     raise ValueError("page auditor returned no structured response and no JSON object")
+
+
+def _structured_assessment_candidates(result: Any) -> Iterator[Any]:
+    """Find schema-shaped values nested in common structured-agent response wrappers."""
+    wrapper_keys = ("structured_response", "response", "output", "data", "result", "payload")
+    queue = [result]
+    seen: set[int] = set()
+    while queue and len(seen) < 64:
+        value = queue.pop(0)
+        if value is None or id(value) in seen:
+            continue
+        seen.add(id(value))
+        if isinstance(value, (agents.schemas.PageAuditResponse, agents.schemas.PageAssessment)):
+            yield value
+            continue
+        if isinstance(value, Mapping):
+            candidate = dict(value)
+            if (
+                {"page_kind", "findings"}.issubset(candidate)
+                or {"page_number", "page_kind", "issues"}.issubset(candidate)
+            ):
+                yield candidate
+            queue.extend(candidate[key] for key in wrapper_keys if key in candidate)
+            continue
+        model_dump = getattr(value, "model_dump", None)
+        if callable(model_dump):
+            try:
+                candidate = model_dump(mode="python")
+            except TypeError:
+                candidate = model_dump()
+            if isinstance(candidate, Mapping):
+                queue.append(candidate)
 
 
 def _validate_assessment_response(
@@ -63,12 +99,30 @@ def _last_assistant_content(messages: Any) -> str | None:
             return content
         if isinstance(content, list):
             parts = [
-                block["text"]
+                text
                 for block in content
-                if isinstance(block, dict) and isinstance(block.get("text"), str)
+                if (text := _content_block_text(block)) is not None
             ]
             if parts:
                 return "\n".join(parts)
+    return None
+
+
+def _content_block_text(block: Any) -> str | None:
+    if isinstance(block, Mapping):
+        for key in ("text", "json"):
+            if isinstance(block.get(key), str):
+                return block[key]
+    model_dump = getattr(block, "model_dump", None)
+    if callable(model_dump):
+        try:
+            mapped = model_dump(mode="python")
+        except TypeError:
+            mapped = model_dump()
+        if isinstance(mapped, Mapping):
+            for key in ("text", "json"):
+                if isinstance(mapped.get(key), str):
+                    return mapped[key]
     return None
 
 

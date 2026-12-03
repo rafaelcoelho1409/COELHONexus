@@ -29,6 +29,7 @@ class DistillRunState(TypedDict, total = False):
     title: str
     source_chapters: list[dict[str, Any]]
     chapter_mapping_notes: list[str]
+    chapter_structure_resolution: dict[str, Any]
     source_pages: list[domains.bd.distill.ai.entities.SourcePage]
     unit_refs: list[domains.bd.distill.ai.entities.UnitRef]
     extracted_units: Annotated[

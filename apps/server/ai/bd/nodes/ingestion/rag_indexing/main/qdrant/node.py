@@ -46,4 +46,9 @@ async def index_pages(
             "qdrant_pages_completed": len(rows),
         }
 
-    return await graphs.ingestion.rag_indexing.service.run_index_node(context, "qdrant", operation)
+    return await graphs.ingestion.rag_indexing.service.run_index_node(
+        context,
+        "qdrant",
+        operation,
+        capture_failure=True,
+    )

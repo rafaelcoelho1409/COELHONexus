@@ -1,7 +1,7 @@
 """HTTP shapes of Book Distiller ingestion — the contract the generated web client is built from."""
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -59,6 +59,7 @@ class Manifest(BaseModel):
     error: str | None
     outline: list[OutlineEntry]
     chapters: list[ChapterRange]
+    outline_provenance: dict[str, Any] = Field(default_factory = dict)
     pages: list[PageEntry]
     created_at: float
     updated_at: float

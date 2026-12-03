@@ -190,7 +190,7 @@ async def _get_async_openai():
         client = openai.AsyncOpenAI(
             base_url=ENDPOINT.base_url,
             api_key=ENDPOINT.api_key,
-            max_retries=0,
+            max_retries=params.REQUEST_MAX_RETRIES,
         )
         _clients[loop] = client
         logger.info(

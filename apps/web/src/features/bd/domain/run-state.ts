@@ -1,4 +1,11 @@
-import type { BdEvent, ChapterRange, OutlineEntry, PageStats, TerminalEvent } from "../entities";
+import type {
+  BdEvent,
+  ChapterRange,
+  OutlineEntry,
+  OutlineProvenance,
+  PageStats,
+  TerminalEvent,
+} from "../entities";
 import { type BookStatus, isLive, toBookStatus } from "./books";
 
 export type LivePage = {
@@ -17,6 +24,7 @@ export type RunState = {
   nPages: number | null;
   outline: OutlineEntry[];
   chapters: ChapterRange[];
+  outlineProvenance: OutlineProvenance | null;
   pages: Record<number, LivePage>;
   newest: number | null;
   completed: number;
@@ -32,6 +40,7 @@ export const EMPTY_RUN: RunState = {
   nPages: null,
   outline: [],
   chapters: [],
+  outlineProvenance: null,
   pages: {},
   newest: null,
   completed: 0,
@@ -64,6 +73,7 @@ export function runReducer(state: RunState, action: RunAction): RunState {
         nPages: event.n_pages > 0 ? event.n_pages : state.nPages,
         outline: event.outline,
         chapters: event.chapters,
+        outlineProvenance: event.outline_provenance ?? state.outlineProvenance,
         completed: Math.max(state.completed, event.completed),
         terminal: null,
       };

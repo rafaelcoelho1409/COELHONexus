@@ -18,6 +18,7 @@ TOKENIZER_ENCODING_ENVS: tuple[str, ...] = (
     "COELHO_EMBEDDING_TOKENIZER_ENCODING",
 )
 DEFAULT_MODEL: str = "auto"
+REQUEST_MAX_RETRIES: int = 2
 
 # Settings-page "Test" button probe (embed_probe_async) defaults.
 PROBE_TEXT: str = "connection test"

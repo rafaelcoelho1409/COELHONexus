@@ -89,24 +89,38 @@ def convert_slice(pdf_path: str, first: int, last: int) -> entities.SliceResult:
     return entities.SliceResult(pages = pages, figures = tuple(figures), structured = structured)
 
 
-def convert_epub(epub_path: str) -> entities.SliceResult:
+def convert_epub(epub_path: str, navigation=()) -> entities.SliceResult:
     """Convert an EPUB once, then divide its ordered Markdown into reader-sized sections."""
     document = converter().convert(epub_path).document
     markdown = document.export_to_markdown()
-    sections = domain.epub_sections(markdown)
-    top_level = domain.epub_section_level(markdown)
+    sections = domain.epub_sections(markdown, navigation)
+    section_titles = domain.epub_section_titles(markdown, navigation)
     counts = [{"tables": 0, "pictures": 0, "formulas": 0} for _ in sections]
     figure_names: list[list[str]] = [[] for _ in sections]
     figures: list[entities.Figure] = []
     section_index = 0
-    saw_top_level = False
+    next_boundary = 0
+    saw_boundary = False
+    top_level = domain.epub_section_level(markdown)
 
     for item, _ in document.iterate_items():
-        if isinstance(item, SectionHeaderItem) and item.level == top_level:
-            if saw_top_level:
-                section_index += 1
-            else:
-                saw_top_level = True
+        if isinstance(item, SectionHeaderItem):
+            title = item.text
+            expected_title = (
+                section_titles[next_boundary]
+                if next_boundary < len(section_titles)
+                else None
+            )
+            if expected_title is not None and domain.is_epub_section_heading(title, expected_title):
+                if saw_boundary:
+                    section_index += 1
+                saw_boundary = True
+                next_boundary += 1
+            elif not section_titles and item.level == top_level:
+                if saw_boundary:
+                    section_index += 1
+                else:
+                    saw_boundary = True
         section_index = min(section_index, len(sections) - 1)
         section_counts = counts[section_index]
         if isinstance(item, TableItem):

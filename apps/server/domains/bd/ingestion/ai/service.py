@@ -1111,11 +1111,20 @@ async def queue_ingestion_ai_node_replay(
             blocking_timeout = 30,
         ),
     ):
+        if storage is None:
+            storage = infra.minio.service.get_storage()
+        distill_runs = await domains.bd.distill.ai.service.list_runs(book_id, storage = storage)
+        for distill_run in distill_runs:
+            if distill_run["status"] in {"queued", "running"} or await redis.exists(
+                domains.bd.distill.ai.keys.execution_lock_key(book_id, distill_run["run_id"]),
+            ):
+                raise ValueError(
+                    "wait for the active BD Distill run to finish before replaying an ingestion AI node"
+                )
+
         manifest = await read_ingestion_ai_run(book_id, agentic_run_id, storage = storage)
         if manifest is None:
             raise FileNotFoundError(f"agentic run {agentic_run_id} was not found for book {book_id}")
-        if storage is None:
-            storage = infra.minio.service.get_storage()
         manifest = await _recover_stale_running_ingestion_ai_run(
             redis,
             book_id,
@@ -1788,7 +1797,15 @@ async def run_ingestion_ai(
 
         source_metadata = {
             key: source_manifest[key]
-            for key in ("filename", "title", "subtitle", "authors", "source_format")
+            for key in (
+                "filename",
+                "title",
+                "subtitle",
+                "authors",
+                "source_format",
+                "outline",
+                "outline_provenance",
+            )
             if key in source_manifest
         }
         read_source_page_image = None

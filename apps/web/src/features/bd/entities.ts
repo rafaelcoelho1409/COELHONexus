@@ -136,14 +136,16 @@ const agenticProgressSchema = z.looseObject({
   visual_completed_count: z.number().int().nonnegative().catch(0).optional(),
   visual_converted_count: z.number().int().nonnegative().catch(0).optional(),
   visual_failed_count: z.number().int().nonnegative().catch(0).optional(),
-  node_page_progress: z.record(
-    z.string(),
-    z.object({
-      completed_count: z.number().int().nonnegative(),
-      total_count: z.number().int().nonnegative(),
-      active_count: z.number().int().nonnegative(),
-    }),
-  ).optional(),
+  node_page_progress: z
+    .record(
+      z.string(),
+      z.object({
+        completed_count: z.number().int().nonnegative(),
+        total_count: z.number().int().nonnegative(),
+        active_count: z.number().int().nonnegative(),
+      }),
+    )
+    .optional(),
   selected_page_count: z.number().int().nonnegative().catch(0).optional(),
   excluded_page_count: z.number().int().nonnegative().catch(0).optional(),
 });
@@ -220,16 +222,18 @@ export const retrievalIndexStatusSchema = z.looseObject({
   graph_extraction_split_count: z.number().int().nonnegative().catch(0),
   neo4j_pages_completed: z.number().int().nonnegative().catch(0),
   neo4j_llm_calls_active: z.number().int().nonnegative().nullable().catch(null),
-  neo4j_stage: z.enum([
-    "idle",
-    "extracting",
-    "building_graph",
-    "clearing_graph",
-    "preparing_writes",
-    "writing_nodes",
-    "writing_relationships",
-    "complete",
-  ]).catch("idle"),
+  neo4j_stage: z
+    .enum([
+      "idle",
+      "extracting",
+      "building_graph",
+      "clearing_graph",
+      "preparing_writes",
+      "writing_nodes",
+      "writing_relationships",
+      "complete",
+    ])
+    .catch("idle"),
   neo4j_stage_completed: z.number().int().nonnegative().catch(0),
   neo4j_stage_total: z.number().int().nonnegative().catch(0),
   neo4j_node_write_batches_completed: z.number().int().nonnegative().catch(0),
@@ -276,7 +280,6 @@ export const agenticRunWipeResponseSchema = z.object({
   objects_deleted: count,
 });
 export type AgenticRunWipeResponse = z.infer<typeof agenticRunWipeResponseSchema>;
-
 
 export const extractionWipeResponseSchema = z.object({
   book_id: z.string(),
@@ -341,6 +344,26 @@ const outlineEntrySchema = z.looseObject({
 });
 export type OutlineEntry = z.infer<typeof outlineEntrySchema>;
 
+const outlineProvenanceSchema = z.looseObject({
+  source: z.string().catch("missing"),
+  selected_source: z.string().catch("missing"),
+  status: z
+    .enum(["usable", "partial", "sparse", "collapsed", "unmapped", "missing", "unusable"])
+    .catch("missing"),
+  source_entry_count: count,
+  mapped_entry_count: count,
+  distinct_page_boundaries: count,
+  reader_unit_count: count,
+  chapter_count: count,
+  issues: z.array(z.string()).catch([]),
+  fallback_reason: z.string().nullable().catch(null),
+});
+export type OutlineProvenance = z.infer<typeof outlineProvenanceSchema>;
+export function parseOutlineProvenance(value: unknown): OutlineProvenance | null {
+  const parsed = outlineProvenanceSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
 const chapterSchema = z.looseObject({
   title: z.string().catch(""),
   first_page: z.number(),
@@ -354,6 +377,7 @@ const startedSchema = z.looseObject({
   n_pages: z.number().catch(0),
   outline: z.array(outlineEntrySchema).catch([]),
   chapters: z.array(chapterSchema).catch([]),
+  outline_provenance: outlineProvenanceSchema.optional(),
   resumed: z.boolean().catch(false),
   completed: z.number().catch(0),
 });

@@ -3,7 +3,7 @@ from __future__ import annotations
 from . import params
 from .. import schemas
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -62,6 +62,7 @@ class ProcessedBookManifest(BaseModel):
     contents: list[ProcessedContentsEntry] = Field(default_factory = list)
     contents_status: Literal["complete", "needs_review", "unavailable"]
     contents_agent_version: schemas.NonEmptyText
+    outline_provenance: dict[str, Any] = Field(default_factory = dict)
     created_at: float = Field(gt = 0, allow_inf_nan = False)
 
     @model_validator(mode = "after")
@@ -117,7 +118,8 @@ class ProcessedHeadingCandidate(BaseModel):
         le = params.MAX_NORMALIZED_SCORE,
         allow_inf_nan = False,
     )
-    provenance: Literal["section_path", "processed_page_heading"]
+    provenance: Literal["source_outline", "section_path", "processed_page_heading"]
+    source_outline_index: int | None = Field(default = None, ge = 0, strict = True)
 
 class ContentsEntryCandidate(BaseModel):
     model_config = ConfigDict(extra = "forbid")
@@ -146,6 +148,7 @@ class ProcessedBookCandidate(BaseModel):
     heading_candidates: list[ProcessedHeadingCandidate] = Field(default_factory = list)
     heading_candidates_built: bool = False
     contents_candidates: list[ContentsEntryCandidate] = Field(default_factory = list)
+    outline_provenance: dict[str, Any] = Field(default_factory = dict)
     created_at: float = Field(gt = 0)
 
 __all__ = ["ContentsEntryCandidate", "ContentsPageCandidate", "ProcessedBookCandidate", "ProcessedBookManifest", "ProcessedBookPage", "ProcessedContentsEntry", "ProcessedHeadingCandidate"]

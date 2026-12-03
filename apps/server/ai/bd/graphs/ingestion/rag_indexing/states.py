@@ -27,6 +27,8 @@ class ProcessedBookIndexState(TypedDict, total = False):
     embedding_dimensions: int
     qdrant_point_count: int
     qdrant_pages_completed: int
+    qdrant_status: str
+    qdrant_error: str | None
     neo4j_node_count: int
     neo4j_relationship_count: int
     graph_batches_completed: int
@@ -43,4 +45,6 @@ class ProcessedBookIndexState(TypedDict, total = False):
     neo4j_node_write_batches_total: int
     neo4j_relationship_write_batches_completed: int
     neo4j_relationship_write_batches_total: int
+    neo4j_status: str
+    neo4j_error: str | None
     status: str

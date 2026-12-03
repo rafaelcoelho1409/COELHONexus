@@ -77,8 +77,11 @@ def heading_evidence(markdown: str, section_path: list[str]) -> list[str]:
     return list(dict.fromkeys([*section_path, *headings]))[:params.MAX_HEADING_EVIDENCE]
 
 
-def canonical_heading_candidates(page_evidence: list[Any]) -> list[dict[str, Any]]:
-    """Collect actual page headings and section-path transitions from selected pages only."""
+def canonical_heading_candidates(
+    page_evidence: list[Any],
+    source_outline: list[Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Combine publisher/PDF outline anchors with actual headings on selected pages."""
     valid_pages = sorted(
         (
             row for row in page_evidence
@@ -90,6 +93,21 @@ def canonical_heading_candidates(page_evidence: list[Any]) -> list[dict[str, Any
     )
     first_main_page = _first_main_structure_page(valid_pages)
     result: list[dict[str, Any]] = []
+    outline_by_page: dict[int, list[dict[str, Any]]] = {}
+    for outline_index, item in enumerate(source_outline or []):
+        if not isinstance(item, dict):
+            continue
+        page_number = item.get("page", item.get("source_page_number"))
+        title = item.get("title")
+        if type(page_number) is not int or not isinstance(title, str) or not title.strip():
+            continue
+        level = item.get("level", params.MIN_HEADING_LEVEL)
+        outline_by_page.setdefault(page_number, []).append({
+            "title": title.strip()[:params.MAX_TITLE_CHARS],
+            "level": max(params.MIN_HEADING_LEVEL, min(level if type(level) is int else 1, params.MAX_HEADING_LEVEL)),
+            "order": outline_index,
+            "source_outline_index": outline_index,
+        })
     previous_path: list[str] = []
     for page in valid_pages:
         if page.get("role") in params.NON_CONTENT_ROLES:
@@ -111,6 +129,16 @@ def canonical_heading_candidates(page_evidence: list[Any]) -> list[dict[str, Any
             shared_depth += 1
 
         page_rows: list[dict[str, Any]] = []
+        for item in outline_by_page.get(source_page_number, []):
+            is_part_number = patterns.PART_OR_CHAPTER_NUMERAL_RE.fullmatch(_normalized(item["title"])) is not None
+            if _is_noise_heading(item["title"]) and not is_part_number:
+                continue
+            page_rows.append({
+                **item,
+                "source_page_number": source_page_number,
+                "confidence": params.SOURCE_OUTLINE_HEADING_CONFIDENCE,
+                "provenance": "source_outline",
+            })
         for path_index in range(shared_depth, len(section_path)):
             page_rows.append({
                 "title": section_path[path_index][:params.MAX_TITLE_CHARS],
@@ -470,7 +498,7 @@ def build_canonical_contents(
             ),
             "review_required": bool(item.get("review_required", False)),
             "provenance": item.get("provenance", "processed_page_heading"),
-            "source_outline_index": None,
+            "source_outline_index": item.get("source_outline_index"),
         }
         canonical.append(entry)
         page_stack.append({"entry_id": entry_id, "level": level})

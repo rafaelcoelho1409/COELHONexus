@@ -124,6 +124,115 @@ async def prepare_units(
             and chapter["last_page"] >= chapter["first_page"]
         ]
     )
+    chapter_mapping_notes = list(processed_structure[2]) if processed_structure is not None else []
+    outline_provenance = source_manifest.get("outline_provenance")
+    outline_status = outline_provenance.get("status") if isinstance(outline_provenance, dict) else None
+    original_source_chapters = [dict(chapter) for chapter in source_chapters]
+    chapter_structure_resolution = {
+        "source_outline_status": outline_status or "legacy_unassessed",
+        "source_outline_source": (
+            outline_provenance.get("selected_source", outline_provenance.get("source"))
+            if isinstance(outline_provenance, dict)
+            else "legacy_unassessed"
+        ),
+        "source_chapter_count": len(original_source_chapters),
+        "selected_structure": "ingestion",
+        "inference_method": None,
+        "inferred_chapter_count": 0,
+        "reason": "ingestion structure retained",
+        "source_chapters_candidate": original_source_chapters,
+        "inferred_chapters_candidate": [],
+    }
+    if isinstance(outline_provenance, dict) and outline_status in {
+        "collapsed", "sparse", "unusable", "unmapped", "missing", "partial",
+    }:
+        chapter_mapping_notes.append(
+            f"Ingestion marked its {outline_provenance.get('source', 'source')} outline as {outline_status} "
+            f"({outline_provenance.get('chapter_count', 0)} chapter boundary/boundaries across "
+            f"{source_manifest.get('n_pages', len(page_number_map))} reader units). Distill will use only "
+            "sequential headings backed by selected source pages when the selected chapter structure is coarse."
+        )
+    page_text_cache: dict[int, str] = {}
+    coarse_structure_limit = max(2, len(page_number_map) // 10)
+    should_check_page_headings = (
+        len(source_chapters) <= coarse_structure_limit
+        and len(page_number_map) >= 20
+        and outline_status != "usable"
+    )
+    if should_check_page_headings:
+        headings_by_page: dict[int, list[str]] = {}
+        levels_by_page: dict[int, list[int]] = {}
+        roles_by_page: dict[int, str] = {}
+        for source_page_number, _processed_page_number in page_number_map:
+            qa_page = qa_by_number.get(source_page_number)
+            if qa_page is None or qa_page.delivery_disposition == "discarded_blank":
+                continue
+            page_text = await storage.read_text(qa_page.normalized_key)
+            if hashlib.sha256(page_text.encode("utf-8")).hexdigest() != qa_page.normalized_sha256:
+                raise ValueError(f"normalized source page {qa_page.page_number} failed its integrity check")
+            page_text_cache[source_page_number] = page_text
+            heading_rows = domains.bd.ingestion.ai.processed_book.domain.markdown_headings(page_text)
+            headings_by_page[source_page_number] = [row["title"] for row in heading_rows]
+            levels_by_page[source_page_number] = [row["level"] for row in heading_rows]
+            content_page = selection_by_page.get(source_page_number) if selection_by_page is not None else None
+            roles_by_page[source_page_number] = content_page.role if content_page is not None else "unknown"
+
+        numbered_chapters = domains.bd.distill.ai.domain.infer_numbered_chapter_structure(
+            headings_by_page,
+            roles_by_page,
+            str(source_manifest.get("title") or ""),
+        )
+        heading_chapters = [] if numbered_chapters else domains.bd.distill.ai.domain.infer_heading_chapter_structure(
+            headings_by_page,
+            roles_by_page,
+            str(source_manifest.get("title") or ""),
+            levels_by_page,
+        )
+        inferred_chapters = numbered_chapters or heading_chapters
+        resolution = domains.bd.distill.ai.domain.arbitrate_chapter_structure(
+            original_source_chapters,
+            inferred_chapters,
+            outline_provenance if isinstance(outline_provenance, dict) else None,
+        )
+        if resolution["selected_structure"] == "page_heading_inference":
+            previous_count = len(source_chapters)
+            source_chapters = resolution["chapters"]
+            inference_method = (
+                "sequential_numbered_page_headings"
+                if numbered_chapters
+                else "top_level_source_page_headings"
+            )
+            chapter_structure_resolution = {
+                **resolution,
+                "source_outline_source": chapter_structure_resolution["source_outline_source"],
+                "inference_method": inference_method,
+            }
+            chapter_mapping_notes.append(
+                f"Ingestion supplied {previous_count} chapter boundary/boundaries for {len(page_number_map)} "
+                f"selected reader units. Distill selected {len(inferred_chapters)} page-backed chapter headings "
+                f"using {inference_method}; the original ingestion candidate remains preserved."
+            )
+        else:
+            chapter_mapping_notes.append(
+                f"Ingestion supplied {len(source_chapters)} chapter boundary/boundaries for "
+                f"{len(page_number_map)} selected reader units. Distill checked page headings for a sequential "
+                "numbered or repeated top-level structure but did not find enough evidence to replace it."
+            )
+            chapter_structure_resolution = {
+                **resolution,
+                "source_outline_source": chapter_structure_resolution["source_outline_source"],
+                "reason": (
+                    "source outline was marked usable and therefore retained"
+                    if outline_status == "usable"
+                    else "page-heading candidates did not meet the minimum count and source-evidence checks"
+                ),
+            }
+    elif outline_status == "usable" and len(source_chapters) <= coarse_structure_limit:
+        chapter_mapping_notes.append(
+            f"Ingestion marked its {outline_provenance.get('selected_source', 'selected')} outline as usable; "
+            "Distill retained it and did not replace it with a page-heading guess."
+        )
+
     for chapter in source_chapters:
         section_path = chapter.get("section_path")
         if not (
@@ -132,7 +241,17 @@ async def prepare_units(
             and all(isinstance(part, str) for part in section_path)
         ):
             chapter["section_path"] = [chapter["title"]]
-    chapter_mapping_notes = list(processed_structure[2]) if processed_structure is not None else []
+    if processed_structure is not None and source_chapters:
+        for source_page_number, _processed_page_number in page_number_map:
+            chapter = next(
+                (
+                    item for item in source_chapters
+                    if item["first_page"] <= source_page_number <= item["last_page"]
+                ),
+                None,
+            )
+            if chapter is not None:
+                processed_structure[0][source_page_number] = list(chapter["section_path"])
     total_pages = len(page_number_map)
     for source_page_number, processed_page_number in page_number_map:
         if on_page_progress is not None:
@@ -176,7 +295,9 @@ async def prepare_units(
             if on_page_progress is not None:
                 await on_page_progress(source_page_number, "done", total_pages)
             continue
-        page_text = await storage.read_text(qa_page.normalized_key)
+        page_text = page_text_cache.get(source_page_number)
+        if page_text is None:
+            page_text = await storage.read_text(qa_page.normalized_key)
         if hashlib.sha256(page_text.encode("utf-8")).hexdigest() != qa_page.normalized_sha256:
             raise ValueError(f"normalized source page {qa_page.page_number} failed its integrity check")
         chapter_starts = [
@@ -275,6 +396,7 @@ async def prepare_units(
         "unit_refs": unit_refs,
         "source_chapters": source_chapters,
         "chapter_mapping_notes": sorted(set(chapter_mapping_notes)),
+        "chapter_structure_resolution": chapter_structure_resolution,
         "title": str(source_manifest.get("title") or source_manifest.get("filename") or "Learning Guide"),
     }
 

@@ -8,6 +8,7 @@ import asyncio
 import hashlib
 import inspect
 import logging
+import random
 from collections.abc import Awaitable, Callable, Coroutine, Iterable
 from typing import Any, Protocol
 
@@ -98,7 +99,7 @@ async def audit_page(
         )
     else:
         audit_error: Exception | None = None
-        for _ in range(domains.bd.ingestion.ai.params.PAGE_AUDIT_ATTEMPTS):
+        for attempt in range(domains.bd.ingestion.ai.params.PAGE_AUDIT_ATTEMPTS):
             try:
                 with domains.settings.llm_counter.service.llm_context(
                     ns = "bd", run_id = run_id, node_id = "page_auditor",
@@ -133,18 +134,36 @@ async def audit_page(
                 break
             except Exception as error:  # noqa: BLE001 — audit failures degrade to deterministic findings.
                 audit_error = error
+                if (
+                    attempt + 1 < domains.bd.ingestion.ai.params.PAGE_AUDIT_ATTEMPTS
+                    and domains.settings.chat.domain.is_transient_provider_error(error)
+                ):
+                    default_delay = min(
+                        domains.bd.ingestion.ai.params.PAGE_AUDIT_RETRY_INITIAL_DELAY_S * 2**attempt,
+                        domains.bd.ingestion.ai.params.PAGE_AUDIT_RETRY_MAX_DELAY_S,
+                    )
+                    delay = domains.settings.chat.domain.capacity_wait_s(
+                        error,
+                        default_s=default_delay,
+                        min_s=0.5,
+                        cap_s=domains.bd.ingestion.ai.params.PAGE_AUDIT_RETRY_MAX_DELAY_S,
+                    ) or default_delay
+                    await asyncio.sleep(delay * random.uniform(0.8, 1.2))
         if audit_error is not None:
+            failure_reason = type(audit_error).__name__
             logger.warning(
-                f"[bd-page-audit] page {page_ref['page']} degraded to deterministic findings "
-                f"({type(audit_error).__name__})",
+                "[bd-page-audit] page %s degraded to deterministic findings after %s attempts (%s)",
+                page_ref["page"],
+                domains.bd.ingestion.ai.params.PAGE_AUDIT_ATTEMPTS,
+                failure_reason,
             )
             proposed = deterministic
             audit_mode = "deterministic_fallback"
             structured_output_fallback = True
             warnings = [
                 (
-                    f"Page auditor was unavailable or returned an invalid assessment ({type(audit_error).__name__}); "
-                    "deterministic findings were retained for review."
+                    "Page auditor was unavailable or returned an invalid assessment "
+                    f"({failure_reason}); deterministic findings were retained for review."
                 )
             ]
     merged_issues = domains.bd.ingestion.ai.inventory.domain.merge_issues(

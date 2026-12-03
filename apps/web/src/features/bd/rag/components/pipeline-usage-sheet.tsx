@@ -156,6 +156,7 @@ const NODE_LABELS: Readonly<Record<string, string>> = {
   evidence_verifier: "Verify evidence",
   chapter_synthesizer: "Explain chapters",
   visual_artifact_builder: "Build chapter visuals",
+  web_search: "Web search",
   book_synthesizer: "Connect the book",
   decision_brief_writer: "Write decision brief",
   research_analyst: "Research book topics",

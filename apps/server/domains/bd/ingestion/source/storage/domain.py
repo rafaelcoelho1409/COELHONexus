@@ -77,6 +77,8 @@ def new_manifest(*, book_id: str, filename: str, size_bytes: int, now: float) ->
         "error":      None,
         "outline":    [],
         "chapters":   [],
+        "outline_candidates": {},
+        "outline_provenance": {},
         "pages":      [],
         "extraction_id": None,
         "created_at": now,
@@ -84,7 +86,17 @@ def new_manifest(*, book_id: str, filename: str, size_bytes: int, now: float) ->
     }
 
 
-def with_info(manifest: dict, *, title: str, n_pages: int, outline: list[dict], chapters: list[dict], now: float) -> dict:
+def with_info(
+    manifest: dict,
+    *,
+    title: str,
+    n_pages: int,
+    outline: list[dict],
+    chapters: list[dict],
+    now: float,
+    outline_candidates: dict | None = None,
+    outline_provenance: dict | None = None,
+) -> dict:
     """The manifest once the file has been opened: its page count, title and outline."""
     return {
         **manifest,
@@ -92,6 +104,8 @@ def with_info(manifest: dict, *, title: str, n_pages: int, outline: list[dict], 
         "n_pages":    int(n_pages),
         "outline":    outline,
         "chapters":   chapters,
+        "outline_candidates": outline_candidates or manifest.get("outline_candidates", {}),
+        "outline_provenance": outline_provenance or manifest.get("outline_provenance", {}),
         "updated_at": now,
     }
 
@@ -115,19 +129,69 @@ def legacy_extraction_id(manifest: dict) -> str:
     return f"legacy-{digest}"
 
 
-def page_entry(*, page_no: int, key: str, chars: int, headings: int, tables: int, pictures: int, formulas: int,
-               figures: list[str], section_path: list[str]) -> dict:
+def page_entry(
+    *, page_no: int, key: str, chars: int, headings: int, tables: int, pictures: int, formulas: int,
+    figures: list[str], section_path: list[str], heading_evidence: list[dict] | None = None,
+) -> dict:
     """One extracted page as the manifest lists it (the page itself is in its own object)."""
     return {
         "page":         int(page_no),
         "key":          key,
         "chars":        int(chars),
         "headings":     int(headings),
+        "heading_evidence": [
+            {
+                "level": max(1, min(row["level"] if type(row.get("level")) is int else 1, 8)),
+                "title": " ".join(row["title"].split())[:180],
+            }
+            for row in (heading_evidence or [])
+            if isinstance(row, dict) and isinstance(row.get("title"), str) and row["title"].strip()
+        ][:32],
+        "heading_evidence_captured": True,
         "tables":       int(tables),
         "pictures":     int(pictures),
         "formulas":     int(formulas),
         "figures":      figures,
         "section_path": section_path,
+    }
+
+
+def with_outline(
+    manifest: dict,
+    *,
+    outline: list[dict],
+    chapters: list[dict],
+    outline_candidates: dict,
+    outline_provenance: dict,
+    now: float,
+) -> dict:
+    """Update the selected structure and every page's derived section path together."""
+    def section_path(page_number: int) -> list[str]:
+        stack = []
+        for entry in outline:
+            if type(entry.get("page")) is not int or entry["page"] > page_number:
+                continue
+            level = entry.get("level") if type(entry.get("level")) is int else 1
+            while stack and stack[-1]["level"] >= level:
+                stack.pop()
+            stack.append({"level": level, "title": entry["title"]})
+        return [item["title"] for item in stack]
+
+    pages = [
+        {
+            **page,
+            "section_path": section_path(page.get("page", 0)),
+        }
+        for page in manifest.get("pages", [])
+    ]
+    return {
+        **manifest,
+        "outline": outline,
+        "chapters": chapters,
+        "outline_candidates": outline_candidates,
+        "outline_provenance": outline_provenance,
+        "pages": pages,
+        "updated_at": now,
     }
 
 

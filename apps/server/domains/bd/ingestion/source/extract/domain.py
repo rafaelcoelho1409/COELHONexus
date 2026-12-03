@@ -2,6 +2,8 @@
 from __future__ import annotations
 from . import entities, params, patterns
 
+import re
+
 
 def pending_slices(n_pages: int, done_pages: set[int], size: int) -> list[tuple[int, int]]:
     """`(first, last)` page ranges (1-based, inclusive) still to extract, at most `size` pages each. A run of pages not yet done is
@@ -28,15 +30,19 @@ def epub_figure_name(section_no: int, index: int) -> str:
     return params.EPUB_FIGURE_NAME_FORMAT.format(section_no = section_no, index = index)
 
 
-def epub_sections(markdown: str) -> tuple[entities.PageExtract, ...]:
-    """Split the converted EPUB Markdown at its highest-level headings, retaining heading order and all source text."""
+def epub_sections(markdown: str, navigation=()) -> tuple[entities.PageExtract, ...]:
+    """Split converted EPUB Markdown at publisher-TOC chapter anchors when they map cleanly.
+
+    TOC anchors are better section boundaries than a heading level inferred from
+    whichever level happens to repeat most. The repeated-level rule remains a
+    fallback for EPUBs with no usable navigation document.
+    """
     lines = markdown.splitlines()
     headings = _epub_headings(lines)
     if not headings:
         return (_epub_unit(1, markdown.strip(), ()),)
 
-    top_level = _section_heading_level(headings)
-    starts = [heading for heading in headings if heading[1] == top_level]
+    starts = _epub_section_starts(headings, navigation)
     units: list[entities.PageExtract] = []
     for index, (start, _level, _title) in enumerate(starts):
         end = starts[index + 1][0] if index + 1 < len(starts) else len(lines)
@@ -49,10 +55,101 @@ def epub_sections(markdown: str) -> tuple[entities.PageExtract, ...]:
     return tuple(units)
 
 
+def _epub_navigation_starts(headings, navigation):
+    """Return ordered heading anchors for chapter-like navigation entries."""
+    if not navigation:
+        return []
+    explicit_chapters = [
+        item for item in navigation
+        if _looks_like_chapter_title(getattr(item, "title", ""))
+        or _looks_like_chapter_title(getattr(item, "target_heading", ""))
+    ]
+    candidates = explicit_chapters
+    if len(candidates) < 2:
+        top_level = min(
+            (getattr(item, "level", 1) for item in navigation),
+            default = 1,
+        )
+        candidates = [item for item in navigation if getattr(item, "level", 1) == top_level]
+
+    mapped = []
+    previous_heading_index = -1
+    for item in candidates:
+        labels = [
+            value for value in (
+                getattr(item, "target_heading", ""),
+                getattr(item, "title", ""),
+            ) if isinstance(value, str) and value.strip()
+        ]
+        match = None
+        for heading_index, (line_no, level, title) in enumerate(headings):
+            if heading_index <= previous_heading_index:
+                continue
+            score = max((_heading_label_score(label, title) for label in labels), default = 0.0)
+            if score >= 0.72 and (match is None or score > match[0]):
+                match = (score, heading_index, (line_no, level, title))
+        if match is None:
+            continue
+        previous_heading_index = match[1]
+        mapped.append(match[2])
+
+    unique = []
+    seen_lines = set()
+    for heading in mapped:
+        if heading[0] not in seen_lines:
+            unique.append(heading)
+            seen_lines.add(heading[0])
+    return unique if len(unique) >= 2 else []
+
+
+def _looks_like_chapter_title(value: str) -> bool:
+    return bool(re.match(
+        r"^(?:(?:chapter|strategy|lesson|part)\s+)?(?:0*\d{1,3}|[ivxlcdm]+)(?:[.):\s—–-]|$)",
+        value.strip(),
+        re.IGNORECASE,
+    ))
+
+
+def _heading_label_score(label: str, heading: str) -> float:
+    label_tokens = _heading_tokens(label)
+    heading_tokens = _heading_tokens(heading)
+    if not label_tokens or not heading_tokens:
+        return 0.0
+    if label_tokens == heading_tokens:
+        return 1.0
+    shared = label_tokens & heading_tokens
+    if len(shared) < 2:
+        return 0.0
+    return 0.72 * len(shared) / len(heading_tokens) + 0.28 * len(shared) / len(label_tokens)
+
+
+def _heading_tokens(value: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", value.casefold()))
+
+
 def epub_section_level(markdown: str) -> int | None:
     """The repeated Markdown heading level used to split one EPUB into reader sections, if any."""
     headings = _epub_headings(markdown.splitlines())
     return _section_heading_level(headings) if headings else None
+
+
+def epub_section_titles(markdown: str, navigation=()) -> tuple[str, ...]:
+    """Heading titles used as section boundaries for the converted Markdown."""
+    headings = _epub_headings(markdown.splitlines())
+    return tuple(item[2] for item in _epub_section_starts(headings, navigation))
+
+
+def is_epub_section_heading(title: str, boundary: str) -> bool:
+    """Whether an item heading matches a Markdown boundary selected for EPUB splitting."""
+    return _heading_label_score(boundary, title) >= 0.72
+
+
+def _epub_section_starts(headings, navigation):
+    navigation_starts = _epub_navigation_starts(headings, navigation)
+    if navigation_starts:
+        return navigation_starts
+    top_level = _section_heading_level(headings)
+    return [heading for heading in headings if heading[1] == top_level]
 
 
 def _epub_headings(lines: list[str]) -> list[tuple[int, int, str]]:
@@ -74,6 +171,19 @@ def _epub_headings(lines: list[str]) -> list[tuple[int, int, str]]:
         if heading:
             headings.append((line_no, len(heading.group(1)), heading.group(2).strip()))
     return headings
+
+
+def markdown_heading_titles(markdown: str) -> list[str]:
+    """Return Markdown heading text while ignoring fenced code examples."""
+    return [row["title"] for row in markdown_heading_evidence(markdown)]
+
+
+def markdown_heading_evidence(markdown: str) -> list[dict[str, int | str]]:
+    """Return Markdown heading levels and titles while ignoring fenced code examples."""
+    return [
+        {"level": level, "title": title}
+        for _line_no, level, title in _epub_headings(markdown.splitlines())
+    ]
 
 
 def _section_heading_level(headings: list[tuple[int, int, str]]) -> int:

@@ -31,6 +31,23 @@ _QUOTE_TRANSLATION = str.maketrans({
     "—": "-",
 })
 _DISTILL_CHAPTER_HEADING = re.compile(r"^(?:chapter|appendix)\s+", re.IGNORECASE)
+_DISTILL_NUMBERED_CHAPTER_TITLE = re.compile(
+    r"^(?:(?:chapter|strategy)\s+)?0*\d{1,3}(?:[.)]\s*|\s*[:—–-]\s*|\s+)[^\W\d_]",
+    re.IGNORECASE,
+)
+_DISTILL_NUMBER_ONLY = re.compile(r"^(?:chapter\s+)?0*(\d{1,3})[.)]?$", re.IGNORECASE)
+_DISTILL_NUMBERED_TITLE = re.compile(
+    r"^(?:(?:chapter|strategy)\s+)?0*(\d{1,3})(?:[.)]\s*|\s*[:—–-]\s*|\s+)([^\W\d_].{2,})$",
+    re.IGNORECASE,
+)
+_DISTILL_PART_HEADING = re.compile(
+    r"^part\s+(?:[ivxlcdm]+|\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b",
+    re.IGNORECASE,
+)
+_DISTILL_PART_PREFIX = re.compile(
+    r"^part\s+(?:[ivxlcdm]+|\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*[:.)—–-]*\s*",
+    re.IGNORECASE,
+)
 _BOOK_SYNTHESIS_OUTPUT_ALIASES = {"connections": "cross_chapter_connections"}
 _BOOK_SYNTHESIS_OUTPUT_ITEMS = {
     "key_takeaways": "Key takeaway",
@@ -797,7 +814,11 @@ def processed_contents_structure(
         path = [*stack[-1][1], entry["title"].strip()] if stack else [entry["title"].strip()]
         stack.append((level, path))
         processed_page_number = entry["processed_page_number"]
-        is_chapter_heading = level == 1 or _DISTILL_CHAPTER_HEADING.match(entry["title"].strip())
+        is_chapter_heading = (
+            level == 1
+            or _DISTILL_CHAPTER_HEADING.match(entry["title"].strip())
+            or _DISTILL_NUMBERED_CHAPTER_TITLE.match(entry["title"].strip())
+        )
         if is_chapter_heading:
             page = page_by_source_number.get(entry["source_page_number"], {})
             role = page.get("role")
@@ -853,7 +874,10 @@ def processed_contents_structure(
 
     titled_chapters = [
         row for row in chapter_candidates
-        if _DISTILL_CHAPTER_HEADING.match(row[1]["title"].strip())
+        if (
+            _DISTILL_CHAPTER_HEADING.match(row[1]["title"].strip())
+            or _DISTILL_NUMBERED_CHAPTER_TITLE.match(row[1]["title"].strip())
+        )
     ]
     selected_chapters = titled_chapters or [row for row in chapter_candidates if row[1].get("level") == 1]
     chapter_starts = sorted(
@@ -890,6 +914,299 @@ def processed_contents_structure(
             "chapter_order": index,
         })
     return section_paths, chapters, sorted(set(mapping_notes))
+
+
+def infer_numbered_chapter_structure(
+    headings_by_page: Mapping[int, list[str]],
+    roles_by_page: Mapping[int, str],
+    book_title: str = "",
+) -> list[dict[str, Any]]:
+    """Recover sequential chapter boundaries when the extracted outline collapsed."""
+    title_key = _structure_title_key(book_title)
+    pages = sorted(headings_by_page)
+    part_markers: list[dict[str, Any]] = []
+    for page_number in pages:
+        if roles_by_page.get(page_number) in {"preface", "navigation", "legal", "noise", "reference"}:
+            continue
+        for heading in headings_by_page[page_number]:
+            match = _DISTILL_PART_HEADING.match(heading.strip())
+            if match is None:
+                continue
+            label = " ".join(heading.split())
+            remainder = _DISTILL_PART_PREFIX.sub("", label).strip()
+            if not remainder:
+                for candidate_page in pages:
+                    if page_number < candidate_page <= page_number + 2:
+                        candidate_headings = headings_by_page[candidate_page]
+                        candidate = next(
+                            (
+                                value.strip()
+                                for value in candidate_headings
+                                if value.strip()
+                                and _DISTILL_NUMBER_ONLY.fullmatch(value.strip()) is None
+                                and _DISTILL_NUMBERED_TITLE.match(value.strip()) is None
+                                and _DISTILL_PART_HEADING.match(value.strip()) is None
+                                and _structure_title_key(value) != title_key
+                                and _structure_title_key(value) not in {"contents", "table of contents"}
+                            ),
+                            None,
+                        )
+                        if candidate:
+                            remainder = candidate
+                            break
+            part_markers.append({
+                "page": page_number,
+                "title": (
+                    f"{label}: {remainder}"
+                    if remainder and remainder.casefold() not in label.casefold()
+                    else label
+                ),
+            })
+
+    numbered: dict[int, dict[str, Any]] = {}
+    for page_number in pages:
+        if roles_by_page.get(page_number) in {"preface", "navigation", "legal", "noise", "reference"}:
+            continue
+        page_headings = headings_by_page[page_number]
+        for heading_index, raw_heading in enumerate(page_headings):
+            heading = " ".join(raw_heading.split())
+            direct = _DISTILL_NUMBERED_TITLE.match(heading)
+            if direct is not None:
+                number = int(direct.group(1))
+                chapter_title = direct.group(2).strip()
+                title_page = page_number
+            else:
+                marker = _DISTILL_NUMBER_ONLY.fullmatch(heading)
+                if marker is None:
+                    continue
+                number = int(marker.group(1))
+                chapter_title = ""
+                title_page = page_number
+                for candidate_page in pages:
+                    if candidate_page < page_number or candidate_page > page_number + 2:
+                        continue
+                    if candidate_page > page_number and any(
+                        _DISTILL_NUMBER_ONLY.fullmatch(value.strip())
+                        or _DISTILL_NUMBERED_TITLE.match(value.strip())
+                        for value in headings_by_page[candidate_page]
+                    ):
+                        break
+                    start_index = heading_index + 1 if candidate_page == page_number else 0
+                    chapter_title = next(
+                        (
+                            value.strip()
+                            for value in headings_by_page[candidate_page][start_index:]
+                            if value.strip()
+                            and _DISTILL_NUMBER_ONLY.fullmatch(value.strip()) is None
+                            and _DISTILL_NUMBERED_TITLE.match(value.strip()) is None
+                            and _DISTILL_PART_HEADING.match(value.strip()) is None
+                            and _structure_title_key(value) != title_key
+                            and _structure_title_key(value) not in {"contents", "table of contents"}
+                        ),
+                        "",
+                    )
+                    if chapter_title:
+                        title_page = candidate_page
+                        break
+                if not chapter_title:
+                    continue
+            if (
+                not chapter_title
+                or len(chapter_title) < 4
+                or _structure_title_key(chapter_title) == title_key
+                or _DISTILL_PART_HEADING.match(chapter_title)
+            ):
+                continue
+            candidate = {
+                "number": number,
+                "marker_page": page_number,
+                "title_page": title_page,
+                "title": chapter_title,
+                "heading_index": heading_index,
+            }
+            previous = numbered.get(number)
+            if previous is None or (
+                roles_by_page.get(page_number) == "core"
+                and roles_by_page.get(previous["marker_page"]) != "core"
+            ):
+                numbered[number] = candidate
+
+    ordered = sorted(numbered.values(), key = lambda item: (item["marker_page"], item["heading_index"]))
+    sequence = []
+    expected_number = 1
+    for item in ordered:
+        if item["number"] != expected_number:
+            if sequence:
+                break
+            continue
+        sequence.append(item)
+        expected_number += 1
+    if len(sequence) < 3:
+        return []
+
+    chapter_starts = []
+    for item in sequence:
+        active_part = next(
+            (part for part in reversed(part_markers) if part["page"] <= item["marker_page"]),
+            None,
+        )
+        first_page = item["marker_page"]
+        if active_part is not None and not any(
+            earlier["marker_page"] > active_part["page"]
+            and earlier["marker_page"] < item["marker_page"]
+            for earlier in sequence
+        ):
+            first_page = active_part["page"]
+        chapter_starts.append({
+            **item,
+            "first_page": first_page,
+            "part": active_part,
+        })
+
+    last_page = max(
+        (
+            page for page in pages
+            if roles_by_page.get(page) not in {"preface", "navigation", "legal", "noise", "reference"}
+        ),
+        default = max(pages),
+    )
+    chapters = []
+    for index, item in enumerate(chapter_starts):
+        next_page = chapter_starts[index + 1]["first_page"] if index + 1 < len(chapter_starts) else None
+        end_page = next_page - 1 if next_page is not None else last_page
+        if end_page < item["first_page"]:
+            continue
+        section_path = [item["title"]]
+        if item["part"] is not None:
+            section_path.insert(0, item["part"]["title"])
+        chapters.append({
+            "title": item["title"],
+            "section_path": section_path,
+            "first_page": item["first_page"],
+            "last_page": end_page,
+            "source_entry_id": stable_id(
+                "inferred-numbered-chapter",
+                str(item["number"]),
+                str(item["marker_page"]),
+                item["title"],
+            ),
+            "parent_entry_id": None,
+            "chapter_order": index,
+            "structure_inference": "sequential_numbered_page_headings",
+        })
+    return chapters
+
+
+def infer_heading_chapter_structure(
+    headings_by_page: Mapping[int, list[str]],
+    roles_by_page: Mapping[int, str],
+    book_title: str = "",
+    levels_by_page: Mapping[int, list[int]] | None = None,
+) -> list[dict[str, Any]]:
+    """Use repeated top-level source headings as conservative page-backed boundaries.
+
+    This is only a fallback for a missing or collapsed publisher outline. The
+    headings must be actual extracted Markdown headings, appear on at least
+    three distinct pages, and not come from navigation, reference or front
+    matter pages.
+    """
+    title_key = _structure_title_key(book_title)
+    excluded_roles = {"preface", "navigation", "legal", "noise", "reference"}
+    eligible = []
+    for page_number in sorted(headings_by_page):
+        if roles_by_page.get(page_number) in excluded_roles:
+            continue
+        levels = (levels_by_page or {}).get(page_number, [])
+        for index, raw_title in enumerate(headings_by_page[page_number]):
+            title = " ".join(raw_title.split())
+            key = _structure_title_key(title)
+            if (
+                len(title) < 4
+                or len(key.split()) > 20
+                or not key
+                or key == title_key
+                or key in {"contents", "table of contents", "brief contents", "references", "index"}
+                or _DISTILL_NUMBERED_TITLE.match(title)
+                or _DISTILL_NUMBER_ONLY.fullmatch(title)
+                or _DISTILL_PART_HEADING.match(title)
+            ):
+                continue
+            level = levels[index] if index < len(levels) and type(levels[index]) is int else 1
+            eligible.append({"title": title, "key": key, "page": page_number, "index": index, "level": level})
+    level_pages: dict[int, set[int]] = {}
+    for item in eligible:
+        level_pages.setdefault(item["level"], set()).add(item["page"])
+    plausible_levels = [level for level, pages in level_pages.items() if len(pages) >= 3]
+    chapter_level = min(plausible_levels or level_pages, default = 1)
+    candidates = []
+    seen_titles: set[str] = set()
+    for item in eligible:
+        if item["level"] != chapter_level or item["key"] in seen_titles:
+            continue
+        seen_titles.add(item["key"])
+        candidates.append({
+            "title": item["title"],
+            "page": item["page"],
+            "heading_index": item["index"],
+        })
+
+    if len(candidates) < 3:
+        return []
+    distinct_pages = {item["page"] for item in candidates}
+    if len(distinct_pages) < 3:
+        return []
+    chapters = []
+    for index, item in enumerate(candidates):
+        next_page = candidates[index + 1]["page"] if index + 1 < len(candidates) else None
+        last_page = next_page - 1 if next_page is not None else max(headings_by_page)
+        chapters.append({
+            "title": item["title"],
+            "section_path": [item["title"]],
+            "first_page": item["page"],
+            "last_page": max(item["page"], last_page),
+            "source_entry_id": stable_id(
+                "inferred-heading-chapter",
+                str(item["page"]),
+                item["title"],
+            ),
+            "parent_entry_id": None,
+            "chapter_order": index,
+            "structure_inference": "top_level_source_page_headings",
+        })
+    return chapters
+
+
+def arbitrate_chapter_structure(
+    source_chapters: list[dict[str, Any]],
+    inferred_chapters: list[dict[str, Any]],
+    outline_provenance: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Select a stronger source-backed candidate while retaining both candidates for audit."""
+    status = outline_provenance.get("status") if isinstance(outline_provenance, Mapping) else None
+    use_inferred = (
+        status != "usable"
+        and len(inferred_chapters) >= 3
+        and len(inferred_chapters) > len(source_chapters)
+    )
+    return {
+        "chapters": [dict(item) for item in inferred_chapters if use_inferred]
+        or [dict(item) for item in source_chapters],
+        "selected_structure": "page_heading_inference" if use_inferred else "ingestion",
+        "source_chapter_count": len(source_chapters),
+        "inferred_chapter_count": len(inferred_chapters),
+        "source_outline_status": status or "legacy_unassessed",
+        "reason": (
+            "page-backed heading evidence is sequential, sufficiently numerous, and richer than the untrusted source outline"
+            if use_inferred
+            else "source structure retained because the outline is usable or heading evidence is insufficient"
+        ),
+        "source_chapters_candidate": [dict(item) for item in source_chapters],
+        "inferred_chapters_candidate": [dict(item) for item in inferred_chapters],
+    }
+
+
+def _structure_title_key(value: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", unicodedata.normalize("NFKC", value).casefold()))
 
 
 def validate_synthesis_unit_ids(unit_ids: Iterable[str], available_ids: set[str]) -> list[str]:

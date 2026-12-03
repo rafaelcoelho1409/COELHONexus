@@ -13,7 +13,11 @@ def dispatch_to_stores(state: dict[str, Any]) -> list[str]:
 
 
 def publish_after_replayed_store(state: dict[str, Any], node_id: str) -> list[str]:
-    """Let one replayed store continue to publication without waiting on its completed sibling."""
-    if state.get("replay_from_node") == node_id:
+    """Publish a replay only after both independent store indexes are complete."""
+    if (
+        state.get("replay_from_node") == node_id
+        and state.get("qdrant_status") == "done"
+        and state.get("neo4j_status") == "done"
+    ):
         return ["publish_retrieval_index"]
     return []

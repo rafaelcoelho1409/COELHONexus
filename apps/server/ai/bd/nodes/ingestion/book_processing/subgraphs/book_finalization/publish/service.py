@@ -139,6 +139,16 @@ async def publish(
         if page.get("structured_output_fallback") is True
         or page.get("audit_mode") == "deterministic_limit"
     ]
+    unverified_page_set = set(unverified_pages)
+    unverified_audit_details = [
+        {
+            "page_number": page["page"],
+            "audit_mode": page.get("audit_mode", "unknown"),
+            "reason": (page.get("warnings") or [None])[0],
+        }
+        for page in state["page_audits"]
+        if page.get("page") in unverified_page_set
+    ]
     delivered_page_numbers = [
         page["page"] for page in page_results
         if page.get("delivery_disposition", "include") != "discarded_blank"
@@ -272,6 +282,7 @@ async def publish(
         "pages_requiring_review": review_pages,
         "unverified_pages": unverified_pages,
         "unverified_page_count": len(unverified_pages),
+        "unverified_audit_details": unverified_audit_details,
         "review_reasons": dict(sorted(review_reasons.items())),
         "mechanical_fixes": dict(sorted(mechanical_fixes.items())),
         "pages_with_audit_warnings": [

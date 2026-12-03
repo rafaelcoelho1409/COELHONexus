@@ -32,12 +32,18 @@ async def _checkpoint_for_replay(
             return snapshot.config, None
     raise ValueError(f"no saved checkpoint schedules retrieval-index node {node_id!r}")
 
-async def prepare_graph_replay(graph: Any, config: dict[str, Any], node_id: str) -> dict[str, Any]:
+async def prepare_graph_replay(
+    graph: Any,
+    config: dict[str, Any],
+    node_id: str,
+    *,
+    store_statuses: dict[str, str] | None = None,
+) -> dict[str, Any]:
     """Fork the saved graph state immediately before a selected node."""
     checkpoint_config, as_node = await _checkpoint_for_replay(graph, config, node_id)
     snapshot = await graph.aget_state(config)
     state = snapshot.values if isinstance(snapshot.values, dict) else {}
-    updated_state = domain.replay_state(state, node_id)
+    updated_state = domain.replay_state(state, node_id, store_statuses = store_statuses)
     if as_node is not None:
         return await graph.aupdate_state(checkpoint_config, updated_state, as_node = as_node)
     return await graph.aupdate_state(checkpoint_config, updated_state)
@@ -47,7 +53,7 @@ async def _delete_replay_outputs(
     node_id: str,
     storage: infra.minio.service.MinIOStorage,
 ) -> None:
-    """Remove external outputs owned by the selected node and its invalidated descendants."""
+    """Remove invalidated outputs while leaving resumable Neo4j artifacts for the node."""
     descendants = params.REPLAY_DESCENDANTS[node_id]
     book_id = manifest["book_id"]
     agentic_run_id = manifest["agentic_run_id"]
@@ -107,15 +113,12 @@ async def _delete_replay_outputs(
             finally:
                 await qdrant.close()
 
-    if "neo4j" in descendants:
-        await source.indexes.neo4j_index.service.delete_graph(
-            book_id,
-            agentic_run_id,
-            revision,
-        )
+    # Neo4j owns a durable extraction and write-batch checkpoint. The node
+    # resumes from it and only clears the graph when no compatible checkpoint
+    # exists, so replay must not erase the partial graph here.
 
 async def replay_index_node(book_id: str, agentic_run_id: str, node_id: str) -> dict[str, Any]:
-    """Queue a terminal retrieval-index run from one node, clearing only downstream results."""
+    """Queue a terminal retrieval-index run from one node, preserving Neo4j resume state."""
     if not domains.bd.identifiers.domain.is_safe_segment(book_id) or not domains.bd.identifiers.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
     if node_id not in params.REPLAY_DESCENDANTS:

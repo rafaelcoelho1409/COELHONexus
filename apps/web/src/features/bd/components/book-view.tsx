@@ -23,7 +23,7 @@ import { useScrollSpy } from "@/shared/lib/use-scroll-spy";
 import { bookUnits, fmtBytes, isLive } from "../domain/books";
 import { chapterTree } from "../domain/outline";
 import { mergePages, neighbourReviewPage, pageFlags } from "../domain/pages";
-import type { BookSnapshot } from "../entities";
+import { type BookSnapshot, parseOutlineProvenance } from "../entities";
 import { readRememberedPage, rememberPage } from "../hooks/remembered-page";
 import { useAgenticRun } from "../hooks/use-agentic-run";
 import {
@@ -629,6 +629,9 @@ function BookDetail({
             : "This book has no outline."
         }
         pageLabels={processedNumbers}
+        outlineProvenance={
+          state.outlineProvenance ?? parseOutlineProvenance(snapshot.manifest.outline_provenance)
+        }
         isExtracted={(candidate) => extracted.has(candidate)}
         onOpenPage={choosePage}
       />

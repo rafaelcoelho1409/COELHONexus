@@ -1,7 +1,7 @@
 """Vision calls, resumable figure artifacts, and page-level Markdown replacement."""
 from __future__ import annotations
 import domains
-from . import domain, keys
+from . import domain, keys, patterns
 from ...... import agents, graphs
 
 import asyncio

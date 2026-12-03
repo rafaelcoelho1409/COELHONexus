@@ -8,7 +8,7 @@ from typing import Any
 import infra
 
 from .... import ingestion
-from .. import keys, runs
+from .. import errors, keys, runs
 from . import domain
 
 
@@ -33,6 +33,14 @@ async def publish_index(
     )
     if manifest is None:
         raise ValueError("the retrieval-index run manifest is missing")
+
+    node_status = manifest.get("node_status", {})
+    incomplete_stores = [
+        node for node in ("qdrant", "neo4j")
+        if node_status.get(node) != "done"
+    ]
+    if incomplete_stores:
+        raise errors.StoreIndexingIncompleteError(incomplete_stores)
 
     pointer = domain.published_pointer(
         state,

@@ -6460,6 +6460,15 @@
             "minItems": 1,
             "title": "Learning Unit Ids"
           },
+          "external_source_ids": {
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "title": "External Source Ids"
+          },
           "dataset": {
             "$ref": "#/components/schemas/Dataset"
           }
@@ -6762,16 +6771,22 @@
             },
             "type": "array",
             "maxItems": 8,
-            "minItems": 1,
             "title": "Evidence"
+          },
+          "external_evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ResearchEvidenceQuote"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "title": "External Evidence"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "values",
-          "learning_unit_ids",
-          "evidence"
+          "learning_unit_ids"
         ],
         "title": "DatasetRow"
       },
@@ -6886,7 +6901,19 @@
               "defines",
               "contrasts",
               "sequence",
-              "example_of"
+              "example_of",
+              "causes",
+              "leads_to",
+              "part_of",
+              "precedes",
+              "feedback",
+              "enables",
+              "inhibits",
+              "increases",
+              "decreases",
+              "yes",
+              "no",
+              "includes"
             ],
             "title": "Relation"
           },
@@ -6941,6 +6968,20 @@
             "minLength": 1,
             "title": "Label"
           },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "concept",
+              "process",
+              "decision",
+              "start",
+              "end",
+              "category",
+              "example"
+            ],
+            "title": "Kind",
+            "default": "concept"
+          },
           "attribution": {
             "type": "string",
             "enum": [
@@ -6990,6 +7031,19 @@
             "type": "string",
             "minLength": 1,
             "title": "Accessible Description"
+          },
+          "diagram_type": {
+            "type": "string",
+            "enum": [
+              "concept_map",
+              "process_flow",
+              "decision_tree",
+              "causal_chain",
+              "feedback_loop",
+              "classification"
+            ],
+            "title": "Diagram Type",
+            "default": "concept_map"
           },
           "nodes": {
             "items": {
@@ -8053,6 +8107,11 @@
             },
             "type": "array",
             "title": "Chapters"
+          },
+          "outline_provenance": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Outline Provenance"
           },
           "pages": {
             "items": {
@@ -9299,6 +9358,14 @@
             "minimum": 1.0,
             "title": "Importance"
           },
+          "learning_unit_ids": {
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "type": "array",
+            "title": "Learning Unit Ids"
+          },
           "source_refs": {
             "items": {
               "$ref": "#/components/schemas/SourceRef"
@@ -9330,6 +9397,14 @@
             "type": "string",
             "minLength": 1,
             "title": "Explanation"
+          },
+          "learning_unit_ids": {
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "type": "array",
+            "title": "Learning Unit Ids"
           },
           "source_refs": {
             "items": {
@@ -9431,6 +9506,14 @@
             "minItems": 1,
             "title": "Objective Ids"
           },
+          "learning_unit_ids": {
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "type": "array",
+            "title": "Learning Unit Ids"
+          },
           "source_refs": {
             "items": {
               "$ref": "#/components/schemas/SourceRef"
@@ -9522,6 +9605,22 @@
             },
             "type": "array",
             "title": "Practice Items"
+          },
+          "external_findings": {
+            "items": {
+              "$ref": "#/components/schemas/ResearchFinding"
+            },
+            "type": "array",
+            "maxItems": 24,
+            "title": "External Findings"
+          },
+          "research_visual_findings": {
+            "items": {
+              "$ref": "#/components/schemas/ResearchFinding"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Research Visual Findings"
           },
           "source_figures": {
             "items": {
@@ -9620,6 +9719,14 @@
             "pattern": "^[0-9a-f]{64}$",
             "title": "Image Sha256"
           },
+          "learning_unit_ids": {
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "type": "array",
+            "title": "Learning Unit Ids"
+          },
           "source_refs": {
             "items": {
               "$ref": "#/components/schemas/SourceRef"
@@ -9696,6 +9803,14 @@
             "title": "Attribution",
             "default": "book"
           },
+          "learning_unit_ids": {
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "type": "array",
+            "title": "Learning Unit Ids"
+          },
           "source_refs": {
             "items": {
               "$ref": "#/components/schemas/SourceRef"
@@ -9714,6 +9829,70 @@
           "source_refs"
         ],
         "title": "ReportTimelineEvent"
+      },
+      "ResearchChapterResult": {
+        "properties": {
+          "chapter_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Chapter Id"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 400,
+            "title": "Query",
+            "default": ""
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "disabled",
+              "invalid_query",
+              "no_results",
+              "complete",
+              "query_limit",
+              "unavailable",
+              "unsupported_provider"
+            ],
+            "title": "Status"
+          },
+          "source_ids": {
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "title": "Source Ids"
+          },
+          "error_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Type"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "chapter_id",
+          "title",
+          "status"
+        ],
+        "title": "ResearchChapterResult",
+        "description": "Auditable outcome for one chapter-scoped external search."
       },
       "ResearchContext": {
         "properties": {
@@ -9745,7 +9924,6 @@
               "minLength": 1
             },
             "type": "array",
-            "maxItems": 3,
             "title": "Queries"
           },
           "sources": {
@@ -9753,7 +9931,6 @@
               "$ref": "#/components/schemas/ResearchSource"
             },
             "type": "array",
-            "maxItems": 12,
             "title": "Sources"
           },
           "findings": {
@@ -9761,8 +9938,40 @@
               "$ref": "#/components/schemas/ResearchFinding"
             },
             "type": "array",
-            "maxItems": 8,
+            "maxItems": 24,
             "title": "Findings"
+          },
+          "chapters_considered": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Chapters Considered",
+            "default": 0
+          },
+          "chapters_searched": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Chapters Searched",
+            "default": 0
+          },
+          "chapters_with_sources": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Chapters With Sources",
+            "default": 0
+          },
+          "chapters_skipped_by_budget": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Chapters Skipped By Budget",
+            "default": 0
+          },
+          "chapter_results": {
+            "items": {
+              "$ref": "#/components/schemas/ResearchChapterResult"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Chapter Results"
           },
           "error_type": {
             "anyOf": [
@@ -9848,6 +10057,15 @@
             "minItems": 1,
             "title": "Source Ids"
           },
+          "chapter_ids": {
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "type": "array",
+            "maxItems": 24,
+            "title": "Chapter Ids"
+          },
           "relation_to_book": {
             "type": "string",
             "enum": [
@@ -9917,6 +10135,14 @@
             "maxLength": 400,
             "minLength": 1,
             "title": "Query"
+          },
+          "chapter_ids": {
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "type": "array",
+            "title": "Chapter Ids"
           },
           "publisher": {
             "anyOf": [
@@ -10165,6 +10391,11 @@
           "graph_batches_total": {
             "type": "integer",
             "title": "Graph Batches Total",
+            "default": 0
+          },
+          "graph_batches_active": {
+            "type": "integer",
+            "title": "Graph Batches Active",
             "default": 0
           },
           "graph_batches_empty_count": {
@@ -11212,10 +11443,15 @@
               "1.5",
               "1.6",
               "1.7",
-              "1.8"
+              "1.8",
+              "1.9",
+              "1.10",
+              "1.11",
+              "1.12",
+              "1.13"
             ],
             "title": "Schema Version",
-            "default": "1.8"
+            "default": "1.13"
           },
           "title": {
             "type": "string",
