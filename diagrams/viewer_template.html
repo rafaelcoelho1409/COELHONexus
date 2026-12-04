@@ -585,8 +585,8 @@
         description: "Memory cache database acting as Celery's task broker and backend response collector.",
         associations: "Connects Celery workers directly with core FastAPI backends."
       },
-      "minio": {
-        title: "MinIO S3 Object Store",
+      "rustfs": {
+        title: "RustFS S3 Object Store",
         category: "Data Store",
         description: "Secure object storage vault implementing Bring-Your-Own-Key (BYOK) KEK envelope encryption. Stores large unstructured documentation crawlers outputs and final synthesized book outputs.",
         associations: "Reads crawler payloads and writes final chapter PDF/Markdown outputs."
@@ -714,7 +714,7 @@
       "byok": {
         title: "BYOK Vault Store",
         category: "LLM Rotator Core",
-        description: "Credentials database backing Fernet KEK (Key Encrypting Key) keys stored on MinIO object storage to ensure secure end-to-end user-provided API key encryption.",
+        description: "Credentials database backing Fernet KEK (Key Encrypting Key) keys stored on RustFS object storage to ensure secure end-to-end user-provided API key encryption.",
         associations: "Injects runtime keys into LiteLLM calls."
       },
       "providers": {

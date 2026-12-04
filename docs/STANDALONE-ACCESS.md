@@ -38,8 +38,8 @@ Until `skaffold dev` is running, these will all show "connection refused" — `s
 | **Qdrant Dashboard** | http://localhost:23011 | — (API key field, not user/pass) | `qdrant-demo-api-key` |
 | **Elasticsearch REST API** | https://localhost:23013 | `coelhonexus` | `coelhonexus-demo-password` |
 | **Kibana** | https://localhost:23014 | `coelhonexus` | `coelhonexus-demo-password` (no separate credential — authenticates against Elasticsearch directly) |
-| **MinIO S3 API** | http://localhost:23015 | `minioadmin` | `minioadmin` (for `mc admin` / `aws-cli` / S3 SDKs) |
-| **MinIO Console** | http://localhost:23016 | `minioadmin` | `minioadmin` |
+| **RustFS S3 API** | http://localhost:23015 | `minioadmin` | `minioadmin` (for `mc admin` / `aws-cli` / S3 SDKs) |
+| **RustFS Console** | http://localhost:23016 | `minioadmin` | `minioadmin` |
 | **LangFuse** | http://localhost:23017 | `admin@demo.local` | `admin-demo-password` |
 | **Playwright noVNC** | http://localhost:23018 | — (VNC has no username) | `vnc-demo-password` |
 | **Playwright headed CDP** | ws://localhost:23019 | — (not a browser UI — CDP WebSocket endpoint) | — |
@@ -84,10 +84,10 @@ If Rancher misbehaves after you've previously used the URL on a different config
 
 | | Where it lives |
 |---|---|
-| **Cluster data layer** (postgres, redis, neo4j, elasticsearch, minio, qdrant, langfuse) | `infrastructure/env.hcl` `demo` block — the data modules are provisioned with these |
+| **Cluster data layer** (postgres, redis, neo4j, elasticsearch, rustfs, qdrant, langfuse) | `infrastructure/env.hcl` `demo` block — the data modules are provisioned with these |
 | **App-side env vars** (read by Server/Celery pods) | `.env` (gitignored; copy from `.env.example`) → uploaded as `coelhonexus-secret` K8s Secret via `python upload_env_to_k3d.py .env coelhonexus-dev` (cross-platform — Windows/macOS/Linux) |
 | **Rancher / Grafana / LangFuse admin passwords** | `infrastructure/env.hcl` `demo.*_password` entries |
-| **BYOK LLM API keys** | `.env` for one-time bootstrap, then via the `/settings` UI (Fernet-encrypted in MinIO) |
+| **BYOK LLM API keys** | `.env` for one-time bootstrap, then via the `/settings` UI (Fernet-encrypted in RustFS) |
 
 Change values in `env.hcl` → re-run `terragrunt apply` on the relevant leaf. Change BYOK keys → just edit them in the `/settings` UI (no redeploy).
 
@@ -101,7 +101,7 @@ export KUBECONFIG=$HOME/Workbench/COELHONexus/infrastructure/live/coelhonexus/00
 # Infrastructure — native NodePort, no extra step needed (all should return
 # HTTP 200/302/401 — anything but timeout/refused is healthy; -k handles the
 # self-signed certs on Elasticsearch/Kibana/Rancher)
-for svc in 23001:neo4j 23011:qdrant 23013:elasticsearch 23014:kibana 23015:minio-s3 23016:minio-ui 23017:langfuse 23018:playwright-novnc 23021:rancher 23022:grafana 23023:argocd; do
+for svc in 23001:neo4j 23011:qdrant 23013:elasticsearch 23014:kibana 23015:rustfs-s3 23016:rustfs-ui 23017:langfuse 23018:playwright-novnc 23021:rancher 23022:grafana 23023:argocd; do
   port=${svc%:*}; name=${svc#*:}
   code=$(curl -sk -o /dev/null -w "%{http_code}" --max-time 3 "https://localhost:$port/" 2>/dev/null)
   echo "  $name (localhost:$port): HTTP $code"

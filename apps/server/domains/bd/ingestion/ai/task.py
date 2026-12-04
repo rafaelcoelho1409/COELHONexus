@@ -30,7 +30,7 @@ def run_ingestion_ai(self, book_id: str, extraction_run_id: str, agentic_run_id:
 
     async def execute() -> dict:
         owner = f"{self.request.id or agentic_run_id}:{uuid.uuid4().hex}"
-        async with infra.redis.service.client() as redis:
+        async with infra.valkey.service.client() as redis:
             async with redis.lock(
                 progress.keys.run_mutation_lock_key(book_id, agentic_run_id),
                 timeout = 120,

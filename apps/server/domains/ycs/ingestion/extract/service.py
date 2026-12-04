@@ -237,7 +237,7 @@ async def dispatch_streaming_totals(
         # Metadata-only run — no downstream work exists. Zero the
         # seeded totals so both stream bars read trivially done
         # instead of dangling at 0/N.
-        redis = domains.ycs.ingestion.pipeline_task.service.build_redis_client()
+        redis = domains.ycs.ingestion.pipeline_task.service.build_valkey_client()
         try:
             await domains.ycs.ingestion.pipeline_task.service.set_phase_total(redis, extract_id, "neo4j", 0)
             await domains.ycs.ingestion.pipeline_task.service.set_phase_total(redis, extract_id, "qdrant", 0)
@@ -257,7 +257,7 @@ async def dispatch_streaming_totals(
     dispatched_count = len({
         domains.ycs.ingestion.domain.parent_video_id(vid) for vid in (dispatched_ids or [])
     })
-    redis = domains.ycs.ingestion.pipeline_task.service.build_redis_client()
+    redis = domains.ycs.ingestion.pipeline_task.service.build_valkey_client()
     try:
         # 2026-09-15: PIECE-level total (partitions counted
         # individually) for the Neo4j bar's "K/M pieces" display —
@@ -303,7 +303,7 @@ async def dispatch_streaming_totals(
                 # task over a drain hiccup. Swallow — the chunks stay
                 # re-queued in the buffer for a future Rerun's drain to
                 # pick up; this run has already reported its true
-                # outcome to Redis regardless.
+                # outcome to Valkey regardless.
                 drained = await domains.ycs.ingestion.service.finalize_qdrant_buffer(redis, qdrant, extract_id)
                 logger.info(
                     f"[extract_videos] {extract_id}: totals-correction "
@@ -423,7 +423,7 @@ async def extract_videos_async(
             # dispatched count (K, excluding no-transcript/failed
             # videos) once that's known, at the end.
             try:
-                _r = domains.ycs.ingestion.pipeline_task.service.build_redis_client()
+                _r = domains.ycs.ingestion.pipeline_task.service.build_valkey_client()
                 try:
                     await domains.ycs.ingestion.pipeline_task.service.set_phase_total(_r, extract_id, "neo4j", len(video_ids))
                     await domains.ycs.ingestion.pipeline_task.service.set_phase_total(_r, extract_id, "qdrant", len(video_ids))
@@ -504,7 +504,7 @@ async def extract_videos_async(
             #
             # Fix: accumulate video ids into a chunk here (in-process —
             # `extract_videos` is the one place already watching every
-            # video complete, in order, so no Redis queue is needed for
+            # video complete, in order, so no Valkey queue is needed for
             # this) and flush ONE `ingest_to_neo4j` call per chunk, with
             # `batch_size=len(chunk)` so the internal pool width exactly
             # matches the chunk — full concurrency restored, while still
@@ -540,7 +540,7 @@ async def extract_videos_async(
                 # some of these ever got to run), meaning Stop's
                 # revoke list was silently incomplete.
                 async def _track() -> None:
-                    r = domains.ycs.ingestion.pipeline_task.service.build_redis_client()
+                    r = domains.ycs.ingestion.pipeline_task.service.build_valkey_client()
                     try:
                         await domains.ycs.ingestion.pipeline_task.service.track_dispatched_task(r, extract_id, task_id)
                     finally:
@@ -555,7 +555,7 @@ async def extract_videos_async(
                 # waiting for the whole batch to clear Phase 1 first.
                 # `extract_id` is this task's own id (`self.request.id`,
                 # threaded in from `extract_videos`) — the namespace
-                # every downstream piece of Redis bookkeeping shares.
+                # every downstream piece of Valkey bookkeeping shares.
                 dispatched_ids.append(vid)
                 neo4j_chunk.append(vid)
                 if len(neo4j_chunk) >= domains.ycs.rag.source.indexes.neo4j_index.params.EXTRACT_CONCURRENCY:
@@ -633,7 +633,7 @@ async def extract_videos_async(
             async def _cancel_check() -> bool:
                 if not extract_id:
                     return False
-                r = domains.ycs.ingestion.pipeline_task.service.build_redis_client()
+                r = domains.ycs.ingestion.pipeline_task.service.build_valkey_client()
                 try:
                     return await domains.ycs.ingestion.pipeline_task.service.is_pipeline_cancelled(r, extract_id)
                 except Exception:

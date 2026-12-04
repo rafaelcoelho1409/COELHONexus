@@ -15,7 +15,7 @@ CancelCheck = Callable[[], Awaitable[bool]]
 class ProcessedBookIndexDependencies:
     """Services required by nodes that index an immutable processed-book revision."""
 
-    storage: infra.minio.service.MinIOStorage
+    storage: infra.rustfs.service.RustFSStorage
     graph_extractor: Any
     progress_callback: ProgressReporter
     cancel_check: CancelCheck

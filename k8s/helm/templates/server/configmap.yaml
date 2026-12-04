@@ -6,6 +6,6 @@ data:
   {{- include "coelhonexus.commonEnvVars" . | nindent 2 }}
   FASTMCP_DOCKET_NAME: "coelhonexus-server"
   FASTMCP_DOCKET_CONCURRENCY: {{ .Values.mcpTasks.concurrency | quote }}
-  # MinIO/S3 endpoint
+  # RustFS/S3 endpoint
   AWS_DEFAULT_REGION: "us-east-1"
   # Credentials (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY) loaded from secret

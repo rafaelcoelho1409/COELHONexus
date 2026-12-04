@@ -44,19 +44,17 @@ spec:
             {{- if .Values.flower.basicAuth.enabled }}
             - "--basic_auth=$(FLOWER_BASIC_AUTH)"
             {{- end }}
-          # Reuse the server ConfigMap to get REDIS_HOST + REDIS_PORT.
+          # Reuse the server ConfigMap for shared non-sensitive app settings.
           # Extra env vars (NEO4J_URI, QDRANT_URL, etc.) are harmless to
           # Flower and avoid needing a flower-specific configmap.
           envFrom:
             - configMapRef:
                 name: coelhonexus-server-configmap
           env:
-            # REDIS_PASSWORD comes from coelhonexus-secret via secretMappings.
+            # VALKEY_URL comes from coelhonexus-secret via secretMappings.
             {{- include "coelhonexus.secretEnvVars" . | nindent 12 }}
-            # Build the broker URL from the configmap + secret. K8s does
-            # variable substitution inside env values via $(VAR) syntax.
             - name: CELERY_BROKER_URL
-              value: "redis://:$(REDIS_PASSWORD)@$(REDIS_HOST):$(REDIS_PORT)/0"
+              value: "$(VALKEY_URL)"
             # API endpoints require auth by default. Don't open them up.
             - name: FLOWER_UNAUTHENTICATED_API
               value: "false"

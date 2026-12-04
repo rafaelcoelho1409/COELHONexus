@@ -10,7 +10,7 @@ from . import keys, params
 
 
 async def emit(book_id: str, run_id: str, kind: str, **fields: Any) -> None:
-    await infra.redis.service.emit_event(
+    await infra.valkey.service.emit_event(
         keys.channel(book_id, run_id),
         keys.snapshot(book_id, run_id),
         {"kind": kind, **fields},
@@ -21,18 +21,18 @@ async def emit(book_id: str, run_id: str, kind: str, **fields: Any) -> None:
 
 
 async def clear(book_id: str, run_id: str) -> None:
-    async with infra.redis.service.client() as redis:
+    async with infra.valkey.service.client() as redis:
         await redis.delete(keys.snapshot(book_id, run_id), keys.cancel(book_id, run_id))
 
 
 async def clear_cancel(book_id: str, run_id: str) -> None:
-    async with infra.redis.service.client() as redis:
+    async with infra.valkey.service.client() as redis:
         await redis.delete(keys.cancel(book_id, run_id))
 
 
 async def request_cancel(book_id: str, run_id: str) -> None:
-    async with infra.redis.service.client() as redis:
-        await infra.redis.service.set_flag(
+    async with infra.valkey.service.client() as redis:
+        await infra.valkey.service.set_flag(
             redis,
             keys.cancel(book_id, run_id),
             params.SNAPSHOT_TTL_S,
@@ -40,8 +40,8 @@ async def request_cancel(book_id: str, run_id: str) -> None:
         )
 
 
-async def cancel_requested(redis: infra.redis.service.Redis, book_id: str, run_id: str) -> bool:
-    return await infra.redis.service.flag_is_set(redis, keys.cancel(book_id, run_id))
+async def cancel_requested(redis: infra.valkey.service.ValkeyClient, book_id: str, run_id: str) -> bool:
+    return await infra.valkey.service.flag_is_set(redis, keys.cancel(book_id, run_id))
 
 
 def subscribe(
@@ -51,7 +51,7 @@ def subscribe(
     replay: bool = True,
     poll_interval_s: float = 0.5,
 ) -> AsyncIterator[dict]:
-    return infra.redis.service.subscribe_events(
+    return infra.valkey.service.subscribe_events(
         keys.channel(book_id, run_id), keys.snapshot(book_id, run_id),
         replay = replay, poll_interval_s = poll_interval_s,
     )

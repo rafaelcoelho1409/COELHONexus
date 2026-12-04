@@ -1,4 +1,4 @@
-"""minio domain — pure S3 client value-object builder (no I/O, deterministic)."""
+"""rustfs domain — pure S3 client value-object builder (no I/O, deterministic)."""
 from __future__ import annotations
 from . import params
 
@@ -19,5 +19,6 @@ def build_boto_config(
         connect_timeout = connect_timeout_s,
         read_timeout = read_timeout_s,
         retries = {"max_attempts": max_attempts, "mode": params.RETRY_MODE},
+        s3 = {"addressing_style": "path"},
         **kwargs,
     )

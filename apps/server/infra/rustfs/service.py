@@ -1,11 +1,11 @@
-"""MinIO (S3) client factories + the shared async object-storage adapter.
+"""RustFS (S3) client factories + the shared async object-storage adapter.
 
-The only module that imports `aioboto3` / `botocore` or reads the `MINIO_*` /
-`AWS_*` env vars. Everything else reaches MinIO dotted through here:
-`get_storage()` (the shared `MinIOStorage` adapter), `new_client()` /
+The only module that imports `aioboto3` / `botocore` or reads the `RUSTFS_*` /
+`AWS_*` env vars. Everything else reaches RustFS dotted through here:
+`get_storage()` (the shared `RustFSStorage` adapter), `new_client()` /
 `new_sync_client()` (raw S3 clients for code that needs operations the adapter
 does not wrap), `bucket()`, `check_configured()`, and the `ClientError` /
-`MinIOStorage` names for `except` clauses and annotations.
+`RustFSStorage` names for `except` clauses and annotations.
 
 Clients are deliberately not cached: each operation opens one, uses it and
 closes it (aioboto3 clients are async context managers). Callers pick their own
@@ -28,17 +28,17 @@ logger = logging.getLogger(__name__)
 
 
 def check_configured() -> None:
-    """Raise one error naming every missing MinIO env var."""
+    """Raise one error naming every missing RustFS env var."""
     missing = [
         name for name, value in (
-            ("MINIO_ENDPOINT", params.ENDPOINT),
-            ("MINIO_BUCKET_COELHONEXUS", params.BUCKET),
+            ("RUSTFS_ENDPOINT", params.ENDPOINT),
+            ("RUSTFS_BUCKET_COELHONEXUS", params.BUCKET),
             ("AWS_ACCESS_KEY_ID", params.ACCESS_KEY),
             ("AWS_SECRET_ACCESS_KEY", params.SECRET_KEY),
         ) if not value
     ]
     if missing:
-        raise RuntimeError(f"[minio] missing env: {', '.join(missing)}")
+        raise RuntimeError(f"[rustfs] missing env: {', '.join(missing)}")
 
 
 def bucket() -> str:
@@ -58,7 +58,7 @@ def new_client(
 ):
     """An aioboto3 s3 async-context-manager client. Use:
 
-        async with infra.minio.service.new_client() as s3:
+        async with infra.rustfs.service.new_client() as s3:
             await s3.put_object(...)
     """
     global _session
@@ -106,7 +106,7 @@ def span(
     async client (unlike sync botocore, which `opentelemetry-instrumentation-
     botocore` patches) — hand-rolled, mirroring the `aws.s3.*` semconv names
     (https://opentelemetry.io/docs/specs/semconv/object-stores/s3/) even
-    though this is MinIO, not AWS, for interoperability with S3-shaped
+    though this is RustFS, not AWS, for interoperability with S3-shaped
     tooling/dashboards.
 
     `key` is optional — batch operations (write_many, copy_prefix, ...) span
@@ -117,8 +117,8 @@ def span(
     )
 
 
-class MinIOStorage:
-    """Async MinIO/S3 storage for application artifacts."""
+class RustFSStorage:
+    """Async RustFS/S3 storage for application artifacts."""
     def __init__(
         self,
         bucket: str,
@@ -154,14 +154,14 @@ class MinIOStorage:
         async with self._client() as s3:
             try:
                 await s3.head_bucket(Bucket = self.bucket)
-                logger.info(f"[minio] bucket {self.bucket!r} exists")
+                logger.info(f"[rustfs] bucket {self.bucket!r} exists")
                 return
             except ClientError as e:
                 code = (e.response or {}).get("Error", {}).get("Code", "")
                 if code not in ("404", "NoSuchBucket", "NoSuchKey"):
                     raise
             await s3.create_bucket(Bucket = self.bucket)
-            logger.info(f"[minio] bucket {self.bucket!r} created")
+            logger.info(f"[rustfs] bucket {self.bucket!r} created")
 
     async def write(
         self,
@@ -320,7 +320,7 @@ class MinIOStorage:
 
     async def delete_prefix(self, prefix: str) -> int:
         """Parallel per-object deletes (batched delete_objects needs Content-MD5
-        which aiobotocore doesn't send → MinIO rejects MissingContentMD5).
+        which aiobotocore doesn't send → RustFS rejects MissingContentMD5).
         Shared client across the loop — ~30× faster than per-key sessions."""
         with span("delete_objects_batch", bucket = self.bucket, key = prefix) as sp:
             keys = await self.list(prefix)
@@ -434,7 +434,7 @@ class MinIOStorage:
                             if code not in params.TRANSIENT_READ_CODES:
                                 raise
                         logger.warning(
-                            f"[minio] read_many chunk [{start}:{end}) attempt "
+                            f"[rustfs] read_many chunk [{start}:{end}) attempt "
                             f"{attempt+1}/{max_chunk_retries} transient — retrying"
                         )
                     if attempt < max_chunk_retries - 1:
@@ -464,15 +464,15 @@ class MinIOStorage:
             return await asyncio.gather(*(_get_one(k) for k in chunk))
 
 
-_storage: Optional[MinIOStorage] = None
+_storage: Optional[RustFSStorage] = None
 
 
-def get_storage() -> MinIOStorage:
+def get_storage() -> RustFSStorage:
     """Singleton; fails loudly on missing config."""
     global _storage
     if _storage is None:
         check_configured()
-        _storage = MinIOStorage(
+        _storage = RustFSStorage(
             bucket       = params.BUCKET,
             endpoint_url = params.ENDPOINT,
             access_key   = params.ACCESS_KEY,
@@ -483,6 +483,6 @@ def get_storage() -> MinIOStorage:
 
 # Public surface for the rest of the code (the re-exports are intentional).
 __all__ = [
-    "ClientError", "MinIOStorage", "bucket", "check_configured", "get_storage", "new_client",
+    "ClientError", "RustFSStorage", "bucket", "check_configured", "get_storage", "new_client",
     "new_sync_client", "span",
 ]

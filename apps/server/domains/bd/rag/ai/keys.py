@@ -1,4 +1,4 @@
-"""Object-storage and Redis keys for processed-book retrieval indexing."""
+"""Object-storage and Valkey keys for processed-book retrieval indexing."""
 from __future__ import annotations
 from ... import ingestion
 

@@ -6,7 +6,7 @@ tools: the model is not called, so only the code that decides what reaches a pag
 
     cd apps/server && .venv/bin/python ../../scripts/server/test_bd_replay_eval.py
 
-Regenerate the fixture from MinIO with scripts/server/export_bd_replay_fixture.py.
+Regenerate the fixture from RustFS with scripts/server/export_bd_replay_fixture.py.
 """
 import gzip
 import hashlib

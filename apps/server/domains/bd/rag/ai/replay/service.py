@@ -51,7 +51,7 @@ async def prepare_graph_replay(
 async def _delete_replay_outputs(
     manifest: dict[str, Any],
     node_id: str,
-    storage: infra.minio.service.MinIOStorage,
+    storage: infra.rustfs.service.RustFSStorage,
 ) -> None:
     """Remove invalidated outputs while leaving resumable Neo4j artifacts for the node."""
     descendants = params.REPLAY_DESCENDANTS[node_id]
@@ -123,8 +123,8 @@ async def replay_index_node(book_id: str, agentic_run_id: str, node_id: str) -> 
         raise ValueError("book_id and agentic_run_id must be safe path segments")
     if node_id not in params.REPLAY_DESCENDANTS:
         raise ValueError(f"unknown retrieval-index graph node {node_id!r}")
-    storage = infra.minio.service.get_storage()
-    async with infra.redis.service.client() as redis, redis.lock(
+    storage = infra.rustfs.service.get_storage()
+    async with infra.valkey.service.client() as redis, redis.lock(
         ingestion.ai.progress.keys.book_mutation_lock_key(book_id),
         timeout = 120,
         blocking_timeout = 30,

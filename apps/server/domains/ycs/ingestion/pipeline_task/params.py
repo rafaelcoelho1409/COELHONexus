@@ -12,13 +12,13 @@ from __future__ import annotations
 
 
 # How long the pipeline's dispatch params (video_ids + flags) live in
-# Redis. Used by the FastHTML Ingest page's "Rerun" button to re-fire
+# Valkey. Used by the FastHTML Ingest page's "Rerun" button to re-fire
 # the chain without making the user re-pick videos from Search.
 # 24h is long enough for a user to come back to a failed run the next
 # day, short enough that stale keys don't pile up.
 PIPELINE_STATE_TTL_S: int = 86400
 
-# Redis key namespace for the dispatch-params lookup. Pairs with
+# Valkey key namespace for the dispatch-params lookup. Pairs with
 # `keys.pipeline_state_key(extract_id)`.
 PIPELINE_STATE_PREFIX: str = "coelhonexus:ycs:pipeline:"
 

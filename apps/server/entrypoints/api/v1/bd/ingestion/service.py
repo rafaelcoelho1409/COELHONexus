@@ -46,7 +46,7 @@ async def run_book(book_id: str, refresh: bool = False, auto_chain: bool = False
 
 
 async def list_books() -> list[dict]:
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     books = await domains.bd.ingestion.source.storage.service.list_library(storage)
     semaphore = asyncio.Semaphore(8)
 
@@ -162,7 +162,7 @@ async def get_agentic_llm_counters(book_id: str, agentic_run_id: str) -> dict:
 
 
 async def get_agentic_run(book_id: str, agentic_run_id: str) -> dict:
-    """Read queued/running/completed candidate status from its durable MinIO manifest."""
+    """Read queued/running/completed candidate status from its durable RustFS manifest."""
     try:
         manifest = await domains.bd.ingestion.ai.service.read_ingestion_ai_run(
             book_id, agentic_run_id,
@@ -288,7 +288,7 @@ async def update_agentic_content_selection(
 async def get_processed_book(book_id: str, agentic_run_id: str) -> dict:
     """Read selected pages with compact numbering and the canonical contents tree."""
     try:
-        async with infra.redis.service.client() as redis:
+        async with infra.valkey.service.client() as redis:
             async with redis.lock(
                 domains.bd.ingestion.ai.progress.keys.book_mutation_lock_key(book_id),
                 timeout = 120,
@@ -329,9 +329,9 @@ async def get_processed_book(book_id: str, agentic_run_id: str) -> dict:
                     processed.selection_revision,
                     processed_key,
                     processed_sha256,
-                    infra.minio.service.get_storage(),
+                    infra.rustfs.service.get_storage(),
                 )
-    except infra.redis.service.LockError as error:
+    except infra.valkey.service.LockError as error:
         raise HTTPException(status_code = 409, detail = "The book page selection is being updated") from error
     except (FileNotFoundError, ValueError) as error:
         raise HTTPException(status_code = 409, detail = str(error)) from error
@@ -364,7 +364,7 @@ async def get_agentic_run_page(book_id: str, agentic_run_id: str, page_no: int) 
     page = next((item for item in manifest["pages"] if item["page_number"] == page_no), None)
     if page is None or page["status"] not in {"done", "review_required"}:
         raise HTTPException(status_code = 404, detail = f"no normalized page {page_no} exists in this ingestion run")
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     try:
         content_key = page.get("enriched_key") or page["normalized_key"]
         markdown = await storage.read_text(content_key)
@@ -452,7 +452,7 @@ async def get_page(
     """The page as the reader shows it: the AI page when the current run has one, else the raw Docling page.
     `source` pins one side, so the reader can compare the raw page with the AI-processed one."""
     markdown, content_source, converted_figures = await domains.bd.ingestion.ai.service.read_display_page(
-        book_id, page_no, storage = infra.minio.service.get_storage(), page_source = source,
+        book_id, page_no, storage = infra.rustfs.service.get_storage(), page_source = source,
     )
     if markdown is None:
         raise HTTPException(
@@ -475,7 +475,7 @@ async def get_page(
 async def get_page_quality(book_id: str, page_no: int) -> dict:
     """What the current Agentic AI run found on this page (issues, fixes applied, what still needs a reviewer)."""
     quality = await domains.bd.ingestion.ai.service.read_page_quality(
-        book_id, page_no, storage = infra.minio.service.get_storage(),
+        book_id, page_no, storage = infra.rustfs.service.get_storage(),
     )
     if quality is None:
         raise HTTPException(status_code = 404, detail = f"no Agentic AI result for page {page_no} of book {book_id!r}")
@@ -489,7 +489,7 @@ async def get_figure(
     expected_sha256: str | None = None,
 ) -> Response:
     png = await domains.bd.ingestion.source.storage.service.read_figure(
-        infra.minio.service.get_storage(), book_id, name, extraction_id,
+        infra.rustfs.service.get_storage(), book_id, name, extraction_id,
     )
     if png is None:
         raise HTTPException(status_code = 404, detail = f"figure {name!r} of book {book_id!r} not found")

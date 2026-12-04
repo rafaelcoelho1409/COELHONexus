@@ -78,8 +78,8 @@ def parse_env_file(env_path: Path) -> dict[str, str]:
         secret_key = to_secret_key(key)
         secret_data[secret_key] = final_value
 
-        preview = final_value if len(final_value) <= 20 else final_value[:20] + "..."
-        print(f"{secret_key}: {preview}")
+        # Environment values commonly contain credentials; log names only.
+        print(f"Loaded {secret_key}")
 
     return secret_data
 

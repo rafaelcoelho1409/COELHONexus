@@ -8,7 +8,7 @@ from typing import Any
 
 async def read_sources(
     state: dict[str, Any],
-    storage: infra.minio.service.MinIOStorage,
+    storage: infra.rustfs.service.RustFSStorage,
 ) -> list[dict[str, Any]]:
     key = state.get("source_artifact_key")
     if not isinstance(key, str):

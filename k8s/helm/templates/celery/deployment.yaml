@@ -5,6 +5,14 @@ apiVersion: apps/v1
 {{- include "coelhonexus.DeploymentSettings" (dict "appName" $appName "root" .) | nindent 0 }}
 spec:
   replicas: {{ .Values.celery.replicas }}
+{{ if eq .Values.environment "local" }}
+  # The dev cluster is capacity-constrained; replace the single replica in place.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+{{ end }}
   selector:
     matchLabels:
       app: coelhonexus-celery
@@ -33,7 +41,7 @@ spec:
             - -A
             - infra.celery.service:app
             - worker
-            # Suffixed queue names (e.g. "llm-local") prevent dev/prod cross-steal on shared Redis.
+            # Suffixed queue names (e.g. "llm-local") prevent dev/prod cross-steal on shared Valkey.
             - -Q
             - {{- $env := .Values.environment -}}{{- $queues := splitList "," .Values.celery.queues -}}{{- $suffixed := list -}}{{- range $queues -}}{{- $suffixed = append $suffixed (printf "%s-%s" . $env) -}}{{- end }} {{ join "," $suffixed }}
             - -c

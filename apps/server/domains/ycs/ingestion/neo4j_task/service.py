@@ -134,7 +134,7 @@ async def ingest_pipeline(
             vid for vid in (video_ids or []) if vid not in all_video_ids
         ]
         if missing_ids and skip_resolution and extract_id:
-            r = domains.ycs.ingestion.pipeline_task.service.build_redis_client()
+            r = domains.ycs.ingestion.pipeline_task.service.build_valkey_client()
             try:
                 for vid in missing_ids:
                     # part_total unknowable here (the ES doc this
@@ -213,7 +213,7 @@ async def ingest_pipeline(
         # `_run_inner` so the `finally` is safe on every path.)
         if skip_resolution and extract_id:
             try:
-                _preview_redis = domains.ycs.ingestion.pipeline_task.service.build_redis_client()
+                _preview_redis = domains.ycs.ingestion.pipeline_task.service.build_valkey_client()
             except Exception:
                 _preview_redis = None
 
@@ -303,7 +303,7 @@ async def ingest_pipeline(
             # `pipeline_task.service.revoke_pipeline_phases`.
             if attempt > 0 and extract_id:
                 try:
-                    _cr = domains.ycs.ingestion.pipeline_task.service.build_redis_client()
+                    _cr = domains.ycs.ingestion.pipeline_task.service.build_valkey_client()
                     try:
                         if await domains.ycs.ingestion.pipeline_task.service.is_pipeline_cancelled(_cr, extract_id):
                             logger.info(
@@ -485,7 +485,7 @@ async def ingest_pipeline(
                     t["video_id"]: t.get("part_total")
                     for t in transcripts if isinstance(t, dict)
                 }
-                r = domains.ycs.ingestion.pipeline_task.service.build_redis_client()
+                r = domains.ycs.ingestion.pipeline_task.service.build_valkey_client()
                 try:
                     for i, vid in enumerate(all_video_ids):
                         # Chunk-level aggregates (agg_nodes/agg_rels)

@@ -1,11 +1,11 @@
-"""ycs/ingestion — Qdrant point-id builder + streaming-buffer Redis keys.
+"""ycs/ingestion — Qdrant point-id builder + streaming-buffer Valkey keys.
 
 Per `docs/CODE-CONVENTIONS.md` §2, key-builder functions belong in
 `keys.py`. The md5 hash makes the id deterministic across re-ingests
 (Qdrant upsert is idempotent on identical ids).
 
 2026-09-13: `qdrant_buffer_key`/`qdrant_flush_lock_key` back
-`service.py`'s Redis-shared chunk buffer. These deliberately use a
+`service.py`'s Valkey-shared chunk buffer. These deliberately use a
 locally-owned prefix (`params.STREAMING_KEY_PREFIX` in `params.py`) instead of
 importing `pipeline_task.params.PIPELINE_STATE_PREFIX` — that import
 would pull in `pipeline_task/__init__.py`'s full chain (`.task` →
@@ -28,7 +28,7 @@ def point_id(video_id: str, chunk_index: int) -> str:
 
 
 def qdrant_buffer_key(extract_id: str) -> str:
-    """Redis LIST of pending chunk JSON blobs, shared across every
+    """Valkey LIST of pending chunk JSON blobs, shared across every
     video's `stream_video_to_qdrant` task for one run — the streaming
     replacement for the bulk path's in-memory cross-video buffer
     (which only works within one task's lifetime)."""

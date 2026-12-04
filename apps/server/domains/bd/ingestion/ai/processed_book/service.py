@@ -285,7 +285,7 @@ async def make_candidate(
     selection_key: str,
     selection_sha256: str,
     qa_pages: list[Any],
-    storage: infra.minio.service.MinIOStorage,
+    storage: infra.rustfs.service.RustFSStorage,
     progress_callback: PageProgressReporter | None = None,
 ) -> schemas.ProcessedBookCandidate:
     """Build graph input from included, visually enriched pages and source contents evidence."""
@@ -430,7 +430,7 @@ def candidate_json(candidate: schemas.ProcessedBookCandidate) -> str:
 
 async def write_candidate(
     candidate: schemas.ProcessedBookCandidate,
-    storage: infra.minio.service.MinIOStorage,
+    storage: infra.rustfs.service.RustFSStorage,
 ) -> str:
     key = source.storage.keys.agentic_processed_book_candidate_key(
         candidate.book_id, candidate.agentic_run_id, candidate.selection_revision,
@@ -450,7 +450,7 @@ async def write_current_pointer(
     revision: int,
     key: str,
     digest: str,
-    storage: infra.minio.service.MinIOStorage,
+    storage: infra.rustfs.service.RustFSStorage,
 ) -> None:
     pointer_key = source.storage.keys.agentic_processed_book_current_key(book_id, agentic_run_id)
     await storage.write(
@@ -464,7 +464,7 @@ async def clear_manifest_for_replay(
     book_id: str,
     agentic_run_id: str,
     revision: int,
-    storage: infra.minio.service.MinIOStorage,
+    storage: infra.rustfs.service.RustFSStorage,
 ) -> None:
     """Remove only the reconciled manifest for a replay, preserving its candidate input."""
     if type(revision) is not int or revision < 1:
@@ -493,7 +493,7 @@ async def publish_manifest(
     contents: list[dict[str, Any]],
     contents_status: str,
     agent_version: str,
-    storage: infra.minio.service.MinIOStorage,
+    storage: infra.rustfs.service.RustFSStorage,
     *,
     move_pointer: bool = True,
 ) -> tuple[schemas.ProcessedBookManifest, str, str]:
@@ -547,11 +547,11 @@ async def read_current(
     book_id: str,
     agentic_run_id: str,
     *,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> tuple[schemas.ProcessedBookManifest, str, str] | None:
     """Read the current processed-book revision and verify its pointer and artifact."""
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
     pointer_key = source.storage.keys.agentic_processed_book_current_key(book_id, agentic_run_id)
     if not await storage.exists(pointer_key):
         return None
@@ -582,11 +582,11 @@ async def ensure_for_selection(
     selection_sha256: str,
     *,
     ingestion_ai_run: dict[str, Any],
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> tuple[schemas.ProcessedBookManifest, str, str]:
     """Ensure a reviewed selection has a matching dense map and remapped prior contents."""
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
     current = await read_current(book_id, agentic_run_id, storage = storage)
     if current is not None and current[0].selection_revision == selection.revision:
         if current[0].selection_sha256 != selection_sha256:

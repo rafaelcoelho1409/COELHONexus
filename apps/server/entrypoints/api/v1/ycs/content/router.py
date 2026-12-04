@@ -70,7 +70,7 @@ async def get_videos_pipeline(
     payload: domains.ycs.ingestion.extract.schemas.VideosRequest, request: Request,
 ) -> dict:
     """Full 3-phase pipeline (extract → Qdrant → Neo4j → invalidate). Chained at the API layer so
-    each phase reports its own progress. Snapshots params to Redis to enable Rerun."""
+    each phase reports its own progress. Snapshots params to Valkey to enable Rerun."""
     if not payload.video_ids:
         raise HTTPException(
             status_code = 400, detail = "video_ids is required",
@@ -82,7 +82,7 @@ async def get_videos_pipeline(
         languages             = payload.transcription_languages,
     )
     await domains.ycs.ingestion.pipeline_task.service.persist_pipeline_state(
-        getattr(request.app.state, "redis_aio", None),
+        getattr(request.app.state, "valkey_aio", None),
         extract_id            = phases.get("extract", ""),
         video_ids             = payload.video_ids,
         include_transcription = payload.include_transcription,
@@ -99,10 +99,10 @@ async def get_videos_pipeline(
 
 @router.post("/videos/pipeline/{extract_id}/rerun")
 async def rerun_videos_pipeline(extract_id: str, request: Request) -> dict:
-    """Re-fire the 3-phase chain from the Redis snapshot of a prior dispatch (24h TTL).
+    """Re-fire the 3-phase chain from the Valkey snapshot of a prior dispatch (24h TTL).
     Phase A skips existing ES transcripts; Phase B re-upserts (idempotent); Phase C skips tagged video_ids."""
     state = await domains.ycs.ingestion.pipeline_task.service.load_pipeline_state(
-        getattr(request.app.state, "redis_aio", None),
+        getattr(request.app.state, "valkey_aio", None),
         extract_id,
     )
     if not state:
@@ -120,7 +120,7 @@ async def rerun_videos_pipeline(extract_id: str, request: Request) -> dict:
         languages             = state.get("languages"),
     )
     await domains.ycs.ingestion.pipeline_task.service.persist_pipeline_state(
-        getattr(request.app.state, "redis_aio", None),
+        getattr(request.app.state, "valkey_aio", None),
         extract_id            = phases.get("extract", ""),
         video_ids             = state["video_ids"],
         include_transcription = state.get("include_transcription", True),
@@ -138,7 +138,7 @@ async def rerun_videos_pipeline(extract_id: str, request: Request) -> dict:
 @router.post("/videos/pipeline/{extract_id}/replay/{node_id}", status_code=202)
 async def replay_videos_pipeline_node(extract_id: str, node_id: str, request: Request) -> dict:
     """Replay the selected YCS graph node using its durable per-chunk LangGraph checkpoint."""
-    redis = getattr(request.app.state, "redis_aio", None)
+    redis = getattr(request.app.state, "valkey_aio", None)
     state = await domains.ycs.ingestion.pipeline_task.service.load_pipeline_state(redis, extract_id)
     if not state or not state.get("video_ids"):
         raise HTTPException(status_code=404, detail="Saved pipeline inputs are unavailable for this run")
@@ -227,9 +227,9 @@ async def get_videos_pipeline_state(
     extract_id: str, request: Request,
 ) -> dict:
     """Return the saved dispatch state for a pipeline. Used to rehydrate `video_ids`+`phases` after
-    page refresh or cross-tab navigation. 404 after the 24h Redis TTL."""
+    page refresh or cross-tab navigation. 404 after the 24h Valkey TTL."""
     state = await domains.ycs.ingestion.pipeline_task.service.load_pipeline_state(
-        getattr(request.app.state, "redis_aio", None),
+        getattr(request.app.state, "valkey_aio", None),
         extract_id,
     )
     if not state:
@@ -256,7 +256,7 @@ async def wipe_videos_pipeline(extract_id: str, request: Request) -> dict:
     that cooperative-only cancellation can't guarantee — a task stuck
     mid-LLM-call between checkpoints would otherwise finish and write
     after the wipe already ran."""
-    redis = getattr(request.app.state, "redis_aio", None)
+    redis = getattr(request.app.state, "valkey_aio", None)
     state = await domains.ycs.ingestion.pipeline_task.service.load_pipeline_state(redis, extract_id)
     if not state or not state.get("video_ids"):
         raise HTTPException(
@@ -292,7 +292,7 @@ async def wipe_videos_pipeline(extract_id: str, request: Request) -> dict:
 
 @router.post("/videos/pipeline/{extract_id}/stop")
 async def stop_videos_pipeline(extract_id: str, request: Request) -> dict:
-    """Cooperatively cancel `extract_id`: sets a Redis flag `domains.ycs.ingestion.extract.task.extract_videos`'
+    """Cooperatively cancel `extract_id`: sets a Valkey flag `domains.ycs.ingestion.extract.task.extract_videos`'
     Playwright chunk loop and `ingest_to_neo4j`'s retry-pass loop poll at safe
     checkpoints, then revokes (non-terminating) any phase/per-video task still
     queued but not yet started. Preserves SUCCESS-state phases; idempotent
@@ -305,7 +305,7 @@ async def stop_videos_pipeline(extract_id: str, request: Request) -> dict:
     is clicked finishes that unit of work (one Playwright chunk of up
     to 10 videos, or one Neo4j retry pass) before noticing the flag —
     bounded, not indefinite."""
-    redis = getattr(request.app.state, "redis_aio", None)
+    redis = getattr(request.app.state, "valkey_aio", None)
     state = await domains.ycs.ingestion.pipeline_task.service.load_pipeline_state(redis, extract_id)
     if not state or not state.get("phases"):
         raise HTTPException(
@@ -449,7 +449,7 @@ async def channel_pipeline(
         languages             = payload.transcription_languages,
     )
     await domains.ycs.ingestion.pipeline_task.service.persist_pipeline_state(
-        getattr(request.app.state, "redis_aio", None),
+        getattr(request.app.state, "valkey_aio", None),
         extract_id            = phases.get("extract", ""),
         video_ids             = video_ids,
         include_transcription = payload.include_transcription,
@@ -495,7 +495,7 @@ async def playlist_pipeline(
         languages             = payload.transcription_languages,
     )
     await domains.ycs.ingestion.pipeline_task.service.persist_pipeline_state(
-        getattr(request.app.state, "redis_aio", None),
+        getattr(request.app.state, "valkey_aio", None),
         extract_id            = phases.get("extract", ""),
         video_ids             = video_ids,
         include_transcription = payload.include_transcription,
@@ -557,7 +557,7 @@ async def embedding_migration_status(request: Request) -> dict:
         video_active_collection = await domains.ycs.ingestion.embedding_migration.service.get_active_collection_name(qdrant)
     finally:
         await qdrant.close()
-    redis = getattr(request.app.state, "redis_aio", None)
+    redis = getattr(request.app.state, "valkey_aio", None)
     state = await domains.ycs.ingestion.embedding_migration.service.get_migration_state(redis) if redis is not None else None
     book_migration = await domains.bd.rag.embedding_migration.service.inspect_status(redis)
     return {
@@ -577,9 +577,9 @@ async def embedding_migration_start(request: Request) -> dict:
     migrating (avoids a spurious re-embed if the user double-clicks
     after the gate already cleared)."""
 
-    redis = getattr(request.app.state, "redis_aio", None)
+    redis = getattr(request.app.state, "valkey_aio", None)
     if redis is None:
-        raise HTTPException(status_code = 503, detail = "Redis unavailable")
+        raise HTTPException(status_code = 503, detail = "Valkey unavailable")
     book_migration = await domains.bd.rag.embedding_migration.service.inspect_status(redis)
     book_state = None
     if book_migration["needed"]:

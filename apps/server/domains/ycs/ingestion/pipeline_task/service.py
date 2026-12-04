@@ -24,7 +24,7 @@ Consequently this function now only dispatches `extract_videos` itself.
 The returned `phases` dict still carries `qdrant`/`neo4j` keys (for
 backward-compat with every consumer keyed on those names — the FastAPI
 aggregator endpoints, the FastHTML poller, Rerun's truthy-check) but
-their VALUE is `extract_id` itself, reused as the Redis lookup key for
+their VALUE is `extract_id` itself, reused as the Valkey lookup key for
 `pipeline_task.service.get_phase_progress` — not a Celery task id.
 `invalidate` is `""` since its real id isn't known until
 `maybe_finalize` actually dispatches it.
@@ -56,7 +56,7 @@ PHASES = ("neo4j", "qdrant")
 
 
 async def _refresh_neo4j_resolution_marker(
-    redis: infra.redis.service.Redis,
+    redis: infra.valkey.service.ValkeyClient,
     key: str,
 ) -> None:
     while True:
@@ -75,7 +75,7 @@ async def _refresh_neo4j_resolution_marker(
 
 @asynccontextmanager
 async def neo4j_resolution_guard(
-    redis: infra.redis.service.Redis,
+    redis: infra.valkey.service.ValkeyClient,
     extract_id: str,
 ) -> AsyncIterator[bool]:
     """Acquire a run-scoped resolution lock and keep its poller marker fresh."""
@@ -125,9 +125,9 @@ def dispatch_videos_pipeline(
     }
 
 
-# Rerun state (Redis-backed)
+# Rerun state (Valkey-backed)
 async def persist_pipeline_state(
-    redis:                 infra.redis.service.Redis | None,
+    redis:                 infra.valkey.service.ValkeyClient | None,
     extract_id:            str,
     video_ids:             list[str],
     include_transcription: bool,
@@ -135,7 +135,7 @@ async def persist_pipeline_state(
     phases:                dict[str, str] | None = None,
     checkpoint_extract_id: str | None = None,
 ) -> None:
-    """Best-effort snapshot of the dispatch params to Redis. The
+    """Best-effort snapshot of the dispatch params to Valkey. The
     FastHTML "Rerun" button POSTs the extract id back; the rerun
     endpoint reads this blob and re-fires the chain with the same
     args. TTL `params.PIPELINE_STATE_TTL_S` (24h). Failure logs a warning
@@ -168,7 +168,7 @@ async def persist_pipeline_state(
 
 
 async def copy_phase_progress(
-    redis: infra.redis.service.Redis | None,
+    redis: infra.valkey.service.ValkeyClient | None,
     source_extract_id: str,
     target_extract_id: str,
     phase: str,
@@ -350,7 +350,7 @@ def revoke_pipeline_phases(
     return outcomes
 
 
-async def request_cancel(redis: infra.redis.service.Redis, extract_id: str) -> None:
+async def request_cancel(redis: infra.valkey.service.ValkeyClient, extract_id: str) -> None:
     """Set the cooperative-cancel flag for `extract_id`. Checked by
     `extract_videos`' Playwright chunk loop and `ingest_to_neo4j`'s
     retry-pass loop at safe checkpoints — see `keys.pipeline_cancel_key`
@@ -367,7 +367,7 @@ async def request_cancel(redis: infra.redis.service.Redis, extract_id: str) -> N
 
 
 async def is_pipeline_cancelled(
-    redis: infra.redis.service.Redis, extract_id: str,
+    redis: infra.valkey.service.ValkeyClient, extract_id: str,
 ) -> bool:
     try:
         v = await redis.get(keys.pipeline_cancel_key(extract_id))
@@ -377,11 +377,11 @@ async def is_pipeline_cancelled(
 
 
 async def load_pipeline_state(
-    redis:      infra.redis.service.Redis | None,
+    redis:      infra.valkey.service.ValkeyClient | None,
     extract_id: str,
 ) -> dict[str, Any] | None:
     """Look up the `{video_ids, include_transcription, languages}` blob
-    for a prior dispatch. Returns None on miss / parse error / Redis
+    for a prior dispatch. Returns None on miss / parse error / Valkey
     hiccup — the caller surfaces a 404 to the user."""
     if redis is None or not extract_id:
         return None
@@ -408,7 +408,7 @@ async def load_pipeline_state(
 # breaks the assumption every other piece of this pipeline was built on —
 # that `neo4j`/`qdrant` are each ONE task whose completion is directly
 # observable. What follows is the replacement completion model: atomic
-# Redis counters + an exactly-once finalize trigger, instead of Celery's
+# Valkey counters + an exactly-once finalize trigger, instead of Celery's
 # own chain/chord machinery (which requires the full task set to be known
 # at canvas-build time — true here for the total COUNT, but not for WHEN
 # each one should start, which is the entire point of streaming them as
@@ -432,20 +432,20 @@ async def load_pipeline_state(
 #      ever win that, regardless of how many observe the condition true
 #      at once — and is the one that fires `invalidate_cache`.
 #
-# All Redis keys share `params.PIPELINE_STATE_TTL_S` so a crashed run's
+# All Valkey keys share `params.PIPELINE_STATE_TTL_S` so a crashed run's
 # bookkeeping doesn't leak forever.
 
 
-def build_redis_client() -> infra.redis.service.Redis:
+def build_valkey_client() -> infra.valkey.service.ValkeyClient:
     """Fresh client for a Celery task's own event loop — same pattern
     as `qdrant_task/task.py::invalidate_cache` (a Celery worker process
-    is not the FastAPI process; there's no shared `app.state.redis_aio`
+    is not the FastAPI process; there's no shared `app.state.valkey_aio`
     to reuse here)."""
-    return infra.redis.service.new_redis()
+    return infra.valkey.service.new_valkey()
 
 
 async def set_phase_total(
-    redis: infra.redis.service.Redis, extract_id: str, phase: str, total: int,
+    redis: infra.valkey.service.ValkeyClient, extract_id: str, phase: str, total: int,
 ) -> tuple[int, int]:
     """Called by `extract_videos`: once UPFRONT (seeded to the full
     requested count, for early progress feedback while Playwright is
@@ -473,7 +473,7 @@ async def set_phase_total(
 
 
 async def set_phase_piece_total(
-    redis: infra.redis.service.Redis, extract_id: str, phase: str, total: int,
+    redis: infra.valkey.service.ValkeyClient, extract_id: str, phase: str, total: int,
 ) -> None:
     """Companion to `set_phase_total` — the individual-PIECE count
     (partitions + unsplit videos), not the video-level count. See
@@ -494,7 +494,7 @@ async def set_phase_piece_total(
 
 
 async def mark_video_done(
-    redis:      infra.redis.service.Redis,
+    redis:      infra.valkey.service.ValkeyClient,
     extract_id: str,
     phase:      str,
     video_id:   str,
@@ -528,7 +528,7 @@ async def mark_video_done(
 
 
 async def mark_video_or_partition_done(
-    redis:            infra.redis.service.Redis,
+    redis:            infra.valkey.service.ValkeyClient,
     extract_id:       str,
     phase:            str,
     video_id:         str,
@@ -640,7 +640,7 @@ async def mark_video_or_partition_done(
 
 
 async def mark_failed_if_unreported(
-    redis: infra.redis.service.Redis,
+    redis: infra.valkey.service.ValkeyClient,
     extract_id: str,
     phase: str,
     video_id: str,
@@ -681,7 +681,7 @@ async def mark_failed_if_unreported(
 
 
 async def update_video_extra(
-    redis: infra.redis.service.Redis, extract_id: str, phase: str, video_id: str, extra: dict[str, Any],
+    redis: infra.valkey.service.ValkeyClient, extract_id: str, phase: str, video_id: str, extra: dict[str, Any],
 ) -> None:
     """Merge additional fields into a video's already-recorded status
     entry, WITHOUT touching the finished counter (`mark_video_done`
@@ -702,7 +702,7 @@ async def update_video_extra(
 
 
 async def update_phase_preview(
-    redis: infra.redis.service.Redis, extract_id: str, phase: str, completed_ids: list[str],
+    redis: infra.valkey.service.ValkeyClient, extract_id: str, phase: str, completed_ids: list[str],
 ) -> None:
     """Best-effort ADD to the display-only in-progress preview (see
     `keys.phase_preview_key`). Called by chunked phase tasks as videos
@@ -734,7 +734,7 @@ async def update_phase_preview(
 
 
 async def track_dispatched_task(
-    redis: infra.redis.service.Redis, extract_id: str, task_id: str,
+    redis: infra.valkey.service.ValkeyClient, extract_id: str, task_id: str,
 ) -> None:
     """Best-effort record of a fired per-video task id so Stop can
     revoke everything actually in flight, not just a fixed 4 ids."""
@@ -749,7 +749,7 @@ async def track_dispatched_task(
 
 
 async def get_dispatched_task_ids(
-    redis: infra.redis.service.Redis, extract_id: str,
+    redis: infra.valkey.service.ValkeyClient, extract_id: str,
 ) -> list[str]:
     try:
         raw = await redis.lrange(keys.dispatched_tasks_key(extract_id), 0, -1)
@@ -761,7 +761,7 @@ async def get_dispatched_task_ids(
     ]
 
 
-async def maybe_finalize(redis: infra.redis.service.Redis, extract_id: str) -> bool:
+async def maybe_finalize(redis: infra.valkey.service.ValkeyClient, extract_id: str) -> bool:
     """Check whether BOTH streaming phases have reached their totals;
     if so, take the exactly-once finalize flag and fire
     `invalidate_cache`. Returns True only for the single caller that
@@ -770,7 +770,7 @@ async def maybe_finalize(redis: infra.redis.service.Redis, extract_id: str) -> b
 
     Safe to call speculatively from anywhere (every per-video task
     completion, plus `extract_videos` right after it sets the totals)
-    — it's a cheap set of Redis reads until the condition is actually
+    — it's a cheap set of Valkey reads until the condition is actually
     met, and the `SET NX` guard makes a double-fire structurally
     impossible regardless of how many callers race into this at once."""
     for phase in PHASES:
@@ -795,10 +795,10 @@ async def maybe_finalize(redis: infra.redis.service.Redis, extract_id: str) -> b
 
 
 async def get_phase_progress(
-    redis: infra.redis.service.Redis, extract_id: str, phase: str,
+    redis: infra.valkey.service.ValkeyClient, extract_id: str, phase: str,
 ) -> dict[str, Any]:
     """Synthesize the `{state, meta}` shape `/admin/task/{id}` normally
-    returns, from this module's Redis counters/status hash, so the
+    returns, from this module's Valkey counters/status hash, so the
     FastAPI aggregator endpoint can hand the FastHTML poller something
     shaped exactly like what it already knows how to render."""
     raw_total = await redis.get(keys.phase_total_key(extract_id, phase))

@@ -1,4 +1,4 @@
-"""ycs/ingestion/embedding_migration — Redis key builder."""
+"""ycs/ingestion/embedding_migration — Valkey key builder."""
 from __future__ import annotations
 
 

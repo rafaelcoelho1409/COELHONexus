@@ -1,4 +1,4 @@
-"""Book sources, manifests and extraction artifacts in the configured MinIO bucket."""
+"""Book sources, manifests and extraction artifacts in the configured RustFS bucket."""
 from __future__ import annotations
 import infra
 from . import domain, keys, params
@@ -9,12 +9,12 @@ import json
 import time
 
 
-async def write_source(storage: infra.minio.service.MinIOStorage, book_id: str, data: bytes, source_format: str = "pdf") -> None:
+async def write_source(storage: infra.rustfs.service.RustFSStorage, book_id: str, data: bytes, source_format: str = "pdf") -> None:
     content_type = params.EPUB_TYPE if source_format == "epub" else params.PDF_TYPE
     await storage.write(keys.source_key(book_id, source_format), data, content_type = content_type)
 
 
-async def read_source(storage: infra.minio.service.MinIOStorage, book_id: str, source_format: str = "pdf") -> bytes:
+async def read_source(storage: infra.rustfs.service.RustFSStorage, book_id: str, source_format: str = "pdf") -> bytes:
     for key in (
         keys.source_key(book_id, source_format),
         keys.previous_source_key(book_id, source_format),
@@ -27,7 +27,7 @@ async def read_source(storage: infra.minio.service.MinIOStorage, book_id: str, s
     raise FileNotFoundError(f"source for book {book_id} was not found")
 
 
-async def write_manifest(storage: infra.minio.service.MinIOStorage, manifest: dict) -> None:
+async def write_manifest(storage: infra.rustfs.service.RustFSStorage, manifest: dict) -> None:
     await storage.write(
         keys.manifest_key(manifest["book_id"]),
         json.dumps(manifest, separators = params.MANIFEST_JSON_SEPARATORS),
@@ -43,7 +43,7 @@ async def _read_manifest_key(storage, key: str) -> dict | None:
         return None
 
 
-async def read_manifest(storage: infra.minio.service.MinIOStorage, book_id: str) -> dict | None:
+async def read_manifest(storage: infra.rustfs.service.RustFSStorage, book_id: str) -> dict | None:
     """Read the canonical manifest, falling back through previous layouts during migration."""
     for key in (
         keys.manifest_key(book_id),
@@ -57,14 +57,14 @@ async def read_manifest(storage: infra.minio.service.MinIOStorage, book_id: str)
 
 
 async def write_page(
-    storage: infra.minio.service.MinIOStorage, book_id: str, page_no: int, markdown: str, extraction_id: str,
+    storage: infra.rustfs.service.RustFSStorage, book_id: str, page_no: int, markdown: str, extraction_id: str,
 ) -> str:
     key = keys.page_key(book_id, page_no, extraction_id)
     await storage.write(key, markdown, content_type = params.MARKDOWN_TYPE)
     return key
 
 
-async def read_page(storage: infra.minio.service.MinIOStorage, book_id: str, page_no: int) -> str | None:
+async def read_page(storage: infra.rustfs.service.RustFSStorage, book_id: str, page_no: int) -> str | None:
     manifest = await read_manifest(storage, book_id)
     entry = domain.entry_for_page(manifest or {}, page_no)
     if not entry:
@@ -86,7 +86,7 @@ async def read_page(storage: infra.minio.service.MinIOStorage, book_id: str, pag
 
 
 async def write_structured(
-    storage: infra.minio.service.MinIOStorage, book_id: str, first: int, last: int, structured: dict,
+    storage: infra.rustfs.service.RustFSStorage, book_id: str, first: int, last: int, structured: dict,
     extraction_id: str,
 ) -> None:
     await storage.write(
@@ -97,7 +97,7 @@ async def write_structured(
 
 
 async def write_figures(
-    storage: infra.minio.service.MinIOStorage, book_id: str, figures, extraction_id: str,
+    storage: infra.rustfs.service.RustFSStorage, book_id: str, figures, extraction_id: str,
 ) -> None:
     await asyncio.gather(*(
         storage.write(keys.figure_key(book_id, figure.name, extraction_id), figure.png,
@@ -107,7 +107,7 @@ async def write_figures(
 
 
 async def read_figure(
-    storage: infra.minio.service.MinIOStorage,
+    storage: infra.rustfs.service.RustFSStorage,
     book_id: str,
     name: str,
     extraction_id: str | None = None,
@@ -137,14 +137,14 @@ async def read_figure(
     return None
 
 
-async def read_run_metadata(storage: infra.minio.service.MinIOStorage, book_id: str, extraction_id: str) -> dict | None:
+async def read_run_metadata(storage: infra.rustfs.service.RustFSStorage, book_id: str, extraction_id: str) -> dict | None:
     return await _read_manifest_key(storage, keys.run_metadata_key(book_id, extraction_id)) or await _read_manifest_key(
         storage, keys.previous_run_metadata_key(book_id, extraction_id),
     )
 
 
 async def update_run_metadata(
-    storage: infra.minio.service.MinIOStorage, manifest: dict, status: str, now: float,
+    storage: infra.rustfs.service.RustFSStorage, manifest: dict, status: str, now: float,
     *, attempt_id: str | None = None, error: str | None = None, migrated_from_legacy: bool = False,
 ) -> None:
     extraction_id = manifest.get("extraction_id")
@@ -196,7 +196,7 @@ async def update_run_metadata(
     )
 
 
-async def ensure_current_layout(storage: infra.minio.service.MinIOStorage, book_id: str) -> dict | None:
+async def ensure_current_layout(storage: infra.rustfs.service.RustFSStorage, book_id: str) -> dict | None:
     """Idempotently copy a book from an older layout into the current book-first layout."""
     canonical = await _read_manifest_key(storage, keys.manifest_key(book_id))
     if canonical:
@@ -210,7 +210,7 @@ async def ensure_current_layout(storage: infra.minio.service.MinIOStorage, book_
 
 
 async def migrate_legacy_book(
-    storage: infra.minio.service.MinIOStorage, book_id: str, *, dry_run: bool = False, delete_legacy: bool = False,
+    storage: infra.rustfs.service.RustFSStorage, book_id: str, *, dry_run: bool = False, delete_legacy: bool = False,
 ) -> dict | None:
     """Copy one book into `bd/books/<id>/ingestion/raw/<run-id>/`.
 
@@ -331,7 +331,7 @@ def _previous_destination(old_key: str, old_prefix: str, book_id: str) -> str:
     return ""
 
 
-async def list_library(storage: infra.minio.service.MinIOStorage) -> list[dict]:
+async def list_library(storage: infra.rustfs.service.RustFSStorage) -> list[dict]:
     """Every book as a library row, the most recently touched first."""
     book_ids = set(await storage.list_subfolders(keys.books_prefix()))
     book_ids.update(await storage.list_subfolders(keys.PREVIOUS_BOOKS_PREFIX))
@@ -347,7 +347,7 @@ async def list_library(storage: infra.minio.service.MinIOStorage) -> list[dict]:
     return domain.newest_first(rows)
 
 
-async def wipe_book(storage: infra.minio.service.MinIOStorage, book_id: str) -> int:
+async def wipe_book(storage: infra.rustfs.service.RustFSStorage, book_id: str) -> int:
     """Delete canonical and legacy copies of the book; returns how many objects went."""
     canonical_count = await storage.delete_prefix(keys.book_prefix(book_id))
     previous_count = await storage.delete_prefix(keys.previous_book_prefix(book_id))

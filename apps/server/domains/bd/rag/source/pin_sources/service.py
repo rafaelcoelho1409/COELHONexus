@@ -17,7 +17,7 @@ def _sha256(value: str) -> str:
 
 async def pin_sources(
     state: dict[str, Any],
-    storage: infra.minio.service.MinIOStorage,
+    storage: infra.rustfs.service.RustFSStorage,
     *,
     progress_callback: Callable[[int, int], Awaitable[None]] | None = None,
     cancel_check: Callable[[], Awaitable[bool]] | None = None,
@@ -52,7 +52,7 @@ async def pin_sources(
 async def read_current_rows(
     book_id: str,
     run_id: str,
-    storage: infra.minio.service.MinIOStorage,
+    storage: infra.rustfs.service.RustFSStorage,
     *,
     progress_callback: Callable[[int, int], Awaitable[None]] | None = None,
     cancel_check: Callable[[], Awaitable[bool]] | None = None,

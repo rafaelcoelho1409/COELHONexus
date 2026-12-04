@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 
-# Redis TTL for the migration-state blob. Long enough to outlive a slow
+# Valkey TTL for the migration-state blob. Long enough to outlive a slow
 # migration over a large corpus; short enough that an abandoned/crashed
 # migration doesn't wedge the dispatch gate forever with no visible reason —
 # after this window, `check_migration_needed` will simply detect the

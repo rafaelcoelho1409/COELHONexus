@@ -1,4 +1,4 @@
-"""Behavior check of `infra.redis.service` against a throwaway `redis-server`.
+"""Behavior check of `infra.valkey.service` against a throwaway `redis-server`.
 
     cd apps/server && .venv/bin/python ../../scripts/server/test_infra_redis.py
 
@@ -28,12 +28,12 @@ _proc = subprocess.Popen(
     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
 )
 atexit.register(_proc.terminate)
-os.environ.update(REDIS_HOST="127.0.0.1", REDIS_PORT=str(PORT), REDIS_PASSWORD="", ENVIRONMENT="local")
+os.environ.update(VALKEY_URL="", VALKEY_TLS="false", VALKEY_HOST="127.0.0.1", VALKEY_PORT=str(PORT), VALKEY_PASSWORD="", ENVIRONMENT="local")
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apps" / "server"))
 
 import infra  # noqa: E402
 
-R = infra.redis.service
+R = infra.valkey.service
 
 
 def ok(label, cond, extra=""):

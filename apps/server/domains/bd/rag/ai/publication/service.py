@@ -14,7 +14,7 @@ from . import domain
 
 async def publish_index(
     state: dict[str, Any],
-    storage: infra.minio.service.MinIOStorage,
+    storage: infra.rustfs.service.RustFSStorage,
 ) -> dict[str, Any]:
     book_id = state["book_id"]
     run_id = state["agentic_run_id"]

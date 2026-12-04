@@ -1,7 +1,7 @@
-"""ycs/ask/cache — async Redis cache for full RAG responses.
+"""ycs/ask/cache — async Valkey cache for full RAG responses.
 
 Imperative Shell — wraps `redis.asyncio.Redis` with read / write /
-invalidate primitives. Caller passes the redis client (consistent
+invalidate primitives. Caller passes the Valkey client (consistent
 with the deprecated signature; no module-level singleton).
 """
 from __future__ import annotations
@@ -17,11 +17,11 @@ logger = logging.getLogger(__name__)
 
 
 async def get_cached_response(
-    redis: infra.redis.service.Redis,
+    redis: infra.valkey.service.ValkeyClient,
     question: str,
     mode: str | None = None,
 ) -> dict | None:
-    """Return the cached payload or None. Best-effort — Redis hiccups
+    """Return the cached payload or None. Best-effort — Valkey hiccups
     surface as a cache miss, never a 5xx for the caller."""
     key = keys.cache_key(question, mode)
     try:
@@ -38,7 +38,7 @@ async def get_cached_response(
 
 
 async def cache_response(
-    redis: infra.redis.service.Redis,
+    redis: infra.valkey.service.ValkeyClient,
     question: str,
     response: dict,
     ttl: int = params.DEFAULT_TTL_S,
@@ -55,7 +55,7 @@ async def cache_response(
 
 
 async def invalidate_cache(
-    redis: infra.redis.service.Redis,
+    redis: infra.valkey.service.ValkeyClient,
     question: str | None = None,
 ) -> int:
     """If `question` is supplied, drop that one key. If None, scan +

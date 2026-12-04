@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 async def emit(book_id: str, agentic_run_id: str, manifest: dict[str, Any]) -> None:
     try:
-        await infra.redis.service.emit_event(
+        await infra.valkey.service.emit_event(
             keys.event_channel(book_id, agentic_run_id),
             keys.snapshot_key(book_id, agentic_run_id),
             {

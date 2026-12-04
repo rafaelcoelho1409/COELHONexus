@@ -4,7 +4,7 @@ module; everything else reaches the service dotted through `infra.<service>.serv
     cd apps/server && .venv/bin/python ../../scripts/server/test_infra_boundary.py
 
 Add a service to RULES once its `infra/` module owns the library (so far: celery, elasticsearch, langfuse, neo4j,
-minio, opentelemetry, postgres, qdrant, redis)."""
+rustfs, opentelemetry, postgres, qdrant, valkey)."""
 import ast
 import sys
 from pathlib import Path
@@ -30,9 +30,9 @@ RULES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ('environ["LANGFUSE_', 'environ.get("LANGFUSE_', 'getenv("LANGFUSE_',
          '"coelho.langfuse.', '"langfuse.', "'coelho.langfuse.", "'langfuse."),
     ),
-    "minio": (
+    "rustfs": (
         ("aioboto3", "aiobotocore", "boto3", "botocore"),
-        ('environ["MINIO_', 'environ.get("MINIO_', 'getenv("MINIO_',
+        ('environ["RUSTFS_', 'environ.get("RUSTFS_', 'getenv("RUSTFS_',
          'environ["AWS_', 'environ.get("AWS_', 'getenv("AWS_', "s3v4"),
     ),
     "neo4j": (
@@ -58,9 +58,9 @@ RULES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("qdrant_client", "langchain_qdrant"),
         ('environ["QDRANT_', 'environ.get("QDRANT_', 'getenv("QDRANT_', "localhost:6333"),
     ),
-    "redis": (
+    "valkey": (
         ("redis",),
-        ('environ["REDIS_', 'environ.get("REDIS_', 'getenv("REDIS_', "redis://",
+        ('environ["VALKEY_', 'environ.get("VALKEY_', 'getenv("VALKEY_', "redis://",
          "socket_connect_timeout", "socket_timeout"),
     ),
 }
@@ -119,11 +119,11 @@ def env_outside_params() -> list[str]:
     )
 
 
-def entrypoint_redis() -> list[str]:
-    """Entrypoints (routers) never open Redis clients or know key layouts: they call the domain services."""
+def entrypoint_valkey() -> list[str]:
+    """Entrypoints never open Valkey clients or know key layouts: they call the domain services."""
     return lines_with(
         SERVER / "entrypoints",
-        ("new_redis", '"coelhonexus:', "'coelhonexus:", ".scan_iter(", ".smembers(", ".sadd(", ".srem(", ".hgetall(", ".lrange("),
+        ("new_valkey", '"coelhonexus:', "'coelhonexus:", ".scan_iter(", ".smembers(", ".sadd(", ".srem(", ".hgetall(", ".lrange("),
         hint = "a function in the domain's runtime/dispatch service",
     )
 
@@ -159,7 +159,7 @@ def ai_without_infra() -> list[str]:
 
 EXTRA_CHECKS = {
     "env-params": env_outside_params,
-    "entrypoint-redis": entrypoint_redis,
+    "entrypoint-valkey": entrypoint_valkey,
     "llm-counter": llm_counter_homes,
     "ai-no-infra": ai_without_infra,
 }

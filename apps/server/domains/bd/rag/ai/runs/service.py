@@ -24,10 +24,10 @@ def _json(value: Any) -> str:
 async def write_manifest(
     manifest: dict[str, Any],
     *,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any]:
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
     manifest["schema_version"] = versions.SCHEMA_VERSION
     manifest["updated_at"] = max(time.time(), manifest["created_at"])
     parsed = schemas.RetrievalIndexManifest.model_validate(manifest)
@@ -50,14 +50,14 @@ async def read_index(
     book_id: str,
     agentic_run_id: str,
     *,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any] | None:
     if not domains.bd.identifiers.domain.is_safe_segment(
         book_id
     ) or not domains.bd.identifiers.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
     key = keys.manifest_key(book_id, agentic_run_id)
     if not await storage.exists(key):
         return None
@@ -75,11 +75,11 @@ async def read_index(
     if result["status"] not in {"queued", "running"}:
         return result
 
-    async with infra.redis.service.client() as redis:
+    async with infra.valkey.service.client() as redis:
         cancel_key = keys.cancel_key(book_id, agentic_run_id)
         cancel_requested = result[
             "cancel_requested"
-        ] or await infra.redis.service.flag_is_set(
+        ] or await infra.valkey.service.flag_is_set(
             redis,
             cancel_key,
         )
@@ -112,11 +112,11 @@ async def read_index(
 async def read_current_index(
     book_id: str,
     *,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any] | None:
     if not domains.bd.identifiers.domain.is_safe_segment(book_id):
         raise ValueError("book_id must be a safe path segment")
-    storage = storage or infra.minio.service.get_storage()
+    storage = storage or infra.rustfs.service.get_storage()
     pointer_key = ingestion.source.storage.keys.current_retrieval_index_key(book_id)
     if not await storage.exists(pointer_key):
         return None
@@ -180,11 +180,11 @@ async def read_current_index(
 
 async def has_active_index_run(book_id: str) -> bool:
     """Check every retrieval-index run and execution lease for one book."""
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     run_ids = await storage.list_subfolders(
         ingestion.source.storage.keys.agentic_runs_prefix(book_id)
     )
-    async with infra.redis.service.client() as redis:
+    async with infra.valkey.service.client() as redis:
         for agentic_run_id in run_ids:
             if (
                 agentic_run_id == "current"
@@ -202,12 +202,12 @@ async def has_active_index_run(book_id: str) -> bool:
 async def list_book_indexes(
     book_id: str,
     *,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> list[dict[str, Any]]:
     """Load every valid retrieval-index manifest owned by a book."""
     if not domains.bd.identifiers.domain.is_safe_segment(book_id):
         raise ValueError("book_id must be a safe path segment")
-    storage = storage or infra.minio.service.get_storage()
+    storage = storage or infra.rustfs.service.get_storage()
     run_ids = await storage.list_subfolders(
         ingestion.source.storage.keys.agentic_runs_prefix(book_id)
     )
@@ -229,7 +229,7 @@ async def queue_index(book_id: str, agentic_run_id: str) -> dict[str, Any]:
     ) or not domains.bd.identifiers.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
     async with (
-        infra.redis.service.client() as redis,
+        infra.valkey.service.client() as redis,
         redis.lock(
             ingestion.ai.progress.keys.book_mutation_lock_key(book_id),
             timeout=120,
@@ -242,7 +242,7 @@ async def queue_index(book_id: str, agentic_run_id: str) -> dict[str, Any]:
 async def _queue_index_locked(
     redis, book_id: str, agentic_run_id: str
 ) -> dict[str, Any]:
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     run = await ingestion.ai.service.read_ingestion_ai_run(
         book_id,
         agentic_run_id,
@@ -349,9 +349,9 @@ async def _queue_index_locked(
 
 
 async def resume_index(book_id: str, agentic_run_id: str) -> dict[str, Any]:
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     async with (
-        infra.redis.service.client() as redis,
+        infra.valkey.service.client() as redis,
         redis.lock(
             ingestion.ai.progress.keys.book_mutation_lock_key(book_id),
             timeout=120,
@@ -406,8 +406,8 @@ async def resume_index(book_id: str, agentic_run_id: str) -> dict[str, Any]:
 
 
 async def request_cancel(book_id: str, agentic_run_id: str) -> dict[str, Any]:
-    storage = infra.minio.service.get_storage()
-    async with infra.redis.service.client() as redis:
+    storage = infra.rustfs.service.get_storage()
+    async with infra.valkey.service.client() as redis:
         manifest = await read_index(book_id, agentic_run_id, storage=storage)
         if manifest is None:
             raise FileNotFoundError("retrieval-index run not found")
@@ -427,9 +427,9 @@ async def wipe_index(book_id: str, agentic_run_id: str) -> dict[str, Any]:
         book_id
     ) or not domains.bd.identifiers.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     async with (
-        infra.redis.service.client() as redis,
+        infra.valkey.service.client() as redis,
         redis.lock(
             ingestion.ai.progress.keys.book_mutation_lock_key(book_id),
             timeout=120,
@@ -558,7 +558,7 @@ async def wipe_index(book_id: str, agentic_run_id: str) -> dict[str, Any]:
 
 
 async def cancel_requested(book_id: str, agentic_run_id: str) -> bool:
-    async with infra.redis.service.client() as redis:
-        return await infra.redis.service.flag_is_set(
+    async with infra.valkey.service.client() as redis:
+        return await infra.valkey.service.flag_is_set(
             redis, keys.cancel_key(book_id, agentic_run_id)
         )

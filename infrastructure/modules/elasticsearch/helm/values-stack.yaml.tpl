@@ -14,7 +14,12 @@ eck-elasticsearch:
   fullnameOverride: elasticsearch
   version: ${es_version}
 
-  # http: {}  # using ECK's auto-generated TLS — no overrides needed
+  # Keep ECK-managed HTTPS explicit so a stale Helm override cannot leave the
+  # in-cluster HTTP service plaintext while Nexus still connects over HTTPS.
+  http:
+    tls:
+      selfSignedCertificate:
+        disabled: false
 
   # secureSettings: ECK loads each KEY from this Secret into ES's keystore on
   # pod start. Required for the s3 snapshot repo plugin (ES 8.18 rejects

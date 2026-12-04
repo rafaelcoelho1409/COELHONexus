@@ -109,7 +109,7 @@ def extract_usage(response: Any) -> entities.Usage:
     )
 
 
-# ---- the shared Redis counter layout (BD runs, YCS extract / Ask counters) ---------------------------------------
+# ---- the shared Valkey counter layout (BD runs, YCS extract / Ask counters) ---------------------------------------
 # One hash per run: `total:<f>`, `node:<node_id>:<f>`, `errkind:<kind>` and optional `stage`; one hash per node:
 # `<model>:<f>`. `<f>` is a COUNT_FIELDS name or `errors`.
 

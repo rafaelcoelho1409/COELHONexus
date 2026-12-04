@@ -11,9 +11,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apps" / "server"))
 for name, value in {
-    "REDIS_HOST": "localhost",
-    "REDIS_PORT": "6379",
-    "REDIS_PASSWORD": "x",
+    "VALKEY_URL": "", "VALKEY_TLS": "false", "VALKEY_HOST": "localhost",
+    "VALKEY_PORT": "6379",
+    "VALKEY_PASSWORD": "x",
     "ENVIRONMENT": "test",
 }.items():
     os.environ.setdefault(name, value)

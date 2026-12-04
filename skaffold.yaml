@@ -8,9 +8,9 @@ build:
   tagPolicy:
     sha256: {}
   artifacts:
-    # Server (FastAPI + FastMCP). Images use `localhost:5001` (k3d registry); every cluster's containerd
+    # Server (FastAPI + FastMCP). Images use `localhost:5002` (host-side k3d registry); every cluster's containerd
     # mirror resolves it, so the artifact name equals the pod's image and hot-reload sync matches.
-    - image: localhost:5001/coelhonexus-server
+    - image: localhost:5002/coelhonexus-server
       context: apps/server
       docker:
         dockerfile: Dockerfile.server
@@ -32,7 +32,7 @@ build:
           - src: "**/*.md"
             dest: /app
     # Next.js front end: a standalone build can't be hot-patched, so no `sync:` — edits rebuild.
-    - image: localhost:5001/coelhonexus-web
+    - image: localhost:5002/coelhonexus-web
       context: apps/web
       docker:
         dockerfile: Dockerfile.web
@@ -40,7 +40,7 @@ build:
         buildArgs:
           SERVER_URL: http://coelhonexus-server:8000
   local:
-    # Push to the k3d registry (localhost:5001, see infrastructure/modules/k3d/files/registries.yaml.tpl).
+    # Push to the k3d registry (localhost:5002, see infrastructure/modules/k3d/terraform/files/registries.yaml.tpl).
     push: true
     # Always build from source; never import a same-named image from the registry.
     tryImportMissing: false
@@ -59,8 +59,8 @@ manifests:
         # IMAGE_FULLY_QUALIFIED_<image with non-alphanumerics as "_"> = "<image>:<sha256-tag>"; the pod
         # runs exactly what was pushed, so hot-reload sync finds it.
         setValueTemplates:
-          server.image: "{{.IMAGE_FULLY_QUALIFIED_localhost_5001_coelhonexus_server}}"
-          web.image: "{{.IMAGE_FULLY_QUALIFIED_localhost_5001_coelhonexus_web}}"
+          server.image: "{{.IMAGE_FULLY_QUALIFIED_localhost_5002_coelhonexus_server}}"
+          web.image: "{{.IMAGE_FULLY_QUALIFIED_localhost_5002_coelhonexus_web}}"
           environment: local  # Enables --reload in uvicorn for hot-reload
 
 deploy:
@@ -101,34 +101,19 @@ portForward:
 
 profiles:
   - name: ci
-    # CI (Forgejo Actions): builds all artifacts under the generic
-    # `localhost:5001/…` names (LOCAL_ALIASES in ci.yml), tagged locally only —
-    # CI retags server/web onto the secret-injected registry and pushes. The
-    # dev Image Updater (k8s/argocd/dev/image-updater.yaml) watches the
-    # `localhost:5001/…` names via the `localhost-mirror` alias. Build-only
-    # profile — `skaffold build -p ci` never touches manifests/deploy, GitOps
-    # owns deploys. Local `dev` flow above is untouched.
     build:
-      # Base config's `local.push: true` makes every `skaffold build` push the
-      # artifacts to their own fully-qualified names (localhost:5001/...) —
-      # fine for dev (host port), fatal in CI (nothing listens there inside
-      # dind, and the real registry is secret-injected). CI retags and pushes
-      # with plain `docker push` instead (see ci.yml), so disable it here.
-      # NOTE: profile sections REPLACE (not deep-merge) — restate the other
-      # local.* fields or `useBuildkit` is lost and the Dockerfiles' mount
-      # cache options fail on the classic builder.
       local:
         push: false
         tryImportMissing: false
         useBuildkit: true
         useDockerCLI: true
       artifacts:
-        - image: localhost:5001/coelhonexus-server
+        - image: localhost:5002/coelhonexus-server
           context: apps/server
           docker:
             dockerfile: Dockerfile.server
             noCache: false
-        - image: localhost:5001/coelhonexus-web
+        - image: localhost:5002/coelhonexus-web
           context: apps/web
           docker:
             dockerfile: Dockerfile.web

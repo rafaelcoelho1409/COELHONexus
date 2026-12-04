@@ -12,16 +12,15 @@ from __future__ import annotations
 import os
 
 
-# Connection — `ELASTICSEARCH_HOST` is a full URL with scheme + port
-# (the deprecated value points at the ECK-operator HTTPS service with a
-# self-signed cert; `verify_certs=False` accepts it).
+# Connection — `ELASTICSEARCH_HOST` is a full URL with scheme + port.
 ES_HOST = os.environ.get("ELASTICSEARCH_HOST", "https://elasticsearch-es-http.elasticsearch.svc.cluster.local:9200")
 ES_USERNAME = os.environ.get("ELASTICSEARCH_USERNAME", "elastic")
 ES_PASSWORD = os.environ.get("ELASTICSEARCH_PASSWORD", "") or None
 
-# Self-signed ECK cert in dev → skip verification. Deprecated did the
-# same (`app.py:L110`).
+# ECK uses a self-signed certificate. `ELASTICSEARCH_CA_CERTS` can point to a
+# trusted CA bundle when one is provisioned into the application namespace.
 ES_VERIFY_CERTS = os.environ.get("ELASTICSEARCH_VERIFY_CERTS", "false").lower() in ("1", "true", "yes")
+ES_CA_CERTS = os.environ.get("ELASTICSEARCH_CA_CERTS") or None
 
 # Async client request timeout.
 TIMEOUT_S = 30.0

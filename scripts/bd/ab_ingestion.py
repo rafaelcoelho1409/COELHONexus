@@ -50,7 +50,7 @@ import pypdfium2.raw as pdfium_raw
 
 SERVER = Path(__file__).resolve().parents[2] / "apps" / "server"
 sys.path.insert(0, str(SERVER))
-for _name, _value in {"REDIS_HOST": "localhost", "REDIS_PORT": "6379", "REDIS_PASSWORD": "x", "ENVIRONMENT": "local"}.items():
+for _name, _value in {"VALKEY_URL": "", "VALKEY_TLS": "false", "VALKEY_HOST": "localhost", "VALKEY_PORT": "6379", "VALKEY_PASSWORD": "x", "ENVIRONMENT": "local"}.items():
     os.environ.setdefault(_name, _value)
 
 STRATA = ("prose", "code", "figure", "table", "scan")

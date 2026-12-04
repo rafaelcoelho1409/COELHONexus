@@ -317,7 +317,7 @@ def get_instrument(key: str):
 
 def _instrument_libraries() -> None:
     """Auto-instrument httpx/logging/celery once per process.
-    Redis intentionally excluded: task-queue chatter produces thousands of
+    Valkey intentionally excluded: task-queue chatter produces thousands of
     zero-value spans. Celery here covers the PRODUCER side (traceparent
     injection on `.delay()`); workers re-instrument idempotently on consume
     via `init_otel_for_celery_worker`."""

@@ -38,7 +38,7 @@ async def update_state(redis: Any, **values: Any) -> dict[str, Any] | None:
     return state
 
 
-async def _book_ids(storage: infra.minio.service.MinIOStorage) -> list[str]:
+async def _book_ids(storage: infra.rustfs.service.RustFSStorage) -> list[str]:
     keys = domains.bd.ingestion.source.storage.keys
     book_ids = set(await storage.list_subfolders(keys.books_prefix()))
     book_ids.update(await storage.list_subfolders(keys.PREVIOUS_BOOKS_PREFIX))
@@ -47,7 +47,7 @@ async def _book_ids(storage: infra.minio.service.MinIOStorage) -> list[str]:
 
 
 async def _current_indexes(
-    storage: infra.minio.service.MinIOStorage,
+    storage: infra.rustfs.service.RustFSStorage,
 ) -> tuple[list[dict[str, Any]], int]:
     book_ids = await _book_ids(storage)
     gate = asyncio.Semaphore(params.BOOK_CONCURRENCY)
@@ -107,7 +107,7 @@ async def inspect_status(redis: Any | None = None) -> dict[str, Any]:
     """Return the tested target collection and every current book that needs re-embedding."""
     state = await get_state(redis) if redis is not None else None
     try:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
         indexes, inventory_errors = await _current_indexes(storage)
     except Exception:
         logger.exception("[bd-embedding-migration] unable to inspect the published book indexes")
@@ -197,7 +197,7 @@ async def start_migration(redis: Any) -> dict[str, Any]:
         if not status["needed"]:
             raise ValueError("No Book Distiller embedding migration is needed.")
 
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
         indexes, inventory_errors = await _current_indexes(storage)
         if inventory_errors:
             raise ValueError(

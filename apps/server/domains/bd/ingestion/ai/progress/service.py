@@ -13,7 +13,7 @@ class RunExecutionLeaseLostError(RuntimeError):
 
 
 async def emit(book_id: str, agentic_run_id: str, kind: str, **fields: Any) -> None:
-    await infra.redis.service.emit_event(
+    await infra.valkey.service.emit_event(
         keys.event_channel(book_id, agentic_run_id),
         keys.snapshot_key(book_id, agentic_run_id),
         {"kind": kind, "ts": time.time(), **fields},
@@ -25,32 +25,32 @@ async def emit(book_id: str, agentic_run_id: str, kind: str, **fields: Any) -> N
 
 async def clear_events(book_id: str, agentic_run_id: str) -> None:
     """Drop the previous attempt's replay before resuming this run ID."""
-    async with infra.redis.service.client() as redis:
+    async with infra.valkey.service.client() as redis:
         await redis.delete(keys.snapshot_key(book_id, agentic_run_id))
 
 
 async def request_cancel(book_id: str, agentic_run_id: str) -> None:
-    async with infra.redis.service.client() as redis:
+    async with infra.valkey.service.client() as redis:
         await redis.set(keys.cancel_key(book_id, agentic_run_id), "1", ex = params.SNAPSHOT_TTL_S)
 
 
-async def cancel_requested(redis: infra.redis.service.Redis, book_id: str, agentic_run_id: str) -> bool:
-    return await infra.redis.service.flag_is_set(redis, keys.cancel_key(book_id, agentic_run_id))
+async def cancel_requested(redis: infra.valkey.service.ValkeyClient, book_id: str, agentic_run_id: str) -> bool:
+    return await infra.valkey.service.flag_is_set(redis, keys.cancel_key(book_id, agentic_run_id))
 
 
 async def clear_cancel(book_id: str, agentic_run_id: str) -> None:
-    async with infra.redis.service.client() as redis:
+    async with infra.valkey.service.client() as redis:
         await redis.delete(keys.cancel_key(book_id, agentic_run_id))
 
 
 async def acquire_run_execution_lock(
-    redis: infra.redis.service.Redis,
+    redis: infra.valkey.service.ValkeyClient,
     book_id: str,
     agentic_run_id: str,
     owner: str,
 ) -> tuple[bool, str | None]:
     """Claim the single-writer lease for one graph run."""
-    return await infra.redis.service.try_lock(
+    return await infra.valkey.service.try_lock(
         redis,
         keys.run_execution_lock_key(book_id, agentic_run_id),
         owner,
@@ -59,7 +59,7 @@ async def acquire_run_execution_lock(
 
 
 async def run_execution_lock_is_held(
-    redis: infra.redis.service.Redis,
+    redis: infra.valkey.service.ValkeyClient,
     book_id: str,
     agentic_run_id: str,
 ) -> bool:
@@ -68,7 +68,7 @@ async def run_execution_lock_is_held(
 
 
 async def owns_run_execution_lock(
-    redis: infra.redis.service.Redis,
+    redis: infra.valkey.service.ValkeyClient,
     book_id: str,
     agentic_run_id: str,
     owner: str,
@@ -81,13 +81,13 @@ async def owns_run_execution_lock(
 
 
 async def renew_run_execution_lock(
-    redis: infra.redis.service.Redis,
+    redis: infra.valkey.service.ValkeyClient,
     book_id: str,
     agentic_run_id: str,
     owner: str,
 ) -> bool:
     """Renew only while this worker still owns the run lease; never take over a lease after losing it."""
-    return await infra.redis.service.extend_if_owner(
+    return await infra.valkey.service.extend_if_owner(
         redis,
         keys.run_execution_lock_key(book_id, agentic_run_id),
         owner,
@@ -96,13 +96,13 @@ async def renew_run_execution_lock(
 
 
 async def release_run_execution_lock(
-    redis: infra.redis.service.Redis,
+    redis: infra.valkey.service.ValkeyClient,
     book_id: str,
     agentic_run_id: str,
     owner: str,
 ) -> bool:
     """Release the single-writer lease only when it still belongs to this worker."""
-    return await infra.redis.service.release_if_owner(
+    return await infra.valkey.service.release_if_owner(
         redis,
         keys.run_execution_lock_key(book_id, agentic_run_id),
         owner,
@@ -116,7 +116,7 @@ def subscribe(
     replay: bool = True,
     poll_interval_s: float = 0.5,
 ) -> AsyncIterator[dict]:
-    return infra.redis.service.subscribe_events(
+    return infra.valkey.service.subscribe_events(
         keys.event_channel(book_id, agentic_run_id),
         keys.snapshot_key(book_id, agentic_run_id),
         replay = replay,

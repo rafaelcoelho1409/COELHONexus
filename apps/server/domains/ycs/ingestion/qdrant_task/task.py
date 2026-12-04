@@ -144,7 +144,7 @@ def invalidate_cache(self) -> dict[str, Any]:
     """Clear all RAG search cache after new data ingestion.
 """
     async def _run() -> None:
-        async with infra.redis.service.client() as r:
+        async with infra.valkey.service.client() as r:
             await domains.ycs.ask.cache.service.invalidate_cache(r)
     asyncio.run(_run())
     return {"status": "cache_cleared"}

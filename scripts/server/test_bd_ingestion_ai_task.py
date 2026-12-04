@@ -9,7 +9,9 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-os.environ.setdefault("REDIS_HOST", "localhost")
+os.environ.setdefault("VALKEY_URL", "")
+os.environ.setdefault("VALKEY_HOST", "localhost")
+os.environ.setdefault("VALKEY_TLS", "false")
 os.environ.setdefault("ENVIRONMENT", "test")
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apps" / "server"))
 

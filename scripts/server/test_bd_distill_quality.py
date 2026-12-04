@@ -8,9 +8,9 @@ import sys
 from pathlib import Path
 
 for name, value in {
-    "REDIS_HOST": "localhost",
-    "REDIS_PORT": "6379",
-    "REDIS_PASSWORD": "x",
+    "VALKEY_URL": "", "VALKEY_TLS": "false", "VALKEY_HOST": "localhost",
+    "VALKEY_PORT": "6379",
+    "VALKEY_PASSWORD": "x",
     "ENVIRONMENT": "local",
 }.items():
     os.environ.setdefault(name, value)

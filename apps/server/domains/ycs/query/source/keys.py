@@ -1,4 +1,4 @@
-"""ycs/query keys — Redis schema-cache key pattern + Postgres history table."""
+"""ycs/query keys — Valkey schema-cache key pattern + Postgres history table."""
 from __future__ import annotations
 
 SCHEMA_KEY = "coelhonexus:ycs:query:schema:{backend}:v3"

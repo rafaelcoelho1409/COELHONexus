@@ -5,6 +5,14 @@ apiVersion: apps/v1
 {{- include "coelhonexus.DeploymentSettings" (dict "appName" $appName "root" .) | nindent 0 }}
 spec:
   replicas: {{ $appConfig.replicas }}
+{{ if eq .Values.environment "local" }}
+  # The dev cluster is capacity-constrained; replace the single replica in place.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+{{ end }}
 {{- include "coelhonexus.DeploymentSpecSettings" (dict "appName" $appName "root" .) | nindent 2 }}
 {{- include "coelhonexus.DeploymentResources" (dict "appName" $appName "root" .) | nindent 10}}
 {{- include "coelhonexus.ProbeSettings" (dict "appName" $appName "root" .) | nindent 10 }}

@@ -24,7 +24,7 @@ async def index_vectors(
     if not extract_id or not video_ids:
         return {"qdrant_result": {"processed_ids": [], "failed_ids": []}}
 
-    redis = domains.ycs.ingestion.pipeline_task.service.build_redis_client()
+    redis = domains.ycs.ingestion.pipeline_task.service.build_valkey_client()
     part_totals = domains.ycs.ingestion.pipeline_task.domain.partition_totals(
         state.get("transcript_docs", []),
     )

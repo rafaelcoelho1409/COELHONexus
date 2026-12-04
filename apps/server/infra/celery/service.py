@@ -5,7 +5,7 @@ the code needs from it is reached dotted through here — `app` (task
 decorators), `chain` / `group` (canvas), `get_task_logger`, `AsyncResult`,
 `get_result(task_id)` and `revoke(task_id, ...)`.
 
-Per-worker init provisions the MinIO bucket + warms the endpoint
+Per-worker init provisions the RustFS bucket + warms the endpoint
 credential store. Both steps are best-effort — failures degrade
 gracefully (env-key fallback / first-task bucket 404) without blocking
 worker boot.
@@ -65,9 +65,9 @@ logger = logging.getLogger(__name__)
 
 app = Celery("coelhonexus")
 
-app.config_from_object({
-    "broker_url": params.REDIS_URL,
-    "result_backend": params.REDIS_URL,
+_celery_config = {
+    "broker_url": params.VALKEY_URL,
+    "result_backend": params.VALKEY_URL,
     "task_serializer": "json",
     "result_serializer": "json",
     "accept_content": ["json"],
@@ -82,7 +82,12 @@ app.config_from_object({
     "task_send_sent_event": True,
     "event_queue_expires": params.EVENT_QUEUE_EXPIRES_S,
     "timezone": "UTC",
-})
+}
+if params.VALKEY_SSL_OPTIONS is not None:
+    _celery_config["broker_use_ssl"] = params.VALKEY_SSL_OPTIONS
+    _celery_config["redis_backend_use_ssl"] = params.VALKEY_SSL_OPTIONS
+
+app.config_from_object(_celery_config)
 
 app.conf.include = keys.TASK_INCLUDE
 
@@ -143,12 +148,12 @@ def _worker_process_init(**_kwargs) -> None:
             f"Tempo data from this worker"
         )
     try:
-        asyncio.run(infra.minio.service.get_storage().ensure_bucket())
+        asyncio.run(infra.rustfs.service.get_storage().ensure_bucket())
     except Exception as e:
         logger.warning(
-            f"[worker-init] MinIO ensure_bucket failed "
+            f"[worker-init] RustFS ensure_bucket failed "
             f"({type(e).__name__}: {e}); ingestion tasks will fail until "
-            f"MinIO is reachable + creds are correct"
+            f"RustFS is reachable + creds are correct"
         )
     try:
         domains.settings.credentials.service.warm()

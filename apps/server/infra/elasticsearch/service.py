@@ -37,6 +37,7 @@ def new_es() -> AsyncElasticsearch:
         hosts = [params.ES_HOST],
         basic_auth = domain.basic_auth(params.ES_USERNAME, params.ES_PASSWORD),
         verify_certs = params.ES_VERIFY_CERTS,
+        ca_certs = params.ES_CA_CERTS,
         request_timeout = params.TIMEOUT_S,
     )
 

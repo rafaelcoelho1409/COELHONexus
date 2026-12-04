@@ -30,9 +30,9 @@ def index_processed_book(self, book_id: str, agentic_run_id: str) -> dict:
     logger.info("[bd-retrieval-index] book_id=%s agentic_run_id=%s", book_id, agentic_run_id)
 
     async def execute() -> dict:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
         owner = f"{self.request.id or agentic_run_id}:{uuid.uuid4().hex}"
-        async with infra.redis.service.client() as redis:
+        async with infra.valkey.service.client() as redis:
             lock_key = keys.lock_key(book_id, agentic_run_id)
             lease_lost = asyncio.Event()
             heartbeat = None
@@ -42,7 +42,7 @@ def index_processed_book(self, book_id: str, agentic_run_id: str) -> dict:
                 while True:
                     await asyncio.sleep(params.RUN_LOCK_RENEW_S)
                     try:
-                        renewed = await infra.redis.service.extend_if_owner(
+                        renewed = await infra.valkey.service.extend_if_owner(
                             redis,
                             lock_key,
                             owner,
@@ -79,7 +79,7 @@ def index_processed_book(self, book_id: str, agentic_run_id: str) -> dict:
                     timeout = 120,
                     blocking_timeout = 30,
                 ):
-                    acquired, current_owner = await infra.redis.service.try_lock(
+                    acquired, current_owner = await infra.valkey.service.try_lock(
                         redis,
                         lock_key,
                         owner,
@@ -480,7 +480,7 @@ def index_processed_book(self, book_id: str, agentic_run_id: str) -> dict:
                 if checkpointer_initialized:
                     await infra.postgres.service.close_checkpointer()
                 await settings.chat.service.close_shared_http_client()
-                await infra.redis.service.release_if_owner(redis, lock_key, owner)
+                await infra.valkey.service.release_if_owner(redis, lock_key, owner)
 
     result = asyncio.run(execute())
     if result.get("execution_lock_busy"):

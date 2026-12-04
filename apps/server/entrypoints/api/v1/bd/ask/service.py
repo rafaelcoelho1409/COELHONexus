@@ -78,7 +78,7 @@ async def _discard_unstarted_turn(
     except Exception:
         logger.exception("[bd:ask] could not remove unstarted turn after %s", reason)
     try:
-        async with infra.redis.service.client() as redis:
+        async with infra.valkey.service.client() as redis:
             await redis.delete(active_turn_key)
     except Exception:
         logger.exception("[bd:ask] could not clear unstarted turn lease after %s", reason)
@@ -366,7 +366,7 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
     )
     try:
         async with (
-            infra.redis.service.client() as redis,
+            infra.valkey.service.client() as redis,
             redis.lock(
                 domains.bd.ingestion.ai.progress.keys.book_mutation_lock_key(
                     payload.book_id
@@ -506,7 +506,7 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
                     ai.bd.graphs.ask.adaptive.params.HEARTBEAT_INTERVAL_S
                 )
                 try:
-                    async with infra.redis.service.client() as redis:
+                    async with infra.valkey.service.client() as redis:
                         await redis.expire(
                             active_turn_key,
                             domains.bd.ask.source.conversation.keys.ACTIVE_TURN_TTL_S,
@@ -668,7 +668,7 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
             heartbeat_task.cancel()
             await asyncio.gather(heartbeat_task, return_exceptions=True)
             try:
-                async with infra.redis.service.client() as redis:
+                async with infra.valkey.service.client() as redis:
                     await redis.delete(active_turn_key)
             except Exception:
                 logger.exception("[bd:ask] could not clear active-turn lease")

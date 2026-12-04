@@ -15,7 +15,7 @@ ADMISSION_SLOT_PREFIX = "coelhonexus:settings:chat:admission:v1:slot:"
 
 
 def admission_slot(slot: int) -> str:
-    """Redis lease key for one shared in-flight LLM request slot."""
+    """Valkey lease key for one shared in-flight LLM request slot."""
     if slot < 0:
         raise ValueError("LLM admission slot cannot be negative")
     return f"{ADMISSION_SLOT_PREFIX}{slot}"

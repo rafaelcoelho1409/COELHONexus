@@ -46,7 +46,7 @@ def should_keep_span(name: str, attributes: Mapping[str, object]) -> bool:
     """Default-deny allow-list for the LangFuse export arm.
 
     Only spans explicitly in an allow category reach LangFuse. Everything
-    else (HTTP instrumentation, Redis chatter, Celery internals, health
+    else (HTTP instrumentation, Valkey chatter, Celery internals, health
     probes, unknown spans) is dropped at the processor and exporter — see
     service.py:LangFuseFilterProcessor / LangFuseFilterExporter.
     """

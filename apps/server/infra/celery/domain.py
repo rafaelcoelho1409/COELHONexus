@@ -4,7 +4,7 @@ from __future__ import annotations
 
 def scoped_queue(base: str, environment: str) -> str:
     """`{base}-{environment}` so dev/prod never steal each other's tasks
-    off the shared Redis broker.
+    off the shared Valkey broker.
 
     Cross-boundary contract: the Helm chart reimplements this exact shape
     independently (`k8s/helm/templates/celery/deployment.yaml` appends

@@ -11,9 +11,9 @@ from pathlib import Path
 from fastapi.routing import APIRoute
 
 for _name, _value in {
-    "REDIS_HOST": "localhost",
-    "REDIS_PORT": "6379",
-    "REDIS_PASSWORD": "",
+    "VALKEY_URL": "", "VALKEY_TLS": "false", "VALKEY_HOST": "localhost",
+    "VALKEY_PORT": "6379",
+    "VALKEY_PASSWORD": "",
     "ENVIRONMENT": "local",
 }.items():
     os.environ.setdefault(_name, _value)

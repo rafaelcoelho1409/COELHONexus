@@ -3,7 +3,7 @@ Book Distiller / Ask usage drawers render, for the `bd` and `ycs` namespaces.
 
     cd apps/server && .venv/bin/python ../../scripts/server/test_llm_counters.py
 
-An in-memory Redis stands in for the cluster (`infra.redis.service.new_redis` is patched), so the test pins the exact
+An in-memory Redis stands in for the cluster (`infra.valkey.service.new_valkey` is patched), so the test pins the exact
 key strings, hash fields and read shapes — the contract the live drawers, book snapshots and in-flight counters depend on."""
 import asyncio
 import os
@@ -11,7 +11,7 @@ import sys
 import uuid
 from pathlib import Path
 
-for name, value in {"REDIS_HOST": "localhost", "REDIS_PORT": "6379", "REDIS_PASSWORD": "x", "ENVIRONMENT": "local"}.items():
+for name, value in {"VALKEY_URL": "", "VALKEY_TLS": "false", "VALKEY_HOST": "localhost", "VALKEY_PORT": "6379", "VALKEY_PASSWORD": "x", "ENVIRONMENT": "local"}.items():
     os.environ.setdefault(name, value)
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apps" / "server"))
 
@@ -63,7 +63,7 @@ class FakeRedis:
         pass
 
 
-infra.redis.service.new_redis = lambda *a, **k: FakeRedis()
+infra.valkey.service.new_valkey = lambda *a, **k: FakeRedis()
 
 
 class FakeStorage:
@@ -137,15 +137,15 @@ async def run():
         },
     }, str(got))
     storage = FakeStorage()
-    infra.minio.service.get_storage = lambda: storage
+    infra.rustfs.service.get_storage = lambda: storage
     ok("bd: snapshot persists the read payload", await LC.snapshot("bd", "th-1") is True
        and next(iter(storage.written)) == "observability/bd/llm-counters/th-1.json")
     ok("bd: snapshot skipped with zero calls", await LC.snapshot("bd", "th-empty") is False)
     ok("bd: ycs has no snapshot", await LC.snapshot("ycs", "th-1") is False)
-    infra.minio.service.get_storage = lambda: FakeStorage('{"thread_id": "th-old", "total": {"calls": 9}}')
-    ok("bd: read falls back to the MinIO snapshot when Redis is empty", (await LC.read_counters("bd", "th-old"))["total"]["calls"] == 9)
+    infra.rustfs.service.get_storage = lambda: FakeStorage('{"thread_id": "th-old", "total": {"calls": 9}}')
+    ok("bd: read falls back to the RustFS snapshot when Redis is empty", (await LC.read_counters("bd", "th-old"))["total"]["calls"] == 9)
     ok("bd: ycs never reads a snapshot", (await LC.read_counters("ycs", "th-old"))["total"]["calls"] == 0)
-    infra.minio.service.get_storage = lambda: FakeStorage()
+    infra.rustfs.service.get_storage = lambda: FakeStorage()
     ok("bd: read with nothing anywhere is the empty shape", (await LC.read_counters("bd", "th-none")) == {
         "thread_id": "th-none", "stage": None, "total": {**ZERO, "errors": 0}, "error_kinds": {}, "by_node": {}})
 

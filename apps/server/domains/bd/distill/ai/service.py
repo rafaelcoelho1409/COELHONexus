@@ -121,7 +121,7 @@ def _canonical_sha256(value: dict) -> str:
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
-async def _write_manifest(storage: infra.minio.service.MinIOStorage, manifest: dict[str, Any]) -> dict[str, Any]:
+async def _write_manifest(storage: infra.rustfs.service.RustFSStorage, manifest: dict[str, Any]) -> dict[str, Any]:
     manifest["updated_at"] = max(time.time(), manifest["created_at"])
     validated = schemas.DistillRunManifest.model_validate(manifest)
     body = json.dumps(validated.model_dump(mode = "json"), ensure_ascii = False, separators = (",", ":"), sort_keys = True)
@@ -344,7 +344,7 @@ def _mark_cancelled(manifest: dict[str, Any]) -> None:
 
 
 async def _persisted_artifact_ids(
-    storage: infra.minio.service.MinIOStorage,
+    storage: infra.rustfs.service.RustFSStorage,
     prefix: str,
 ) -> dict[str, set[str]]:
     candidates = await storage.list(prefix + "extraction-candidates/")
@@ -411,7 +411,7 @@ async def _persisted_artifact_ids(
 
 
 async def _reset_chapter_artifacts(
-    storage: infra.minio.service.MinIOStorage,
+    storage: infra.rustfs.service.RustFSStorage,
     prefix: str,
     *,
     clear_coverage_review: bool = False,
@@ -447,7 +447,7 @@ async def _reset_chapter_artifacts(
         )
 
 
-async def _reset_chapter_visuals(storage: infra.minio.service.MinIOStorage, prefix: str) -> None:
+async def _reset_chapter_visuals(storage: infra.rustfs.service.RustFSStorage, prefix: str) -> None:
     """Clear only visual fields so replaying that stage retains chapter guides and review results."""
     await _reset_chapter_artifacts(storage, prefix)
 
@@ -497,12 +497,12 @@ async def read_run(
     book_id: str,
     run_id: str,
     *,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any] | None:
     if not domains.bd.identifiers.domain.is_safe_segment(book_id) or not domains.bd.identifiers.domain.is_safe_segment(run_id):
         raise ValueError("book_id and run_id must be safe path segments")
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
     manifest_key = keys.manifest_key(book_id, run_id)
     if not await storage.exists(manifest_key):
         return None
@@ -517,10 +517,10 @@ async def read_run(
 async def read_current_run(
     book_id: str,
     *,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any] | None:
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
     pointer_key = keys.current_run_key(book_id)
     if not await storage.exists(pointer_key):
         return None
@@ -541,10 +541,10 @@ async def read_current_run(
 async def list_runs(
     book_id: str,
     *,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> list[dict[str, Any]]:
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
     run_ids = await storage.list_subfolders(keys.runs_prefix(book_id))
     runs = await asyncio.gather(*(
         read_run(book_id, run_id, storage = storage)
@@ -558,7 +558,7 @@ async def create_distill_run(
     *,
     expected_ingestion_ai_run_id: str | None = None,
     run_id: str | None = None,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any]:
     """Create one immutable run pinned to the completed extraction and QA candidate."""
     if not domains.bd.identifiers.domain.is_safe_segment(book_id):
@@ -569,9 +569,9 @@ async def create_distill_run(
     if not domains.bd.identifiers.domain.is_safe_segment(run_id):
         raise ValueError("run_id must be a safe path segment")
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
     async with (
-        infra.redis.service.client() as redis,
+        infra.valkey.service.client() as redis,
         redis.lock(
             domains.bd.ingestion.ai.progress.keys.book_mutation_lock_key(book_id),
             timeout = 120,
@@ -702,7 +702,7 @@ async def create_distill_run(
 
 async def queue_resume(book_id: str, run_id: str) -> dict[str, Any]:
     async with (
-        infra.redis.service.client() as redis,
+        infra.valkey.service.client() as redis,
         redis.lock(
             domains.bd.ingestion.ai.progress.keys.book_mutation_lock_key(book_id),
             timeout = 120,
@@ -765,16 +765,16 @@ async def queue_resume(book_id: str, run_id: str) -> dict[str, Any]:
         for node, status in manifest["progress"]["node_status"].items():
             if status in {"running", "failed"}:
                 manifest["progress"]["node_status"][node] = "pending"
-        return await _write_manifest(infra.minio.service.get_storage(), manifest)
+        return await _write_manifest(infra.rustfs.service.get_storage(), manifest)
 
 
 async def queue_node_replay(book_id: str, run_id: str, node_id: str) -> dict[str, Any]:
     """Queue a node replay, expanding parallel report stages to their shared graph checkpoint."""
     if node_id not in params.GRAPH_NODES:
         raise ValueError(f"unknown Distill node {node_id!r}")
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     async with (
-        infra.redis.service.client() as redis,
+        infra.valkey.service.client() as redis,
         redis.lock(
             domains.bd.ingestion.ai.progress.keys.book_mutation_lock_key(book_id),
             timeout = 120,
@@ -972,9 +972,9 @@ async def queue_node_replay(book_id: str, run_id: str, node_id: str) -> dict[str
 async def request_cancel(book_id: str, run_id: str) -> dict[str, Any]:
     if not domains.bd.identifiers.domain.is_safe_segment(book_id) or not domains.bd.identifiers.domain.is_safe_segment(run_id):
         raise ValueError("book_id and run_id must be safe path segments")
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     async with (
-        infra.redis.service.client() as redis,
+        infra.valkey.service.client() as redis,
         redis.lock(
             domains.bd.ingestion.ai.progress.keys.book_mutation_lock_key(book_id),
             timeout = 120,
@@ -1041,10 +1041,10 @@ async def wipe_run(book_id: str, run_id: str) -> dict[str, Any]:
     """Delete a terminal candidate, its checkpoints, usage, and progress without touching source pages."""
     if not domains.bd.identifiers.domain.is_safe_segment(book_id) or not domains.bd.identifiers.domain.is_safe_segment(run_id):
         raise ValueError("book_id and run_id must be safe path segments")
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     try:
         async with (
-            infra.redis.service.client() as redis,
+            infra.valkey.service.client() as redis,
             redis.lock(
                 domains.bd.ingestion.ai.progress.keys.book_mutation_lock_key(book_id),
                 timeout = 3600,
@@ -1096,7 +1096,7 @@ async def wipe_run(book_id: str, run_id: str) -> dict[str, Any]:
                         content_type = params.JSON_TYPE,
                     )
             return {"book_id": book_id, "run_id": run_id, "wiped": True, "objects_deleted": removed}
-    except infra.redis.service.LockError as error:
+    except infra.valkey.service.LockError as error:
         raise ValueError("a Distill retrieval index is still processing; wait for it before wiping this run") from error
 
 
@@ -1120,7 +1120,7 @@ async def mark_failed(book_id: str, run_id: str, error: Exception) -> dict[str, 
     manifest["progress"]["current_node"] = None
     manifest["progress"]["current_task"] = None
     manifest["progress"]["active_tasks"] = {}
-    await _write_manifest(infra.minio.service.get_storage(), manifest)
+    await _write_manifest(infra.rustfs.service.get_storage(), manifest)
     await progress.service.emit(book_id, run_id, "run_failed", status = manifest["status"], error = manifest["error"])
     return manifest
 
@@ -1131,7 +1131,7 @@ async def read_report(book_id: str, run_id: str) -> tuple[dict[str, Any], str]:
         raise FileNotFoundError(f"Distill run {run_id} was not found")
     if manifest["status"] != "done" or not manifest.get("report_key"):
         raise ValueError("the Learning Guide is not ready")
-    content = await infra.minio.service.get_storage().read_text(manifest["report_key"])
+    content = await infra.rustfs.service.get_storage().read_text(manifest["report_key"])
     if hashlib.sha256(content.encode("utf-8")).hexdigest() != manifest.get("report_sha256"):
         raise ValueError("the stored Learning Guide failed its integrity check")
     report = schemas.StudyGuideDocument.model_validate_json(content)
@@ -1144,7 +1144,7 @@ async def read_html(book_id: str, run_id: str) -> str:
         raise FileNotFoundError(f"Distill run {run_id} was not found")
     if manifest["status"] != "done" or not manifest.get("html_key"):
         raise ValueError("the Learning Guide is not ready")
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     if manifest.get("renderer_version") != versions.RENDERER_VERSION:
         report_data, _ = await read_report(book_id, run_id)
         report = schemas.StudyGuideDocument.model_validate(report_data)
@@ -1216,9 +1216,9 @@ async def mark_run_started(
     celery_task_id: str | None = None,
 ) -> dict[str, Any]:
     """Promote a queued run as soon as a worker accepts it, before checkpointer setup."""
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     async with (
-        infra.redis.service.client() as redis,
+        infra.valkey.service.client() as redis,
         redis.lock(
             domains.bd.ingestion.ai.progress.keys.book_mutation_lock_key(book_id),
             timeout = 120,
@@ -1250,7 +1250,7 @@ async def mark_run_started(
 
 async def _read_cached_pdf(
     manifest: dict[str, Any],
-    storage: infra.minio.service.MinIOStorage,
+    storage: infra.rustfs.service.RustFSStorage,
     renderer_version: str,
 ) -> bytes | None:
     if not manifest.get("pdf_key") or manifest.get("pdf_renderer_version") != renderer_version:
@@ -1271,14 +1271,14 @@ async def read_pdf(book_id: str, run_id: str) -> bytes:
         raise FileNotFoundError(f"Distill run {run_id} was not found")
     if manifest["status"] != "done":
         raise ValueError("the Learning Guide is not ready")
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     renderer_version = await domains.bd.distill.source.rendering.latex.service.renderer_version()
     cached = await _read_cached_pdf(manifest, storage, renderer_version)
     if cached is not None:
         return cached
 
     async with (
-        infra.redis.service.client() as redis,
+        infra.valkey.service.client() as redis,
         redis.lock(
             f"coelhonexus:bd:distill:pdf:{book_id}:{run_id}",
             timeout = domains.bd.distill.source.rendering.latex.params.PDF_LOCK_TIMEOUT_SECONDS,
@@ -1333,7 +1333,7 @@ async def run_distill(
 
     import ai
 
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     manifest = await read_run(book_id, run_id, storage = storage)
     if manifest is None:
         raise FileNotFoundError(f"Distill run {run_id} was not found")
@@ -1402,7 +1402,7 @@ async def run_distill(
             raise ValueError("the pinned processed-book manifest does not match this Distill run")
 
     async with (
-        infra.redis.service.client() as redis,
+        infra.valkey.service.client() as redis,
         redis.lock(
             domains.bd.ingestion.ai.progress.keys.book_mutation_lock_key(book_id),
             timeout = 120,
@@ -1482,7 +1482,7 @@ async def run_distill(
     manifest = await _write_manifest(storage, manifest)
     progress_lock = asyncio.Lock()
     cancellation_observed = False
-    cancel_redis = infra.redis.service.new_redis()
+    cancel_redis = infra.valkey.service.new_valkey()
 
     async def report_progress(event: dict[str, Any]) -> None:
         nonlocal cancellation_observed, manifest

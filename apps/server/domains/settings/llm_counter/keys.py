@@ -1,4 +1,4 @@
-"""Redis / MinIO key builders for the shared LLM-usage counters."""
+"""Valkey / RustFS key builders for the shared LLM-usage counters."""
 from __future__ import annotations
 
 from urllib.parse import quote
@@ -15,5 +15,5 @@ def models_key(ns: str, run_id: str, node_id: str) -> str:
 
 
 def snapshot_key(ns: str, run_id: str) -> str:
-    """MinIO object holding a finished run's usage payload."""
+    """RustFS object holding a finished run's usage payload."""
     return f"observability/{ns}/llm-counters/{quote(run_id, safe='')}.json"

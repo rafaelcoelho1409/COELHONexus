@@ -12,7 +12,7 @@ SOTA Sept 2026 optimizations (kept from the previous adapter):
   shared by `ChatOpenAI` instances created on the same event loop. Celery
   starts a fresh event loop per task, so pools are isolated per loop and
   explicitly closed at task completion rather than reused across loops.
-- A Redis-backed admission gate shared by server and Celery workers bounds
+- A Valkey-backed admission gate shared by server and Celery workers bounds
   concurrent provider requests without holding a slot during object-storage I/O.
 
 Every text/structured LLM call in this module goes through real
@@ -67,7 +67,7 @@ _LOCAL_ADMISSION_LOCK = threading.Lock()
 
 
 def _local_admission_semaphore() -> asyncio.Semaphore:
-    """Per-event-loop fallback used only when Redis admission is not configured."""
+    """Per-event-loop fallback used only when Valkey admission is not configured."""
     loop = asyncio.get_running_loop()
     with _LOCAL_ADMISSION_LOCK:
         semaphore = _LOCAL_ADMISSION_SEMAPHORES.get(loop)
@@ -78,7 +78,7 @@ def _local_admission_semaphore() -> asyncio.Semaphore:
 
 
 class LLMAdmissionCallback(AsyncCallbackHandler):
-    """Bound concurrent provider requests across processes with Redis leases."""
+    """Bound concurrent provider requests across processes with Valkey leases."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -95,7 +95,7 @@ class LLMAdmissionCallback(AsyncCallbackHandler):
         if run_id in self._leases:
             return
         started_at = time.monotonic()
-        if not infra.redis.service.is_configured():
+        if not infra.valkey.service.is_configured():
             semaphore = _local_admission_semaphore()
             try:
                 await asyncio.wait_for(
@@ -115,14 +115,14 @@ class LLMAdmissionCallback(AsyncCallbackHandler):
             }
             return
 
-        redis = infra.redis.service.new_redis()
+        redis = infra.valkey.service.new_valkey()
         owner = f"{os.getpid()}:{uuid4()}"
         deadline = started_at + params.LLM_ADMISSION_QUEUE_TIMEOUT_S
         try:
             while True:
                 for slot in range(params.LLM_ADMISSION_MAX_INFLIGHT):
                     key = keys.admission_slot(slot)
-                    acquired, _ = await infra.redis.service.try_lock(
+                    acquired, _ = await infra.valkey.service.try_lock(
                         redis,
                         key,
                         owner,
@@ -132,8 +132,8 @@ class LLMAdmissionCallback(AsyncCallbackHandler):
                         admitted_at = time.monotonic()
                         renewal = asyncio.create_task(self._renew(redis, key, owner, slot))
                         self._leases[run_id] = {
-                            "kind": "redis",
-                            "redis": redis,
+                            "kind": "valkey",
+                            "valkey": redis,
                             "key": key,
                             "owner": owner,
                             "renewal": renewal,
@@ -163,7 +163,7 @@ class LLMAdmissionCallback(AsyncCallbackHandler):
         try:
             while True:
                 await asyncio.sleep(params.LLM_ADMISSION_LEASE_RENEW_S)
-                if not await infra.redis.service.extend_if_owner(
+                if not await infra.valkey.service.extend_if_owner(
                     redis, key, owner, params.LLM_ADMISSION_LEASE_S,
                 ):
                     logger.error("[llm-admission] lost provider request lease slot=%s", slot)
@@ -237,9 +237,9 @@ class LLMAdmissionCallback(AsyncCallbackHandler):
         renewal = lease["renewal"]
         renewal.cancel()
         await asyncio.gather(renewal, return_exceptions = True)
-        redis = lease["redis"]
+        redis = lease["valkey"]
         try:
-            await infra.redis.service.release_if_owner(redis, lease["key"], lease["owner"])
+            await infra.valkey.service.release_if_owner(redis, lease["key"], lease["owner"])
         except Exception as error:
             logger.warning(
                 "[llm-admission] release failed slot=%s error_type=%s",
@@ -250,7 +250,7 @@ class LLMAdmissionCallback(AsyncCallbackHandler):
             try:
                 await redis.aclose()
             except Exception as error:
-                logger.debug("[llm-admission] Redis close failed error_type=%s", type(error).__name__)
+                logger.debug("[llm-admission] Valkey close failed error_type=%s", type(error).__name__)
 
 
 def _response_metadata(response: Any) -> dict[str, Any]:

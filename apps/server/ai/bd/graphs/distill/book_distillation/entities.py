@@ -28,7 +28,7 @@ class DistillDependencies:
     book_id: str
     run_id: str
     ingestion_ai_run_id: str
-    storage: infra.minio.service.MinIOStorage
+    storage: infra.rustfs.service.RustFSStorage
     learning_extractor: Any
     evidence_verifier: Any
     chapter_synthesizer: Any

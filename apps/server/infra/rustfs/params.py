@@ -1,4 +1,4 @@
-"""MinIO connection env + S3 client / transport tunables.
+"""RustFS connection env + S3 client / transport tunables.
 
 Soft env reads: `service.check_configured()` raises one clear error listing the
 missing variables, and every client factory calls it before connecting."""
@@ -7,15 +7,15 @@ from __future__ import annotations
 import os
 
 
-ENDPOINT   = os.environ.get("MINIO_ENDPOINT", "").strip()
-BUCKET     = os.environ.get("MINIO_BUCKET_COELHONEXUS", "")
+ENDPOINT   = os.environ.get("RUSTFS_ENDPOINT", "").strip()
+BUCKET     = os.environ.get("RUSTFS_BUCKET_COELHONEXUS", "")
 ACCESS_KEY = os.environ.get("AWS_ACCESS_KEY_ID", "")
 SECRET_KEY = os.environ.get("AWS_SECRET_ACCESS_KEY", "")
 
 REGION            = "us-east-1"
-SIGNATURE_VERSION = "s3v4"   # MinIO requires v4 (default v2 fails)
+SIGNATURE_VERSION = "s3v4"   # RustFS requires v4 (default v2 fails)
 
-# MinIO connection pool is above aioboto3's default 10 so parallel write_many doesn't starve.
+# RustFS connection pool is above aioboto3's default 10 so parallel write_many doesn't starve.
 MAX_POOL_CONNECTIONS = 32
 
 # Timeouts — both REQUIRED. Without them aiobotocore put_object hangs silently

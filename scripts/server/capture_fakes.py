@@ -1,7 +1,7 @@
-"""In-memory stand-in for the part of MinIO a tier's capture uses, shared by the offline ingestion tests."""
+"""In-memory stand-in for the part of RustFS a tier's capture uses, shared by the offline ingestion tests."""
 
 
-class CaptureMinio:
+class CaptureS3:
     """Writes, reads back, lists and clears objects by key prefix. Text and bytes are kept as written."""
 
     def __init__(self):

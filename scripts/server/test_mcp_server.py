@@ -1,6 +1,6 @@
 """Offline checks for the embedded MCP server (no cluster, no external services): the real `main:app` answers MCP
 over Streamable HTTP at `/mcp`, and serving it leaves FastAPI's 404 / 405 / trailing-slash redirect behaviour
-untouched. Only the lifespan is swapped (the real one needs MinIO, Postgres, Neo4j, ...); routes are the real ones.
+untouched. Only the lifespan is swapped (the real one needs RustFS, Postgres, Neo4j, ...); routes are the real ones.
 
     cd apps/server && .venv/bin/python ../../scripts/server/test_mcp_server.py"""
 import asyncio
@@ -12,7 +12,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-for name, value in {"REDIS_HOST": "localhost", "REDIS_PORT": "6379", "REDIS_PASSWORD": "x", "ENVIRONMENT": "test"}.items():
+for name, value in {"VALKEY_URL": "", "VALKEY_TLS": "false", "VALKEY_HOST": "localhost", "VALKEY_PORT": "6379", "VALKEY_PASSWORD": "x", "ENVIRONMENT": "test"}.items():
     os.environ.setdefault(name, value)  # infra.celery reads these at import; nothing connects
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apps" / "server"))

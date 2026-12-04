@@ -30,7 +30,7 @@ async def read_report(book_id: str, run_id: str) -> dict:
 
 
 async def read_retrieval_context(book_id: str, run_id: str) -> dict:
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     context = await domains.bd.distill.ai.retrieval_context.service.read_persisted_retrieval_context(
         storage,
         book_id,
@@ -234,15 +234,15 @@ async def search_web(query: str) -> schemas.RetrievalResult:
 
 
 async def claim_web_search() -> None:
-    if not infra.redis.service.is_configured():
-        raise RuntimeError("Settings-backed search requires Redis-backed request limits")
+    if not infra.valkey.service.is_configured():
+        raise RuntimeError("Settings-backed search requires Valkey-backed request limits")
     while True:
         now = time.time()
         minute = int(now // 60)
         key = f"mcp:bd-search:web:shared:{minute}"
-        async with infra.redis.service.client(
-            connect_timeout_s = params.REDIS_TIMEOUT_S,
-            op_timeout_s = params.REDIS_TIMEOUT_S,
+        async with infra.valkey.service.client(
+            connect_timeout_s = params.VALKEY_TIMEOUT_S,
+            op_timeout_s = params.VALKEY_TIMEOUT_S,
         ) as redis:
             count = await redis.incr(key)
             if count == 1:

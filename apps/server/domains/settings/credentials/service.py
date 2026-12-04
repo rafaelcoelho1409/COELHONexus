@@ -1,4 +1,4 @@
-"""Sync (entry-builders can't await) MinIO-backed Fernet store; resolve_key() never raises — MinIO outage degrades to env-only."""
+"""Sync (entry-builders can't await) RustFS-backed Fernet store; resolve_key() never raises — RustFS outage degrades to env-only."""
 from __future__ import annotations
 import infra
 from . import config, domain, entities, keys, params
@@ -30,14 +30,14 @@ class CredentialStore:
         self._kek_bytes: Optional[bytes] = None
         self._settings_cache: Optional[dict] = None
         self._settings_loaded_at: float = 0.0
-        # Strict like the old env reads: missing MinIO config fails construction, so resolve_key() falls back to env.
-        self._bucket = infra.minio.service.bucket()
+        # Strict like the old env reads: missing RustFS config fails construction, so resolve_key() falls back to env.
+        self._bucket = infra.rustfs.service.bucket()
 
     def _client(self):
-        return infra.minio.service.new_sync_client(
-            connect_timeout_s = config.MINIO_CLIENT.connect_timeout_s,
-            read_timeout_s = config.MINIO_CLIENT.read_timeout_s,
-            max_attempts = config.MINIO_CLIENT.max_attempts,
+        return infra.rustfs.service.new_sync_client(
+            connect_timeout_s = config.RUSTFS_CLIENT.connect_timeout_s,
+            read_timeout_s = config.RUSTFS_CLIENT.read_timeout_s,
+            max_attempts = config.RUSTFS_CLIENT.max_attempts,
         )
 
     def _get_object(self, key: str) -> Optional[bytes]:
@@ -50,7 +50,7 @@ class CredentialStore:
                 return resp["Body"].read()
             finally:
                 client.close()
-        except infra.minio.service.ClientError as e:
+        except infra.rustfs.service.ClientError as e:
             code = (e.response or {}).get("Error", {}).get("Code", "")
             if code in ("NoSuchKey", "404", "NoSuchBucket"):
                 return None
@@ -173,9 +173,9 @@ class CredentialStore:
         logger.info("[settings-creds] warm: %d user key(s) loaded", len(self._cache))
 
     def warm(self) -> None:
-        """Best-effort; never raises. Runs the blocking MinIO round trips in
+        """Best-effort; never raises. Runs the blocking RustFS round trips in
         a throwaway thread with a hard wall-clock ceiling so a slow/unreachable
-        MinIO can't stall the async lifespan that calls this."""
+        RustFS can't stall the async lifespan that calls this."""
         executor = ThreadPoolExecutor(max_workers=1)
         try:
             future = executor.submit(self._warm_blocking)

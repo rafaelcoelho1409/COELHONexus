@@ -397,7 +397,7 @@ async def run_ingestion_graph_async(
     """Run the four-node ingestion graph in bounded, streaming batches.
 
     The graph owns stage execution and parallel Qdrant/Neo4j fan-out. The
-    existing Celery task remains the run boundary, and Redis remains the
+    existing Celery task remains the run boundary, and Valkey remains the
     source of truth for cancellation and store progress.
     """
     video_ids = list(dict.fromkeys(video_ids))
@@ -417,7 +417,7 @@ async def run_ingestion_graph_async(
 
     try:
         if extract_id:
-            redis = pipeline_task.service.build_redis_client()
+            redis = pipeline_task.service.build_valkey_client()
         if extract_id and include_transcription and video_ids:
             if replay_from_node == "qdrant":
                 phases_to_initialize = ("qdrant",)

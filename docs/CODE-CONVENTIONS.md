@@ -588,8 +588,8 @@ the re-exported types and the service's own attribute/key names.
 
 Rules, enforced offline by `scripts/server/test_infra_boundary.py` (one rule per service, plus
 `client-spans`, which bans hand-built `db.*` / `aws.s3.*` span attributes outside `infra/`;
-`env-params`, which bans env reads in `infra/` outside `params.py`; `entrypoint-redis`, which keeps
-Redis clients and key layouts out of routers; and `llm-counter`, which keeps usage accounting in
+`env-params`, which bans env reads in `infra/` outside `params.py`; `entrypoint-valkey`, which keeps
+Valkey clients and key layouts out of routers; and `llm-counter`, which keeps usage accounting in
 `domains/settings/llm_counter/`):
 
 - `infra` never imports `domains` (two known exceptions: the celery worker-init credential warm-up
@@ -598,16 +598,16 @@ Redis clients and key layouts out of routers; and `llm-counter`, which keeps usa
   starts); pure helpers (URL builders, config objects, regex-based string transforms) in
   `domain.py`; I/O in `service.py`. The file-taxonomy triggers of §2 apply unchanged — no
   placeholder files.
-- A client is opened for the length of a block — `async with infra.redis.service.client() as r:` —
+- A client is opened for the length of a block — `async with infra.valkey.service.client() as r:` —
   never with a hand-written `try` / `finally: aclose()`. The exceptions are clients that outlive one
   function on purpose (the app-state client, an ingestion run's client shared with its watcher and
   store, the `Progress` object's own).
-- Routers (`entrypoints/`) call domain services; they do not open Redis clients or know key layouts.
-  Whatever a router needs from Redis — a single-flight gate, a live-run registry,
+- Routers (`entrypoints/`) call domain services; they do not open Valkey clients or know key layouts.
+  Whatever a router needs from Valkey — a single-flight gate, a live-run registry,
   cancel propagation, or cleanup — is a function in the workflow's `runtime/dispatch/service.py`
   (`reserve_start` / `release_start`, `read_active`, `cancel_run`, `wipe_redis`, …); the router keeps
   only HTTP concerns and the Celery enqueue. Focused endpoint checks can pin
-  responses and Redis state against a throwaway Redis instance.
+  responses and Valkey state against a throwaway RESP-compatible instance.
 - Every service module exposes a `span(operation, **attrs)` helper where the service is called
   over the wire, built on `infra.opentelemetry.service.client_span`; domain-specific span wrappers
   (e.g. YCS's `qdrant_search_span`) stay in the domain's `observability/service.py` and only add

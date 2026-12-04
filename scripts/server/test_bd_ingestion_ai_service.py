@@ -94,14 +94,14 @@ check("the page-audit integration returns the requested assessment",
       audit_result["assessment"]["page_number"], 2)
 check("page audit reads only the requested canonical page",
       audit_storage.reads, [manifest_key(book_id), page_key(book_id, 2, extraction_id)])
-check("the auditor receives the raw Markdown from MinIO",
+check("the auditor receives the raw Markdown from RustFS",
       json.loads(page_auditor.calls[0]["messages"][0]["content"])["markdown"], audit_markdown)
-check("page-audit integration does not write to MinIO", audit_storage.writes, 0)
+check("page-audit integration does not write to RustFS", audit_storage.writes, 0)
 check("page-audit result does not retain raw Markdown",
       "PRIVATE_TAIL_MUST_NOT_ENTER_STATE" in repr(audit_result), False)
 
 rejects(
-    "invalid page numbers are rejected before reading MinIO",
+    "invalid page numbers are rejected before reading RustFS",
     lambda: run_page_audit(book_id, 0, storage = audit_storage, auditor = page_auditor),
     ValueError,
 )

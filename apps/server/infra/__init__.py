@@ -29,19 +29,19 @@ import importlib
 
 
 if TYPE_CHECKING:
-    from . import elasticsearch, langfuse, minio, neo4j, opentelemetry, playwright, postgres, qdrant, redis
+    from . import elasticsearch, langfuse, rustfs, neo4j, opentelemetry, playwright, postgres, qdrant, valkey
 
 
 __all__ = [
     "elasticsearch",
     "langfuse",
-    "minio",
+    "rustfs",
     "neo4j",
     "opentelemetry",
     "playwright",
     "postgres",
     "qdrant",
-    "redis",
+    "valkey",
 ]
 
 

@@ -41,7 +41,7 @@ def finalize_embedding_migration(self, physical_collection: str) -> dict:
     logger.info(f"[finalize_embedding_migration] cutover -> {physical_collection!r}")
 
     async def _run() -> dict:
-        async with infra.redis.service.client() as redis:
+        async with infra.valkey.service.client() as redis:
             qdrant = infra.qdrant.service.new_qdrant()
             with infra.langfuse.service.session(
                 "ycs-embedding-migration",

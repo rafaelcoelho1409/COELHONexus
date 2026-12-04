@@ -49,7 +49,7 @@ declare -A ICONS=(
 # PNG and custom icons
 declare -A PNG_ICONS=(
   [rancher]="https://raw.githubusercontent.com/rancher/docs/refs/heads/main/static/img/icon-rancher.svg"
-  [minio]="https://raw.githubusercontent.com/simple-icons/simple-icons/refs/heads/develop/icons/minio.svg"
+  [rustfs]="https://raw.githubusercontent.com/simple-icons/simple-icons/refs/heads/develop/icons/rustfs.svg"
   [celery]="https://docs.celeryq.dev/en/stable/_static/celery_512.png"
   # Square logo from GoogleContainerTools repo (avoids white-on-white skaffold.dev version)
   [skaffold]="https://raw.githubusercontent.com/GoogleContainerTools/skaffold/main/logo/skaffold.png"

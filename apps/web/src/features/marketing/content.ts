@@ -29,7 +29,7 @@ export const LAYERS = [
   { index: "01", label: "Edge", nodes: ["Browser", "Next.js"], highlight: "Next.js" },
   { index: "02", label: "Core", nodes: ["FastAPI", "FastMCP", "Celery"] },
   { index: "03", label: "Pipelines", nodes: ["LangGraph", "Playwright", "Crawl4AI"] },
-  { index: "04", label: "Data", nodes: ["PostgreSQL", "Neo4j", "Qdrant", "Elasticsearch", "MinIO", "Redis"] },
+  { index: "04", label: "Data", nodes: ["PostgreSQL", "Neo4j", "Qdrant", "Elasticsearch", "RustFS", "Redis"] },
   { index: "05", label: "Observability", nodes: ["OpenTelemetry", "Grafana LGTM", "LangFuse"] },
   { index: "06", label: "Delivery", nodes: ["Terraform", "Terragrunt", "k3d", "Helm", "ArgoCD", "Skaffold"] },
 ] as const;

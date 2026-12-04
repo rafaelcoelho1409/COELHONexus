@@ -39,7 +39,7 @@ class _InterruptedRunError(RuntimeError):
 def _is_missing_storage_object(error: Exception) -> bool:
     if isinstance(error, FileNotFoundError):
         return True
-    if not isinstance(error, infra.minio.service.ClientError):
+    if not isinstance(error, infra.rustfs.service.ClientError):
         return False
     code = (error.response or {}).get("Error", {}).get("Code", "")
     return code in {"404", "NoSuchKey"}
@@ -48,7 +48,7 @@ def _is_missing_storage_object(error: Exception) -> bool:
 async def _load_run_source(
     book_id: str,
     expected_extraction_id: str | None,
-    storage: infra.minio.service.MinIOStorage,
+    storage: infra.rustfs.service.RustFSStorage,
 ) -> tuple[dict, str, str, str, list[dict]]:
     source_manifest = await source.storage.service.read_manifest(storage, book_id)
     if source_manifest is None:
@@ -112,7 +112,7 @@ def _manifest_fields(
 
 
 async def _write_current_run_pointer(
-    storage: infra.minio.service.MinIOStorage,
+    storage: infra.rustfs.service.RustFSStorage,
     book_id: str,
     agentic_run_id: str,
     extraction_run_id: str,
@@ -197,12 +197,12 @@ async def create_ingestion_ai_run(
     *,
     expected_extraction_id: str | None = None,
     agentic_run_id: str | None = None,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any]:
     if not domains.bd.identifiers.domain.is_safe_segment(book_id):
         raise ValueError("book_id must be a safe path segment")
     async with (
-        infra.redis.service.client() as redis,
+        infra.valkey.service.client() as redis,
         redis.lock(
             progress.keys.book_mutation_lock_key(book_id),
             timeout = 120,
@@ -222,7 +222,7 @@ async def _create_ingestion_ai_run_unlocked(
     *,
     expected_extraction_id: str | None = None,
     agentic_run_id: str | None = None,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any]:
     """Create a queued candidate manifest before dispatching its Celery task."""
     if not domains.bd.identifiers.domain.is_safe_segment(book_id):
@@ -234,7 +234,7 @@ async def _create_ingestion_ai_run_unlocked(
     if not domains.bd.identifiers.domain.is_safe_segment(agentic_run_id):
         raise ValueError("agentic_run_id must be a safe path segment")
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
 
     (
         _, extraction_id, source_manifest_key, source_manifest_sha256, source_page_refs,
@@ -277,11 +277,11 @@ async def create_automatic_ingestion_ai_run(
     book_id: str,
     extraction_run_id: str,
     *,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """Create one idempotent automatic candidate for a completed extraction."""
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
     agentic_run_id = automatic_run_id(extraction_run_id)
     existing = await read_ingestion_ai_run(book_id, agentic_run_id, storage = storage)
     if existing is not None:
@@ -308,11 +308,11 @@ async def create_automatic_ingestion_ai_run(
 async def read_current_ingestion_ai_run(
     book_id: str,
     *,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any] | None:
     """Read the most recently active/current candidate for the book's extraction."""
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
     source_manifest = await source.storage.service.read_manifest(storage, book_id)
     if source_manifest is None or source_manifest.get("status") != source.storage.params.STATUS_DONE:
         return None
@@ -350,11 +350,11 @@ async def read_current_ingestion_ai_run(
 async def read_current_ingestion_ai_metadata(
     book_id: str,
     *,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any] | None:
     """Return verified normalized display metadata for the current extraction, if available."""
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
     run = await read_current_ingestion_ai_run(book_id, storage = storage)
     if run is None:
         return None
@@ -364,7 +364,7 @@ async def read_current_ingestion_ai_metadata(
         return None
     try:
         content = await storage.read_text(key)
-    except (FileNotFoundError, infra.minio.service.ClientError) as error:
+    except (FileNotFoundError, infra.rustfs.service.ClientError) as error:
         if not _is_missing_storage_object(error):
             raise
         # Node replay removes downstream metadata while keeping the book active.
@@ -389,14 +389,14 @@ async def read_display_page(
     book_id: str,
     page_number: int,
     *,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
     page_source: str | None = None,
 ) -> tuple[str | None, str, list[str]]:
     """Return a completed automatic AI page when available, otherwise the immutable Docling page.
 
     `page_source` pins one side for comparison: "docling" always reads the raw page; "agentic" reads the AI page or nothing."""
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
     if page_source != "docling":
         run = await read_current_ingestion_ai_run(book_id, storage = storage)
         if run is not None and page_number in run["progress"]["processed_pages"]:
@@ -449,11 +449,11 @@ async def read_page_quality(
     book_id: str,
     page_number: int,
     *,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any] | None:
     """What the current Agentic AI run found and did on one page, or None when no run covered it."""
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
     run = await read_current_ingestion_ai_run(book_id, storage = storage)
     if run is None:
         return None
@@ -463,7 +463,7 @@ async def read_page_quality(
     try:
         assessment = json.loads(await storage.read_text(artifact["assessment_key"]))
         proposals = json.loads(await storage.read_text(artifact["patch_proposals_key"]))
-    except (FileNotFoundError, infra.minio.service.ClientError) as error:
+    except (FileNotFoundError, infra.rustfs.service.ClientError) as error:
         if not _is_missing_storage_object(error):
             raise
         # Replay may have removed the old result artifacts while this page's
@@ -536,13 +536,13 @@ async def read_ingestion_ai_run(
     book_id: str,
     agentic_run_id: str,
     *,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any] | None:
     """Read one persisted candidate manifest for API status polling."""
     if not domains.bd.identifiers.domain.is_safe_segment(book_id) or not domains.bd.identifiers.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
     manifest_key = source.storage.keys.agentic_manifest_key(book_id, agentic_run_id)
     if not await storage.exists(manifest_key):
         return None
@@ -555,7 +555,7 @@ async def read_ingestion_ai_run(
 
 
 async def _ensure_ingestion_ai_worker_stopped(
-    redis: infra.redis.service.Redis,
+    redis: infra.valkey.service.ValkeyClient,
     book_id: str,
     agentic_run_id: str,
 ) -> None:
@@ -568,12 +568,12 @@ async def _ensure_ingestion_ai_worker_stopped(
 
 
 async def _recover_stale_running_ingestion_ai_run(
-    redis: infra.redis.service.Redis,
+    redis: infra.valkey.service.ValkeyClient,
     book_id: str,
     agentic_run_id: str,
     manifest: dict[str, Any],
     *,
-    storage: infra.minio.service.MinIOStorage,
+    storage: infra.rustfs.service.RustFSStorage,
 ) -> dict[str, Any]:
     """Mark an abandoned run failed only after its worker lease and progress have both gone stale."""
     if manifest.get("status") != runs.schemas.AgenticRunStatus.RUNNING.value:
@@ -611,13 +611,13 @@ async def read_selection(
     book_id: str,
     agentic_run_id: str,
     *,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> tuple[content_selection.schemas.ContentSelectionManifest, str, str] | None:
     """Return the current page-selection revision, key, and exact content hash."""
     if not domains.bd.identifiers.domain.is_safe_segment(book_id) or not domains.bd.identifiers.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
     pointer_key = source.storage.keys.agentic_current_content_selection_key(
         book_id, agentic_run_id,
     )
@@ -649,7 +649,7 @@ async def ensure_selection(
     agentic_run_id: str,
     *,
     ingestion_ai_run: dict[str, Any] | None = None,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> tuple[content_selection.schemas.ContentSelectionManifest, str, str]:
     """Return a selection, migrating completed pre-classifier runs with a conservative default.
 
@@ -660,10 +660,10 @@ async def ensure_selection(
     if not domains.bd.identifiers.domain.is_safe_segment(book_id) or not domains.bd.identifiers.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
 
     async with (
-        infra.redis.service.client() as redis,
+        infra.valkey.service.client() as redis,
         redis.lock(
             progress.keys.book_mutation_lock_key(book_id),
             timeout = 120,
@@ -734,15 +734,15 @@ async def apply_overrides(
     overrides: list[dict[str, Any]],
     *,
     expected_revision: int,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> content_selection.schemas.ContentSelectionManifest:
     """Append a reviewed selection revision and only then move its current pointer."""
     if not domains.bd.identifiers.domain.is_safe_segment(book_id) or not domains.bd.identifiers.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
     async with (
-        infra.redis.service.client() as redis,
+        infra.valkey.service.client() as redis,
         redis.lock(
             progress.keys.book_mutation_lock_key(book_id),
             timeout = 120,
@@ -759,7 +759,7 @@ async def _apply_selection_overrides_unlocked(
     agentic_run_id: str,
     overrides: list[dict[str, Any]],
     expected_revision: int,
-    storage: infra.minio.service.MinIOStorage,
+    storage: infra.rustfs.service.RustFSStorage,
 ) -> content_selection.schemas.ContentSelectionManifest:
     current = await read_selection(book_id, agentic_run_id, storage = storage)
     if current is None:
@@ -831,12 +831,12 @@ async def _apply_selection_overrides_unlocked(
 async def find_active_ingestion_ai_run(
     book_id: str,
     *,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
     exclude_run_id: str | None = None,
 ) -> dict[str, Any] | None:
     """Find any queued/running candidate, not only the run currently selected for display."""
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
     run_ids = await storage.list_subfolders(
         source.storage.keys.agentic_runs_prefix(book_id),
     )
@@ -857,7 +857,7 @@ async def cancel_ingestion_ai_run(book_id: str, agentic_run_id: str) -> dict[str
     if not domains.bd.identifiers.domain.is_safe_segment(book_id) or not domains.bd.identifiers.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
     async with (
-        infra.redis.service.client() as redis,
+        infra.valkey.service.client() as redis,
         redis.lock(
             progress.keys.book_mutation_lock_key(book_id),
             timeout = 120,
@@ -927,9 +927,9 @@ async def wipe_ingestion_ai_run(book_id: str, agentic_run_id: str) -> dict[str, 
     """Delete one terminal candidate and its AI-only artifacts, counters, replay, and checkpoints."""
     if not domains.bd.identifiers.domain.is_safe_segment(book_id) or not domains.bd.identifiers.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     async with (
-        infra.redis.service.client() as redis,
+        infra.valkey.service.client() as redis,
         redis.lock(
             progress.keys.book_mutation_lock_key(book_id),
             timeout = 3600,
@@ -997,12 +997,12 @@ async def queue_ingestion_ai_resume(
     book_id: str,
     agentic_run_id: str,
     *,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any]:
     if not domains.bd.identifiers.domain.is_safe_segment(book_id) or not domains.bd.identifiers.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
     async with (
-        infra.redis.service.client() as redis,
+        infra.valkey.service.client() as redis,
         redis.lock(
             progress.keys.book_mutation_lock_key(book_id),
             timeout = 120,
@@ -1023,18 +1023,18 @@ async def queue_ingestion_ai_resume(
 
 
 async def _queue_ingestion_ai_resume_unlocked(
-    redis: infra.redis.service.Redis,
+    redis: infra.valkey.service.ValkeyClient,
     book_id: str,
     agentic_run_id: str,
     *,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any]:
     """Requeue a failed candidate with the same source identity and graph thread."""
     manifest = await read_ingestion_ai_run(book_id, agentic_run_id, storage = storage)
     if manifest is None:
         raise FileNotFoundError(f"agentic run {agentic_run_id} was not found for book {book_id}")
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
     manifest = await _recover_stale_running_ingestion_ai_run(
         redis,
         book_id,
@@ -1091,7 +1091,7 @@ async def queue_ingestion_ai_node_replay(
     agentic_run_id: str,
     node_id: str,
     *,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any]:
     """Queue a terminal run from a saved checkpoint immediately before one graph node."""
     if not domains.bd.identifiers.domain.is_safe_segment(book_id) or not domains.bd.identifiers.domain.is_safe_segment(agentic_run_id):
@@ -1099,7 +1099,7 @@ async def queue_ingestion_ai_node_replay(
     if node_id not in params.GRAPH_NODES:
         raise ValueError(f"unknown ingestion graph node {node_id!r}")
     async with (
-        infra.redis.service.client() as redis,
+        infra.valkey.service.client() as redis,
         redis.lock(
             progress.keys.book_mutation_lock_key(book_id),
             timeout = 120,
@@ -1112,7 +1112,7 @@ async def queue_ingestion_ai_node_replay(
         ),
     ):
         if storage is None:
-            storage = infra.minio.service.get_storage()
+            storage = infra.rustfs.service.get_storage()
         distill_runs = await domains.bd.distill.ai.service.list_runs(book_id, storage = storage)
         for distill_run in distill_runs:
             if distill_run["status"] in {"queued", "running"} or await redis.exists(
@@ -1322,7 +1322,7 @@ async def mark_ingestion_ai_run_failed(
     agentic_run_id: str,
     error: Exception | str,
     *,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> None:
     """Persist a task-level failure, including failures before the graph starts."""
     manifest = await read_ingestion_ai_run(book_id, agentic_run_id, storage = storage)
@@ -1333,7 +1333,7 @@ async def mark_ingestion_ai_run_failed(
     }:
         return
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
     finished_at = max(time.time(), manifest["created_at"])
     error_text = _safe_error_message(error)
     manifest["status"] = runs.schemas.AgenticRunStatus.FAILED.value
@@ -1416,7 +1416,7 @@ async def run_page_audit(
     page_number: int,
     *,
     expected_extraction_id: str | None = None,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
     auditor: Any | None = None,
     finding_verifier: Any | None = None,
     content_classifier: Any | None = None,
@@ -1432,7 +1432,7 @@ async def run_page_audit(
     if type(page_number) is not int or page_number <= 0:
         raise ValueError("page_number must be a positive integer")
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
 
     manifest = await source.storage.service.read_manifest(storage, book_id)
     if manifest is None:
@@ -1468,7 +1468,7 @@ async def run_ingestion_ai(
     *,
     expected_extraction_id: str | None = None,
     agentic_run_id: str | None = None,
-    storage: infra.minio.service.MinIOStorage | None = None,
+    storage: infra.rustfs.service.RustFSStorage | None = None,
     auditor: Any | None = None,
     text_repair: Any | None = None,
     structure_repair: Any | None = None,
@@ -1494,7 +1494,7 @@ async def run_ingestion_ai(
     if not domains.bd.identifiers.domain.is_safe_segment(agentic_run_id):
         raise ValueError("agentic_run_id must be a safe path segment")
     if storage is None:
-        storage = infra.minio.service.get_storage()
+        storage = infra.rustfs.service.get_storage()
 
     settings.chat.service.refresh_endpoint(force = True)
 
@@ -2042,7 +2042,7 @@ async def run_ingestion_ai(
         raise
     except (asyncio.CancelledError, NodeCancelledError) as error:
         # LangGraph 1.2 wraps CancelledError raised by a node in NodeCancelledError.
-        # Only treat that wrapper as a cooperative run cancellation when our Redis
+        # Only treat that wrapper as a cooperative run cancellation when our Valkey
         # callback actually observed the run's cancel flag.
         if isinstance(error, NodeCancelledError) and not cancellation_observed:
             raise

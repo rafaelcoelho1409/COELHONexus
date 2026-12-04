@@ -6,7 +6,7 @@ from typing import TypedDict
 
 
 class IngestionRunState(TypedDict, total = False):
-    """Versioned book run state; large source and output text stays in MinIO."""
+    """Versioned book run state; large source and output text stays in RustFS."""
 
     book_id: str
     extraction_run_id: str

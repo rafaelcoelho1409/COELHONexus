@@ -107,7 +107,7 @@ async def get_agentic_llm_counters(book_id: str, agentic_run_id: str) -> dict:
     response_model = schemas.AgenticRunStatus,
 )
 async def get_agentic_run(book_id: str, agentic_run_id: str) -> dict:
-    """Read queued/running/completed candidate status from its durable MinIO manifest."""
+    """Read queued/running/completed candidate status from its durable RustFS manifest."""
     return await service.get_agentic_run(book_id, agentic_run_id)
 
 

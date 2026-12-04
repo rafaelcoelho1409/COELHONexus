@@ -5,7 +5,7 @@ import ai, domains
 from fastapi import HTTPException, Request
 
 
-# In-memory per-pod cancelled-turn registry; upgrade to Redis for >1
+# In-memory per-pod cancelled-turn registry; upgrade to Valkey for >1
 # worker. Mark → stream loop observes → clear on finalize.
 _CANCELLED_TURN_IDS: set[int] = set()
 

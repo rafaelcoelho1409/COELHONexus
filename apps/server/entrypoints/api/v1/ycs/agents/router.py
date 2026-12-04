@@ -147,7 +147,7 @@ async def rag_search(
     """Agentic RAG: cache check → history load → graph.ainvoke() → save turn → cache response."""
     if not payload.thread_id or payload.thread_id == "default":
         cached = await domains.ycs.ask.cache.service.get_cached_response(
-            request.app.state.redis_aio,
+            request.app.state.valkey_aio,
             payload.question,
             payload.force_mode,
         )
@@ -346,7 +346,7 @@ async def rag_search(
     )
     if not payload.thread_id or payload.thread_id == "default":
         await domains.ycs.ask.cache.service.cache_response(
-            request.app.state.redis_aio,
+            request.app.state.valkey_aio,
             payload.question,
             response,
             # 2026-09-15: key MUST be the read key (force_mode as given,
@@ -437,7 +437,7 @@ async def rag_search_stream(
         and not (payload.sub_questions or [])
     ):
         _hit = await domains.ycs.ask.cache.service.get_cached_response(
-            request.app.state.redis_aio,
+            request.app.state.valkey_aio,
             payload.question,
             payload.force_mode,
         )
@@ -669,7 +669,7 @@ async def rag_search_stream(
         JSONB-piggyback pattern as `_stamp_duration`/`_stamp_citations`
         so it survives in `thinking_state` with zero schema change and
         rides the SSE `end` frame for the live badge. Best-effort: a
-        Redis hiccup here must never fail an otherwise-successful turn."""
+        Valkey hiccup here must never fail an otherwise-successful turn."""
         if before is None:
             return
         try:
@@ -1266,7 +1266,7 @@ async def rag_search_stream(
                         and last_generation
                     ):
                         await domains.ycs.ask.cache.service.cache_response(
-                            request.app.state.redis_aio,
+                            request.app.state.valkey_aio,
                             payload.question,
                             {
                                 "answer":            last_generation,

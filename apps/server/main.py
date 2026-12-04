@@ -1,8 +1,8 @@
 """COELHO Nexus — FastAPI + FastMCP shell.
 
 One ASGI app: REST API under /api, MCP (Streamable HTTP) at /mcp.
-Lifespan provisions: OTel (Alloy gRPC + LangFuse), MinIO bucket,
-AsyncPostgresSaver, Redis, Postgres, Neo4j, ES, Qdrant, LLM chains,
+Lifespan provisions: OTel (Alloy gRPC + LangFuse), RustFS bucket,
+AsyncPostgresSaver, Valkey, Postgres, Neo4j, ES, Qdrant, LLM chains,
 and the FastMCP session manager.
 """
 
@@ -40,26 +40,26 @@ async def lifespan(app: FastAPI):
             f"LLM traces will not be exported."
         )
     # Bounded (2026-09-08): ensure_bucket() previously had no timeout of its
-    # own — during a MinIO hiccup it could hang the entire lifespan (and
+    # own — during a RustFS hiccup it could hang the entire lifespan (and
     # thus the readiness probe) indefinitely instead of just failing the
-    # try/except below. Confirmed live: a MinIO single-drive false-positive
-    # "offline" event (see COELHOCloud minio module fix, same date) froze
+    # try/except below. Confirmed live: a RustFS single-drive false-positive
+    # "offline" event (see COELHOCloud rustfs module fix, same date) froze
     # this exact call and left the pod stuck at 1/2 Ready until killed.
     try:
         await asyncio.wait_for(
-            infra.minio.service.get_storage().ensure_bucket(), timeout=30.0
+            infra.rustfs.service.get_storage().ensure_bucket(), timeout=30.0
         )
     except asyncio.TimeoutError:
         logger.warning(
-            "[lifespan] MinIO ensure_bucket timed out after 30s — "
+            "[lifespan] RustFS ensure_bucket timed out after 30s — "
             "continuing startup anyway. Ingestion runs will fail until "
-            "MinIO is reachable + creds are correct."
+            "RustFS is reachable + creds are correct."
         )
     except Exception as e:
         logger.warning(
-            f"[lifespan] MinIO ensure_bucket failed: "
+            f"[lifespan] RustFS ensure_bucket failed: "
             f"{type(e).__name__}: {e}. Ingestion runs will fail until "
-            f"MinIO is reachable + creds are correct."
+            f"RustFS is reachable + creds are correct."
         )
 
     try:
@@ -111,11 +111,11 @@ async def lifespan(app: FastAPI):
         )
 
     try:
-        app.state.redis_aio = infra.redis.service.new_redis()
+        app.state.valkey_aio = infra.valkey.service.new_valkey()
     except Exception as e:
-        app.state.redis_aio = None
+        app.state.valkey_aio = None
         logger.warning(
-            f"[lifespan] YCS Redis async client init failed: "
+            f"[lifespan] YCS Valkey async client init failed: "
             f"{type(e).__name__}: {e}. YCS cache + agents /config will 5xx."
         )
 
@@ -224,10 +224,10 @@ async def lifespan(app: FastAPI):
         logger.warning(f"[lifespan] neo4j close failed: {e}")
 
     try:
-        if getattr(app.state, "redis_aio", None) is not None:
-            await app.state.redis_aio.close()
+        if getattr(app.state, "valkey_aio", None) is not None:
+            await app.state.valkey_aio.close()
     except Exception as e:
-        logger.warning(f"[lifespan] YCS redis close failed: {e}")
+        logger.warning(f"[lifespan] YCS Valkey close failed: {e}")
 
 
 app = FastAPI(

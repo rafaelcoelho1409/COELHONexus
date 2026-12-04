@@ -38,7 +38,7 @@ async def extract_graph(
             )
             return {"neo4j_result": result}
         except Exception as error:
-            redis = domains.ycs.ingestion.pipeline_task.service.build_redis_client()
+            redis = domains.ycs.ingestion.pipeline_task.service.build_valkey_client()
             part_totals = domains.ycs.ingestion.pipeline_task.domain.partition_totals(
                 state.get("transcript_docs", []),
             )

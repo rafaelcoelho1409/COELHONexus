@@ -38,7 +38,7 @@ async def ask(
         )
 
     async with (
-        infra.redis.service.client() as redis,
+        infra.valkey.service.client() as redis,
         redis.lock(
             domains.bd.ingestion.ai.progress.keys.book_mutation_lock_key(book_id),
             timeout=120,
@@ -135,7 +135,7 @@ async def read_readiness(book_id: str) -> dict:
     if not domains.bd.identifiers.domain.is_safe_segment(book_id):
         raise ValueError("book_id must be a safe path segment")
     async with (
-        infra.redis.service.client() as redis,
+        infra.valkey.service.client() as redis,
         redis.lock(
             domains.bd.ingestion.ai.progress.keys.book_mutation_lock_key(book_id),
             timeout=params.READINESS_TIMEOUT_S,
@@ -146,7 +146,7 @@ async def read_readiness(book_id: str) -> dict:
 
 
 async def _read_readiness_locked(book_id: str) -> dict:
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     source_manifest = await domains.bd.ingestion.source.storage.service.read_manifest(
         storage, book_id
     )

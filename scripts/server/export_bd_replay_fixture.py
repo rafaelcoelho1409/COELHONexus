@@ -1,4 +1,4 @@
-"""Export the replay fixture for test_bd_replay_eval.py from a finished BD agentic run. Runs inside a Celery pod (it reads MinIO):
+"""Export the replay fixture for test_bd_replay_eval.py from a finished BD agentic run. Runs inside a Celery pod (it reads RustFS):
 
     kubectl exec -i -n coelhonexus <celery-pod> -c coelhonexus-celery -- python - < scripts/server/export_bd_replay_fixture.py \\
         | gzip -9 > scripts/server/data/bd_replay_workflow_1_10.json.gz
@@ -17,7 +17,7 @@ EXT = "c94a1d6883c04bb0a9b9d339f85348f4"
 
 
 async def main() -> None:
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     keys = domains.bd.ingestion.source.storage.keys
     proposal_keys = await storage.list(keys.agentic_prefix(BOOK, RUN) + "patch-proposals/")
     pages = []

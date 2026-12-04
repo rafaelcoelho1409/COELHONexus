@@ -51,7 +51,7 @@ ROTATOR_WALL_MARGIN_S: float = 3.0
 ROTATOR_WALL_MIN_S: float = 2.5
 
 # Distributed admission control shared by every ChatOpenAI call in every
-# server/Celery worker. The Redis lease is renewed while a provider request is
+# server/Celery worker. The Valkey lease is renewed while a provider request is
 # in flight, then expires automatically if a worker disappears.
 LLM_ADMISSION_MAX_INFLIGHT: int = max(1, int(os.getenv("LLM_ADMISSION_MAX_INFLIGHT", "4")))
 LLM_ADMISSION_QUEUE_TIMEOUT_S: float = float(os.getenv("LLM_ADMISSION_QUEUE_TIMEOUT_S", "180"))

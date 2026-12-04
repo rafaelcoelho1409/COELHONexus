@@ -1,7 +1,7 @@
-"""llm_counter service — per-run LLM call / token counters in Redis (one hash per run, one per node), the usage-drawer
-reader, the MinIO snapshot of a finished run and the LangChain usage callback. One module for every bounded context:
+"""llm_counter service — per-run LLM call / token counters in Valkey (one hash per run, one per node), the usage-drawer
+reader, the RustFS snapshot of a finished run and the LangChain usage callback. One module for every bounded context:
 a context only sets its attribution (`llm_context`, or `set_context` + `set_node`) and the namespace picks the keys
-and payload shape (`params.NAMESPACES`). Redis serves the live drawer; a MinIO snapshot is available for finished runs.
+and payload shape (`params.NAMESPACES`). Valkey serves the live drawer; a RustFS snapshot is available for finished runs.
 
 Attribution is a `ContextVar`, so concurrent asyncio tasks (YCS extracts N videos at once) each keep their own; a call
 made outside any context is not counted rather than mis-attributed. Counting is best-effort: it never raises.
@@ -98,7 +98,7 @@ async def bump_current_call(*, usage: entities.Usage, model: str) -> None:
         return
     node_id = attribution.node_id or params.UNKNOWN_NODE
     try:
-        async with infra.redis.service.client() as r:
+        async with infra.valkey.service.client() as r:
             counters_k = keys.counters_key(attribution.ns, attribution.run_id)
             pipe = r.pipeline(transaction = False)
             if attribution.stage:
@@ -133,7 +133,7 @@ async def bump_current_failure(exc: BaseException) -> None:
         return
     node_id = attribution.node_id or params.UNKNOWN_NODE
     try:
-        async with infra.redis.service.client() as r:
+        async with infra.valkey.service.client() as r:
             counters_k = keys.counters_key(attribution.ns, attribution.run_id)
             pipe = r.pipeline(transaction = False)
             if attribution.stage:
@@ -154,7 +154,7 @@ async def bump_current_failure(exc: BaseException) -> None:
 # ---------------------------------------------------------------------------
 
 async def _read_usage(r: Any, ns: str, run_id: str) -> dict[str, Any] | None:
-    """The run's `build_usage` payload, or None when Redis holds no counters for it. Raises on Redis errors."""
+    """The run's `build_usage` payload, or None when Valkey holds no counters for it. Raises on Valkey errors."""
     counters = domain.decode_hash(await r.hgetall(keys.counters_key(ns, run_id)))
     if not counters:
         return None
@@ -165,7 +165,7 @@ async def _read_usage(r: Any, ns: str, run_id: str) -> dict[str, Any] | None:
 
 async def _read_snapshot(ns: str, run_id: str) -> dict[str, Any] | None:
     try:
-        data = json.loads(await infra.minio.service.get_storage().read_text(keys.snapshot_key(ns, run_id)))
+        data = json.loads(await infra.rustfs.service.get_storage().read_text(keys.snapshot_key(ns, run_id)))
         if isinstance(data, dict):
             return data
     except Exception:
@@ -174,8 +174,8 @@ async def _read_snapshot(ns: str, run_id: str) -> dict[str, Any] | None:
 
 
 async def read_counters(ns: str, run_id: str) -> dict[str, Any]:
-    """The usage payload of one run, in its namespace's shape — what the Pipeline / Ask usage drawer renders. Redis first;
-    a namespace with snapshots enabled falls back to it once Redis has expired the run."""
+    """The usage payload of one run, in its namespace's shape — what the Pipeline / Ask usage drawer renders. Valkey first;
+    a namespace with snapshots enabled falls back to it once Valkey has expired the run."""
     spec = params.NAMESPACES.get(ns, params.DEFAULT_NAMESPACE)
     empty = domain.empty_payload(spec, run_id)
     if not run_id:
@@ -185,7 +185,7 @@ async def read_counters(ns: str, run_id: str) -> dict[str, Any]:
         return (await _read_snapshot(ns, run_id) if spec.snapshot else None) or empty
 
     try:
-        async with infra.redis.service.client() as r:
+        async with infra.valkey.service.client() as r:
             usage = await _read_usage(r, ns, run_id)
     except Exception as e:
         logger.warning(f"[llm-counter] read failed ns={ns} run={run_id}: {e}")
@@ -196,7 +196,7 @@ async def read_counters(ns: str, run_id: str) -> dict[str, Any]:
 
 
 async def snapshot(ns: str, run_id: str) -> bool:
-    """Persist a finished run's Redis counters to MinIO (namespaces with a snapshot only)."""
+    """Persist a finished run's Valkey counters to RustFS (namespaces with a snapshot only)."""
     if not params.NAMESPACES.get(ns, params.DEFAULT_NAMESPACE).snapshot:
         return False
     try:
@@ -211,7 +211,7 @@ async def snapshot(ns: str, run_id: str) -> bool:
         logger.info(f"[llm-counter] snapshot skipped ns={ns} run={run_id} (zero calls and errors)")
         return False
     try:
-        await infra.minio.service.get_storage().write(
+        await infra.rustfs.service.get_storage().write(
             keys.snapshot_key(ns, run_id),
             json.dumps(payload, ensure_ascii = False, indent = 2),
             content_type = "application/json",
@@ -233,7 +233,7 @@ async def retain_nodes(ns: str, run_id: str, node_ids: set[str]) -> None:
         return
 
     counters_k = keys.counters_key(ns, run_id)
-    async with infra.redis.service.client() as redis:
+    async with infra.valkey.service.client() as redis:
         counters = domain.decode_hash(await redis.hgetall(counters_k))
         _, _, by_node = domain.split_counters(counters)
         removed_nodes = set(by_node) - node_ids
@@ -273,19 +273,19 @@ async def retain_nodes(ns: str, run_id: str, node_ids: set[str]) -> None:
     if not spec.snapshot:
         return
 
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     await storage.delete(keys.snapshot_key(ns, run_id))
     if totals["calls"] > 0 or totals["errors"] > 0:
         await snapshot(ns, run_id)
 
 
 async def delete_run(ns: str, run_id: str) -> None:
-    """Remove live Redis counters and the finished usage snapshot for one run."""
+    """Remove live Valkey counters and the finished usage snapshot for one run."""
     if not ns or not run_id:
         return
-    async with infra.redis.service.client() as redis:
-        await infra.redis.service.delete_matching(redis, f"coelhonexus:{ns}:{run_id}:llm:*")
-    await infra.minio.service.get_storage().delete(keys.snapshot_key(ns, run_id))
+    async with infra.valkey.service.client() as redis:
+        await infra.valkey.service.delete_matching(redis, f"coelhonexus:{ns}:{run_id}:llm:*")
+    await infra.rustfs.service.get_storage().delete(keys.snapshot_key(ns, run_id))
 
 
 # ---------------------------------------------------------------------------

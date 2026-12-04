@@ -20,7 +20,7 @@ async def stream_video_to_qdrant_async(
     """Chunk one indexed transcript, write Qdrant, and report its outcome."""
     es = infra.elasticsearch.service.new_es()
     qdrant = infra.qdrant.service.new_qdrant()
-    redis = domains.ycs.ingestion.pipeline_task.service.build_redis_client()
+    redis = domains.ycs.ingestion.pipeline_task.service.build_valkey_client()
     try:
         try:
             result = await domains.ycs.ingestion.service.stream_video_to_qdrant(

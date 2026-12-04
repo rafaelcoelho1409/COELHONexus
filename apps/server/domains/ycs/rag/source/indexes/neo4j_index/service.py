@@ -75,7 +75,7 @@ logger = logging.getLogger(__name__)
 async def _acquire_extract_slot(
     redis: Any, key: str, limit: int, lease_s: float, poll_s: float = 0.5,
 ) -> str:
-    """Distributed counting semaphore (Redis-sorted-set fair-semaphore
+    """Distributed counting semaphore (Valkey-sorted-set fair-semaphore
     pattern) — blocks until one of `limit` global slots is free, across
     EVERY worker process/pod sharing `redis`, not just this one.
 
@@ -177,7 +177,7 @@ async def extract_and_store_graph(
     # Distributed slot — see _acquire_extract_slot's docstring. Closed
     # in the `finally:` below alongside the in-flight-task cleanup;
     # unused (never acquired) when `documents` ends up empty.
-    redis_client = ingestion.pipeline_task.service.build_redis_client()
+    redis_client = ingestion.pipeline_task.service.build_valkey_client()
     total_nodes = 0
     total_relationships = 0
     total_processed = 0
@@ -329,7 +329,7 @@ async def extract_and_store_graph(
         # that one is batch_size-derived and varies per chunk (a
         # 2-video leftover chunk computes concurrency=2). Passing
         # it here meant two chunks running at once would enforce
-        # TWO DIFFERENT ceilings on the SAME shared Redis semaphore
+        # TWO DIFFERENT ceilings on the SAME shared Valkey semaphore
         # — whichever chunk was smaller silently capped the whole
         # run's true concurrency to its own size, independent of
         # what params.EXTRACT_CONCURRENCY was actually configured to

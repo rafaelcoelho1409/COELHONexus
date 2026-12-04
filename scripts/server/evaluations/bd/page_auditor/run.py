@@ -66,7 +66,7 @@ def _arguments() -> argparse.Namespace:
 
 
 async def _evaluate(arguments: argparse.Namespace) -> int:
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     auditor = ai.bd.agents.ingestion.page_auditor.agent.page_auditor()
     finding_verifier = ai.bd.agents.ingestion.finding_verifier.agent.finding_verifier()
     results = []

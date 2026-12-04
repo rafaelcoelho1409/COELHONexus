@@ -24,7 +24,7 @@ DEFAULT_BATCH_SIZE = 3
 # completions than doc_distill's 600-token summaries and are more likely
 # to hit free-tier rate limits sooner.
 #
-# 2026-09-14: 1 -> 3. The distributed Redis semaphore (see
+# 2026-09-14: 1 -> 3. The distributed Valkey semaphore (see
 # NEO4J_EXTRACT_SEM_KEY below) now makes this a real global cap, not
 # just an in-process one — earlier "concurrency was never the driver"
 # findings predate that fix, when concurrency=N never actually reached
@@ -73,7 +73,7 @@ GRAPH_BATCH_TIMEOUT_S = max(
 # (confirmed live: 2 simultaneous endpoint LLM calls at
 # EXTRACT_CONCURRENCY=1 with the worker pool's max-concurrency=2),
 # defeating the whole point of testing concurrency=1 against the
-# endpoint's per-provider caps. This Redis sorted-set key backs a real
+# endpoint's per-provider caps. This Valkey sorted-set key backs a real
 # distributed semaphore (Redis in Action fair-semaphore pattern,
 # self-healing via score-based eviction) shared by every worker/pod —
 # EXTRACT_CONCURRENCY now caps the TRUE global in-flight call count,

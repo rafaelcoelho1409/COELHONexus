@@ -28,15 +28,11 @@ otel:
   service_version: "1.0.0"
   git_sha: ""
 
-minio:
-  host: minio.minio.svc.cluster.local
+rustfs:
+  host: rustfs-svc.rustfs.svc.cluster.local
   port: 9000
-  endpoint: "http://minio.minio.svc.cluster.local:9000"
+  endpoint: "http://rustfs-svc.rustfs.svc.cluster.local:9000"
   bucket: "coelhonexus"
-
-redis:
-  host: redis-master.redis.svc.cluster.local
-  port: 6379
 
 postgresql:
   host: postgresql.postgresql.svc.cluster.local
@@ -52,12 +48,12 @@ qdrant:
   port: 6333
 
 elasticsearch:
-  # ECK default is HTTPS with self-signed certs; asyncpg uses verify_certs=False.
+  # ECK HTTPS; the app encrypts traffic but skips validation of ECK's self-signed CA.
   host: "https://elasticsearch-es-http.elasticsearch.svc.cluster.local:9200"
   username: "elastic"
 
 playwright:
-  cdp_headless: "http://playwright-headless.playwright.svc.cluster.local:9224"
+  cdp_headless: "http://playwright-headless.playwright.svc.cluster.local:9223"
   cdp_headed: "http://playwright-headed.playwright.svc.cluster.local:9222"
 
 # MUST re-ingest all data after changing (incompatible vector dimensions).
@@ -66,12 +62,12 @@ embedding:
 
 secretName: coelhonexus-secret
 
-# FastMCP Tasks workers share this Redis queue and concurrency budget.
+# FastMCP Tasks workers share this Valkey queue and concurrency budget.
 mcpTasks:
   concurrency: 4
 
-# BYOK credential store: keys entered via /settings UI → Fernet-encrypted MinIO.
-# manageKek=false: store auto-generates KEK inside MinIO (zero-config, safe default).
+# BYOK credential store: keys entered via /settings UI → Fernet-encrypted RustFS.
+# manageKek=false: store auto-generates KEK inside RustFS (zero-config, safe default).
 # manageKek=true: chart provisions a stable Helm-managed KEK Secret (stronger separation).
 llmCredentials:
   manageKek: false
@@ -81,8 +77,8 @@ llmCredentials:
   importEnvKeys: false
 
 secretMappings:
-  - envName: REDIS_PASSWORD
-    key: redis-password
+  - envName: VALKEY_URL
+    key: valkey-url
   - envName: NEO4J_USERNAME
     key: neo4j-username
   - envName: NEO4J_PASSWORD

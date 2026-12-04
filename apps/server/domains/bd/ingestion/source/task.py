@@ -1,5 +1,5 @@
-"""Celery bridge for book extraction. Queued from POST /api/v1/bd/ingestion; progress flows back through the book's Redis event
-stream and the manifest in MinIO. Not re-exported from the package: importing it needs the Celery app (REDIS_* and ENVIRONMENT)."""
+"""Celery bridge for book extraction. Queued from POST /api/v1/bd/ingestion; progress flows back through the book's Valkey event
+stream and the manifest in RustFS. Not re-exported from the package: importing it needs the Celery app (VALKEY_* and ENVIRONMENT)."""
 from __future__ import annotations
 import infra.celery
 from . import params, runtime

@@ -78,16 +78,16 @@ async def pipeline_stream_status(
     the Videos pipeline's per-video streaming fan-out (Neo4j/Qdrant no
     longer map to one Celery task id — see `pipeline_task.service`'s
     docstring). Synthesizes the SAME `{task_id, state, meta, result,
-    error}` shape `task_status` returns from Redis counters instead of
+    error}` shape `task_status` returns from Valkey counters instead of
     one `AsyncResult`, so `pipeline_panel.js`'s existing bar-rendering
     code (`_setBar`/`_phasePct`/`_phaseLabel`/`_successHint`) needs no
     changes beyond routing the qdrant/neo4j bars to this endpoint
     instead of `/admin/task/{id}`."""
     if phase not in ("neo4j", "qdrant"):
         raise HTTPException(status_code = 400, detail = "phase must be 'neo4j' or 'qdrant'")
-    redis = getattr(request.app.state, "redis_aio", None)
+    redis = getattr(request.app.state, "valkey_aio", None)
     if redis is None:
-        raise HTTPException(status_code = 503, detail = "Redis unavailable")
+        raise HTTPException(status_code = 503, detail = "Valkey unavailable")
     progress = await domains.ycs.ingestion.pipeline_task.service.get_phase_progress(redis, extract_id, phase)
     payload: dict[str, Any] = {"task_id": extract_id, "state": progress["state"]}
     payload["meta"] = progress.get("meta") or {}

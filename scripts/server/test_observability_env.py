@@ -10,7 +10,7 @@ from pathlib import Path
 SERVER = Path(__file__).resolve().parents[2] / "apps" / "server"
 CLEAN = {k: v for k, v in os.environ.items() if not k.startswith(("LANGFUSE_", "OTEL_")) and k not in (
     "DEPLOYMENT_ENVIRONMENT", "GIT_SHA", "HELM_CHART_VERSION")}
-CLEAN.update(REDIS_HOST="localhost", REDIS_PORT="6379", REDIS_PASSWORD="", ENVIRONMENT="local", PYTHONPATH=str(SERVER))
+CLEAN.update(VALKEY_URL="", VALKEY_TLS="false", VALKEY_HOST="localhost", VALKEY_PORT="6379", VALKEY_PASSWORD="", ENVIRONMENT="local", PYTHONPATH=str(SERVER))
 
 CONFIGURED = '''
 import infra

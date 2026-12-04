@@ -1,5 +1,5 @@
 """In-flight extraction lifecycle: the start gate (cached / locked / reserved), the run itself, cancel and wipe. A book is extracted
-by one run at a time (its Redis lock); PDFs are processed in page slices, while EPUBs are converted once and persisted in section
+by one run at a time (its Valkey lock); PDFs are processed in page slices, while EPUBs are converted once and persisted in section
 slices. Both are stored as ordered reader units and announced on the event stream."""
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ async def accept_upload(filename: str, data: bytes, refresh: bool = False, auto_
     if filename_format is None:
         filename = f"{filename or 'book'}.{source_format}"
     book_id = source.storage.domain.book_id(data)
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     existing = await source.storage.service.read_manifest(storage, book_id)
     if existing is None:
         await source.storage.service.write_source(storage, book_id, data, source_format)
@@ -52,7 +52,7 @@ async def accept_upload(filename: str, data: bytes, refresh: bool = False, auto_
 async def accept_restart(book_id: str, refresh: bool = False, auto_chain: bool = False) -> dict | None:
     """Start a run for a stored PDF or EPUB (no upload): continue a stopped extraction, or with `refresh` start
     over. None when the book does not exist; otherwise the same answer as `accept_upload`."""
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     manifest = await source.storage.service.ensure_current_layout(storage, book_id)
     if manifest is None:
         return None
@@ -64,7 +64,7 @@ async def accept_restart(book_id: str, refresh: bool = False, auto_chain: bool =
 
 async def reserve_run(book_id: str, refresh: bool = False, auto_chain: bool = False) -> dict:
     async with (
-        infra.redis.service.client() as redis,
+        infra.valkey.service.client() as redis,
         redis.lock(
             ingestion.ai.progress.keys.book_mutation_lock_key(book_id),
             timeout = 120,
@@ -77,14 +77,14 @@ async def reserve_run(book_id: str, refresh: bool = False, auto_chain: bool = Fa
 async def _reserve_run_unlocked(book_id: str, refresh: bool = False, auto_chain: bool = False) -> dict:
     """The start gate. `cached` when the book is fully extracted (and `refresh` is off), `locked` when a run holds it, else
     `reserved` with a new run id: the lock is taken, the last run's cancel flag and events are cleared."""
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     manifest = await source.storage.service.ensure_current_layout(storage, book_id)
     if not refresh and not domain.needs_run(manifest):
         return domain.cached(book_id)
     if manifest is None:
         raise RuntimeError(f"book {book_id} has no manifest")
     run_id = uuid.uuid4().hex
-    async with infra.redis.service.client() as r:
+    async with infra.valkey.service.client() as r:
         taken, holder = await source.runtime.progress.service.acquire_lock(r, book_id, run_id)
         if not taken:
             return domain.locked(book_id, holder)
@@ -120,27 +120,27 @@ async def _reserve_run_unlocked(book_id: str, refresh: bool = False, auto_chain:
 
 async def release_run(book_id: str, run_id: str) -> None:
     """Give the lock back when the task could not be queued."""
-    async with infra.redis.service.client() as r:
+    async with infra.valkey.service.client() as r:
         await source.runtime.progress.service.release_lock(r, book_id, run_id)
 
 
 async def cancel_run(book_id: str) -> None:
-    async with infra.redis.service.client() as r:
+    async with infra.valkey.service.client() as r:
         await source.runtime.cancel.service.request_cancel(r, book_id)
 
 
 async def read_active() -> list[dict]:
-    async with infra.redis.service.client() as r:
+    async with infra.valkey.service.client() as r:
         return await source.runtime.progress.service.list_active(r)
 
 
 async def read_snapshot(book_id: str) -> dict | None:
     """The book's manifest and the run's progress, or None for a book that does not exist."""
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     manifest = await source.storage.service.read_manifest(storage, book_id)
     if manifest is None:
         return None
-    async with infra.redis.service.client() as r:
+    async with infra.valkey.service.client() as r:
         progress = await source.runtime.progress.service.read_state(r, book_id)
     return domain.snapshot(manifest, progress)
 
@@ -154,9 +154,9 @@ async def wipe_book(
     """Delete a book and its persisted data across BD stores unless work is still active."""
     from ..... import rag
 
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     async with (
-        infra.redis.service.client() as r,
+        infra.valkey.service.client() as r,
         r.lock(
             ingestion.ai.progress.keys.book_mutation_lock_key(book_id),
             timeout = 3600,
@@ -249,9 +249,9 @@ async def wipe_book(
                 "reason": f"Saved book data could not be fully deleted; the uploaded book was retained. {error}",
             }
         try:
-            await infra.redis.service.delete_matching(r, source.runtime.progress.keys.book_keys_pattern(book_id))
+            await infra.valkey.service.delete_matching(r, source.runtime.progress.keys.book_keys_pattern(book_id))
         except Exception as error:
-            logger.exception(f"[bd-delete] Redis cleanup failed for {book_id}")
+            logger.exception(f"[bd-delete] Valkey cleanup failed for {book_id}")
             return {
                 "book_id": book_id,
                 "deleted": False,
@@ -260,7 +260,7 @@ async def wipe_book(
         try:
             removed = await source.storage.service.wipe_book(storage, book_id)
         except Exception as error:
-            logger.exception(f"[bd-delete] MinIO cleanup failed for {book_id}")
+            logger.exception(f"[bd-delete] RustFS cleanup failed for {book_id}")
             return {
                 "book_id": book_id,
                 "deleted": False,
@@ -269,7 +269,7 @@ async def wipe_book(
         return {"book_id": book_id, "deleted": True, "objects": removed}
 
 
-async def _has_active_ask_turn(redis: infra.redis.service.Redis, book_id: str) -> bool:
+async def _has_active_ask_turn(redis: infra.valkey.service.ValkeyClient, book_id: str) -> bool:
     pattern = ask.source.conversation.keys.active_turn_pattern(book_id)
     async for _key in redis.scan_iter(match = pattern, count = 100):
         return True
@@ -326,9 +326,9 @@ def _retrieval_checkpoint_ids(rag: Any, book_id: str, run: dict) -> set[str]:
 
 async def wipe_extraction(book_id: str) -> dict:
     """Clear extraction and derived AI artifacts while retaining the uploaded source and book record."""
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     async with (
-        infra.redis.service.client() as redis,
+        infra.valkey.service.client() as redis,
         redis.lock(
             ingestion.ai.progress.keys.book_mutation_lock_key(book_id),
             timeout = 3600,
@@ -363,7 +363,7 @@ async def wipe_extraction(book_id: str) -> dict:
         removed = await storage.delete_prefix(
             source.storage.keys.ingestion_prefix(book_id),
         )
-        await infra.redis.service.delete_matching(
+        await infra.valkey.service.delete_matching(
             redis,
             source.runtime.progress.keys.book_keys_pattern(book_id),
         )
@@ -386,7 +386,7 @@ async def wipe_extraction(book_id: str) -> dict:
 
 
 async def _agentic_runs(book_id: str) -> list[dict]:
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     run_ids = await storage.list_subfolders(source.storage.keys.agentic_runs_prefix(book_id))
     runs = await asyncio.gather(*(
         ingestion.ai.service.read_ingestion_ai_run(book_id, run_id, storage = storage)
@@ -399,13 +399,13 @@ async def _agentic_runs(book_id: str) -> list[dict]:
 async def run(book_id: str, run_id: str, refresh: bool = False) -> dict:
     """Extract the book. Returns the task result; every outcome — done, failed, cancelled — is also the book's manifest status and a
     final event, so a UI that connects afterwards sees how it ended."""
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     progress = source.runtime.progress
     manifest = await source.storage.service.read_manifest(storage, book_id)
     if manifest is None:
         return domain.result(book_id, run_id, "failed", 0, f"book {book_id} has no manifest")
 
-    async with infra.redis.service.client() as r:
+    async with infra.valkey.service.client() as r:
         try:
             if not await progress.service.renew_lock(r, book_id, run_id):
                 return domain.result(book_id, run_id, "rejected", 0, "another run holds the book")

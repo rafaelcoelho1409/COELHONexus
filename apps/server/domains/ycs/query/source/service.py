@@ -176,20 +176,20 @@ async def _schema_cached(
     refresh: bool,
     builder: Callable[[], Awaitable[dict[str, Any]]],
 ) -> dict[str, Any]:
-    """Read-through Redis cache for a backend schema snapshot."""
+    """Read-through Valkey cache for a backend schema snapshot."""
     if request is None and not refresh:
         cached = _LOCAL_SCHEMA_CACHE.get(backend)
         if cached is not None and time.monotonic() - cached[0] < params.SCHEMA_TTL_S:
             return cached[1]
-    redis_aio = (
-        getattr(request.app.state, "redis_aio", None)
+    valkey_aio = (
+        getattr(request.app.state, "valkey_aio", None)
         if request is not None
         else None
     )
     key = keys.SCHEMA_KEY.format(backend = backend)
-    if redis_aio is not None and not refresh:
+    if valkey_aio is not None and not refresh:
         try:
-            raw = await redis_aio.get(key)
+            raw = await valkey_aio.get(key)
         except Exception:  # noqa: BLE001
             raw = None
         if raw:
@@ -204,11 +204,11 @@ async def _schema_cached(
     result["cached_at"] = int(time.time())
     if request is None:
         _LOCAL_SCHEMA_CACHE[backend] = (time.monotonic(), result)
-    elif redis_aio is not None:
+    elif valkey_aio is not None:
         try:
-            await redis_aio.set(key, json.dumps(result), ex = params.SCHEMA_TTL_S)
+            await valkey_aio.set(key, json.dumps(result), ex = params.SCHEMA_TTL_S)
         except Exception as error:  # noqa: BLE001
-            logger.warning(f"[ycs:query:schema] Redis cache write failed: {type(error).__name__}")
+            logger.warning(f"[ycs:query:schema] Valkey cache write failed: {type(error).__name__}")
     return result
 
 

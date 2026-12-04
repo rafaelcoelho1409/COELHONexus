@@ -1,5 +1,5 @@
 """Offline check of the pure helpers Book ingestion keeps in its `domain.py` files — the outline tree, the slices still to extract, the
-manifest, and the shapes the run reports with. None of it needs Docling, torch, Redis or MinIO; it runs in the API image's environment.
+manifest, and the shapes the run reports with. None of it needs Docling, torch, Redis or RustFS; it runs in the API image's environment.
 
     cd apps/server && .venv/bin/python ../../scripts/server/test_bd_ingestion_pure.py
 """
@@ -12,7 +12,7 @@ import zipfile
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
-for name, value in {"REDIS_HOST": "localhost", "REDIS_PORT": "6379", "REDIS_PASSWORD": "x", "ENVIRONMENT": "local"}.items():
+for name, value in {"VALKEY_URL": "", "VALKEY_TLS": "false", "VALKEY_HOST": "localhost", "VALKEY_PORT": "6379", "VALKEY_PASSWORD": "x", "ENVIRONMENT": "local"}.items():
     os.environ.setdefault(name, value)
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apps" / "server"))
 

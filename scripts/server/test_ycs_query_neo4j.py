@@ -10,7 +10,7 @@ import os
 import sys
 from pathlib import Path
 
-for name, value in {"REDIS_HOST": "localhost", "REDIS_PORT": "6379", "REDIS_PASSWORD": "x", "ENVIRONMENT": "local"}.items():
+for name, value in {"VALKEY_URL": "", "VALKEY_TLS": "false", "VALKEY_HOST": "localhost", "VALKEY_PORT": "6379", "VALKEY_PASSWORD": "x", "ENVIRONMENT": "local"}.items():
     os.environ.setdefault(name, value)
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apps" / "server"))
 

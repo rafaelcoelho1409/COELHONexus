@@ -1,4 +1,4 @@
-"""Redis keys for active, book-scoped BD Ask turns."""
+"""Valkey keys for active, book-scoped BD Ask turns."""
 from __future__ import annotations
 
 import domains

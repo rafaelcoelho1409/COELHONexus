@@ -63,7 +63,7 @@ The earlier FastHTML UI and the standalone FastMCP gateway were retired and move
 - **Neo4j** — knowledge graphs (YCS entity/relationship extraction).
 - **Qdrant** — vector search (YCS transcript embeddings).
 - **Elasticsearch** — full-text search over ingested transcripts and documents.
-- **MinIO** — S3-compatible object storage; also backs Loki/Tempo/Mimir's own storage.
+- **RustFS** — S3-compatible object storage; also backs Loki/Tempo/Mimir's own storage.
 - **Redis** — caching and Celery's broker/result backend.
 
 **Infrastructure as code**: 18 Terraform modules, deployed declaratively via Terragrunt onto a local k3d cluster. Every data store, every observability component, and the platform layer itself are provisioned this way — nothing is clicked together by hand.
@@ -105,7 +105,7 @@ The earlier FastHTML UI and the standalone FastMCP gateway were retired and move
 | **Neo4j** | Knowledge graphs — entity/relationship extraction |
 | **Qdrant** | Vector search — dense embeddings, dedup, relevance scoring |
 | **Elasticsearch** | Full-text search over transcripts and documents |
-| **MinIO** | S3-compatible object storage |
+| **RustFS** | S3-compatible object storage |
 | **Redis** | Caching, Celery broker/result backend |
 
 ### Observability
@@ -130,7 +130,7 @@ The earlier FastHTML UI and the standalone FastMCP gateway were retired and move
 
 ### The free-tier LLM rotator
 
-Every LLM call across both features routes through a single rotator that load-balances across 20+ free models from multiple providers (NVIDIA NIM, Groq, Cerebras, Mistral, Google, DeepSeek, SambaNova) using bandit-based arm selection — models that are actually performing well get more traffic, not round-robin. BYOK: bring your own provider keys via the `/settings` UI, encrypted at rest in MinIO.
+Every LLM call across both features routes through a single rotator that load-balances across 20+ free models from multiple providers (NVIDIA NIM, Groq, Cerebras, Mistral, Google, DeepSeek, SambaNova) using bandit-based arm selection — models that are actually performing well get more traffic, not round-robin. BYOK: bring your own provider keys via the `/settings` UI, encrypted at rest in RustFS.
 
 ### YCS hybrid retrieval
 
@@ -166,7 +166,7 @@ YouTube transcript search blends three retrieval signals at once: Qdrant dense v
 | **Tempo** | 512Mi | 2Gi | Raised from 256Mi/1Gi — local OOM headroom |
 | **Redis** | 96Mi | 448Mi | |
 | **PostgreSQL** | 200Mi | 384Mi | |
-| **MinIO** | 512Mi | 1.5Gi | Raised from 200Mi/384Mi 2026-09-28 — drive-monitoring/OOM fix |
+| **RustFS** | 512Mi | 1.5Gi | Raised from 200Mi/384Mi 2026-09-28 — drive-monitoring/OOM fix |
 | **Qdrant** | 200Mi | 512Mi | |
 | **Grafana / Loki / Alloy** | 768Mi | 2.5Gi | Grafana + Loki at 256Mi/512Mi each; Alloy raised to 256Mi/1536Mi 2026-09-28 for sustained-load OOM headroom |
 | **Total (approximate)** | **~15Gi** | **~36Gi** | Plus `cert-manager`, `k3d`, and CRD-only modules — negligible footprint |
@@ -234,7 +234,7 @@ cp .env.example .env
 
 ### 4. Deploy the application
 
-Two independent deploy paths — pick one. **Option A (ArgoCD) has been verified end-to-end**: Application `Synced`/`Healthy`, secrets wired and confirmed at the individual-key level, native NodePort access confirmed live. **Option B (Skaffold) has not** — a live test run surfaced real credential-wiring errors (Redis auth failure, MinIO 403s, LLM discovery returning zero models) that haven't been root-caused yet.
+Two independent deploy paths — pick one. **Option A (ArgoCD) has been verified end-to-end**: Application `Synced`/`Healthy`, secrets wired and confirmed at the individual-key level, native NodePort access confirmed live. **Option B (Skaffold) has not** — a live test run surfaced real credential-wiring errors (Redis auth failure, RustFS 403s, LLM discovery returning zero models) that haven't been root-caused yet.
 
 #### Option A — ArgoCD
 
@@ -357,8 +357,8 @@ Full URL/credential table, quirks, and a connectivity smoke-test script live in 
 | **Qdrant Dashboard** | http://localhost:23011 | nothing — native NodePort | — (API key field, not user/pass) | `qdrant-demo-api-key` |
 | **Elasticsearch REST API** | https://localhost:23013 | nothing — native NodePort | `coelhonexus` | `coelhonexus-demo-password` |
 | **Kibana** | https://localhost:23014 | nothing — native NodePort | `coelhonexus`⁴ | `coelhonexus-demo-password`⁴ |
-| **MinIO S3 API** | http://localhost:23015 | nothing — native NodePort | `minioadmin`⁵ | `minioadmin`⁵ |
-| **MinIO Console** | http://localhost:23016 | nothing — native NodePort | `minioadmin` | `minioadmin` |
+| **RustFS S3 API** | http://localhost:23015 | nothing — native NodePort | `minioadmin`⁵ | `minioadmin`⁵ |
+| **RustFS Console** | http://localhost:23016 | nothing — native NodePort | `minioadmin` | `minioadmin` |
 | **LangFuse** | http://localhost:23017 | nothing — native NodePort | `admin@demo.local` | `admin-demo-password` |
 | **Playwright noVNC** | http://localhost:23018 | nothing — native NodePort | — (VNC has no username) | `vnc-demo-password` |
 | **Playwright headed CDP** | ws://localhost:23019 | nothing — native NodePort | — (not a browser UI)⁶ | — (no auth)⁶ |
@@ -413,7 +413,7 @@ COELHONexus/
 │   └── live/coelhonexus/         # environment composition, layered:
 │       ├── 00-bootstrap/           # k3d cluster
 │   ├── 10-platform/            # ArgoCD, cert-manager, Rancher, monitoring CRDs
-│       ├── 20-data/                # postgres, redis, neo4j, qdrant, es, minio
+│       ├── 20-data/                # postgres, redis, neo4j, qdrant, es, rustfs
 │       ├── 30-observability/       # alloy, loki, tempo, mimir, grafana
 │       ├── 40-apps/                # langfuse
 │       └── 50-edge/                # playwright

@@ -8,7 +8,7 @@ import uuid
 
 import domains
 import infra.celery
-import infra.redis
+import infra.valkey
 
 from . import params, service
 
@@ -79,8 +79,8 @@ def run_distill(self, book_id: str, run_id: str) -> dict:
         lease_key = domains.bd.distill.ai.keys.execution_lock_key(book_id, run_id)
         lease_lost = asyncio.Event()
         heartbeat: asyncio.Task | None = None
-        async with infra.redis.service.client() as redis:
-            acquired, current_owner = await infra.redis.service.try_lock(
+        async with infra.valkey.service.client() as redis:
+            acquired, current_owner = await infra.valkey.service.try_lock(
                 redis,
                 lease_key,
                 owner,
@@ -103,7 +103,7 @@ def run_distill(self, book_id: str, run_id: str) -> dict:
                 while True:
                     await asyncio.sleep(params.RUN_EXECUTION_LOCK_RENEW_S)
                     try:
-                        renewed = await infra.redis.service.extend_if_owner(
+                        renewed = await infra.valkey.service.extend_if_owner(
                             redis,
                             lease_key,
                             owner,
@@ -142,7 +142,7 @@ def run_distill(self, book_id: str, run_id: str) -> dict:
                         current_owner = current_owner.decode()
                     safe_to_finalize = current_owner == owner
                     if current_owner is None:
-                        safe_to_finalize, _ = await infra.redis.service.try_lock(
+                        safe_to_finalize, _ = await infra.valkey.service.try_lock(
                             redis,
                             lease_key,
                             owner,
@@ -165,7 +165,7 @@ def run_distill(self, book_id: str, run_id: str) -> dict:
                     heartbeat.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
                         await heartbeat
-                await infra.redis.service.release_if_owner(redis, lease_key, owner)
+                await infra.valkey.service.release_if_owner(redis, lease_key, owner)
 
     result = asyncio.run(execute_with_lease())
     if result.get("execution_lock_busy"):

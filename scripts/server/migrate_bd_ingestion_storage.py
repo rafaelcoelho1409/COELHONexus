@@ -1,4 +1,4 @@
-"""Move Book Distiller objects to the book-first, run-scoped MinIO layout.
+"""Move Book Distiller objects to the book-first, run-scoped RustFS layout.
 
     cd apps/server && .venv/bin/python ../../scripts/server/migrate_bd_ingestion_storage.py
     cd apps/server && .venv/bin/python ../../scripts/server/migrate_bd_ingestion_storage.py --apply
@@ -6,7 +6,7 @@
 
 Dry-run is the default. Applying copies objects from both previous namespaces and writes each canonical manifest last.
 Deleting old objects is a separate, explicit option performed only after destination verification.
-MINIO_BUCKET_COELHONEXUS selects the bucket.
+RUSTFS_BUCKET_COELHONEXUS selects the bucket.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 for name, value in {
-    "REDIS_HOST": "localhost", "REDIS_PORT": "6379", "REDIS_PASSWORD": "x", "ENVIRONMENT": "local",
+    "VALKEY_URL": "", "VALKEY_TLS": "false", "VALKEY_HOST": "localhost", "VALKEY_PORT": "6379", "VALKEY_PASSWORD": "x", "ENVIRONMENT": "local",
 }.items():
     os.environ.setdefault(name, value)
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apps" / "server"))
@@ -27,7 +27,7 @@ import infra
 
 
 async def migrate(*, apply: bool, delete_legacy: bool) -> int:
-    storage = infra.minio.service.get_storage()
+    storage = infra.rustfs.service.get_storage()
     service = domains.bd.ingestion.source.storage.service
     keys = domains.bd.ingestion.source.storage.keys
     previous_ids = set(await storage.list_subfolders(keys.PREVIOUS_BOOKS_PREFIX))

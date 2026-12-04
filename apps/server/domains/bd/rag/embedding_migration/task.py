@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 def reembed_books(self, target_model: str, target_dimensions: int, book_ids: list[str]) -> dict:
     async def execute() -> dict:
         migration = importlib.import_module("domains.bd.rag.embedding_migration.service")
-        async with infra.redis.service.client() as redis:
+        async with infra.valkey.service.client() as redis:
             await migration.update_state(redis, status = "running", total = len(book_ids))
             try:
                 verified_model, verified_dimensions = await migration._embedding_profile()
@@ -48,7 +48,7 @@ def reembed_books(self, target_model: str, target_dimensions: int, book_ids: lis
                 raise ValueError("the configured embedding model changed after migration was queued")
             completed = 0
             failed_ids: list[str] = []
-            storage = infra.minio.service.get_storage()
+            storage = infra.rustfs.service.get_storage()
 
             async def report(book_id: str | None) -> None:
                 await migration.update_state(

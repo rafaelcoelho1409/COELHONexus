@@ -1,4 +1,4 @@
-"""Redis event and replay keys for Agentic RAG index runs."""
+"""Valkey event and replay keys for Agentic RAG index runs."""
 
 from __future__ import annotations
 

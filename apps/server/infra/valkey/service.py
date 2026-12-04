@@ -1,16 +1,16 @@
-"""Redis client factories.
+"""Valkey client factories, using redis-py as the RESP client.
 
-The only module that imports `redis` or reads `REDIS_*` env vars. Everything
-else reaches Redis dotted through here: `client()` / `client_sync()` (a client
-for the duration of a `with` block), `new_redis()` / `new_redis_sync()` (a client
+The only module that imports `redis` or reads `VALKEY_*` env vars. Everything
+else reaches Valkey dotted through here: `client()` / `client_sync()` (a client
+for the duration of a `with` block), `new_valkey()` / `new_valkey_sync()` (a client
 the caller owns and closes, for the rare long-lived case), `url()` (broker URL
-for Celery), and the `Redis` / `Lock` classes for annotations and distributed
-locks.
+for Celery), and redis-py's client / `Lock` classes for annotations and
+distributed locks.
 
 Clients are deliberately not cached: each caller opens one, uses it, and
 closes it — FastAPI request handlers, Celery tasks (a fresh event loop per
 task) and sync helpers all follow that lifecycle. `client()` is that lifecycle
-in one line: `async with infra.redis.service.client() as r: ...`."""
+in one line: `async with infra.valkey.service.client() as r: ...`."""
 from __future__ import annotations
 from . import domain, params
 
@@ -18,6 +18,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import ssl
 from collections.abc import AsyncIterator, Iterator, Mapping
 from typing import Any
 
@@ -29,44 +30,89 @@ from redis.exceptions import LockError
 
 logger = logging.getLogger(__name__)
 
+# Public application-facing type name; the runtime implementation is the
+# redis-py client, which speaks Valkey's RESP-compatible protocol.
+ValkeyClient = Redis
+
 
 def is_configured() -> bool:
-    """True when `REDIS_HOST` is set."""
-    return bool(params.HOST)
+    """True when a Valkey URL or host is configured."""
+    return bool(params.URL or params.HOST)
 
 
 def url() -> str:
-    """Connection URL built from the `REDIS_*` env vars."""
+    """Return the provider URL or build one from the `VALKEY_*` env vars."""
+    if params.URL:
+        try:
+            return domain.validate_url(params.URL)
+        except ValueError as error:
+            raise RuntimeError(str(error)) from None
     if not params.HOST:
-        raise RuntimeError("[redis] REDIS_HOST is not set")
-    return domain.build_url(params.HOST, params.PORT, params.PASSWORD)
+        raise RuntimeError("[valkey] VALKEY_URL or VALKEY_HOST is not set")
+    return domain.build_url(
+        params.HOST,
+        params.PORT,
+        params.USERNAME,
+        params.PASSWORD,
+        tls = params.TLS,
+        database = params.DATABASE,
+    )
 
 
-def new_redis(
+def tls_options() -> dict[str, Any] | None:
+    """Verified TLS options for Celery's broker and result-backend transports."""
+    if not url().startswith("rediss://"):
+        return None
+    options: dict[str, Any] = {"ssl_cert_reqs": ssl.CERT_REQUIRED}
+    if params.CA_CERTS:
+        options["ssl_ca_certs"] = params.CA_CERTS
+    return options
+
+
+def _client_tls_options(connection_url: str) -> dict[str, Any]:
+    if not connection_url.startswith("rediss://"):
+        return {}
+    options: dict[str, Any] = {"ssl_cert_reqs": "required"}
+    if params.CA_CERTS:
+        options["ssl_ca_certs"] = params.CA_CERTS
+    return options
+
+
+def new_valkey(
     *, connect_timeout_s: float | None = params.CONNECT_TIMEOUT_S,
     op_timeout_s: float | None = params.OP_TIMEOUT_S, **kwargs: Any,
 ) -> Redis:
     """Fresh async client; the caller must `await aclose()` it."""
+    connection_url = url()
     return _async_from_url(
-        url(), socket_connect_timeout = connect_timeout_s, socket_timeout = op_timeout_s, **kwargs,
+        connection_url,
+        socket_connect_timeout = connect_timeout_s,
+        socket_timeout = op_timeout_s,
+        **_client_tls_options(connection_url),
+        **kwargs,
     )
 
 
-def new_redis_sync(
+def new_valkey_sync(
     *, connect_timeout_s: float | None = params.CONNECT_TIMEOUT_S,
     op_timeout_s: float | None = params.OP_TIMEOUT_S, **kwargs: Any,
 ) -> redis_sync.Redis:
     """Fresh blocking client; the caller must `close()` it."""
+    connection_url = url()
     return redis_sync.from_url(
-        url(), socket_connect_timeout = connect_timeout_s, socket_timeout = op_timeout_s, **kwargs,
+        connection_url,
+        socket_connect_timeout = connect_timeout_s,
+        socket_timeout = op_timeout_s,
+        **_client_tls_options(connection_url),
+        **kwargs,
     )
 
 
 @contextlib.asynccontextmanager
 async def client(**kwargs: Any) -> AsyncIterator[Redis]:
     """`async with client() as r:` — a fresh async client, closed on exit (a failing close is swallowed). A missing
-    `REDIS_HOST` raises on entry, like `new_redis()`; `kwargs` are `new_redis`'s timeout overrides."""
-    r = new_redis(**kwargs)
+    missing `VALKEY_URL` / `VALKEY_HOST` raises on entry, like `new_valkey()`; `kwargs` are `new_valkey`'s timeout overrides."""
+    r = new_valkey(**kwargs)
     try:
         yield r
     finally:
@@ -79,7 +125,7 @@ async def client(**kwargs: Any) -> AsyncIterator[Redis]:
 @contextlib.contextmanager
 def client_sync(**kwargs: Any) -> Iterator[redis_sync.Redis]:
     """Blocking twin of `client()`."""
-    r = new_redis_sync(**kwargs)
+    r = new_valkey_sync(**kwargs)
     try:
         yield r
     finally:
@@ -178,7 +224,7 @@ async def emit_event(
     snapshot_max_events: int, snapshot_ttl_s: int, error_label: str,
 ) -> None:
     """Publish `event` (JSON) on `channel` and append it to the capped, expiring list at
-    `snapshot_key`. Best-effort: a Redis failure is logged as `<error_label>: <error>` and
+    `snapshot_key`. Best-effort: a Valkey failure is logged as `<error_label>: <error>` and
     never raised, so a hiccup cannot sink the work being reported."""
     payload = json.dumps(event, default = str)
     async with client() as r:
@@ -250,7 +296,7 @@ async def subscribe_events(
 # ---------------------------------------------------------------------------
 
 async def set_flag(r: Redis, key: str, ttl_s: int, *, error_label: str) -> None:
-    """Raise the flag `key` for `ttl_s` seconds. A Redis failure is logged, never raised."""
+    """Raise the flag `key` for `ttl_s` seconds. A Valkey failure is logged, never raised."""
     try:
         await r.set(key, "1", ex = ttl_s)
     except Exception as e:
@@ -258,7 +304,7 @@ async def set_flag(r: Redis, key: str, ttl_s: int, *, error_label: str) -> None:
 
 
 async def flag_is_set(r: Redis, key: str) -> bool:
-    """True while the flag exists; False when absent or when Redis fails."""
+    """True while the flag exists; False when absent or when Valkey fails."""
     try:
         v = await r.get(key)
     except Exception:
@@ -298,7 +344,8 @@ async def watch_flag(
 
 # Public surface for the rest of the code (the re-exports are intentional).
 __all__ = [
-    "Lock", "LockError", "Redis", "clear_flag", "client", "client_sync", "delete_matching", "emit_event", "extend_if_owner", "first_held",
-    "flag_is_set", "is_configured", "iter_held", "new_redis", "new_redis_sync", "release_if_owner",
+    "Lock", "LockError", "Redis", "ValkeyClient", "clear_flag", "client", "client_sync", "delete_matching", "emit_event", "extend_if_owner", "first_held",
+    "flag_is_set", "is_configured", "iter_held", "new_valkey", "new_valkey_sync", "release_if_owner",
     "release_if_owner_sync", "replay_snapshot", "set_flag", "subscribe_events", "try_lock", "url", "watch_flag",
+    "tls_options",
 ]

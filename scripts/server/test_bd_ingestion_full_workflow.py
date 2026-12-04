@@ -64,7 +64,7 @@ async def fake_redis_client():
     yield FakeRedis()
 
 
-infra.redis.service.client = fake_redis_client
+infra.valkey.service.client = fake_redis_client
 
 
 class FakeStorage:

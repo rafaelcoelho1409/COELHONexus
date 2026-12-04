@@ -1,4 +1,4 @@
-"""ycs/ask/cache — Redis cache prefix + default TTL."""
+"""ycs/ask/cache — Valkey cache prefix + default TTL."""
 from __future__ import annotations
 
 

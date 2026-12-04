@@ -1,5 +1,5 @@
 """Behavior check of Book ingestion's run — the start gate, the page-slice loop, the event stream, cancel with resume, failure and wipe —
-against a throwaway `redis-server`, an in-memory MinIO and a stand-in for the Docling and PDF-reader modules. What the real extractor does with a real PDF is checked by
+against a throwaway `redis-server`, an in-memory RustFS and a stand-in for the Docling and PDF-reader modules. What the real extractor does with a real PDF is checked by
 `test_bd_ingestion_extract.py`.
 
     cd apps/server && .venv/bin/python ../../scripts/server/test_bd_ingestion_run.py
@@ -31,14 +31,14 @@ _proc = subprocess.Popen(
     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
 )
 atexit.register(_proc.terminate)
-os.environ.update(REDIS_HOST="127.0.0.1", REDIS_PORT=str(PORT), REDIS_PASSWORD="", ENVIRONMENT="local")
+os.environ.update(VALKEY_URL="", VALKEY_TLS="false", VALKEY_HOST="127.0.0.1", VALKEY_PORT=str(PORT), VALKEY_PASSWORD="", ENVIRONMENT="local")
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apps" / "server"))
 
 import domains
 import domains.bd.ingestion.ai  # the API router loads this; the start gate's per-book mutation lock key lives here
 import infra
 
-R = infra.redis.service
+R = infra.valkey.service
 ingestion = domains.bd.ingestion.source
 dispatch = ingestion.runtime.dispatch
 progress = ingestion.runtime.progress
@@ -62,7 +62,7 @@ for _ in range(50):
 
 
 class FakeStorage:
-    """The part of `MinIOStorage` the ingestion uses, in a dict."""
+    """The part of `RustFSStorage` the ingestion uses, in a dict."""
 
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
@@ -100,7 +100,7 @@ class FakeStorage:
 
 
 STORAGE = FakeStorage()
-infra.minio.service.get_storage = lambda: STORAGE
+infra.rustfs.service.get_storage = lambda: STORAGE
 
 N_PAGES = 12
 OUTLINE = (Entry(1, "Part I", 1), Entry(2, "Chapter 1", 2), Entry(2, "Chapter 2", 8))

@@ -792,13 +792,13 @@ async def delete_points_for_videos(
 # in memory for the whole batch's lifetime. Once Qdrant ingestion is
 # triggered per video from separate Celery task invocations
 # (`qdrant_task/task.py::stream_video_to_qdrant`), the buffer has to live
-# somewhere all of them can reach — Redis, not a Python list.
+# somewhere all of them can reach — Valkey, not a Python list.
 #
 # Same embedding-latency-amortization rationale as the bulk path (NIM
 # calls are per-CALL dominated, ~11-15s whether carrying 5 or 50 texts)
 # — chunks still accumulate across videos and flush in `FLUSH_CHUNKS`
-# groups, just via a Redis LIST instead of an in-memory one. The flush
-# critical section is guarded by a Redis lock so two videos finishing
+# groups, just via a Valkey LIST instead of an in-memory one. The flush
+# critical section is guarded by a Valkey lock so two videos finishing
 # near-simultaneously can't both pop + upsert the same chunks.
 
 
@@ -833,7 +833,7 @@ async def _already_current(
 
 
 async def _flush_buffer(
-    redis: infra.redis.service.Redis, qdrant: infra.qdrant.service.AsyncQdrantClient, extract_id: str, *, drain_all: bool = False,
+    redis: infra.valkey.service.ValkeyClient, qdrant: infra.qdrant.service.AsyncQdrantClient, extract_id: str, *, drain_all: bool = False,
 ) -> int:
     """Lock-guarded pop-and-upsert. Returns points upserted (0 if
     another caller was already flushing, or the buffer was empty).
@@ -844,7 +844,7 @@ async def _flush_buffer(
     lost those videos' points (22/24). A later video's flush or the
     final drain retries them. The embed call itself gets 3 attempts
     with backoff before giving up for this flush."""
-    lock = infra.redis.service.Lock(
+    lock = infra.valkey.service.Lock(
         redis, keys.qdrant_flush_lock_key(extract_id), timeout = 60, blocking_timeout = 0,
     )
     acquired = await lock.acquire()
@@ -999,7 +999,7 @@ async def _flush_buffer(
 async def stream_video_to_qdrant(
     es:            infra.elasticsearch.service.AsyncElasticsearch,
     qdrant:        infra.qdrant.service.AsyncQdrantClient,
-    redis:         infra.redis.service.Redis,
+    redis:         infra.valkey.service.ValkeyClient,
     video_id:      str,
     extract_id:    str,
     chunk_size:    int = params.DEFAULT_CHUNK_SIZE,
@@ -1007,7 +1007,7 @@ async def stream_video_to_qdrant(
 ) -> dict[str, Any]:
     """Chunk ONE video's transcript (fresh ES read — this task doesn't
     share the bulk path's prefetch) and push its chunks onto the run's
-    shared Redis buffer, flushing whenever the buffer crosses
+    shared Valkey buffer, flushing whenever the buffer crosses
     `FLUSH_CHUNKS`. Stale-chunk sweep on content change, same as the
     bulk path (`ensure_collection`'s slot/dim checks happen inside
     `_flush_buffer`, only when a flush actually runs)."""
@@ -1093,7 +1093,7 @@ async def stream_video_to_qdrant(
 
 
 async def finalize_qdrant_buffer(
-    redis: infra.redis.service.Redis, qdrant: infra.qdrant.service.AsyncQdrantClient, extract_id: str,
+    redis: infra.valkey.service.ValkeyClient, qdrant: infra.qdrant.service.AsyncQdrantClient, extract_id: str,
 ) -> int:
     """Called by whichever per-video task turns out to be the LAST one
     for the Qdrant phase (see `pipeline_task.service.mark_video_done`)

@@ -16,7 +16,7 @@ class Usage:
 @dataclass(frozen = True, slots = True)
 class Namespace:
     """How one bounded context's counters are shown and kept: the id field of its usage payload,
-    whether failed calls are counted (and shown), and whether a finished run is snapshotted to MinIO."""
+    whether failed calls are counted (and shown), and whether a finished run is snapshotted to RustFS."""
     id_field: str
     errors:   bool
     snapshot: bool

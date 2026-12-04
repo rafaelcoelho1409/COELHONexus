@@ -1,4 +1,4 @@
-"""ycs/ingestion/pipeline_task — Redis key builder for pipeline dispatch state.
+"""ycs/ingestion/pipeline_task — Valkey key builder for pipeline dispatch state.
 
 Per `docs/CODE-CONVENTIONS.md` §2, storage-path helpers belong in
 `keys.py`. Single source of truth for the
@@ -17,7 +17,7 @@ from . import params
 
 
 def pipeline_state_key(extract_id: str) -> str:
-    """Redis key storing the dispatch params (`video_ids`, flags) for
+    """Valkey key storing the dispatch params (`video_ids`, flags) for
     one Videos-tab chain. Keyed by the Phase A (extract) task id so the
     FastHTML poller's URL (`?extract=<id>`) is the lookup token."""
     return f"{params.PIPELINE_STATE_PREFIX}{extract_id}"
@@ -41,7 +41,7 @@ def phase_finished_key(extract_id: str, phase: str) -> str:
 
 
 def phase_status_key(extract_id: str, phase: str) -> str:
-    """Redis HASH `{video_id: json(status_payload)}` — per-video state
+    """Valkey HASH `{video_id: json(status_payload)}` — per-video state
     for `phase`, read back by the FastAPI aggregator endpoint so the
     FastHTML poller can render a bar + drawer row for phases that no
     longer map to one Celery task id."""
@@ -55,7 +55,7 @@ def finalize_flag_key(extract_id: str) -> str:
 
 
 def dispatched_tasks_key(extract_id: str) -> str:
-    """Redis LIST of every per-video Neo4j/Qdrant Celery task id fired
+    """Valkey LIST of every per-video Neo4j/Qdrant Celery task id fired
     for this run, so the Stop button can revoke all of them — a static
     4-id list no longer covers what's actually in flight once
     downstream work fans out per video."""
@@ -63,7 +63,7 @@ def dispatched_tasks_key(extract_id: str) -> str:
 
 
 def partition_group_key(extract_id: str, phase: str, parent_video_id: str) -> str:
-    """Redis HASH `{partition_id: json(outcome)}` — per-parent-video
+    """Valkey HASH `{partition_id: json(outcome)}` — per-parent-video
     tracker for long-video partitions (`"XYZ#p1".."XYZ#pN"`). A
     partition finishing `phase` records here instead of touching
     `phase_finished_key` directly; only once every expected partition
