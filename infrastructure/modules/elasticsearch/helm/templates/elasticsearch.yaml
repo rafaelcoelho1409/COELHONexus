@@ -1,0 +1,17 @@
+{{- $elasticsearch := .Values.elasticsearch -}}
+{{- $secureSettingsSecret := required "elasticsearch.secureSettingsSecret is required" $elasticsearch.secureSettingsSecret -}}
+apiVersion: elasticsearch.k8s.elastic.co/v1
+{{- include "coelhonexus-elasticsearch.ElasticsearchSettings" (dict "root" .) | nindent 0 }}
+spec:
+  version: {{ required "elasticsearch.version is required" $elasticsearch.version | quote }}
+  secureSettings:
+    - secretName: {{ $secureSettingsSecret | quote }}
+  http:
+    tls:
+      selfSignedCertificate:
+        disabled: false
+    service:
+      spec:
+        type: ClusterIP
+  nodeSets:
+{{- include "coelhonexus-elasticsearch.ElasticsearchNodeSetSettings" (dict "root" .) | nindent 4 }}

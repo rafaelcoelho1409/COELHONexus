@@ -22,7 +22,7 @@ kubectl ${KC} run tempo-smoke-check \
 echo "[smoke:tempo] grafana_datasource ConfigMap created"
 kubectl ${KC} get configmap -n tempo -l grafana_datasource=1 -o name | grep -q .
 
-echo "[smoke:tempo] MinIO bucket bootstrap Job Complete"
+echo "[smoke:tempo] RustFS bucket bootstrap Job Complete"
 kubectl ${KC} get job -A -o json | python3 -c "
 import sys,json; data=json.load(sys.stdin)
 jobs=[j for j in data['items'] if j['metadata']['namespace']=='tempo' and 'bucket' in j['metadata']['name'].lower()]

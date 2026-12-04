@@ -1,0 +1,151 @@
+{{- $postgresql := .Values.postgresql -}}
+{{- $backup := $postgresql.backup -}}
+{{- if $backup.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ printf "%s-backup" (include "coelhonexus-postgresql.fullname" .) | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "coelhonexus-postgresql.labels" (dict "root" . "component" "backup") | nindent 4 }}
+spec:
+  schedule: {{ $backup.schedule | quote }}
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        {{- include "coelhonexus-postgresql.labels" (dict "root" . "component" "backup") | nindent 8 }}
+    spec:
+      backoffLimit: 3
+      activeDeadlineSeconds: 3600
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            {{- include "coelhonexus-postgresql.labels" (dict "root" . "component" "backup") | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: {{ $postgresql.securityContext.runAsUser }}
+            runAsGroup: {{ $postgresql.securityContext.runAsGroup }}
+            fsGroup: {{ $postgresql.securityContext.fsGroup }}
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: dump-cluster
+              image: {{ $backup.postgresImage | quote }}
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/bash", "-euo", "pipefail", "-c"]
+              args:
+                - |
+                  until pg_isready \
+                    --host={{ include "coelhonexus-postgresql.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local \
+                    --port={{ $postgresql.service.port }} \
+                    --username="$PGUSER" \
+                    --dbname="$PGDATABASE"; do
+                    sleep 5
+                  done
+                  pg_dumpall \
+                    --clean \
+                    --if-exists \
+                    --no-role-passwords \
+                    --host={{ include "coelhonexus-postgresql.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local \
+                    --port={{ $postgresql.service.port }} \
+                    --username="$PGUSER" \
+                    | gzip -1 > /backup/postgresql.sql.gz
+                  chmod 0640 /backup/postgresql.sql.gz
+              env:
+                - name: PGUSER
+                  value: {{ $postgresql.auth.username | quote }}
+                - name: PGDATABASE
+                  value: {{ $postgresql.auth.database | quote }}
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $postgresql.auth.existingSecret | quote }}
+                      key: {{ $postgresql.auth.passwordKey | quote }}
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: {{ $postgresql.securityContext.runAsUser }}
+                runAsGroup: {{ $postgresql.securityContext.runAsGroup }}
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+{{- include "coelhonexus-postgresql.ContainerResources" (dict "resources" $backup.dumpResources) | nindent 14 }}
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+          containers:
+            - name: upload-to-rustfs
+              image: {{ $backup.uploaderImage | quote }}
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/sh", "-ec"]
+              args:
+                - |
+                  export HOME=/tmp
+                  export AWS_EC2_METADATA_DISABLED=true
+                  export AWS_DEFAULT_REGION={{ $backup.region | quote }}
+                  export AWS_RETRY_MODE=standard
+                  export AWS_MAX_ATTEMPTS=5
+                  mkdir -p /tmp/aws
+                  printf '[default]\ns3 =\n  addressing_style = path\n' > /tmp/aws/config
+                  export AWS_CONFIG_FILE=/tmp/aws/config
+                  export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
+                  export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
+                  bucket_uri="s3://$S3_BUCKET"
+                  if ! aws --endpoint-url "$S3_ENDPOINT" s3api head-bucket --bucket "$S3_BUCKET" >/dev/null 2>&1; then
+                    aws --endpoint-url "$S3_ENDPOINT" s3 mb "$bucket_uri"
+                  fi
+                  timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
+                  filename="postgresql-${timestamp}.sql.gz"
+                  object_uri="${bucket_uri}/${S3_PREFIX}/${filename}"
+                  aws --endpoint-url "$S3_ENDPOINT" s3 cp /backup/postgresql.sql.gz "$object_uri" --only-show-errors
+                  objects="$(aws --endpoint-url "$S3_ENDPOINT" s3 ls "${bucket_uri}/${S3_PREFIX}/" | awk '$4 ~ /^postgresql-[0-9]+T[0-9]+Z[.]sql[.]gz$/ { print $4 }' | LC_ALL=C sort)"
+                  object_count="$(printf '%s\n' "$objects" | sed '/^$/d' | wc -l | tr -d ' ')"
+                  while [ "$object_count" -gt {{ $backup.retention }} ]; do
+                    oldest="$(printf '%s\n' "$objects" | sed -n '1p')"
+                    aws --endpoint-url "$S3_ENDPOINT" s3 rm "${bucket_uri}/${S3_PREFIX}/${oldest}"
+                    objects="$(printf '%s\n' "$objects" | sed '1d')"
+                    object_count=$((object_count - 1))
+                  done
+              env:
+                - name: S3_ENDPOINT
+                  value: {{ $backup.endpoint | quote }}
+                - name: S3_BUCKET
+                  value: {{ $backup.s3Bucket | quote }}
+                - name: S3_PREFIX
+                  value: {{ $backup.s3Prefix | quote }}
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $backup.secretName | quote }}
+                      key: "access-key"
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $backup.secretName | quote }}
+                      key: "secret-key"
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: {{ $postgresql.securityContext.runAsUser }}
+                runAsGroup: {{ $postgresql.securityContext.runAsGroup }}
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+{{- include "coelhonexus-postgresql.ContainerResources" (dict "resources" $backup.resources) | nindent 14 }}
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+                  readOnly: true
+          volumes:
+            - name: backup
+              emptyDir:
+                sizeLimit: {{ $backup.volumeSizeLimit | quote }}
+{{- end }}

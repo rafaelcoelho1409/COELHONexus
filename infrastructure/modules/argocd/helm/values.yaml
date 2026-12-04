@@ -1,0 +1,216 @@
+# Upstream chart defaults with COELHONexus's single-node, ClusterIP baseline.
+# Dynamic endpoints, credentials, and release labels are merged in terraform/main.tf.
+
+argo-cd:
+  enabled: true
+  fullnameOverride: argocd
+
+  crds:
+    install: true
+    keep: true
+
+  global:
+    domain: localhost
+    image:
+      imagePullPolicy: IfNotPresent
+
+  configs:
+    cm:
+      create: true
+      admin.enabled: "true"
+      exec.enabled: "false"
+      url: http://localhost:8080/
+    params:
+      server.insecure: "true"
+      controller.repo.server.timeout.seconds: "300"
+      otlp.address: ""
+      otlp.insecure: "true"
+      otlp.sample.ratio: "1.0"
+    rbac:
+      policy.default: role:readonly
+
+  server:
+    replicas: 1
+    extraArgs: []
+    service:
+      type: ClusterIP
+      servicePortHttp: 80
+      servicePortHttps: 443
+    ingress:
+      enabled: false
+    metrics:
+      enabled: true
+      service:
+        type: ClusterIP
+        servicePort: 8083
+      serviceMonitor:
+        enabled: true
+        interval: 30s
+        additionalLabels:
+          release: kube-prometheus-stack
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+
+  controller:
+    replicas: 1
+    env:
+      - name: GOMEMLIMIT
+        value: 900MiB
+    metrics:
+      enabled: true
+      service:
+        type: ClusterIP
+        servicePort: 8082
+      serviceMonitor:
+        enabled: true
+        interval: 30s
+        additionalLabels:
+          release: kube-prometheus-stack
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+
+  repoServer:
+    replicas: 1
+    metrics:
+      enabled: true
+      service:
+        type: ClusterIP
+        servicePort: 8084
+      serviceMonitor:
+        enabled: true
+        interval: 30s
+        additionalLabels:
+          release: kube-prometheus-stack
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: "1"
+        memory: 768Mi
+
+  applicationSet:
+    enabled: true
+    replicas: 1
+    metrics:
+      enabled: true
+      service:
+        type: ClusterIP
+      serviceMonitor:
+        enabled: true
+        interval: 30s
+        additionalLabels:
+          release: kube-prometheus-stack
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+
+  dex:
+    enabled: false
+
+  notifications:
+    enabled: false
+
+  redis:
+    enabled: false
+
+  redis-ha:
+    enabled: false
+
+  externalRedis:
+    host: valkey.valkey.svc.cluster.local
+    username: default
+    password: ""
+    port: 6379
+    existingSecret: argocd-valkey-credentials
+
+  redisSecretInit:
+    enabled: false
+
+argocd-image-updater:
+  enabled: true
+  fullnameOverride: argocd-image-updater
+  namespaceOverride: argocd
+
+  crds:
+    install: true
+    keep: true
+
+  image:
+    repository: quay.io/argoprojlabs/argocd-image-updater
+    pullPolicy: IfNotPresent
+    tag: v1.5.1
+
+  replicaCount: 1
+  updateStrategy:
+    type: Recreate
+
+  # Applications are initially scoped to the argocd namespace; use namespaced
+  # permissions until cross-namespace application management is required.
+  createClusterRoles: false
+  rbac:
+    enabled: true
+
+  extraArgs:
+    - --interval=2m
+
+  config:
+    kube.events: false
+    log.level: info
+    registries: []
+
+  serviceAccount:
+    create: true
+    name: argocd-image-updater
+    automountServiceAccountToken: true
+
+  metrics:
+    enabled: true
+    service:
+      servicePort: 8443
+    serviceMonitor:
+      enabled: true
+      interval: 30s
+      scheme: https
+      tlsConfig:
+        insecureSkipVerify: true
+      additionalLabels:
+        release: kube-prometheus-stack
+
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+# Rendered by the dedicated, ordered Helm release after the Image Updater
+# dependency has installed its CRD. The primary release leaves this disabled.
+imageUpdater:
+  enabled: false
+  name: argocd-image-updater
+  labelSelector:
+    coelhonexus.io/image-updater: enabled
+
+coelhonexus:
+  tailscaleIngress:
+    enabled: false
+    hostname: argocd
+    domain: ""
+    ingressClassName: tailscale
+    serviceName: argocd-server
+    servicePort: 80

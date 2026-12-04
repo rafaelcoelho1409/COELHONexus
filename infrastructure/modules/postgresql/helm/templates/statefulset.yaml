@@ -1,0 +1,91 @@
+{{- $postgresql := .Values.postgresql -}}
+{{- $probeCommand := list "pg_isready" "-U" $postgresql.auth.username "-d" $postgresql.auth.database -}}
+apiVersion: apps/v1
+{{- include "coelhonexus-postgresql.StatefulSetSettings" (dict "root" .) | nindent 0 }}
+spec:
+  serviceName: {{ printf "%s-headless" (include "coelhonexus-postgresql.fullname" .) | quote }}
+  replicas: 1
+  podManagementPolicy: OrderedReady
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  updateStrategy:
+    type: RollingUpdate
+{{- include "coelhonexus-postgresql.StatefulSetSpecSettings" (dict "root" .) | nindent 2 }}
+    spec:
+{{- include "coelhonexus-postgresql.StatefulSetPodSettings" (dict "root" .) | nindent 6 }}
+      containers:
+        - name: postgresql
+          image: "{{ $postgresql.image.repository }}:{{ $postgresql.image.tag }}"
+          imagePullPolicy: {{ $postgresql.image.pullPolicy }}
+          ports:
+            - name: postgresql
+              containerPort: {{ $postgresql.service.port }}
+              protocol: TCP
+          env:
+            - name: PGDATA
+              value: {{ $postgresql.storage.dataDirectory | quote }}
+            - name: POSTGRES_USER
+              value: {{ $postgresql.auth.username | quote }}
+            - name: POSTGRES_DB
+              value: {{ $postgresql.auth.database | quote }}
+            - name: POSTGRES_PASSWORD_FILE
+              value: /etc/postgresql-credentials/password
+            - name: POSTGRES_INITDB_ARGS
+              value: {{ $postgresql.initdb.args | quote }}
+          args:
+            - -c
+            - max_connections={{ $postgresql.configuration.maxConnections }}
+            - -c
+            - shared_buffers={{ $postgresql.configuration.sharedBuffers }}
+            - -c
+            - effective_cache_size={{ $postgresql.configuration.effectiveCacheSize }}
+            - -c
+            - maintenance_work_mem={{ $postgresql.configuration.maintenanceWorkMem }}
+            - -c
+            - checkpoint_completion_target={{ $postgresql.configuration.checkpointCompletionTarget }}
+            - -c
+            - wal_buffers={{ $postgresql.configuration.walBuffers }}
+            - -c
+            - random_page_cost={{ $postgresql.configuration.randomPageCost }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: {{ $postgresql.securityContext.runAsUser }}
+            runAsGroup: {{ $postgresql.securityContext.runAsGroup }}
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+{{- include "coelhonexus-postgresql.ProbeSettings" (dict "appConfig" $postgresql "execCommand" $probeCommand) | nindent 10 }}
+{{- include "coelhonexus-postgresql.ContainerResources" (dict "resources" $postgresql.resources) | nindent 10 }}
+          volumeMounts:
+            - name: data
+              mountPath: {{ $postgresql.storage.mountPath | quote }}
+            - name: credentials
+              mountPath: /etc/postgresql-credentials
+              readOnly: true
+        {{- if $postgresql.exporter.enabled }}
+        - name: postgres-exporter
+          image: "{{ $postgresql.exporter.image.repository }}:{{ $postgresql.exporter.image.tag }}"
+          imagePullPolicy: {{ $postgresql.exporter.image.pullPolicy }}
+          args:
+            {{- toYaml $postgresql.exporter.arguments | nindent 12 }}
+          ports:
+            - name: metrics
+              containerPort: {{ $postgresql.exporter.port }}
+              protocol: TCP
+          securityContext:
+            {{- toYaml $postgresql.exporter.securityContext | nindent 12 }}
+{{- include "coelhonexus-postgresql.ProbeSettings" (dict "appConfig" $postgresql.exporter) | nindent 10 }}
+{{- include "coelhonexus-postgresql.ContainerResources" (dict "resources" $postgresql.exporter.resources) | nindent 10 }}
+          volumeMounts:
+            - name: credentials
+              mountPath: /etc/postgresql-credentials
+              readOnly: true
+        {{- end }}
+      volumes:
+        - name: credentials
+          secret:
+            secretName: {{ $postgresql.auth.existingSecret | quote }}
+            defaultMode: 0440
+  volumeClaimTemplates:
+{{- include "coelhonexus-postgresql.StatefulSetVolumeClaimTemplateSettings" (dict "root" .) | nindent 4 }}

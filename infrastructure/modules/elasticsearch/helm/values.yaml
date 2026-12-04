@@ -1,0 +1,47 @@
+elasticsearch:
+  name: elasticsearch
+  version: "9.5.7"
+  nodeSetName: default
+  replicas: 1
+  nodeRoles:
+    - master
+    - data
+    - ingest
+  # Avoid a host sysctl change in the local k3d cluster; Elastic notes that
+  # disabling mmap has performance costs, so revisit this for production.
+  allowMmap: false
+  secureSettingsSecret: elasticsearch-s3-secure-settings
+  cpuRequest: 500m
+  memoryRequest: 2Gi
+  memoryLimit: 2Gi
+  storageClass: local-path
+  storageSize: 10Gi
+
+snapshot:
+  enabled: true
+  credentialsSecret: elasticsearch-rustfs-credentials
+  monitoringCredentialsSecret: elasticsearch-alloy-monitoring-credentials
+  monitoringCredentialsRevision: 1
+  endpoint: http://rustfs-svc.rustfs.svc.cluster.local:9000
+  endpointHost: rustfs-svc.rustfs.svc.cluster.local:9000
+  region: us-east-1
+  bucket: elasticsearch-backups
+  repository: rustfs-snapshots
+  policy: coelhonexus-snapshots
+  schedule: "0 30 */6 * * ?"
+  retention: 30d
+  maxSnapshots: 130
+  minSnapshots: 5
+
+images:
+  awsCli: amazon/aws-cli:2.42.7
+  curl: curlimages/curl:8.23.0
+
+coelhonexus:
+  tailscaleIngress:
+    enabled: false
+    hostname: elasticsearch
+    domain: ""
+    ingressClassName: tailscale
+    serviceName: elasticsearch-es-http
+    servicePortName: http

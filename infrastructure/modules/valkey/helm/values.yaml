@@ -1,0 +1,131 @@
+# =============================================================================
+# Parent-chart defaults for COELHO Nexus Valkey.
+# =============================================================================
+# `valkey` contains values passed to the upstream Valkey chart dependency.
+# `tailscale` controls the one additional Service rendered by this parent chart.
+# Terraform overrides credentials, namespace, resources, and environment sizing.
+# =============================================================================
+
+tailscale:
+  enabled: false
+  hostname: valkey
+
+valkey:
+  fullnameOverride: valkey
+
+  image:
+    registry: docker.io
+    repository: valkey/valkey
+    tag: "9.2.1"
+    pullPolicy: IfNotPresent
+
+  service:
+    type: ClusterIP
+    port: 6379
+    nodePort: 0
+
+  # Keep the server in the normal Kubernetes pod network. Authentication is
+  # enabled; NetworkPolicy remains off until client namespace/pod labels are set.
+  networkPolicy:
+    enabled: false
+
+  resources:
+    requests:
+      cpu: 25m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+  # A single persistent instance is appropriate for this first dev deployment.
+  # The strategy avoids two Valkey processes mounting the same RWO data volume.
+  deploymentStrategy: Recreate
+  terminationGracePeriodSeconds: 30
+
+  startupProbe:
+    enabled: true
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 2
+    failureThreshold: 30
+
+  livenessProbe:
+    enabled: true
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 2
+    failureThreshold: 3
+
+  readinessProbe:
+    enabled: true
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 2
+    failureThreshold: 3
+    successThreshold: 1
+
+  persistence:
+    enabled: true
+    storageClass: local-path
+    size: 5Gi
+    accessModes:
+      - ReadWriteOnce
+    # Preserve the PVC if the Helm release is removed independently.
+    keepOnUninstall: true
+
+  # The chart creates an ACL-backed default user from a Kubernetes Secret.
+  # The default user retains password-only AUTH compatibility for clients.
+  auth:
+    enabled: true
+    usersExistingSecret: valkey-auth
+    aclUsers:
+      default:
+        permissions: "~* &* +@all"
+        passwordKey: default
+
+  # Persist queue/session writes with AOF and fsync once per second. The
+  # noeviction policy avoids silently evicting queue keys; clients receive write
+  # errors instead if the 256 MiB dataset ceiling is reached.
+  extraConfig: |
+    appendonly yes
+    appendfsync everysec
+    maxmemory 256mb
+    maxmemory-policy noeviction
+
+  valkeyLogLevel: notice
+  serviceAccount:
+    create: true
+    automount: false
+
+  # This initial dev service has one pod and no failover topology.
+  replica:
+    enabled: false
+  sentinel:
+    enabled: false
+  haproxy:
+    enabled: false
+
+  # Keep exporter metrics internal and let the Prometheus Operator CRD select it.
+  metrics:
+    enabled: true
+    exporter:
+      image:
+        registry: ghcr.io
+        repository: oliver006/redis_exporter
+        pullPolicy: IfNotPresent
+        tag: "v1.99.0"
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+        limits:
+          memory: 128Mi
+    service:
+      enabled: true
+      type: ClusterIP
+      port: 9121
+    serviceMonitor:
+      enabled: true
+      labels:
+        release: kube-prometheus-stack
+      interval: 30s
+      scrapeTimeout: 10s

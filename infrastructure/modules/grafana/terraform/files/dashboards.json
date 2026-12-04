@@ -1,0 +1,41 @@
+{
+  "_comment": "Curated dashboards for services in the parallel dev cluster. Terraform fetches each dashboard's current published revision during planning.",
+  "dashboards": [
+    {
+      "id": 24298,
+      "name": "postgresql",
+      "folder": "Databases",
+      "description": "PostgreSQL exporter metrics: connections, query performance, cache, I/O, locks, vacuum, and replication."
+    },
+    {
+      "id": 14091,
+      "name": "valkey-exporter",
+      "folder": "Databases",
+      "description": "Redis-compatible exporter dashboard for Valkey metrics."
+    },
+    {
+      "id": 24838,
+      "name": "grafana-internals",
+      "folder": "Observability",
+      "description": "Grafana server and API internal metrics."
+    },
+    {
+      "id": 23242,
+      "name": "tempo-opentelemetry",
+      "folder": "Observability",
+      "description": "OpenTelemetry and Tempo operations overview."
+    },
+    {
+      "id": 1860,
+      "name": "node-exporter",
+      "folder": "System",
+      "description": "Linux host metrics from node-exporter."
+    },
+    {
+      "id": 15661,
+      "name": "kubernetes-views-global",
+      "folder": "Kubernetes",
+      "description": "Cluster-wide Kubernetes resource overview using kube-state-metrics."
+    }
+  ]
+}

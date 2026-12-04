@@ -1,0 +1,196 @@
+# Defaults for the COELHONexus parent chart and the pinned Grafana dependency.
+
+coelhonexus:
+  database:
+    host: postgresql.postgresql.svc.cluster.local
+    port: 5432
+    adminUser: postgres
+    name: grafana
+    user: grafana
+    adminSecretName: grafana-postgresql-admin
+    credentialsSecretName: grafana-credentials
+    bootstrapImage:
+      repository: postgres
+      tag: 18.7-bookworm
+      pullPolicy: IfNotPresent
+    bootstrapResources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        memory: 128Mi
+
+  sidecar:
+    dashboardNamespaces:
+      - mimir
+      - loki
+      - tempo
+      - monitoring
+
+  tailscaleIngress:
+    enabled: false
+    hostname: grafana
+    domain: ""
+    ingressClassName: tailscale
+    serviceName: grafana
+    servicePort: 3000
+
+  dashboards: {}
+
+grafana:
+  fullnameOverride: grafana
+  replicas: 1
+  revisionHistoryLimit: 3
+  image:
+    repository: grafana/grafana
+    pullPolicy: IfNotPresent
+
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+
+  envFromSecrets:
+    - name: grafana-credentials
+      optional: false
+
+  grafana.ini:
+    server:
+      domain: localhost
+      root_url: http://localhost:3000/
+      serve_from_sub_path: false
+    database:
+      type: postgres
+      host: postgresql.postgresql.svc.cluster.local:5432
+      name: grafana
+      user: grafana
+      password: $__env{GF_DATABASE_PASSWORD}
+      ssl_mode: disable
+      max_open_conn: 25
+      max_idle_conn: 5
+    remote_cache:
+      type: redis
+      connstr: network=tcp,addr=valkey.valkey.svc.cluster.local:6379,pool_size=10,db=5,username=default,password=$__env{VALKEY_PASSWORD},ssl=false
+    analytics:
+      check_for_updates: false
+      reporting_enabled: false
+    log:
+      mode: console
+      level: info
+    auth:
+      disable_login_form: false
+    auth.anonymous:
+      enabled: false
+    unified_alerting:
+      enabled: true
+    alerting:
+      enabled: false
+
+  datasources: {}
+
+  service:
+    enabled: true
+    type: ClusterIP
+    port: 3000
+    targetPort: 3000
+    portName: http
+
+  ingress:
+    enabled: false
+
+  route:
+    main:
+      enabled: false
+
+  persistence:
+    type: pvc
+    enabled: false
+
+  initChownData:
+    enabled: false
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+  serviceMonitor:
+    enabled: true
+    path: /metrics
+    interval: 30s
+    scrapeTimeout: 10s
+    labels:
+      release: kube-prometheus-stack
+
+  rbac:
+    create: false
+
+  serviceAccount:
+    create: true
+    name: grafana
+    automountServiceAccountToken: false
+
+  automountServiceAccountToken: true
+
+  sidecar:
+    datasources:
+      enabled: true
+      env:
+        HEALTH_PORT: "8082"
+      searchNamespace:
+        - tempo
+      label: grafana_datasource
+      labelValue: "1"
+      resource: configmap
+      initDatasources: false
+      watchMethod: WATCH
+      skipReload: false
+    dashboards:
+      enabled: true
+      env:
+        HEALTH_PORT: "8084"
+      searchNamespace:
+        - grafana
+        - mimir
+        - loki
+        - tempo
+        - monitoring
+      label: grafana_dashboard
+      labelValue: "1"
+      resource: configmap
+      folderAnnotation: grafana_folder
+      provider:
+        foldersFromFilesStructure: true
+      skipReload: true
+    alerts:
+      enabled: false
+    notifiers:
+      enabled: false
+    plugins:
+      enabled: false
+
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 472
+    runAsGroup: 472
+    fsGroup: 472
+    seccompProfile:
+      type: RuntimeDefault
+
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    privileged: false
+    capabilities:
+      drop:
+        - ALL
+    seccompProfile:
+      type: RuntimeDefault
+    readOnlyRootFilesystem: true
+
+  testFramework:
+    enabled: false
+
+  networkPolicy:
+    enabled: false

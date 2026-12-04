@@ -1,0 +1,144 @@
+# Values for the COELHONexus Loki parent chart and its upstream Loki dependency.
+
+coelhonexus:
+  storage:
+    bootstrapEndpoint: ""
+    region: us-east-1
+    chunksBucket: coelhonexus-loki-chunks
+    rulerBucket: coelhonexus-loki-ruler
+    existingSecret: ""
+
+  bucketBootstrap:
+    image:
+      repository: amazon/aws-cli
+      tag: "2.37.1"
+      pullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        memory: 128Mi
+
+  datasource:
+    enabled: true
+
+loki:
+  fullnameOverride: loki
+  deploymentMode: Monolithic
+
+  loki:
+    auth_enabled: false
+    image:
+      repository: grafana/loki
+      tag: "3.7.11"
+      pullPolicy: IfNotPresent
+    server:
+      http_listen_port: 3100
+    commonConfig:
+      replication_factor: 1
+    schemaConfig:
+      configs:
+        - from: "2024-04-01"
+          store: tsdb
+          object_store: s3
+          schema: v13
+          index:
+            prefix: loki_index_
+            period: 24h
+    storage:
+      type: s3
+      use_thanos_objstore: true
+      bucketNames:
+        chunks: coelhonexus-loki-chunks
+        ruler: coelhonexus-loki-ruler
+      object_store:
+        type: s3
+        storage_prefix: ""
+        s3:
+          endpoint: ""
+          region: us-east-1
+          access_key_id: "${AWS_ACCESS_KEY_ID}"
+          secret_access_key: "${AWS_SECRET_ACCESS_KEY}"
+          insecure: true
+          bucket_lookup_type: path
+    limits_config:
+      allow_structured_metadata: true
+      retention_period: 720h
+    compactor:
+      retention_enabled: true
+      delete_request_store: s3
+
+  # Monolithic Loki must resolve its memberlist seed while its own pod is still
+  # unready; otherwise startup and readiness block one another.
+  memberlist:
+    service:
+      publishNotReadyAddresses: true
+
+  singleBinary:
+    enabled: true
+    replicas: 1
+    automountServiceAccountToken: false
+    # This deployment has no ruler rule ConfigMaps to watch. Disabling the
+    # optional sidecar avoids granting the Loki pod Kubernetes API access.
+    sidecar: false
+    service:
+      type: ClusterIP
+    extraArgs:
+      - -config.expand-env=true
+    extraEnvFrom: []
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        memory: 1Gi
+    persistence:
+      enabled: true
+      storageClass: local-path
+      size: 10Gi
+
+  backend:
+    replicas: 0
+  read:
+    replicas: 0
+  write:
+    replicas: 0
+  ingester:
+    replicas: 0
+  querier:
+    replicas: 0
+  queryFrontend:
+    replicas: 0
+  queryScheduler:
+    replicas: 0
+  distributor:
+    replicas: 0
+  compactor:
+    replicas: 0
+  indexGateway:
+    replicas: 0
+  bloomPlanner:
+    replicas: 0
+  bloomBuilder:
+    replicas: 0
+  bloomGateway:
+    replicas: 0
+
+  gateway:
+    enabled: false
+  lokiCanary:
+    enabled: false
+  chunksCache:
+    enabled: false
+  resultsCache:
+    enabled: false
+  test:
+    enabled: false
+
+  monitoring:
+    serviceMonitor:
+      enabled: true
+      interval: 30s
+      labels:
+        release: kube-prometheus-stack

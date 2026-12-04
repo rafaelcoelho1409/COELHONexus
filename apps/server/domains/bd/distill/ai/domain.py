@@ -32,7 +32,8 @@ _QUOTE_TRANSLATION = str.maketrans({
 })
 _DISTILL_CHAPTER_HEADING = re.compile(r"^(?:chapter|appendix)\s+", re.IGNORECASE)
 _DISTILL_NUMBERED_CHAPTER_TITLE = re.compile(
-    r"^(?:(?:chapter|strategy)\s+)?0*\d{1,3}(?:[.)]\s*|\s*[:—–-]\s*|\s+)[^\W\d_]",
+    r"^(?:(?:chapter|strategy)\s+0*\d{1,3}(?:[.)]\s*|\s*[:—–-]\s*|\s+)"
+    r"|0*\d{1,3}(?:[.)]\s*|\s*[:—–-]\s*))[^\W\d_]",
     re.IGNORECASE,
 )
 _DISTILL_NUMBER_ONLY = re.compile(r"^(?:chapter\s+)?0*(\d{1,3})[.)]?$", re.IGNORECASE)
@@ -822,9 +823,125 @@ def group_by_section(
     return sorted(groups.items(), key = lambda item: min(ref["page_number"] for ref in item[1]))
 
 
+def _repeated_parent_chapter_entries(
+    entries: list[tuple[int, dict[str, Any]]],
+    book_title: str,
+) -> tuple[set[str], set[str]]:
+    """Recognize repeated parent headings above distinct chapter headings.
+
+    Format backends can repeat one top-level title for each source unit. When that repeated title
+    owns multiple distinct child headings, the children are the useful chapter boundaries even
+    when their labels do not use words such as "Chapter" or a number prefix.
+    """
+    by_level: dict[int, list[dict[str, Any]]] = {}
+    for _index, entry in entries:
+        level = entry.get("level")
+        if type(level) is int:
+            by_level.setdefault(level, []).append(entry)
+
+    title_key = _structure_title_key(book_title)
+    for level, parent_rows in sorted(by_level.items()):
+        if level >= 8 or len(parent_rows) < 3:
+            continue
+        title_counts: dict[str, list[dict[str, Any]]] = {}
+        for entry in parent_rows:
+            key = _structure_title_key(str(entry.get("title") or ""))
+            if key:
+                title_counts.setdefault(key, []).append(entry)
+
+        preferred = title_counts.get(title_key, []) if title_key else []
+        dominant = max(title_counts.values(), key = len, default = [])
+        parent_group = preferred if len(preferred) >= len(dominant) * 0.6 else dominant
+        parent_ids = {
+            entry.get("entry_id")
+            for entry in parent_group
+            if isinstance(entry.get("entry_id"), str) and entry.get("entry_id")
+        }
+        parent_pages = {
+            entry.get("source_page_number")
+            for entry in parent_group
+            if type(entry.get("source_page_number")) is int
+        }
+        if (
+            len(parent_group) < 3
+            or len(parent_pages) < 3
+            or len(parent_group) * 5 < len(parent_rows) * 3
+        ):
+            continue
+
+        children = [
+            entry for entry in by_level.get(level + 1, [])
+            if entry.get("parent_entry_id") in parent_ids
+        ]
+        distinct_child_titles = {
+            _structure_title_key(str(entry.get("title") or ""))
+            for entry in children
+            if _structure_title_key(str(entry.get("title") or ""))
+        }
+        distinct_child_pages = {
+            entry.get("source_page_number")
+            for entry in children
+            if type(entry.get("source_page_number")) is int
+        }
+        if (
+            len(children) * 2 < len(parent_group)
+            or len(distinct_child_titles) < 3
+            or len(distinct_child_pages) < 3
+        ):
+            continue
+        child_ids = {
+            entry.get("entry_id")
+            for entry in children
+            if isinstance(entry.get("entry_id"), str) and entry.get("entry_id")
+        }
+        if parent_ids and child_ids:
+            return parent_ids, child_ids
+    return set(), set()
+
+
+def _sequential_numbered_content_entry_ids(
+    entries: list[tuple[int, dict[str, Any]]],
+    excluded_entry_ids: set[str] | None = None,
+    book_title: str = "",
+) -> set[str]:
+    """Keep unpunctuated numeric headings only when several entries establish a sequence."""
+    excluded_entry_ids = excluded_entry_ids or set()
+    title_key = _structure_title_key(book_title)
+    by_level: dict[int, dict[int, str]] = {}
+    for _index, entry in entries:
+        level = entry.get("level")
+        entry_id = entry.get("entry_id")
+        title = entry.get("title")
+        if (
+            type(level) is not int
+            or not isinstance(entry_id, str)
+            or entry_id in excluded_entry_ids
+            or not isinstance(title, str)
+            or (title_key and _structure_title_key(title) == title_key)
+        ):
+            continue
+        match = _DISTILL_NUMBERED_TITLE.match(title.strip())
+        if match is None or _DISTILL_NUMBERED_CHAPTER_TITLE.match(title.strip()):
+            continue
+        by_level.setdefault(level, {}).setdefault(int(match.group(1)), entry_id)
+
+    selected: set[str] = set()
+    for numbered_by_value in by_level.values():
+        sequence = []
+        for expected in range(1, max(numbered_by_value, default = 0) + 1):
+            entry_id = numbered_by_value.get(expected)
+            if entry_id is None:
+                break
+            sequence.append(entry_id)
+        if len(sequence) >= 3:
+            selected.update(sequence)
+    return selected
+
+
 def processed_contents_structure(
     contents: list[dict[str, Any]],
     pages: list[dict[str, Any]],
+    book_title: str = "",
 ) -> tuple[dict[int, list[str]], list[dict[str, Any]], list[str]]:
     """Derive Distill section paths and chapter ranges from the displayed processed-book contents."""
     page_rows = sorted(
@@ -849,10 +966,21 @@ def processed_contents_structure(
     ]
     entries.sort(key = lambda row: (row[1]["processed_page_number"], row[0]))
 
+    repeated_parent_ids, promoted_child_ids = _repeated_parent_chapter_entries(entries, book_title)
+    sequential_numbered_ids = _sequential_numbered_content_entry_ids(
+        entries,
+        repeated_parent_ids,
+        book_title,
+    )
     stack: list[tuple[int, list[str]]] = []
     events: list[tuple[int, list[str], dict[str, Any]]] = []
     chapter_candidates: list[tuple[int, dict[str, Any], list[str]]] = []
     mapping_notes: list[str] = []
+    if repeated_parent_ids:
+        mapping_notes.append(
+            "Repeated parent headings were treated as document titles; their child headings were "
+            "evaluated as chapter boundaries."
+        )
     for _, entry in entries:
         requested_level = entry.get("level", 1)
         level = max(1, min(requested_level if type(requested_level) is int else 1, 8))
@@ -861,10 +989,13 @@ def processed_contents_structure(
         path = [*stack[-1][1], entry["title"].strip()] if stack else [entry["title"].strip()]
         stack.append((level, path))
         processed_page_number = entry["processed_page_number"]
+        entry_id = entry.get("entry_id")
         is_chapter_heading = (
-            level == 1
+            (level == 1 and entry_id not in repeated_parent_ids)
             or _DISTILL_CHAPTER_HEADING.match(entry["title"].strip())
             or _DISTILL_NUMBERED_CHAPTER_TITLE.match(entry["title"].strip())
+            or entry_id in promoted_child_ids
+            or entry_id in sequential_numbered_ids
         )
         if is_chapter_heading:
             page = page_by_source_number.get(entry["source_page_number"], {})
@@ -921,12 +1052,17 @@ def processed_contents_structure(
 
     titled_chapters = [
         row for row in chapter_candidates
-        if (
+        if row[1].get("entry_id") not in repeated_parent_ids and (
             _DISTILL_CHAPTER_HEADING.match(row[1]["title"].strip())
             or _DISTILL_NUMBERED_CHAPTER_TITLE.match(row[1]["title"].strip())
+            or row[1].get("entry_id") in promoted_child_ids
+            or row[1].get("entry_id") in sequential_numbered_ids
         )
     ]
-    selected_chapters = titled_chapters or [row for row in chapter_candidates if row[1].get("level") == 1]
+    selected_chapters = titled_chapters or [
+        row for row in chapter_candidates
+        if row[1].get("level") == 1 and row[1].get("entry_id") not in repeated_parent_ids
+    ]
     chapter_starts = sorted(
         selected_chapters,
         key = lambda row: (
@@ -1017,6 +1153,8 @@ def infer_numbered_chapter_structure(
         page_headings = headings_by_page[page_number]
         for heading_index, raw_heading in enumerate(page_headings):
             heading = " ".join(raw_heading.split())
+            if title_key and _structure_title_key(heading) == title_key:
+                continue
             direct = _DISTILL_NUMBERED_TITLE.match(heading)
             if direct is not None:
                 number = int(direct.group(1))

@@ -1,0 +1,67 @@
+{{- $mimir := .Values.mimir -}}
+apiVersion: apps/v1
+{{- include "coelhonexus-mimir.StatefulSetSettings" (dict "root" .) | nindent 0 }}
+spec:
+  serviceName: {{ printf "%s-headless" (include "coelhonexus-mimir.fullname" .) | quote }}
+  revisionHistoryLimit: {{ $mimir.revisionHistoryLimit }}
+  replicas: 1
+  podManagementPolicy: OrderedReady
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  updateStrategy:
+    type: RollingUpdate
+{{- include "coelhonexus-mimir.StatefulSetSpecSettings" (dict "root" .) | nindent 2 }}
+    spec:
+{{- include "coelhonexus-mimir.StatefulSetPodSettings" (dict "root" .) | nindent 6 }}
+      containers:
+        - name: mimir
+          image: "{{ $mimir.image.repository }}:{{ $mimir.image.tag }}"
+          imagePullPolicy: {{ $mimir.image.pullPolicy }}
+          args:
+            - "-target={{ $mimir.target }}"
+            - "-config.file=/etc/mimir/mimir.yaml"
+            - "-config.expand-env=true"
+          ports:
+            - name: http
+              containerPort: {{ $mimir.service.port }}
+              protocol: TCP
+            - name: grpc
+              containerPort: {{ $mimir.service.grpcPort }}
+              protocol: TCP
+          env:
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $mimir.storage.existingSecret | quote }}
+                  key: AWS_ACCESS_KEY_ID
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $mimir.storage.existingSecret | quote }}
+                  key: AWS_SECRET_ACCESS_KEY
+          securityContext:
+            {{- toYaml $mimir.containerSecurityContext | nindent 12 }}
+{{- include "coelhonexus-mimir.ProbeSettings" (dict "appConfig" $mimir) | nindent 10 }}
+{{- include "coelhonexus-mimir.ContainerResources" (dict "resources" $mimir.resources) | nindent 10 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: activity-tracker
+              mountPath: /active-query-tracker
+            - name: config
+              mountPath: /etc/mimir
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "coelhonexus-mimir.fullname" . }}-config
+            defaultMode: 0444
+        - name: activity-tracker
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+  volumeClaimTemplates:
+{{- include "coelhonexus-mimir.StatefulSetVolumeClaimTemplateSettings" (dict "root" .) | nindent 4 }}

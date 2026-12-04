@@ -1,0 +1,3 @@
+{{- if .Values.tailscaleIngress.enabled }}
+{{- include "coelhonexus-langfuse.TailscaleIngressSettings" (dict "root" .) | nindent 0 }}
+{{- end }}

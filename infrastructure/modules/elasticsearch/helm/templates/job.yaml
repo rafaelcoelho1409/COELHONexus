@@ -1,0 +1,173 @@
+{{- if .Values.snapshot.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ printf "%s-create-rustfs-bucket" (include "coelhonexus-elasticsearch.fullname" .) | trunc 63 | trimSuffix "-" }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "coelhonexus-elasticsearch.labels" (dict "root" . "component" "snapshot-storage-bootstrap") | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 5
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        {{- include "coelhonexus-elasticsearch.labels" (dict "root" . "component" "snapshot-storage-bootstrap") | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: create-bucket
+          image: {{ .Values.images.awsCli | quote }}
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              export AWS_DEFAULT_REGION="$S3_REGION"
+              export AWS_EC2_METADATA_DISABLED=true
+              export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
+              export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
+              aws configure set default.s3.addressing_style path
+
+              if aws --endpoint-url "$S3_ENDPOINT" s3api head-bucket --bucket "$S3_BUCKET" >/dev/null 2>&1; then
+                echo "RustFS bucket already exists: $S3_BUCKET"
+              else
+                aws --endpoint-url "$S3_ENDPOINT" s3api create-bucket --bucket "$S3_BUCKET"
+                echo "Created RustFS bucket: $S3_BUCKET"
+              fi
+          env:
+            - name: S3_ENDPOINT
+              value: {{ .Values.snapshot.endpoint | quote }}
+            - name: S3_REGION
+              value: {{ .Values.snapshot.region | quote }}
+            - name: S3_BUCKET
+              value: {{ .Values.snapshot.bucket | quote }}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.snapshot.credentialsSecret | quote }}
+                  key: AWS_ACCESS_KEY_ID
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.snapshot.credentialsSecret | quote }}
+                  key: AWS_SECRET_ACCESS_KEY
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ printf "%s-register-snapshot-policy" (include "coelhonexus-elasticsearch.fullname" .) | trunc 63 | trimSuffix "-" }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "coelhonexus-elasticsearch.labels" (dict "root" . "component" "snapshot-policy-bootstrap") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    coelhonexus.io/monitoring-credentials-revision: {{ .Values.snapshot.monitoringCredentialsRevision | quote }}
+spec:
+  backoffLimit: 5
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        {{- include "coelhonexus-elasticsearch.labels" (dict "root" . "component" "snapshot-policy-bootstrap") | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: register-policy
+          image: {{ .Values.images.curl | quote }}
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              ES="http://$ELASTICSEARCH_HOST:9200"
+              echo "Waiting for Elasticsearch to become available..."
+              ready=false
+              for attempt in $(seq 1 120); do
+                if curl --silent --show-error --fail \
+                  --user "elastic:$ELASTIC_PASSWORD" \
+                  "$ES/_cluster/health?wait_for_status=yellow&timeout=5s" >/dev/null; then
+                  ready=true
+                  break
+                fi
+                sleep 5
+              done
+              if [ "$ready" != true ]; then
+                echo "Elasticsearch did not become ready before timeout."
+                exit 1
+              fi
+
+              curl --silent --show-error --fail \
+                --user "elastic:$ELASTIC_PASSWORD" \
+                --request PUT "$ES/_security/role/alloy-monitor" \
+                --header 'Content-Type: application/json' \
+                --data '{"cluster":["monitor"],"indices":[{"names":["*"],"privileges":["monitor"]}]}'
+
+              curl --silent --show-error --fail \
+                --user "elastic:$ELASTIC_PASSWORD" \
+                --request PUT "$ES/_security/user/alloy-monitor" \
+                --header 'Content-Type: application/json' \
+                --data "{\"password\":\"$ALLOY_MONITORING_PASSWORD\",\"roles\":[\"alloy-monitor\"],\"enabled\":true}"
+
+              curl --silent --show-error --fail \
+                --user "elastic:$ELASTIC_PASSWORD" \
+                --request PUT "$ES/_snapshot/$SNAPSHOT_REPOSITORY" \
+                --header 'Content-Type: application/json' \
+                --data "{\"type\":\"s3\",\"settings\":{\"bucket\":\"$S3_BUCKET\",\"endpoint\":\"$S3_ENDPOINT_HOST\",\"protocol\":\"http\",\"region\":\"$S3_REGION\",\"path_style_access\":true,\"base_path\":\"elasticsearch\"}}"
+
+              curl --silent --show-error --fail \
+                --user "elastic:$ELASTIC_PASSWORD" \
+                --request PUT "$ES/_slm/policy/$SNAPSHOT_POLICY" \
+                --header 'Content-Type: application/json' \
+                --data "{\"schedule\":\"$SNAPSHOT_SCHEDULE\",\"name\":\"<elasticsearch-snapshot-{now/d}>\",\"repository\":\"$SNAPSHOT_REPOSITORY\",\"config\":{\"indices\":\"*\",\"ignore_unavailable\":true,\"include_global_state\":true},\"retention\":{\"expire_after\":\"$SNAPSHOT_RETENTION\",\"min_count\":$SNAPSHOT_MIN_COUNT,\"max_count\":$SNAPSHOT_MAX_COUNT}}"
+              echo "RustFS snapshot repository and lifecycle policy are ready."
+          env:
+            - name: ELASTICSEARCH_HOST
+              value: {{ printf "%s-es-http" .Values.elasticsearch.name | quote }}
+            - name: SNAPSHOT_REPOSITORY
+              value: {{ .Values.snapshot.repository | quote }}
+            - name: SNAPSHOT_POLICY
+              value: {{ .Values.snapshot.policy | quote }}
+            - name: SNAPSHOT_SCHEDULE
+              value: {{ .Values.snapshot.schedule | quote }}
+            - name: SNAPSHOT_RETENTION
+              value: {{ .Values.snapshot.retention | quote }}
+            - name: SNAPSHOT_MIN_COUNT
+              value: {{ .Values.snapshot.minSnapshots | quote }}
+            - name: SNAPSHOT_MAX_COUNT
+              value: {{ .Values.snapshot.maxSnapshots | quote }}
+            - name: S3_ENDPOINT_HOST
+              value: {{ .Values.snapshot.endpointHost | quote }}
+            - name: S3_REGION
+              value: {{ .Values.snapshot.region | quote }}
+            - name: S3_BUCKET
+              value: {{ .Values.snapshot.bucket | quote }}
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ printf "%s-es-elastic-user" .Values.elasticsearch.name | quote }}
+                  key: elastic
+            - name: ALLOY_MONITORING_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.snapshot.monitoringCredentialsSecret | quote }}
+                  key: password
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+{{- end }}

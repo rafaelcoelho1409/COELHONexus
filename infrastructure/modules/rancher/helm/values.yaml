@@ -1,0 +1,10 @@
+# Defaults for the local support chart. Rancher itself consumes rancher-values.yaml.
+
+coelhonexus:
+  serviceMonitor:
+    enabled: false
+    prometheusRelease: kube-prometheus-stack
+    rancherVersion: "2.16.0"
+    scrapeInterval: 30s
+    scrapeTimeout: 10s
+    serviceSelectorName: rancher

@@ -1,0 +1,10 @@
+apiVersion: v2
+name: coelhonexus-neo4j
+description: Neo4j - COELHONexus
+type: application
+version: 0.1.0
+appVersion: "2026.10.2"
+dependencies:
+  - name: neo4j
+    version: 2026.10.1
+    repository: https://helm.neo4j.com/neo4j

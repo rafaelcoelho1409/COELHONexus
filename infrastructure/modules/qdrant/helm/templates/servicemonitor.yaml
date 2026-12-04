@@ -1,0 +1,16 @@
+{{- $monitor := .Values.coelhonexus.serviceMonitor -}}
+{{- if $monitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+{{- include "coelhonexus-qdrant.ServiceMonitorSettings" (dict "root" .) | nindent 0 }}
+  endpoints:
+    - port: http
+      path: /metrics
+      scheme: http
+      interval: {{ $monitor.interval | quote }}
+      scrapeTimeout: {{ $monitor.scrapeTimeout | quote }}
+      authorization:
+        type: Bearer
+        credentials:
+          name: {{ $monitor.credentialsSecretName | quote }}
+          key: read-only-api-key
+{{- end }}

@@ -1,0 +1,11 @@
+{{- $namespaces := concat .Values.coelhonexus.sidecar.dashboardNamespaces (list .Release.Namespace) | uniq | sortAlpha -}}
+{{- range $index, $namespace := $namespaces }}
+apiVersion: rbac.authorization.k8s.io/v1
+{{- include "coelhonexus-grafana.SidecarConfigMapRoleSettings" (dict "root" $ "namespace" $namespace) | nindent 0 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+{{- include "coelhonexus-grafana.SidecarConfigMapRoleBindingSettings" (dict "root" $ "namespace" $namespace) | nindent 0 }}
+{{- if ne $index (sub (len $namespaces) 1) }}
+---
+{{- end }}
+{{- end }}

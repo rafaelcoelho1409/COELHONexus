@@ -1,0 +1,33 @@
+# =============================================================================
+# prometheus-community/prometheus-operator-crds values
+# Chart 33.0.2 ships Prometheus Operator CRD definitions only.
+# =============================================================================
+
+crds:
+  # Preserve the cluster-wide API definitions if the Helm release is ever
+  # removed manually. Terraform also has prevent_destroy on the release.
+  annotations:
+    helm.sh/resource-policy: keep
+
+  # Install the complete upstream CRD set. These definitions consume no pod
+  # resources and support current and future COELHONexus monitoring modules.
+  alertmanagerconfigs:
+    enabled: true
+  alertmanagers:
+    enabled: true
+  podmonitors:
+    enabled: true
+  probes:
+    enabled: true
+  prometheusagents:
+    enabled: true
+  prometheuses:
+    enabled: true
+  prometheusrules:
+    enabled: true
+  scrapeconfigs:
+    enabled: true
+  servicemonitors:
+    enabled: true
+  thanosrulers:
+    enabled: true

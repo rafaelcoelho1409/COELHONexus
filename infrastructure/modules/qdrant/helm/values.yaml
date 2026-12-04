@@ -1,0 +1,179 @@
+# =============================================================================
+# COELHONexus Qdrant parent-chart defaults
+# =============================================================================
+# `qdrant` values are passed to the pinned official Qdrant chart dependency.
+# `coelhonexus` configures local snapshot, scrape, and optional ingress
+# resources. Terraform overrides endpoints, credentials references, and sizing.
+# =============================================================================
+
+qdrant:
+  fullnameOverride: qdrant
+  replicaCount: 1
+
+  image:
+    repository: docker.io/qdrant/qdrant
+    tag: v1.20.2
+    pullPolicy: IfNotPresent
+    useUnprivilegedImage: false
+
+  # REST/dashboard and gRPC only. A single node does not need the P2P Service.
+  service:
+    type: ClusterIP
+    ports:
+      - name: http
+        port: 6333
+        targetPort: 6333
+        protocol: TCP
+        checksEnabled: true
+      - name: grpc
+        port: 6334
+        targetPort: 6334
+        protocol: TCP
+        checksEnabled: false
+
+  ingress:
+    enabled: false
+
+  persistence:
+    accessModes:
+      - ReadWriteOnce
+    size: 10Gi
+    storageClassName: local-path
+
+  # Qdrant uses this separate volume as snapshot working space; the durable
+  # object-store copy is stored in RustFS.
+  snapshotPersistence:
+    enabled: true
+    accessModes:
+      - ReadWriteOnce
+    size: 10Gi
+    storageClassName: local-path
+
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      memory: 4Gi
+
+  config:
+    cluster:
+      enabled: false
+    service:
+      enable_tls: false
+    storage:
+      on_disk_payload: true
+      snapshots_config:
+        snapshots_storage: s3
+        s3_config:
+          bucket: backups
+          prefix: qdrant
+          region: us-east-1
+          endpoint_url: http://rustfs-svc.rustfs.svc.cluster.local:9000
+          timeout_sec: 30
+          connect_timeout_sec: 5
+          max_retries: 10
+          retry_timeout_sec: 180
+
+  # Secret values are read from Kubernetes at pod start rather than placed in
+  # the Helm release Secret or values.
+  apiKey: false
+  readOnlyApiKey: false
+  env: []
+
+  startupProbe:
+    enabled: true
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 60
+    successThreshold: 1
+
+  readinessProbe:
+    enabled: true
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+    successThreshold: 1
+
+  livenessProbe:
+    enabled: true
+    initialDelaySeconds: 15
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+    successThreshold: 1
+
+  podSecurityContext:
+    fsGroup: 3000
+    fsGroupChangePolicy: Always
+
+  containerSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 2000
+    allowPrivilegeEscalation: false
+    privileged: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+        - ALL
+
+  updateVolumeFsOwnership: true
+  terminationGracePeriodSeconds: 120
+  podAnnotations: {}
+
+  serviceAccount:
+    create: true
+    name: qdrant
+
+  metrics:
+    serviceMonitor:
+      # The parent chart creates a ServiceMonitor with labels bound to its
+      # cluster-discovery Service. This module uses a dedicated monitor so it
+      # can use a read-only key without copying credentials through Helm.
+      enabled: false
+
+coelhonexus:
+  snapshotStorage:
+    bucket: backups
+    prefix: qdrant
+    region: us-east-1
+    endpoint: http://rustfs-svc.rustfs.svc.cluster.local:9000
+    credentialsSecretName: qdrant-credentials
+    bootstrapImage: amazon/aws-cli:2.42.7
+    bootstrapImagePullPolicy: IfNotPresent
+
+  snapshotBackup:
+    enabled: true
+    schedule: "30 */6 * * *"
+    retentionCount: 20
+    image: python:3.15.2-alpine3.23
+    imagePullPolicy: IfNotPresent
+    configMapName: qdrant-snapshot-backup-script
+    credentialsSecretName: qdrant-credentials
+    serviceName: qdrant
+    servicePort: 6333
+    credentialsRevision: 1
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
+
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+    scrapeTimeout: 10s
+    prometheusRelease: kube-prometheus-stack
+    credentialsSecretName: qdrant-credentials
+
+  tailscaleIngress:
+    enabled: false
+    hostname: qdrant
+    domain: ""
+    ingressClassName: tailscale
+    serviceName: qdrant
+    servicePort: 6333

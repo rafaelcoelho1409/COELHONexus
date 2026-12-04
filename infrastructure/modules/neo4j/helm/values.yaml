@@ -1,0 +1,72 @@
+# =============================================================================
+# COELHONexus Neo4j parent-chart defaults
+# =============================================================================
+# `neo4j` values are passed to Neo4j's official standalone chart dependency.
+# OpenTofu injects the pinned image, storage/resource sizing, and Secret name.
+# The upstream release-named default Service is ClusterIP. The separate
+# upstream `services.neo4j` LoadBalancer is explicitly disabled in Terraform.
+# =============================================================================
+
+neo4j:
+  neo4j:
+    name: neo4j
+    edition: community
+    password: ""
+    passwordFromSecret: neo4j-auth
+    acceptLicenseAgreement: "no"
+    resources:
+      requests:
+        cpu: 500m
+        memory: 3Gi
+      limits:
+        cpu: "2"
+        memory: 3Gi
+
+  logInitialPassword: false
+
+  image:
+    customImage: neo4j:2026.10.2
+    imagePullPolicy: IfNotPresent
+
+  volumes:
+    data:
+      mode: dynamic
+      dynamic:
+        storageClassName: local-path
+        accessModes:
+          - ReadWriteOnce
+        requests:
+          storage: 10Gi
+
+  config:
+    server.config.strict_validation.enabled: "false"
+    server.memory.heap.initial_size: "1G"
+    server.memory.heap.max_size: "1G"
+    server.memory.pagecache.size: "512m"
+    server.directories.plugins: "/var/lib/neo4j/labs"
+    dbms.security.procedures.allowlist: "apoc.meta.*,apoc.refactor.mergeNodes"
+
+  services:
+    default:
+      annotations: {}
+    neo4j:
+      enabled: false
+    admin:
+      enabled: false
+    internals:
+      enabled: false
+
+  podSpec:
+    loadbalancer: exclude
+
+  logging:
+    serverLogsXml: ""
+
+coelhonexus:
+  tailscaleIngress:
+    enabled: false
+    hostname: neo4j
+    domain: ""
+    ingressClassName: tailscale
+    serviceName: neo4j
+    servicePort: 7474

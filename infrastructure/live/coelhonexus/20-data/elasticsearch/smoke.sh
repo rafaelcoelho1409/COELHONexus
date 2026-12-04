@@ -23,7 +23,7 @@ echo "[smoke:elasticsearch] ES pod Ready (cold start can take ~3-5 min)"
 kubectl ${KC} wait --for=condition=Ready \
   pods -n elasticsearch -l common.k8s.elastic.co/type=elasticsearch --timeout=420s >/dev/null
 
-echo "[smoke:elasticsearch] retrieving auto-generated elastic password"
+echo "[smoke:elasticsearch] retrieving configured demo elastic password"
 PASSWORD=$(kubectl ${KC} get secret -n elasticsearch elasticsearch-es-elastic-user \
   -o jsonpath='{.data.elastic}' | base64 -d)
 [ -n "${PASSWORD}" ]

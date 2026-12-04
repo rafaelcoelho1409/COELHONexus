@@ -1,0 +1,152 @@
+# =============================================================================
+# PostgreSQL module values
+# =============================================================================
+# The chart uses the official PostgreSQL image. Terraform supplies credentials
+# through a write-only Kubernetes Secret and changes only environment inputs.
+# Keep service and pod selectors stable for the ClusterIP and optional Tailscale
+# TCP Service.
+# =============================================================================
+
+postgresql:
+  name: postgresql
+
+  image:
+    repository: postgres
+    tag: "18.7-bookworm"
+    pullPolicy: IfNotPresent
+
+  auth:
+    username: postgres
+    database: postgres
+    existingSecret: postgresql-admin-credentials
+    passwordKey: password
+
+  service:
+    port: 5432
+    metricsPort: 9187
+
+  storage:
+    storageClassName: local-path
+    size: 10Gi
+    accessMode: ReadWriteOnce
+    mountPath: /var/lib/postgresql
+    dataDirectory: /var/lib/postgresql/18/docker
+
+  initdb:
+    args: "--data-checksums"
+
+  configuration:
+    maxConnections: 100
+    sharedBuffers: 256MB
+    effectiveCacheSize: 768MB
+    maintenanceWorkMem: 64MB
+    checkpointCompletionTarget: "0.9"
+    walBuffers: 8MB
+    randomPageCost: "1.1"
+
+  resources:
+    requests:
+      cpu: 50m
+      memory: 512Mi
+    limits:
+      memory: 1Gi
+
+  securityContext:
+    runAsUser: 999
+    runAsGroup: 999
+    fsGroup: 999
+    fsGroupChangePolicy: OnRootMismatch
+
+  startupProbeSettings:
+    startupProbe:
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 30
+  readinessProbeSettings:
+    readinessProbe:
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 3
+  livenessProbeSettings:
+    livenessProbe:
+      periodSeconds: 20
+      timeoutSeconds: 5
+      failureThreshold: 3
+
+  exporter:
+    enabled: true
+    image:
+      repository: quay.io/prometheuscommunity/postgres-exporter
+      tag: "v0.21.1"
+      pullPolicy: IfNotPresent
+    port: 9187
+    arguments:
+      - --datasource.uri=127.0.0.1:5432/postgres?sslmode=disable
+      - --datasource.user-file=/etc/postgresql-credentials/username
+      - --datasource.pass-file=/etc/postgresql-credentials/password
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 65534
+      runAsGroup: 65534
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop:
+          - ALL
+    resources:
+      requests:
+        cpu: 25m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
+    readinessProbeSettings:
+      readinessProbe:
+        httpGet:
+          path: /metrics
+          port: metrics
+        periodSeconds: 10
+    livenessProbeSettings:
+      livenessProbe:
+        httpGet:
+          path: /metrics
+          port: metrics
+        periodSeconds: 20
+
+  serviceMonitor:
+    enabled: true
+    prometheusRelease: kube-prometheus-stack
+    additionalLabels: {}
+    endpoints:
+      - port: metrics
+        path: /metrics
+        interval: 30s
+        scrapeTimeout: 10s
+
+  backup:
+    enabled: false
+    schedule: "0 2 * * *"
+    retention: 30
+    secretName: postgresql-backup-credentials
+    endpoint: ""
+    s3Bucket: backups
+    s3Prefix: postgresql
+    region: us-east-1
+    postgresImage: postgres:18.7-bookworm
+    uploaderImage: amazon/aws-cli:2.42.7
+    volumeSizeLimit: 20Gi
+    dumpResources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        memory: 512Mi
+    resources:
+      requests:
+        cpu: 25m
+        memory: 64Mi
+      limits:
+        memory: 512Mi
+
+  tailscaleService:
+    enabled: false
+    hostname: postgresql

@@ -1,0 +1,199 @@
+# Defaults for the upstream grafana/alloy chart dependency.
+alloy:
+  fullnameOverride: alloy
+  crds:
+    create: false
+  controller:
+    type: statefulset
+    replicas: 1
+    revisionHistoryLimit: 3
+    volumeClaimTemplates:
+      - metadata:
+          name: alloy-data
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          storageClassName: local-path
+          resources:
+            requests:
+              storage: 2Gi
+    tolerations:
+      - operator: Exists
+  global:
+    podSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 473
+      runAsGroup: 473
+      fsGroup: 473
+      fsGroupChangePolicy: OnRootMismatch
+      seccompProfile:
+        type: RuntimeDefault
+  alloy:
+    stabilityLevel: generally-available
+    clustering:
+      enabled: false
+    storagePath: /var/lib/alloy
+    enableReporting: false
+    enableHttpServerPort: true
+    listenAddr: 0.0.0.0
+    listenPort: 12345
+    configMap:
+      create: true
+      content: ""
+    mounts:
+      extra:
+        - name: alloy-data
+          mountPath: /var/lib/alloy
+    extraEnv:
+      - name: GOMEMLIMIT
+        value: 600MiB
+      - name: GOGC
+        value: "75"
+    extraPorts:
+      - name: otlp-grpc
+        port: 4317
+        targetPort: 4317
+        protocol: TCP
+        appProtocol: h2c
+      - name: otlp-http
+        port: 4318
+        targetPort: 4318
+        protocol: TCP
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        memory: 768Mi
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 473
+      runAsGroup: 473
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+          - ALL
+      readOnlyRootFilesystem: true
+  rbac:
+    create: true
+  serviceAccount:
+    create: true
+    name: alloy
+    automountServiceAccountToken: true
+  service:
+    enabled: true
+    type: ClusterIP
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+    additionalLabels:
+      release: kube-prometheus-stack
+
+# Parent-chart settings rendered by the COELHONexus templates. The logs
+# profile below is projected into the upstream chart values by Terraform.
+coelhonexus:
+  kubeletScrape:
+    enabled: true
+    serviceAccountName: alloy
+  logsRbac:
+    enabled: false
+  tailscaleIngress:
+    enabled: false
+    hostname: alloy
+    domain: ""
+    ingressClassName: tailscale
+    serviceName: alloy
+    servicePort: 4318
+  profiles:
+    logs:
+      kubeletScrape:
+        enabled: false
+        serviceAccountName: alloy-logs
+      logsRbac:
+        enabled: true
+      tailscaleIngress:
+        enabled: false
+        hostname: alloy
+        domain: ""
+        ingressClassName: tailscale
+        serviceName: alloy-logs
+        servicePort: 4318
+      alloy:
+        fullnameOverride: alloy-logs
+        crds:
+          create: false
+        controller:
+          type: daemonset
+          revisionHistoryLimit: 3
+          tolerations:
+            - operator: Exists
+          volumes:
+            extra:
+              - name: alloy-state
+                hostPath:
+                  path: /var/lib/alloy
+                  type: DirectoryOrCreate
+        global:
+          podSecurityContext:
+            runAsNonRoot: false
+            runAsUser: 0
+            runAsGroup: 0
+            fsGroup: 473
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+        alloy:
+          stabilityLevel: generally-available
+          clustering:
+            enabled: false
+          storagePath: /var/lib/alloy
+          enableReporting: false
+          enableHttpServerPort: true
+          listenAddr: 0.0.0.0
+          listenPort: 12345
+          configMap:
+            create: true
+            content: ""
+          mounts:
+            varlog: true
+            extra:
+              - name: alloy-state
+                mountPath: /var/lib/alloy
+          extraEnv:
+            - name: GOMEMLIMIT
+              value: 190MiB
+            - name: GOGC
+              value: "75"
+          extraPorts: []
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            runAsNonRoot: false
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+        rbac:
+          create: false
+          rules:
+            - apiGroups: [""]
+              resources: ["pods"]
+              verbs: ["get", "list", "watch"]
+          clusterRules: []
+        serviceAccount:
+          create: true
+          name: alloy-logs
+          automountServiceAccountToken: true
+        service:
+          enabled: false
+        serviceMonitor:
+          enabled: false

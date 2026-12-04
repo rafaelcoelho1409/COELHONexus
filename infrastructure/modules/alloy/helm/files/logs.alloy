@@ -1,0 +1,116 @@
+logging {
+  level  = "info"
+  format = "logfmt"
+}
+
+loki.write "default" {
+  endpoint {
+    url = sys.env("LOKI_PUSH_URL")
+  }
+}
+
+// Each DaemonSet pod discovers only workloads scheduled on its own node.
+discovery.kubernetes "pod" {
+  role = "pod"
+
+  selectors {
+    role  = "pod"
+    field = "spec.nodeName=" + coalesce(sys.env("HOSTNAME"), constants.hostname)
+  }
+}
+
+discovery.relabel "pod_logs" {
+  targets = discovery.kubernetes.pod.targets
+
+  // Omit Alloy's own logs to prevent collector self-ingestion loops.
+  rule {
+    source_labels = ["__meta_kubernetes_namespace"]
+    regex         = sys.env("LOG_NAMESPACE_DENYLIST")
+    action        = "drop"
+  }
+
+  rule {
+    source_labels = ["__meta_kubernetes_namespace"]
+    target_label  = "namespace"
+  }
+
+  rule {
+    source_labels = ["__meta_kubernetes_pod_name"]
+    target_label  = "pod"
+  }
+
+  rule {
+    source_labels = ["__meta_kubernetes_pod_container_name"]
+    target_label  = "container"
+  }
+
+  rule {
+    source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+    target_label  = "app"
+  }
+
+  rule {
+    source_labels = ["__meta_kubernetes_pod_uid", "__meta_kubernetes_pod_container_name"]
+    separator     = "/"
+    target_label  = "__path__"
+    replacement   = "/var/log/pods/*$1/*.log"
+  }
+
+  rule {
+    source_labels = ["__meta_kubernetes_pod_container_id"]
+    regex         = "^(\\w+):\\/\\/.+$"
+    target_label  = "tmp_container_runtime"
+    replacement   = "$1"
+  }
+}
+
+loki.source.file "pod_logs" {
+  targets    = discovery.relabel.pod_logs.output
+  forward_to = [loki.process.pod_logs.receiver]
+
+  file_match {
+    enabled     = true
+    sync_period = "10s"
+  }
+
+  tail_from_end = true
+}
+
+loki.process "pod_logs" {
+  forward_to = [loki.write.default.receiver]
+
+  stage.match {
+    selector = "{tmp_container_runtime=\"containerd\"}"
+
+    stage.cri {}
+
+    stage.labels {
+      values = {
+        flags  = "",
+        stream = "",
+      }
+    }
+  }
+
+  stage.match {
+    selector = "{tmp_container_runtime=\"docker\"}"
+
+    stage.docker {}
+
+    stage.labels {
+      values = {
+        stream = "",
+      }
+    }
+  }
+
+  stage.label_drop {
+    values = ["tmp_container_runtime"]
+  }
+
+  stage.static_labels {
+    values = {
+      cluster = sys.env("COELHONEXUS_CLUSTER"),
+    }
+  }
+}

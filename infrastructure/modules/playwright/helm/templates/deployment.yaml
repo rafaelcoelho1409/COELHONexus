@@ -1,0 +1,202 @@
+{{- $root := . -}}
+{{- $app := $root.Values.playwright -}}
+{{- $headedEnabled := and $app.enabled $app.headed.enabled -}}
+{{- $headlessEnabled := and $app.enabled $app.headless.enabled -}}
+{{- if $headedEnabled }}
+apiVersion: apps/v1
+{{- include "playwright.DeploymentSettings" (dict "name" $app.headed.name "component" $app.headed.component "root" $root) | nindent 0 }}
+spec:
+  replicas: {{ $app.headed.replicas }}
+  revisionHistoryLimit: {{ $app.headed.revisionHistoryLimit }}
+  strategy:
+    type: {{ $app.headed.strategy }}
+{{- include "playwright.DeploymentSpecSettings" (dict "root" $root "component" $app.headed.component) | nindent 2 }}
+      volumes:
+        - name: {{ $app.volumes.x11Socket.name }}
+          emptyDir:
+            medium: Memory
+            sizeLimit: {{ $app.volumes.x11Socket.sizeLimit }}
+        - name: {{ $app.volumes.vncAuth.name }}
+          emptyDir:
+            medium: Memory
+            sizeLimit: {{ $app.volumes.vncAuth.sizeLimit }}
+        - name: {{ $app.volumes.sharedMemory.name }}
+          emptyDir:
+            medium: Memory
+            sizeLimit: {{ $app.shmSize }}
+        - name: {{ $app.volumes.browserTemporary.name }}
+          emptyDir:
+            sizeLimit: {{ $app.volumes.browserTemporary.sizeLimit }}
+        - name: {{ $app.volumes.novncTemporary.name }}
+          emptyDir:
+            sizeLimit: {{ $app.volumes.novncTemporary.sizeLimit }}
+        - name: {{ $app.volumes.cdpProxyTemporary.name }}
+          emptyDir:
+            sizeLimit: {{ $app.volumes.cdpProxyTemporary.sizeLimit }}
+        - name: cdp-proxy-config
+          configMap:
+            name: {{ $app.cdpProxy.configMapName | quote }}
+            items:
+              - key: nginx.conf
+                path: nginx.conf
+      containers:
+        - name: {{ $app.novnc.containerName | quote }}
+          image: {{ include "playwright.imageName" $app.novnc.image | quote }}
+          imagePullPolicy: {{ $app.imagePullPolicy }}
+          securityContext:
+            {{- include "playwright.ContainerSecurityContext" (dict "runAsUser" 10001) | nindent 12 }}
+          env:
+            - name: HOME
+              value: /tmp/novnc-home
+            - name: DISPLAY
+              value: ":0"
+            - name: DISPLAY_WIDTH
+              value: {{ $app.headed.display.width | quote }}
+            - name: DISPLAY_HEIGHT
+              value: {{ $app.headed.display.height | quote }}
+            - name: VNC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $app.novnc.secret.name | quote }}
+                  key: {{ $app.novnc.secret.key | quote }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          volumeMounts:
+            - name: {{ $app.volumes.x11Socket.name }}
+              mountPath: /tmp/.X11-unix
+            - name: {{ $app.volumes.vncAuth.name }}
+              mountPath: /tmp/.vnc
+            - name: {{ $app.volumes.novncTemporary.name }}
+              mountPath: /tmp
+          {{- include "playwright.ContainerResources" (dict "resources" $app.novnc.resources) | nindent 10 }}
+          {{- include "playwright.ProbeSettings" (dict "config" $app.novnc) | nindent 10 }}
+        - name: {{ $app.headed.browser.containerName | quote }}
+          image: {{ include "playwright.imageName" $app.headed.browser.image | quote }}
+          imagePullPolicy: {{ $app.imagePullPolicy }}
+          command: ["/bin/bash", "-ec"]
+          args:
+            - |
+              socket=/tmp/.X11-unix/X0
+              for _ in $(seq 1 60); do
+                if [ -S "$socket" ]; then break; fi
+                echo "waiting for Xvfb socket $socket"
+                sleep 1
+              done
+              if [ ! -S "$socket" ]; then
+                echo "timed out waiting for Xvfb socket $socket" >&2
+                exit 1
+              fi
+              chrome="$(find /ms-playwright -type f -path '*/chrome-linux*/chrome' -print -quit)"
+              if [ -z "$chrome" ]; then
+                echo "Chromium executable was not found under /ms-playwright" >&2
+                exit 1
+              fi
+              exec "$chrome" \
+                --remote-debugging-port=9222 \
+                --remote-debugging-address=127.0.0.1 \
+                --remote-allow-origins=* \
+                --display=:0 \
+                --no-sandbox \
+                --no-first-run \
+                --no-default-browser-check \
+                --window-size={{ $app.headed.display.width }},{{ $app.headed.display.height }} \
+                --user-data-dir=/tmp/chrome-profile \
+                --lang=en-US \
+                about:blank
+          env:
+            - name: DISPLAY
+              value: ":0"
+            - name: HOME
+              value: /tmp/browser-home
+            - name: TMPDIR
+              value: /tmp
+          ports:
+            - name: cdp-internal
+              containerPort: 9222
+              protocol: TCP
+          securityContext:
+            {{- include "playwright.ContainerSecurityContext" (dict "runAsUser" 10001) | nindent 12 }}
+          volumeMounts:
+            - name: {{ $app.volumes.x11Socket.name }}
+              mountPath: /tmp/.X11-unix
+            - name: {{ $app.volumes.sharedMemory.name }}
+              mountPath: /dev/shm
+            - name: {{ $app.volumes.browserTemporary.name }}
+              mountPath: /tmp
+          {{- include "playwright.ContainerResources" (dict "resources" $app.headed.browser.resources) | nindent 10 }}
+{{- include "playwright.CdpProxyContainer" (dict "app" $app) | nindent 8 }}
+{{- end }}
+
+{{ if $headlessEnabled }}
+{{ if $headedEnabled }}
+---
+{{ end }}
+apiVersion: apps/v1
+{{- include "playwright.DeploymentSettings" (dict "name" $app.headless.name "component" $app.headless.component "root" $root) | nindent 0 }}
+spec:
+  replicas: {{ $app.headless.replicas }}
+  revisionHistoryLimit: {{ $app.headless.revisionHistoryLimit }}
+  strategy:
+    type: {{ $app.headless.strategy }}
+{{- include "playwright.DeploymentSpecSettings" (dict "root" $root "component" $app.headless.component) | nindent 2 }}
+      volumes:
+        - name: {{ $app.volumes.sharedMemory.name }}
+          emptyDir:
+            medium: Memory
+            sizeLimit: {{ $app.shmSize }}
+        - name: {{ $app.volumes.browserTemporary.name }}
+          emptyDir:
+            sizeLimit: {{ $app.volumes.browserTemporary.sizeLimit }}
+        - name: {{ $app.volumes.cdpProxyTemporary.name }}
+          emptyDir:
+            sizeLimit: {{ $app.volumes.cdpProxyTemporary.sizeLimit }}
+        - name: cdp-proxy-config
+          configMap:
+            name: {{ $app.cdpProxy.configMapName | quote }}
+            items:
+              - key: nginx.conf
+                path: nginx.conf
+      containers:
+        - name: {{ $app.headless.browser.containerName | quote }}
+          image: {{ include "playwright.imageName" $app.headless.browser.image | quote }}
+          imagePullPolicy: {{ $app.imagePullPolicy }}
+          command: ["/bin/bash", "-ec"]
+          args:
+            - |
+              chrome="$(find /ms-playwright -type f -path '*/chrome-linux*/chrome' -print -quit)"
+              if [ -z "$chrome" ]; then
+                echo "Chromium executable was not found under /ms-playwright" >&2
+                exit 1
+              fi
+              exec "$chrome" \
+                --headless \
+                --remote-debugging-port=9222 \
+                --remote-debugging-address=127.0.0.1 \
+                --remote-allow-origins=* \
+                --no-sandbox \
+                --no-first-run \
+                --no-default-browser-check \
+                --user-data-dir=/tmp/chrome-profile \
+                --lang=en-US \
+                about:blank
+          env:
+            - name: HOME
+              value: /tmp/browser-home
+            - name: TMPDIR
+              value: /tmp
+          ports:
+            - name: cdp-internal
+              containerPort: 9222
+              protocol: TCP
+          securityContext:
+            {{- include "playwright.ContainerSecurityContext" (dict "runAsUser" 10001) | nindent 12 }}
+          volumeMounts:
+            - name: {{ $app.volumes.sharedMemory.name }}
+              mountPath: /dev/shm
+            - name: {{ $app.volumes.browserTemporary.name }}
+              mountPath: /tmp
+          {{- include "playwright.ContainerResources" (dict "resources" $app.headless.browser.resources) | nindent 10 }}
+{{- include "playwright.CdpProxyContainer" (dict "app" $app) | nindent 8 }}
+{{- end }}

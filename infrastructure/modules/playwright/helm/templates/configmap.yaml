@@ -1,0 +1,9 @@
+{{- $root := . -}}
+{{- $app := $root.Values.playwright -}}
+{{- if $app.enabled }}
+apiVersion: v1
+{{- include "playwright.ConfigMapSettings" (dict "root" $root "name" $app.cdpProxy.configMapName "component" "cdp-proxy") | nindent 0 }}
+data:
+  nginx.conf: |-
+{{- $app.cdpProxy.nginxConfig | nindent 4 }}
+{{- end }}

@@ -1,0 +1,10 @@
+apiVersion: v2
+name: coelhonexus-tempo
+description: Grafana Tempo - COELHONexus
+type: application
+version: 0.1.0
+appVersion: "3.1.1"
+dependencies:
+  - name: tempo
+    version: 3.2.1
+    repository: https://grafana-community.github.io/helm-charts

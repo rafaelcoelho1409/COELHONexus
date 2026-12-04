@@ -1,0 +1,9 @@
+.DS_Store
+.git/
+.gitignore
+.terraform.lock.hcl
+.terragrunt-cache/
+.terraform/
+*.tf
+*.tfstate
+*.tfstate.*

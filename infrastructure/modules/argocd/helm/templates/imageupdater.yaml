@@ -1,0 +1,17 @@
+{{- $imageUpdater := .Values.imageUpdater | default dict -}}
+{{- if $imageUpdater.enabled }}
+apiVersion: argocd-image-updater.argoproj.io/v1alpha1
+kind: ImageUpdater
+metadata:
+  name: {{ include "coelhonexus-argocd.imageUpdaterFullname" . | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "coelhonexus-argocd.labels" (dict "root" . "component" "image-updater") | nindent 4 }}
+spec:
+  applicationRefs:
+    - namePattern: "*"
+      labelSelectors:
+        matchLabels:
+          {{- toYaml $imageUpdater.labelSelector | nindent 10 }}
+      useAnnotations: true
+{{- end }}

@@ -1,0 +1,31 @@
+ARG BASE_IMAGE=debian:13-slim
+FROM ${BASE_IMAGE}
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    DISPLAY=:0 \
+    DISPLAY_WIDTH=1600 \
+    DISPLAY_HEIGHT=900
+
+RUN apt-get update \
+    && apt-get upgrade --yes --no-install-recommends \
+    && apt-get install --yes --no-install-recommends \
+      bash \
+      ca-certificates \
+      fluxbox \
+      fonts-dejavu-core \
+      novnc \
+      python3-websockify \
+      tini \
+      x11vnc \
+      xvfb \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 10001 --user-group --shell /usr/sbin/nologin novnc \
+    && install --directory --owner=10001 --group=10001 /tmp/.X11-unix /tmp/.vnc
+
+COPY --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
+
+USER 10001:10001
+
+EXPOSE 8080
+
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint.sh"]

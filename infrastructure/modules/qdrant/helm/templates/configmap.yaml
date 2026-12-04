@@ -1,0 +1,8 @@
+{{- $backup := .Values.coelhonexus.snapshotBackup -}}
+{{- if $backup.enabled }}
+apiVersion: v1
+{{- include "coelhonexus-qdrant.ConfigMapSettings" (dict "root" . "name" $backup.configMapName "component" "snapshot-backup") | nindent 0 }}
+data:
+  backup.py: |-
+{{ .Files.Get "files/snapshot-backup.py" | indent 4 }}
+{{- end }}

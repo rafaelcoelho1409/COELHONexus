@@ -1,0 +1,250 @@
+# =============================================================================
+# COELHONexus Playwright-compatible Chrome services
+# =============================================================================
+# The module provides two Chrome DevTools Protocol (CDP) endpoints and one
+# headed browser viewer. Keep ClusterIP Services as the only default access
+# path. Tailscale Ingress resources are supported separately and default off.
+# =============================================================================
+
+namespace:
+  create: true
+  # Keep the Namespace after Helm release removal so its release metadata can
+  # be upgraded or reinstalled without an uninstall/install race.
+  annotations:
+    "helm.sh/resource-policy": keep
+
+playwright:
+  name: playwright
+  enabled: true
+  imagePullPolicy: IfNotPresent
+  shmSize: 1Gi
+  terminationGracePeriodSeconds: 30
+
+  cdpProxy:
+    image:
+      registry: ""
+      repository: nginx/nginx-unprivileged
+      tag: 1.30.8-alpine-slim
+    configMapName: playwright-cdp-proxy
+    containerName: cdp-proxy
+    port: 9220
+    resources:
+      requests:
+        cpu: 10m
+        memory: 16Mi
+      limits:
+        memory: 64Mi
+    startupProbe:
+      httpGet:
+        path: /json/version
+        port: cdp
+        scheme: HTTP
+      periodSeconds: 5
+      timeoutSeconds: 3
+      failureThreshold: 60
+    livenessProbe:
+      httpGet:
+        path: /json/version
+        port: cdp
+        scheme: HTTP
+      periodSeconds: 20
+      timeoutSeconds: 3
+      failureThreshold: 3
+    readinessProbe:
+      httpGet:
+        path: /json/version
+        port: cdp
+        scheme: HTTP
+      periodSeconds: 10
+      timeoutSeconds: 3
+      failureThreshold: 3
+    nginxConfig: |
+      pid /tmp/nginx.pid;
+      events { worker_connections 512; }
+      http {
+          client_body_temp_path /tmp/client_temp;
+          proxy_temp_path /tmp/proxy_temp;
+          fastcgi_temp_path /tmp/fastcgi_temp;
+          uwsgi_temp_path /tmp/uwsgi_temp;
+          scgi_temp_path /tmp/scgi_temp;
+          map $http_upgrade $connection_upgrade {
+              default upgrade;
+              ''      close;
+          }
+          map $http_x_forwarded_proto $websocket_scheme {
+              https   wss;
+              default ws;
+          }
+          access_log off;
+          error_log /dev/stderr warn;
+          server {
+              listen 9220;
+              proxy_http_version 1.1;
+              proxy_set_header Host localhost:9222;
+              proxy_set_header Upgrade $http_upgrade;
+              proxy_set_header Connection $connection_upgrade;
+              proxy_read_timeout 3600;
+              proxy_send_timeout 3600;
+              proxy_buffering off;
+              proxy_request_buffering off;
+              sub_filter_types application/json;
+              sub_filter_once off;
+              sub_filter "ws://localhost:9222" "$websocket_scheme://$http_host";
+              location / {
+                  proxy_pass http://127.0.0.1:9222;
+              }
+          }
+      }
+
+  headed:
+    enabled: true
+    name: playwright-headed
+    component: headed
+    replicas: 1
+    revisionHistoryLimit: 3
+    strategy: Recreate
+    service:
+      name: playwright-headed
+      port: 9222
+      targetPort: cdp
+      portName: cdp
+    display:
+      width: 1600
+      height: 900
+    browser:
+      containerName: chromium
+      image:
+        registry: ""
+        repository: mcr.microsoft.com/playwright
+        tag: v1.65.1-noble
+      resources:
+        requests:
+          cpu: 250m
+          memory: 1Gi
+        limits:
+          cpu: "2"
+          memory: 4Gi
+
+  headless:
+    enabled: true
+    name: playwright-headless
+    component: headless
+    replicas: 1
+    revisionHistoryLimit: 3
+    strategy: Recreate
+    service:
+      name: playwright-headless
+      port: 9223
+      targetPort: cdp
+      portName: cdp
+    browser:
+      containerName: chromium
+      image:
+        registry: ""
+        repository: mcr.microsoft.com/playwright
+        tag: v1.65.1-noble
+      resources:
+        requests:
+          cpu: 250m
+          memory: 768Mi
+        limits:
+          cpu: "2"
+          memory: 3Gi
+
+  novnc:
+    image:
+      registry: ""
+      repository: coelho-nexus-playwright-novnc
+      tag: 0.2.0
+      base: debian:13-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+    containerName: novnc
+    service:
+      name: playwright-novnc
+      port: 6080
+      targetPort: http
+      portName: http
+    secret:
+      name: playwright-vnc
+      key: VNC_PASSWORD
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    livenessProbe:
+      tcpSocket:
+        port: http
+      periodSeconds: 20
+      timeoutSeconds: 3
+      failureThreshold: 3
+    readinessProbe:
+      tcpSocket:
+        port: http
+      periodSeconds: 10
+      timeoutSeconds: 3
+      failureThreshold: 3
+
+  volumes:
+    x11Socket:
+      name: x11-socket
+      sizeLimit: 32Mi
+    vncAuth:
+      name: vnc-auth
+      sizeLimit: 1Mi
+    sharedMemory:
+      name: dshm
+    browserTemporary:
+      name: browser-tmp
+      sizeLimit: 512Mi
+    novncTemporary:
+      name: novnc-tmp
+      sizeLimit: 128Mi
+    cdpProxyTemporary:
+      name: cdp-proxy-tmp
+      sizeLimit: 64Mi
+
+  # These are the only Services rendered by default, all with type ClusterIP.
+  services:
+    - name: playwright-headed
+      component: headed
+      selectorComponent: headed
+      portName: cdp
+      port: 9222
+      targetPort: cdp
+    - name: playwright-headless
+      component: headless
+      selectorComponent: headless
+      portName: cdp
+      port: 9223
+      targetPort: cdp
+    - name: playwright-novnc
+      component: novnc
+      selectorComponent: headed
+      portName: http
+      port: 6080
+      targetPort: http
+
+tailscaleIngress:
+  enabled: false
+  ingressClassName: tailscale
+  ingresses:
+    - name: playwright-novnc-tailscale
+      component: novnc
+      hostname: playwright-vnc
+      backend:
+        serviceName: playwright-novnc
+        servicePort: 6080
+    - name: playwright-cdp-headed-tailscale
+      component: cdp-headed
+      hostname: playwright-cdp
+      backend:
+        serviceName: playwright-headed
+        servicePort: 9222
+    - name: playwright-cdp-headless-tailscale
+      component: cdp-headless
+      hostname: playwright-cdp-headless
+      backend:
+        serviceName: playwright-headless
+        servicePort: 9223

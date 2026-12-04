@@ -1,53 +1,33 @@
-# =============================================================================
-# Leaf — postgresql (coelhonexus standalone, 20-data layer)
-# =============================================================================
-# Bitnami PostgreSQL 18 standalone. Consumed downstream by:
-#   - langfuse (primary DB)
-#   - app conversation history (services/youtube/conversation_history table)
-#   - app AsyncPostgresSaver (LangGraph checkpointing for agent workflows)
-#
-# Backup CronJob: nightly 02:00 UTC → MinIO `backups` bucket / `postgres/` prefix.
-# =============================================================================
-
 include "root" {
   path   = find_in_parent_folders("root.hcl")
   expose = true
 }
 
 terraform {
-  source = "${get_repo_root()}/infrastructure/modules//postgresql"
+  source = "${get_repo_root()}/infrastructure/modules/postgresql//terraform"
 }
-
 dependency "k3d" {
   config_path = "../../00-bootstrap/k3d"
 
   mock_outputs = {
-    cluster_name    = "mock"
-    kubeconfig_path = "/tmp/nonexistent-kubeconfig"
+    cluster_name      = "coelhonexus"
+    kubeconfig_path   = "/tmp/nonexistent-kubeconfig"
+    registry_host     = "127.0.0.1:5001"
+    registry_in_cluster = "coelhonexus-registry:5000"
   }
   mock_outputs_allowed_terraform_commands = ["validate", "init", "plan"]
 }
-
-# Backup CronJob target.
-dependency "minio" {
-  config_path = "../minio"
+dependency "rustfs" {
+  config_path = "../rustfs"
 
   mock_outputs = {
-    s3_config = {
-      endpoint   = "http://minio.minio.svc.cluster.local:9000"
-      access_key = "mock"
-      secret_key = "mock"
-      region     = "us-east-1"
-    }
+    api_dns_endpoint = "http://rustfs-svc.rustfs.svc.cluster.local:9000"
   }
   mock_outputs_allowed_terraform_commands = ["validate", "init", "plan"]
 }
-
-# Ordering-only — postgresql ships a ServiceMonitor.
 dependencies {
   paths = ["../../10-platform/monitoring-crds"]
 }
-
 generate "providers" {
   path      = "providers.tf"
   if_exists = "overwrite_terragrunt"
@@ -64,20 +44,12 @@ generate "providers" {
 }
 
 inputs = {
-  # Admin credentials from env.hcl `demo` map.
-  admin_password = include.root.locals.env.demo.postgres_password
-
-  # MinIO backup endpoint flows through the dependency block.
-  minio_endpoint   = dependency.minio.outputs.s3_config.endpoint
-  minio_access_key = dependency.minio.outputs.s3_config.access_key
-  minio_secret_key = dependency.minio.outputs.s3_config.secret_key
-
-  # Local access OFF by default — set true + k3d_postgres_node_port to open
-  # a NodePort for direct psql access (see infrastructure/modules/k3d_expose/).
-  enable_local_expose = false
-
-  # Defaults from variables.tf are appropriate:
-  #   chart 18.6.2, standalone, 10Gi PVC, 50m/512Mi/1Gi resources,
-  #   max_connections=100, shared_buffers=256MB, ServiceMonitor enabled,
-  #   backup CronJob daily 02:00, retention=30.
+  admin_user       = include.root.locals.env.demo.postgres_user
+  admin_password   = include.root.locals.env.demo.postgres_password
+  backup_enabled   = true
+  backup_endpoint   = dependency.rustfs.outputs.api_dns_endpoint
+  backup_access_key = include.root.locals.env.demo.rustfs_access_key
+  backup_secret_key = include.root.locals.env.demo.rustfs_secret_key
+  backup_bucket    = "backups"
+  tailscale_service_enabled = false
 }

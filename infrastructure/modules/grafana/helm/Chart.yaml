@@ -1,0 +1,11 @@
+apiVersion: v2
+name: coelhonexus-grafana
+description: Grafana - COELHONexus
+type: application
+version: 0.1.0
+appVersion: "13.3.2"
+dependencies:
+  - name: grafana
+    alias: grafana
+    version: 14.6.1
+    repository: https://grafana-community.github.io/helm-charts

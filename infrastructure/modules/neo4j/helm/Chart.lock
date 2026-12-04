@@ -1,0 +1,6 @@
+dependencies:
+- name: neo4j
+  repository: https://helm.neo4j.com/neo4j
+  version: 2026.10.1
+digest: sha256:5a4bdd3205b26ae380567a5a5b4b2b1abbb071f17d130a1831330e062e66ab82
+generated: "2026-12-01T14:40:01.274833128-03:00"

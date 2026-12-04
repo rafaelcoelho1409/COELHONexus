@@ -1,0 +1,94 @@
+{{- $storage := .Values.coelhonexus.snapshotStorage -}}
+apiVersion: batch/v1
+{{- include "coelhonexus-qdrant.BucketBootstrapJobSettings" (dict "root" . "name" (printf "%s-create-snapshot-bucket" (include "coelhonexus-qdrant.fullname" .))) | nindent 0 }}
+spec:
+  backoffLimit: 5
+  activeDeadlineSeconds: 300
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        {{- include "coelhonexus-qdrant.labels" (dict "root" . "component" "storage-bootstrap") | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: aws-config
+          emptyDir: {}
+      containers:
+        - name: create-snapshot-bucket
+          image: {{ $storage.bootstrapImage | quote }}
+          imagePullPolicy: {{ $storage.bootstrapImagePullPolicy | quote }}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              set -eu
+              cat > "${AWS_CONFIG_FILE}" <<EOF
+              [default]
+              region = ${AWS_DEFAULT_REGION}
+              s3 =
+                  addressing_style = path
+              EOF
+
+              if aws --endpoint-url "${S3_ENDPOINT}" s3api head-bucket --bucket "${S3_BUCKET}" >/dev/null 2>&1; then
+                echo "RustFS bucket is ready: ${S3_BUCKET}"
+              else
+                echo "Creating RustFS bucket: ${S3_BUCKET}"
+                aws --endpoint-url "${S3_ENDPOINT}" s3api create-bucket --bucket "${S3_BUCKET}"
+              fi
+
+              aws --endpoint-url "${S3_ENDPOINT}" s3api head-bucket --bucket "${S3_BUCKET}"
+          env:
+            - name: HOME
+              value: /tmp/aws
+            - name: AWS_CONFIG_FILE
+              value: /tmp/aws/config
+            - name: AWS_DEFAULT_REGION
+              value: {{ $storage.region | quote }}
+            - name: AWS_EC2_METADATA_DISABLED
+              value: "true"
+            - name: AWS_REQUEST_CHECKSUM_CALCULATION
+              value: when_required
+            - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+              value: when_required
+            - name: AWS_CLI_AUTO_PROMPT
+              value: "off"
+            - name: S3_ENDPOINT
+              value: {{ $storage.endpoint | quote }}
+            - name: S3_BUCKET
+              value: {{ $storage.bucket | quote }}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $storage.credentialsSecretName | quote }}
+                  key: s3-access-key
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $storage.credentialsSecretName | quote }}
+                  key: s3-secret-key
+          volumeMounts:
+            - name: aws-config
+              mountPath: /tmp/aws
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 128Mi

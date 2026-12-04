@@ -1,0 +1,11 @@
+apiVersion: v2
+name: coelhonexus-langfuse
+description: Langfuse - COELHONexus
+type: application
+version: 0.1.0
+appVersion: "4.91.0"
+dependencies:
+  - name: langfuse
+    alias: upstream
+    version: 2.3.1
+    repository: https://langfuse.github.io/langfuse-k8s

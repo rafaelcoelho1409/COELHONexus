@@ -1,0 +1,32 @@
+{{- $config := .Values.coelhonexus.datasource -}}
+{{- if $config.enabled -}}
+{{- $name := include "coelhonexus-tempo.fullname" . -}}
+apiVersion: v1
+{{- include "coelhonexus-tempo.ConfigMapSettings" (dict "root" . "name" (printf "%s-datasource" $name) "component" "grafana-datasource" "extraLabels" (dict "grafana_datasource" "1")) | nindent 0 }}
+data:
+  tempo-datasource.yaml: |-
+    apiVersion: 1
+    datasources:
+      - name: Tempo
+        uid: tempo
+        type: tempo
+        url: http://{{ $name }}.{{ .Release.Namespace }}.svc.cluster.local:3200
+        access: proxy
+        isDefault: false
+        editable: true
+        jsonData:
+          httpMethod: GET
+          tracesToLogsV2:
+            datasourceUid: loki
+            filterByTraceID: true
+            filterBySpanID: true
+          tracesToMetrics:
+            datasourceUid: mimir
+          serviceMap:
+            datasourceUid: mimir
+          nodeGraph:
+            enabled: true
+          streamingEnabled:
+            search: false
+            metrics: false
+{{- end }}

@@ -1,0 +1,8 @@
+{{- $documents := list -}}
+{{- if .Values.coelhonexus.kubeletScrape.enabled -}}
+{{- $documents = append $documents (printf "apiVersion: rbac.authorization.k8s.io/v1\n%s" (include "coelhonexus-alloy.KubeletScrapeClusterRoleSettings" (dict "root" .) | trim)) -}}
+{{- end -}}
+{{- if .Values.coelhonexus.logsRbac.enabled -}}
+{{- $documents = append $documents (printf "apiVersion: rbac.authorization.k8s.io/v1\n%s" (include "coelhonexus-alloy.LogsPodDiscoveryClusterRoleSettings" (dict "root" .) | trim)) -}}
+{{- end -}}
+{{- join "\n---\n" $documents -}}

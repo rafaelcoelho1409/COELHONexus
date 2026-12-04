@@ -1,0 +1,10 @@
+{{- $ingress := .Values.tailscaleIngress -}}
+{{- if $ingress.enabled -}}
+{{- range $index, $config := $ingress.ingresses -}}
+{{- if gt $index 0 }}
+---
+{{- end }}
+apiVersion: networking.k8s.io/v1
+{{- include "playwright.tailscaleIngress" (dict "config" $config "root" $) | nindent 0 }}
+{{- end -}}
+{{- end -}}

@@ -1,0 +1,127 @@
+{{- if .Values.bootstrap.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ printf "%s-bootstrap" (include "coelhonexus-langfuse.fullname" .) | trunc 63 | trimSuffix "-" | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "coelhonexus-langfuse.labels" (dict "root" . "component" "bootstrap") | nindent 4 }}
+  annotations:
+    "coelhonexus.io/credential-revision": {{ toJson .Values.bootstrap.credentialRevisions | sha256sum | quote }}
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-10"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 5
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      labels:
+        {{- include "coelhonexus-langfuse.selectorLabels" (dict "root" .) | nindent 8 }}
+        app.kubernetes.io/component: "bootstrap"
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      volumes:
+        - name: temporary-files
+          emptyDir: {}
+      initContainers:
+        - name: postgresql-bootstrap
+          image: {{ .Values.bootstrap.postgresql.image | quote }}
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |-
+              export PGPASSWORD="${PGPASSWORD}"
+              for attempt in $(seq 1 60); do
+                if pg_isready --host "$PGHOST" --port "$PGPORT" --username "$PGUSER" --dbname postgres; then
+                  break
+                fi
+                sleep 2
+              done
+              pg_isready --host "$PGHOST" --port "$PGPORT" --username "$PGUSER" --dbname postgres
+
+              psql --no-psqlrc --set=ON_ERROR_STOP=1 --dbname=postgres <<'SQL'
+              \getenv target_user TARGET_USER
+              \getenv target_database TARGET_DATABASE
+              \getenv target_password TARGET_PASSWORD
+              SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'target_user', :'target_password')
+              WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'target_user')
+              \gexec
+              SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L', :'target_user', :'target_password')
+              \gexec
+              SELECT format('CREATE DATABASE %I OWNER %I', :'target_database', :'target_user')
+              WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'target_database')
+              \gexec
+              SELECT format('GRANT ALL PRIVILEGES ON DATABASE %I TO %I', :'target_database', :'target_user')
+              \gexec
+              \connect :target_database
+              SELECT format('GRANT ALL ON SCHEMA public TO %I', :'target_user')
+              \gexec
+              SQL
+          env:
+            - name: PGHOST
+              value: {{ .Values.bootstrap.postgresql.host | quote }}
+            - name: PGPORT
+              value: {{ .Values.bootstrap.postgresql.port | quote }}
+            - name: PGUSER
+              value: {{ .Values.bootstrap.postgresql.adminUser | quote }}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.bootstrap.postgresql.adminSecretName | quote }}
+                  key: {{ .Values.bootstrap.postgresql.adminSecretKey | quote }}
+            - name: TARGET_USER
+              value: {{ .Values.bootstrap.postgresql.user | quote }}
+            - name: TARGET_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.bootstrap.postgresql.applicationSecretName | quote }}
+                  key: {{ .Values.bootstrap.postgresql.applicationSecretKey | quote }}
+            - name: TARGET_DATABASE
+              value: {{ .Values.bootstrap.postgresql.database | quote }}
+          resources:
+            {{- toYaml .Values.bootstrap.postgresql.resources | nindent 12 }}
+      containers:
+        - name: s3-bucket-bootstrap
+          image: {{ .Values.bootstrap.s3.image | quote }}
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |-
+              export AWS_DEFAULT_REGION="$S3_REGION"
+              export AWS_EC2_METADATA_DISABLED=true
+              export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
+              export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
+              export HOME=/tmp
+              aws configure set s3.addressing_style path
+              if aws --endpoint-url "$S3_ENDPOINT" s3api head-bucket --bucket "$S3_BUCKET" >/dev/null 2>&1; then
+                echo "Bucket already exists: $S3_BUCKET"
+              else
+                echo "Creating bucket: $S3_BUCKET"
+                aws --endpoint-url "$S3_ENDPOINT" s3api create-bucket --bucket "$S3_BUCKET"
+              fi
+              aws --endpoint-url "$S3_ENDPOINT" s3api head-bucket --bucket "$S3_BUCKET"
+          env:
+            - name: S3_ENDPOINT
+              value: {{ .Values.bootstrap.s3.endpoint | quote }}
+            - name: S3_BUCKET
+              value: {{ .Values.bootstrap.s3.bucket | quote }}
+            - name: S3_REGION
+              value: {{ .Values.bootstrap.s3.region | quote }}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.bootstrap.s3.accessKeySecretName | quote }}
+                  key: {{ .Values.bootstrap.s3.accessKeySecretKey | quote }}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.bootstrap.s3.secretKeySecretName | quote }}
+                  key: {{ .Values.bootstrap.s3.secretKeySecretKey | quote }}
+          volumeMounts:
+            - name: temporary-files
+              mountPath: /tmp
+          resources:
+            {{- toYaml .Values.bootstrap.s3.resources | nindent 12 }}
+{{- end }}

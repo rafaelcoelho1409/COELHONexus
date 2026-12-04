@@ -1,0 +1,89 @@
+{{- $mimir := .Values.mimir -}}
+{{- $bootstrap := $mimir.bucketBootstrap -}}
+{{- $jobName := printf "%s-bucket-bootstrap" (include "coelhonexus-mimir.fullname" .) | trunc 63 | trimSuffix "-" -}}
+apiVersion: batch/v1
+{{- include "coelhonexus-mimir.BucketBootstrapJobSettings" (dict "root" . "name" $jobName) | nindent 0 }}
+spec:
+  activeDeadlineSeconds: 600
+  backoffLimit: 5
+  template:
+    metadata:
+      labels:
+        {{- include "coelhonexus-mimir.labels" (dict "root" . "component" "storage-bootstrap") | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: create-buckets
+          image: "{{ $bootstrap.image.repository }}:{{ $bootstrap.image.tag }}"
+          imagePullPolicy: {{ $bootstrap.image.pullPolicy }}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |-
+              export AWS_DEFAULT_REGION="$S3_REGION"
+              export AWS_EC2_METADATA_DISABLED=true
+              export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
+              export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
+              aws configure set s3.addressing_style path
+
+              for bucket in "$BLOCKS_BUCKET" "$RULER_BUCKET" "$ALERTMANAGER_BUCKET"; do
+                if aws --endpoint-url "$S3_ENDPOINT" s3api head-bucket --bucket "$bucket" >/dev/null 2>&1; then
+                  echo "Bucket already exists: $bucket"
+                else
+                  echo "Creating bucket: $bucket"
+                  aws --endpoint-url "$S3_ENDPOINT" s3api create-bucket --bucket "$bucket" \
+                    || aws --endpoint-url "$S3_ENDPOINT" s3api head-bucket --bucket "$bucket"
+                fi
+              done
+
+              aws --endpoint-url "$S3_ENDPOINT" s3api head-bucket --bucket "$BLOCKS_BUCKET"
+              aws --endpoint-url "$S3_ENDPOINT" s3api head-bucket --bucket "$RULER_BUCKET"
+              aws --endpoint-url "$S3_ENDPOINT" s3api head-bucket --bucket "$ALERTMANAGER_BUCKET"
+          env:
+            - name: AWS_CONFIG_FILE
+              value: /tmp/aws-config
+            - name: S3_ENDPOINT
+              value: {{ required "mimir.storage.bootstrapEndpoint is required" $mimir.storage.bootstrapEndpoint | quote }}
+            - name: S3_REGION
+              value: {{ $mimir.storage.region | quote }}
+            - name: BLOCKS_BUCKET
+              value: {{ $mimir.storage.buckets.blocks | quote }}
+            - name: RULER_BUCKET
+              value: {{ $mimir.storage.buckets.ruler | quote }}
+            - name: ALERTMANAGER_BUCKET
+              value: {{ $mimir.storage.buckets.alertmanager | quote }}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "mimir.storage.existingSecret is required" $mimir.storage.existingSecret | quote }}
+                  key: AWS_ACCESS_KEY_ID
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "mimir.storage.existingSecret is required" $mimir.storage.existingSecret | quote }}
+                  key: AWS_SECRET_ACCESS_KEY
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            {{- toYaml $bootstrap.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

@@ -22,7 +22,7 @@ kubectl ${KC} run loki-smoke-check \
 echo "[smoke:loki] grafana_datasource ConfigMap created"
 kubectl ${KC} get configmap -n loki -l grafana_datasource=1 -o name | grep -q .
 
-echo "[smoke:loki] MinIO buckets bootstrap Job Complete"
+echo "[smoke:loki] RustFS buckets bootstrap Job Complete"
 kubectl ${KC} get job -n loki loki-create-buckets >/dev/null
 kubectl ${KC} get job -n loki loki-create-buckets -o jsonpath='{.status.succeeded}' | grep -q 1
 

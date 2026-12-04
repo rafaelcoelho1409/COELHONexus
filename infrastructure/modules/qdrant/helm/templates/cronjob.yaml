@@ -1,0 +1,73 @@
+{{- $backup := .Values.coelhonexus.snapshotBackup -}}
+{{- if $backup.enabled }}
+apiVersion: batch/v1
+{{- include "coelhonexus-qdrant.CronJobSettings" (dict "root" . "name" (printf "%s-snapshot-backup" (include "coelhonexus-qdrant.fullname" .)) "component" "snapshot-backup") | nindent 0 }}
+spec:
+  schedule: {{ $backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  suspend: false
+  jobTemplate:
+    metadata:
+      labels:
+        {{- include "coelhonexus-qdrant.labels" (dict "root" . "component" "snapshot-backup") | nindent 8 }}
+    spec:
+      backoffLimit: 3
+      activeDeadlineSeconds: 3600
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            {{- include "coelhonexus-qdrant.labels" (dict "root" . "component" "snapshot-backup") | nindent 12 }}
+          annotations:
+            coelhonexus.io/credentials-revision: {{ $backup.credentialsRevision | quote }}
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: snapshot-and-retain
+              image: {{ $backup.image | quote }}
+              imagePullPolicy: {{ $backup.imagePullPolicy | quote }}
+              command: ["python", "-B", "/app/backup.py"]
+              env:
+                - name: PYTHONDONTWRITEBYTECODE
+                  value: "1"
+                - name: QDRANT_URL
+                  value: {{ printf "http://%s.%s.svc.cluster.local:%v" $backup.serviceName .Release.Namespace $backup.servicePort | quote }}
+                - name: QDRANT_SNAPSHOT_RETENTION_COUNT
+                  value: {{ $backup.retentionCount | quote }}
+                - name: QDRANT_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $backup.credentialsSecretName | quote }}
+                      key: api-key
+              volumeMounts:
+                - name: backup-script
+                  mountPath: /app
+                  readOnly: true
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 10001
+                runAsGroup: 10001
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              resources:
+                {{- toYaml $backup.resources | nindent 16 }}
+          volumes:
+            - name: backup-script
+              configMap:
+                name: {{ $backup.configMapName | quote }}
+                defaultMode: 0444
+{{- end }}

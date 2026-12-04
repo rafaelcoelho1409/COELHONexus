@@ -1,0 +1,11 @@
+apiVersion: v2
+name: coelhonexus-alloy
+description: Grafana Alloy - COELHONexus
+type: application
+version: 0.1.0
+appVersion: "v1.22.0"
+dependencies:
+  - name: alloy
+    alias: alloy
+    version: 1.16.0
+    repository: https://grafana.github.io/helm-charts

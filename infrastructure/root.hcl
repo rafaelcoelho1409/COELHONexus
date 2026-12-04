@@ -5,9 +5,9 @@
 #     include "root" { path = find_in_parent_folders("root.hcl") }
 #
 # Differences from COELHO Cloud's root.hcl:
-#   - LOCAL state backend (vs. MinIO S3) — no chicken-and-egg, no host-native deps
+#   - LOCAL state backend (vs. S3-compatible remote storage) — no chicken-and-egg
 #   - NO SOPS — demo credentials live plaintext in env.hcl
-#   - Same OpenTofu pin, same path-based env-name extraction
+#   - OpenTofu as the engine, with version requirements declared by modules
 #
 # To migrate this cluster to production-grade secret management later:
 #   1. Install sops + age (`pacman -S sops age` / `brew install sops age`)
@@ -44,11 +44,10 @@ locals {
 # State lives under infrastructure/.tfstate/<leaf path>/terraform.tfstate.
 # Gitignored. No external dependencies, no chicken-and-egg.
 #
-# Migration to MinIO S3 state (production): swap `backend = "local"` for
-# `backend = "s3"` with config pointing at the in-cluster MinIO. Requires
-# bootstrapping MinIO BEFORE first apply (chicken-and-egg) — solved in
-# COELHO Cloud by running a host-native MinIO. The standalone path avoids
-# this complexity entirely.
+# Migration to remote S3-compatible state (production): swap `backend = "local"`
+# for `backend = "s3"` with config pointing at the in-cluster RustFS. Requires
+# bootstrapping RustFS BEFORE first apply (chicken-and-egg). The standalone path
+# avoids this complexity entirely.
 # -----------------------------------------------------------------------------
 remote_state {
   backend = "local"
@@ -64,15 +63,11 @@ remote_state {
 }
 
 # -----------------------------------------------------------------------------
-# Common inputs — merged into every leaf's inputs map.
+# Root inputs.
 # -----------------------------------------------------------------------------
-# Each leaf inherits env.hcl values via local.env. Leaf can override any key
-# by setting it in its own `inputs = {...}` block.
+# env.hcl remains available through `include.root.locals.env` for leaf-specific
+# credentials and settings. Passing its whole map to every Terraform module
+# creates undeclared-variable warnings and can leak irrelevant settings into
+# modules, so each leaf declares only the inputs it consumes.
 # -----------------------------------------------------------------------------
-inputs = merge(
-  local.env,
-  {
-    # Truly-global-to-all-envs values go here. Empty for now (this repo has
-    # only one env: coelhonexus).
-  }
-)
+inputs = {}

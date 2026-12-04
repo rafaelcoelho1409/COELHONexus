@@ -1,0 +1,6 @@
+{{- $root := . -}}
+{{- $ingress := .Values.coelhonexus.tailscaleIngress -}}
+{{- if and $ingress.enabled $ingress.domain }}
+apiVersion: networking.k8s.io/v1
+{{- include "coelhonexus-argocd.TailscaleIngressSettings" (dict "root" $root "config" $ingress) | nindent 0 }}
+{{- end }}

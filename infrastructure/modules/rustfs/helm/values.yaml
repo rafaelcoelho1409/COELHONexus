@@ -1,0 +1,136 @@
+# =============================================================================
+# RustFS module values
+# =============================================================================
+# Terraform passes rustfs to the official RustFS chart. The local module chart
+# consumes tailscaleIngress. The upstream chart's generic Ingress and
+# Gateway API are disabled; both Services remain ClusterIP.
+# =============================================================================
+
+rustfs:
+  replicaCount: 1
+  drivesPerNode: 1
+  fullnameOverride: rustfs
+
+  mode:
+    standalone:
+      enabled: true
+      strategy:
+        type: RollingUpdate
+        rollingUpdate:
+          maxSurge: 0
+          maxUnavailable: 1
+      existingClaim:
+        dataClaim: ""
+        logsClaim: ""
+    distributed:
+      enabled: false
+
+  pools:
+    enabled: false
+    list: []
+
+  image:
+    rustfs:
+      repository: rustfs/rustfs
+      tag: "1.0.7"
+      pullPolicy: IfNotPresent
+
+  secret:
+    existingSecret: ""
+    allowInsecureDefaults: false
+
+  config:
+    rustfs:
+      address: ":9000"
+      console_enable: "true"
+      console_address: ":9001"
+      region: us-east-1
+      log_level: info
+      obs_log_directory: /logs
+      obs_environment: development
+      obs_endpoint:
+        enabled: false
+        base_endpoint: ""
+        use_stdout: false
+        metrics:
+          enabled: false
+          endpoint: ""
+        trace:
+          enabled: false
+          endpoint: ""
+        logs:
+          enabled: false
+          endpoint: ""
+        profiling:
+          enabled: false
+          endpoint: ""
+
+  service:
+    type: ClusterIP
+    externalIPs: []
+    endpoint:
+      port: 9000
+    console:
+      port: 9001
+
+  # Keep the official chart's generic Ingress and Gateway API off. The local
+  # This module's local chart provides optional Tailscale Ingresses later.
+  ingress:
+    enabled: false
+    tls:
+      enabled: false
+  gatewayApi:
+    enabled: false
+  tls:
+    enabled: false
+  mtls:
+    enabled: false
+
+  storageclass:
+    name: local-path
+    dataStorageSize: 50Gi
+    logStorageSize: 1Gi
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 2Gi
+
+  serviceAccount:
+    create: true
+    automount: false
+  enableServiceLinks: false
+
+  podSecurityContext:
+    fsGroup: 10001
+    runAsUser: 10001
+    runAsGroup: 10001
+  containerSecurityContext:
+    capabilities:
+      drop:
+        - ALL
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    runAsNonRoot: true
+
+tailscaleIngress:
+  enabled: false
+  ingress:
+    api:
+      name: rustfs-api-tailscale
+      hostname: rustfs-api
+      ingressClassName: tailscale
+      defaultBackend: true
+      backend:
+        serviceName: rustfs-svc
+        servicePort: 9000
+    console:
+      name: rustfs-console-tailscale
+      hostname: rustfs
+      ingressClassName: tailscale
+      defaultBackend: false
+      backend:
+        serviceName: rustfs-svc
+        servicePort: 9001

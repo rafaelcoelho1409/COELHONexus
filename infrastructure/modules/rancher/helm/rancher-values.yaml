@@ -1,0 +1,44 @@
+# Values for the upstream Rancher chart, pinned by terraform/main.tf.
+# Terraform overlays the hostname, image, resources, metrics, and replica count.
+
+hostname: rancher.example.com
+bootstrapPassword: ""
+addLocal: "true"
+
+networkExposure:
+  type: none
+
+ingress:
+  enabled: false
+
+tls: external
+
+service:
+  type: ClusterIP
+  disableHTTP: false
+
+image:
+  repository: rancher/rancher-server
+  tag: ""
+  pullPolicy: IfNotPresent
+
+replicas: 1
+antiAffinity: preferred
+topologyKey: kubernetes.io/hostname
+priorityClassName: ""
+
+podDisruptionBudget:
+  enabled: false
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+  limits:
+    memory: 2Gi
+
+auditLog:
+  enabled: false
+  level: 0
+
+extraEnv: []

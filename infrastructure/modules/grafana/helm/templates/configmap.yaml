@@ -1,0 +1,19 @@
+{{- $dashboards := .Values.coelhonexus.dashboards | default dict -}}
+{{- $names := keys $dashboards | sortAlpha -}}
+{{- range $index, $name := $names }}
+{{- $dashboard := index $dashboards $name -}}
+{{- $configMapName := printf "%s-dashboard-%s" (include "coelhonexus-grafana.fullname" $) $name | trunc 63 | trimSuffix "-" -}}
+apiVersion: v1
+{{- include "coelhonexus-grafana.ConfigMapSettings" (dict "root" $ "name" $configMapName "component" "dashboard" "extraLabels" (dict "grafana_dashboard" "1")) | nindent 0 }}
+  annotations:
+    grafana_folder: {{ $dashboard.folder | quote }}
+    description: {{ $dashboard.description | quote }}
+    dashboard_id: {{ $dashboard.id | toString | quote }}
+    source: {{ printf "https://grafana.com/grafana/dashboards/%v" $dashboard.id | quote }}
+data:
+  {{ printf "%s.json" $name }}: |-
+{{ $dashboard.json | nindent 4 }}
+{{- if ne $index (sub (len $names) 1) }}
+---
+{{- end }}
+{{- end }}

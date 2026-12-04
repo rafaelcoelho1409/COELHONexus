@@ -1,0 +1,6 @@
+{{- if .Values.tailscale.enabled }}
+{{- $tailscaleServiceName := printf "%s-tailscale" .Release.Name | trunc 63 | trimSuffix "-" -}}
+apiVersion: v1
+{{- include "coelhonexus-valkey.TailscaleServiceSettings" (dict "root" . "name" $tailscaleServiceName) | nindent 0 }}
+{{- include "coelhonexus-valkey.ServicePortsSettings" (dict "root" . "serviceType" "LoadBalancer") | nindent 2 }}
+{{- end }}

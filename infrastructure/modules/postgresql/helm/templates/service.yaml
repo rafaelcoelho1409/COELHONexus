@@ -1,0 +1,17 @@
+{{- $postgresql := .Values.postgresql -}}
+{{- $serviceName := include "coelhonexus-postgresql.fullname" . -}}
+apiVersion: v1
+{{- include "coelhonexus-postgresql.ServiceSettings" (dict "root" . "name" $serviceName) | nindent 0 }}
+{{- include "coelhonexus-postgresql.ServicePortsSettings" (dict "root" . "includeMetrics" true) | nindent 2 }}
+---
+{{ $headlessServiceName := printf "%s-headless" $serviceName -}}
+apiVersion: v1
+{{- include "coelhonexus-postgresql.ServiceSettings" (dict "root" . "name" $headlessServiceName "headless" true) | nindent 0 }}
+{{- include "coelhonexus-postgresql.ServicePortsSettings" (dict "root" . "includeMetrics" false) | nindent 2 }}
+{{ if $postgresql.tailscaleService.enabled }}
+---
+{{ $tailscaleServiceName := printf "%s-tailscale" $serviceName -}}
+apiVersion: v1
+{{- include "coelhonexus-postgresql.TailscaleServiceSettings" (dict "root" . "name" $tailscaleServiceName) | nindent 0 }}
+{{- include "coelhonexus-postgresql.ServicePortsSettings" (dict "root" . "includeMetrics" false) | nindent 2 }}
+{{- end }}

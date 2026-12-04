@@ -1,0 +1,19 @@
+{{- $config := .Values.coelhonexus.datasource -}}
+{{- if $config.enabled -}}
+{{- $name := include "coelhonexus-loki.fullname" . -}}
+apiVersion: v1
+{{- include "coelhonexus-loki.ConfigMapSettings" (dict "root" . "name" (printf "%s-datasource" $name) "component" "grafana-datasource") | nindent 0 }}
+data:
+  loki-datasource.yaml: |-
+    apiVersion: 1
+    datasources:
+      - name: Loki
+        type: loki
+        uid: loki
+        access: proxy
+        url: http://{{ $name }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.loki.loki.server.http_listen_port }}
+        isDefault: false
+        editable: true
+        jsonData:
+          maxLines: 1000
+{{- end }}

@@ -1,0 +1,5 @@
+{{- $mimir := .Values.mimir -}}
+{{- if $mimir.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+{{- include "coelhonexus-mimir.ServiceMonitorSettings" (dict "root" .) | nindent 0 }}
+{{- end }}

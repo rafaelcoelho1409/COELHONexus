@@ -1,0 +1,6 @@
+apiVersion: v2
+name: playwright
+description: Playwright-compatible headed and headless Chrome CDP - COELHO Nexus
+type: application
+version: 0.2.0
+appVersion: "1.65.1"

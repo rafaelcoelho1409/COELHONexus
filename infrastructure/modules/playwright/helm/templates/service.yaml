@@ -1,0 +1,11 @@
+{{- $app := .Values.playwright -}}
+{{- if $app.enabled -}}
+{{- range $index, $service := $app.services -}}
+{{- if gt $index 0 }}
+---
+{{- end }}
+apiVersion: v1
+{{- include "playwright.ServiceSettings" (dict "root" $ "service" $service) | nindent 0 }}
+{{- include "playwright.ServicePortsSettings" (dict "service" $service) | nindent 2 }}
+{{- end -}}
+{{- end -}}

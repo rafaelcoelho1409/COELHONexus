@@ -1,0 +1,168 @@
+# Values for the COELHONexus Tempo parent chart and its pinned upstream dependency.
+
+coelhonexus:
+  storage:
+    bootstrapEndpoint: ""
+    region: us-east-1
+    tracesBucket: coelhonexus-tempo-traces
+    existingSecret: ""
+
+  bucketBootstrap:
+    image:
+      repository: amazon/aws-cli
+      tag: "2.37.1"
+      pullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        memory: 128Mi
+
+  datasource:
+    enabled: true
+
+tempo:
+  fullnameOverride: tempo
+  replicas: 1
+  revisionHistoryLimit: 3
+
+  tempo:
+    registry: docker.io
+    repository: grafana/tempo
+    tag: "3.1.1"
+    pullPolicy: IfNotPresent
+    multitenancyEnabled: false
+    reportingEnabled: false
+    streamOverHttpEnabled: false
+    retention: 720h
+
+    metricsGenerator:
+      enabled: true
+      remoteWriteUrl: http://mimir.mimir.svc.cluster.local:8080/api/v1/push
+      processor:
+        service_graphs:
+          wait: 10s
+          max_items: 10000
+        span_metrics: {}
+      registry:
+        collection_interval: 15s
+        external_labels:
+          cluster: coelhonexus
+      storage:
+        path: /var/tempo/metrics
+        remote_write: []
+
+    overrides:
+      defaults:
+        metrics_generator:
+          processors:
+            - service-graphs
+            - span-metrics
+
+    server:
+      http_listen_port: 3200
+
+    storage:
+      trace:
+        backend: s3
+        s3:
+          bucket: coelhonexus-tempo-traces
+          endpoint: ""
+          region: us-east-1
+          insecure: true
+          forcepathstyle: true
+        wal:
+          path: /var/tempo/wal
+
+    receivers:
+      jaeger:
+        protocols:
+          grpc:
+            endpoint: ""
+          thrift_binary:
+            endpoint: ""
+          thrift_compact:
+            endpoint: ""
+          thrift_http:
+            endpoint: ""
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+          http:
+            endpoint: 0.0.0.0:4318
+
+    extraEnvFrom: []
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        memory: 1Gi
+    livenessProbe:
+      httpGet:
+        path: /ready
+        port: 3200
+      initialDelaySeconds: 30
+      periodSeconds: 10
+      timeoutSeconds: 10
+      failureThreshold: 6
+      successThreshold: 1
+    readinessProbe:
+      httpGet:
+        path: /ready
+        port: 3200
+      initialDelaySeconds: 20
+      periodSeconds: 10
+      timeoutSeconds: 10
+      failureThreshold: 6
+      successThreshold: 1
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 10001
+      runAsGroup: 10001
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop:
+          - ALL
+
+  service:
+    type: ClusterIP
+
+  serviceAccount:
+    automountServiceAccountToken: false
+
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    fsGroupChangePolicy: OnRootMismatch
+    seccompProfile:
+      type: RuntimeDefault
+
+  persistence:
+    enabled: true
+    enableStatefulSetAutoDeletePVC: false
+    storageClassName: local-path
+    accessModes:
+      - ReadWriteOnce
+    size: 10Gi
+
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+    scrapeTimeout: 10s
+    additionalLabels:
+      release: kube-prometheus-stack
+
+  tempoQuery:
+    enabled: false
+
+  route:
+    main:
+      enabled: false
+
+  podAnnotations: {}

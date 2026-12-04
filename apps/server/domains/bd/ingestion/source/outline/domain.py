@@ -1,8 +1,9 @@
 """Pure helpers (no I/O) — a book outline as a clean tree, and where a reader unit sits in it."""
 from __future__ import annotations
-from . import entities, params
-
+from collections import Counter
 import re
+
+from . import entities, params
 
 
 def entries_from_rows(rows: list[tuple[int, str, int | None]]) -> list[entities.OutlineEntry]:
@@ -51,16 +52,74 @@ def chapter_ranges(entries: list[entities.OutlineEntry], n_pages: int, level: in
     """The sections at `level` as page ranges: each runs to the page before the next one at that level or above, the last to the
     end of the book. Pages before the first section belong to none."""
     if level is None:
-        explicit_chapters = [
-            entry for entry in entries
-            if re.match(r"^(?:chapter|appendix)\s+", entry.title, re.IGNORECASE)
-            or re.match(
-                r"^(?:(?:chapter|strategy)\s+)?\d{1,3}(?:[.)]\s*|\s*[:—–-]\s*|\s+)[^\W\d_]",
-                entry.title,
+        top_level_entries = [entry for entry in entries if entry.level == 1]
+        second_level_entries = [entry for entry in entries if entry.level == 2]
+        top_level_count = len(top_level_entries)
+        second_level_count = len(second_level_entries)
+        repeated_parent_titles = Counter(
+            " ".join(entry.title.casefold().split())
+            for entry in top_level_entries
+            if entry.title.strip()
+        )
+        repeated_parent_title, repeated_parent_count = (
+            repeated_parent_titles.most_common(1)[0] if repeated_parent_titles else ("", 0)
+        )
+        repeated_parent_pages = {
+            entry.page for entry in top_level_entries
+            if " ".join(entry.title.casefold().split()) == repeated_parent_title
+        }
+        recurring_parent_with_children = (
+            repeated_parent_count >= 3
+            and len(repeated_parent_pages) >= 3
+            and repeated_parent_count * 5 >= top_level_count * 3
+            and second_level_count * 2 >= repeated_parent_count
+            and len({" ".join(entry.title.casefold().split()) for entry in second_level_entries}) >= 3
+            and len({entry.page for entry in second_level_entries}) >= 3
+        )
+        explicit_chapters = []
+        ambiguous_numbered: dict[int, list[tuple[int, entities.OutlineEntry]]] = {}
+        for entry in entries:
+            title = entry.title.strip()
+            if (
+                recurring_parent_with_children
+                and entry.level == 1
+                and " ".join(title.casefold().split()) == repeated_parent_title
+            ):
+                continue
+            if re.match(r"^(?:chapter|appendix)\s+", title, re.IGNORECASE):
+                explicit_chapters.append(entry)
+                continue
+            numbered = re.match(
+                r"^(?:(?P<kind>chapter|strategy)\s+)?0*(?P<number>\d{1,3})"
+                r"(?P<separator>[.)]\s*|\s*[:—–-]\s*|\s+)[^\W\d_]",
+                title,
                 re.IGNORECASE,
             )
-        ]
+            if numbered is None:
+                continue
+            if numbered.group("kind") or numbered.group("separator").strip() in {".", ")", ":", "—", "–", "-"}:
+                explicit_chapters.append(entry)
+            else:
+                ambiguous_numbered.setdefault(entry.level, []).append((int(numbered.group("number")), entry))
+
+        # A numeric prefix alone is not a chapter marker. Keep unpunctuated numbering only when
+        # the outline itself establishes a numbered sequence.
+        for numbered_rows in ambiguous_numbered.values():
+            numbered_by_value: dict[int, entities.OutlineEntry] = {}
+            for number, entry in numbered_rows:
+                numbered_by_value.setdefault(number, entry)
+            numbered_sequence = []
+            for expected_number in range(1, max(numbered_by_value, default = 0) + 1):
+                entry = numbered_by_value.get(expected_number)
+                if entry is None:
+                    break
+                numbered_sequence.append(entry)
+            if len(numbered_sequence) >= 3:
+                explicit_chapters.extend(numbered_sequence)
+
         if explicit_chapters:
+            # Sorting is stable, so same-page headings retain their source outline order.
+            explicit_chapters.sort(key = lambda entry: entry.page)
             return [
                 {
                     "title": entry.title,
@@ -78,10 +137,12 @@ def chapter_ranges(entries: list[entities.OutlineEntry], n_pages: int, level: in
             entry.level for entry in entries
             if re.match(r"^part\s+(?:[ivxlcdm]+|\d+|one|two|three|four|five)\b", entry.title, re.IGNORECASE)
         ]
-        top_level_count = sum(entry.level == 1 for entry in entries)
-        second_level_count = sum(entry.level == 2 for entry in entries)
         if part_levels and second_level_count >= 2:
             level = min(part_levels) + 1
+        elif recurring_parent_with_children:
+            # Source units can repeat a parent title while distinct child headings carry the
+            # chapter boundaries.
+            level = 2
         elif top_level_count <= 2 and second_level_count >= 3:
             level = 2
         else:

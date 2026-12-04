@@ -56,16 +56,30 @@ def _fallback_plan(state: dict, error: Exception) -> dict:
         secondary = [item for item in candidates if item.casefold() != question.casefold()]
         queries = list(dict.fromkeys(([question] if question else []) + secondary))[:query_limit]
     elif question:
-        queries = [
-            question,
-            f"Studies, data, and research sources the author cites to support: {question}",
-        ]
         if mode == "deep":
-            queries.extend([
-                f"Clinical observations, examples, or case evidence the author uses to support: {question}",
-                f"Reasoning or qualifications the author gives about evidence for: {question}",
-            ])
-        queries = queries[:max_questions if mode == "deep" else 2]
+            queries = [
+                question,
+                (
+                    "Examples or cases the author uses to support: "
+                    f"{question}"
+                ),
+                (
+                    "Cited authorities or observations the author uses to support: "
+                    f"{question}"
+                ),
+                (
+                    "The author's explicit reasoning, qualifications, or limits related to: "
+                    f"{question}"
+                ),
+            ][:max_questions]
+        else:
+            queries = [
+                question,
+                (
+                    "Examples, cases, or cited authorities the author uses to support: "
+                    f"{question}"
+                ),
+            ]
     else:
         queries = []
 

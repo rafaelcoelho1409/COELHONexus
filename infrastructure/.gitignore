@@ -1,13 +1,19 @@
-# Terragrunt cache + generated files
-**/.terragrunt-cache/
-**/.generated/
-**/backend.tf
-
-# Local state backend
-.tfstate/
-
-# k3d data bind mount
-.data/
-
-# Per-leaf kubeconfig
-**/kubeconfig
+# Keep provider selections from drifting across local installs. The Nexus-local
+# cert-manager lockfile remains ignored.
+!live/coelhonexus/00-bootstrap/k3d/.terraform.lock.hcl
+!live/coelhonexus/10-platform/argocd/.terraform.lock.hcl
+!live/coelhonexus/10-platform/monitoring-crds/.terraform.lock.hcl
+!live/coelhonexus/10-platform/rancher/.terraform.lock.hcl
+!live/coelhonexus/20-data/elasticsearch/.terraform.lock.hcl
+!live/coelhonexus/20-data/neo4j/.terraform.lock.hcl
+!live/coelhonexus/20-data/postgresql/.terraform.lock.hcl
+!live/coelhonexus/20-data/qdrant/.terraform.lock.hcl
+!live/coelhonexus/20-data/rustfs/.terraform.lock.hcl
+!live/coelhonexus/20-data/valkey/.terraform.lock.hcl
+!live/coelhonexus/30-observability/alloy/.terraform.lock.hcl
+!live/coelhonexus/30-observability/grafana/.terraform.lock.hcl
+!live/coelhonexus/30-observability/loki/.terraform.lock.hcl
+!live/coelhonexus/30-observability/mimir/.terraform.lock.hcl
+!live/coelhonexus/30-observability/tempo/.terraform.lock.hcl
+!live/coelhonexus/40-apps/langfuse/.terraform.lock.hcl
+!live/coelhonexus/50-edge/playwright/.terraform.lock.hcl

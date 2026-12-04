@@ -1,0 +1,10 @@
+apiVersion: v2
+name: coelhonexus-loki
+description: Grafana Loki - COELHONexus
+type: application
+version: 0.1.0
+appVersion: "3.7.11"
+dependencies:
+  - name: loki
+    version: 21.6.4
+    repository: https://grafana-community.github.io/helm-charts

@@ -1,0 +1,5 @@
+{{- $postgresql := .Values.postgresql -}}
+{{- if and $postgresql.exporter.enabled $postgresql.serviceMonitor.enabled -}}
+apiVersion: monitoring.coreos.com/v1
+{{- include "coelhonexus-postgresql.ServiceMonitorSettings" (dict "root" .) | nindent 0 }}
+{{- end }}

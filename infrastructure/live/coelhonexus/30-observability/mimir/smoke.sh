@@ -30,7 +30,7 @@ kubectl ${KC} run mimir-smoke-check \
 echo "[smoke:mimir] grafana_datasource ConfigMap created"
 kubectl ${KC} get configmap -n mimir -l grafana_datasource=1 -o name | grep -q .
 
-echo "[smoke:mimir] MinIO bucket bootstrap Job Complete"
+echo "[smoke:mimir] RustFS bucket bootstrap Job Complete"
 kubectl ${KC} get job -A -o json | python3 -c "
 import sys,json; data=json.load(sys.stdin)
 jobs=[j for j in data['items'] if j['metadata']['namespace']=='mimir' and 'bucket' in j['metadata']['name'].lower()]

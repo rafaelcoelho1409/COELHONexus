@@ -1,0 +1,6 @@
+{{- $name := include "coelhonexus-mimir.fullname" . -}}
+apiVersion: v1
+{{- include "coelhonexus-mimir.ServiceSettings" (dict "root" . "name" (printf "%s-headless" $name) "headless" true "component" "headless-service") | nindent 0 }}
+---
+apiVersion: v1
+{{- include "coelhonexus-mimir.ServiceSettings" (dict "root" . "name" $name "headless" false) | nindent 0 }}

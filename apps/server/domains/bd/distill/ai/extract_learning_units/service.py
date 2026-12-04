@@ -78,6 +78,7 @@ async def prepare_units(
         processed_structure = domains.bd.distill.ai.domain.processed_contents_structure(
             [item.model_dump(mode = "json") for item in processed_book.contents],
             [item.model_dump(mode = "json") for item in processed_book.pages],
+            str(source_manifest.get("title") or ""),
         )
     else:
         selected_pages = [

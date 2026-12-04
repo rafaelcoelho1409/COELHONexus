@@ -1,0 +1,122 @@
+# =============================================================================
+# Grafana Mimir 3.2.7 — initial single-process dev deployment
+# =============================================================================
+# Mimir runs with -target=all and the classic remote-write architecture. The
+# official distributed chart brings multiple components and is not used for
+# this resource-constrained, single-cluster dev deployment.
+#
+# Metrics blocks, ruler rules, and Alertmanager state use separate RustFS S3
+# buckets. Credentials are injected from a Kubernetes Secret by Terraform and
+# are expanded by Mimir at startup; no credentials belong in Helm values.
+# =============================================================================
+
+mimir:
+  image:
+    repository: grafana/mimir
+    tag: "3.2.7"
+    pullPolicy: IfNotPresent
+
+  target: all
+  revisionHistoryLimit: 3
+
+  service:
+    type: ClusterIP
+    port: 8080
+    grpcPort: 9095
+
+  storage:
+    endpoint: ""
+    bootstrapEndpoint: ""
+    region: us-east-1
+    insecure: true
+    bucketLookupType: path
+    existingSecret: ""
+    buckets:
+      blocks: mimir-blocks
+      ruler: mimir-ruler
+      alertmanager: mimir-alertmanager
+
+  bucketBootstrap:
+    image:
+      repository: amazon/aws-cli
+      tag: "2.37.1"
+      pullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        memory: 128Mi
+
+  persistence:
+    storageClassName: local-path
+    size: 10Gi
+    accessMode: ReadWriteOnce
+
+  retention: 30d
+
+  limits:
+    ingestionRate: 10000
+    ingestionBurstSize: 20000
+    maxGlobalSeriesPerUser: 250000
+    maxGlobalSeriesPerMetric: 50000
+
+  resources:
+    requests:
+      cpu: 500m
+      memory: 2Gi
+    limits:
+      memory: 4Gi
+
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    fsGroupChangePolicy: OnRootMismatch
+    seccompProfile:
+      type: RuntimeDefault
+
+  containerSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+        - ALL
+
+  podAnnotations: {}
+
+  startupProbeSettings:
+    startupProbe:
+      httpGet:
+        path: /ready
+        port: http
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 60
+
+  readinessProbeSettings:
+    readinessProbe:
+      httpGet:
+        path: /ready
+        port: http
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 3
+
+  # Mimir exposes /ready, but no separate liveness endpoint. Keep this unset:
+  # an HTTP liveness probe against /-/healthy returns 404 and restarts Mimir.
+  livenessProbeSettings: {}
+
+  serviceMonitor:
+    enabled: true
+    prometheusRelease: kube-prometheus-stack
+    additionalLabels: {}
+    endpoints:
+      - port: http
+        path: /metrics
+        interval: 30s
+        scrapeTimeout: 10s

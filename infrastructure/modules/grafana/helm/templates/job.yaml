@@ -1,0 +1,83 @@
+{{- $database := .Values.coelhonexus.database -}}
+{{- $name := printf "%s-database-bootstrap" (include "coelhonexus-grafana.fullname" .) | trunc 63 | trimSuffix "-" -}}
+apiVersion: batch/v1
+{{- include "coelhonexus-grafana.DatabaseBootstrapJobSettings" (dict "root" . "name" $name) | nindent 0 }}
+spec:
+  activeDeadlineSeconds: 600
+  backoffLimit: 5
+  template:
+    metadata:
+      labels:
+        {{- include "coelhonexus-grafana.labels" (dict "root" . "component" "database-bootstrap") | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bootstrap-database
+          image: "{{ $database.bootstrapImage.repository }}:{{ $database.bootstrapImage.tag }}"
+          imagePullPolicy: {{ $database.bootstrapImage.pullPolicy }}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |-
+              psql --no-password --set=ON_ERROR_STOP=1 <<'SQL'
+              \getenv grafana_db_name GRAFANA_DB_NAME
+              \getenv grafana_db_user GRAFANA_DB_USER
+              \getenv grafana_db_password GF_DATABASE_PASSWORD
+
+              SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'grafana_db_user', :'grafana_db_password')
+              WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'grafana_db_user')
+              \gexec
+
+              SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L', :'grafana_db_user', :'grafana_db_password')
+              \gexec
+
+              SELECT format('CREATE DATABASE %I OWNER %I', :'grafana_db_name', :'grafana_db_user')
+              WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'grafana_db_name')
+              \gexec
+
+              SELECT format('ALTER DATABASE %I OWNER TO %I', :'grafana_db_name', :'grafana_db_user')
+              \gexec
+              SQL
+          env:
+            - name: PGHOST
+              value: {{ $database.host | quote }}
+            - name: PGPORT
+              value: {{ $database.port | quote }}
+            - name: PGUSER
+              value: {{ $database.adminUser | quote }}
+            - name: PGDATABASE
+              value: postgres
+            - name: PGSSLMODE
+              value: disable
+            - name: GRAFANA_DB_NAME
+              value: {{ $database.name | quote }}
+            - name: GRAFANA_DB_USER
+              value: {{ $database.user | quote }}
+            - name: GF_DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $database.credentialsSecretName | quote }}
+                  key: GF_DATABASE_PASSWORD
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $database.adminSecretName | quote }}
+                  key: PGPASSWORD
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            {{- toYaml $database.bootstrapResources | nindent 12 }}

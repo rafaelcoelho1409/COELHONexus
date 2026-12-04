@@ -1,0 +1,80 @@
+{{- $storage := .Values.coelhonexus.storage -}}
+{{- $bootstrap := .Values.coelhonexus.bucketBootstrap -}}
+{{- $jobName := printf "%s-bucket-bootstrap" (include "coelhonexus-tempo.fullname" .) | trunc 63 | trimSuffix "-" -}}
+apiVersion: batch/v1
+{{- include "coelhonexus-tempo.BucketBootstrapJobSettings" (dict "root" . "name" $jobName) | nindent 0 }}
+spec:
+  activeDeadlineSeconds: 600
+  backoffLimit: 5
+  template:
+    metadata:
+      labels:
+        {{- include "coelhonexus-tempo.labels" (dict "root" . "component" "storage-bootstrap") | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: create-traces-bucket
+          image: "{{ $bootstrap.image.repository }}:{{ $bootstrap.image.tag }}"
+          imagePullPolicy: {{ $bootstrap.image.pullPolicy }}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |-
+              export AWS_DEFAULT_REGION="$S3_REGION"
+              export AWS_EC2_METADATA_DISABLED=true
+              export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
+              export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
+              export AWS_CONFIG_FILE=/tmp/aws-config
+              aws configure set s3.addressing_style path
+
+              if aws --endpoint-url "$S3_ENDPOINT" s3api head-bucket --bucket "$TRACES_BUCKET" >/dev/null 2>&1; then
+                echo "Bucket already exists: $TRACES_BUCKET"
+              else
+                echo "Creating bucket: $TRACES_BUCKET"
+                aws --endpoint-url "$S3_ENDPOINT" s3api create-bucket --bucket "$TRACES_BUCKET" \
+                  || aws --endpoint-url "$S3_ENDPOINT" s3api head-bucket --bucket "$TRACES_BUCKET"
+              fi
+
+              aws --endpoint-url "$S3_ENDPOINT" s3api head-bucket --bucket "$TRACES_BUCKET"
+          env:
+            - name: S3_ENDPOINT
+              value: {{ required "coelhonexus.storage.bootstrapEndpoint is required" .Values.coelhonexus.storage.bootstrapEndpoint | quote }}
+            - name: S3_REGION
+              value: {{ $storage.region | quote }}
+            - name: TRACES_BUCKET
+              value: {{ $storage.tracesBucket | quote }}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "coelhonexus.storage.existingSecret is required" $storage.existingSecret | quote }}
+                  key: AWS_ACCESS_KEY_ID
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "coelhonexus.storage.existingSecret is required" $storage.existingSecret | quote }}
+                  key: AWS_SECRET_ACCESS_KEY
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            {{- toYaml $bootstrap.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

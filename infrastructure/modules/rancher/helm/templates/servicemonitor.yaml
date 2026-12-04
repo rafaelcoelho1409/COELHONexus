@@ -1,0 +1,6 @@
+{{- $root := . -}}
+{{- $monitor := .Values.coelhonexus.serviceMonitor -}}
+{{- if $monitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+{{- include "coelhonexus-rancher.ServiceMonitorSettings" (dict "root" $root "config" $monitor) | nindent 0 }}
+{{- end }}

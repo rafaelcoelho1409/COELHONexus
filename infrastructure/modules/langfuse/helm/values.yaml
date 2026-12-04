@@ -1,0 +1,355 @@
+# Upstream chart values are nested under `upstream`; wrapper-only values such as
+# bootstrap hooks and the optional Tailscale Ingress remain at this chart root.
+
+tailscaleIngress:
+  enabled: false
+  hostname: langfuse
+  domain: ""
+  ingressClassName: tailscale
+  serviceName: langfuse-web
+  servicePort: 3000
+
+bootstrap:
+  enabled: true
+  postgresql:
+    host: ""
+    port: 5432
+    adminUser: postgres
+    database: langfuse
+    user: langfuse
+    image: postgres:18.7-bookworm
+    adminSecretName: langfuse-postgresql-admin
+    adminSecretKey: password
+    applicationSecretName: langfuse-postgresql-credentials
+    applicationSecretKey: password
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
+  s3:
+    endpoint: ""
+    bucket: langfuse
+    region: us-east-1
+    accessKeySecretName: langfuse-s3-credentials
+    accessKeySecretKey: accessKey
+    secretKeySecretName: langfuse-s3-credentials
+    secretKeySecretKey: secretKey
+    image: amazon/aws-cli:2.37.1
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        memory: 128Mi
+
+upstream:
+  # Keeps the upstream chart's web Service name stable as `langfuse-web`.
+  fullnameOverride: langfuse
+  langfuse:
+    image:
+      tag: "4.91.0"
+      pullPolicy: IfNotPresent
+    logging:
+      level: warn
+      format: json
+    features:
+      telemetryEnabled: false
+      signUpDisabled: true
+      experimentalFeaturesEnabled: false
+    serviceAccount:
+      # Langfuse only needs cluster-local dependencies and does not call the K8s API.
+      automountServiceAccountToken: false
+    nodeEnv: production
+    salt:
+      secretKeyRef:
+        name: langfuse-application-credentials
+        key: salt
+    encryptionKey:
+      secretKeyRef:
+        name: langfuse-application-credentials
+        key: encryptionKey
+    nextauth:
+      url: http://localhost:3000
+      secret:
+        secretKeyRef:
+          name: langfuse-application-credentials
+          key: nextauthSecret
+    additionalEnv:
+      - name: TZ
+        value: UTC
+    web:
+      replicas: 1
+      deployment:
+        strategy:
+          type: RollingUpdate
+          rollingUpdate:
+            maxSurge: 0
+            maxUnavailable: 1
+      resources:
+        requests:
+          cpu: 500m
+          memory: 1Gi
+        limits:
+          cpu: "2"
+          memory: 4Gi
+      service:
+        type: ClusterIP
+        port: 3000
+      livenessProbe:
+        path: /api/public/health
+        initialDelaySeconds: 120
+        periodSeconds: 15
+        timeoutSeconds: 10
+        failureThreshold: 6
+        successThreshold: 1
+      readinessProbe:
+        path: /api/public/ready
+        initialDelaySeconds: 60
+        periodSeconds: 10
+        timeoutSeconds: 10
+        failureThreshold: 6
+        successThreshold: 1
+      pdb:
+        create: false
+      hpa:
+        enabled: false
+      keda:
+        enabled: false
+      pod:
+        annotations: {}
+        additionalEnv:
+          - name: LANGFUSE_INIT_ORG_ID
+            valueFrom:
+              secretKeyRef:
+                name: langfuse-application-credentials
+                key: initOrgId
+          - name: LANGFUSE_INIT_PROJECT_ID
+            valueFrom:
+              secretKeyRef:
+                name: langfuse-application-credentials
+                key: initProjectId
+          - name: LANGFUSE_INIT_PROJECT_PUBLIC_KEY
+            valueFrom:
+              secretKeyRef:
+                name: langfuse-application-credentials
+                key: initProjectPublicKey
+          - name: LANGFUSE_INIT_PROJECT_SECRET_KEY
+            valueFrom:
+              secretKeyRef:
+                name: langfuse-application-credentials
+                key: initProjectSecretKey
+          - name: LANGFUSE_INIT_USER_EMAIL
+            valueFrom:
+              secretKeyRef:
+                name: langfuse-application-credentials
+                key: initUserEmail
+          - name: LANGFUSE_INIT_USER_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: langfuse-application-credentials
+                key: initUserPassword
+    worker:
+      replicas: 1
+      deployment:
+        strategy:
+          type: RollingUpdate
+          rollingUpdate:
+            maxSurge: 0
+            maxUnavailable: 1
+      resources:
+        requests:
+          cpu: 500m
+          memory: 1Gi
+        limits:
+          cpu: "2"
+          memory: 4Gi
+      pdb:
+        create: false
+      hpa:
+        enabled: false
+      keda:
+        enabled: false
+      pod:
+        annotations: {}
+    ingress:
+      enabled: false
+    gateway:
+      enabled: false
+
+  postgresql:
+    deploy: false
+    host: ""
+    port: 5432
+    directUrl: ""
+    auth:
+      username: langfuse
+      database: langfuse
+      existingSecret: langfuse-postgresql-credentials
+      secretKeys:
+        userPasswordKey: password
+
+  redis:
+    deploy: false
+    host: ""
+    port: 6379
+    tls:
+      enabled: false
+    auth:
+      enabled: true
+      username: default
+      existingSecret: langfuse-valkey-credentials
+      existingSecretPasswordKey: password
+      database: 3
+
+  s3:
+    deploy: false
+    storageProvider: s3
+    endpoint: ""
+    bucket: langfuse
+    region: us-east-1
+    forcePathStyle: true
+    accessKeyId:
+      secretKeyRef:
+        name: langfuse-s3-credentials
+        key: accessKey
+    secretAccessKey:
+      secretKeyRef:
+        name: langfuse-s3-credentials
+        key: secretKey
+    concurrency:
+      reads: 4
+      writes: 4
+    eventUpload:
+      bucket: langfuse
+      prefix: events/
+    mediaUpload:
+      enabled: true
+      bucket: langfuse
+      prefix: media/
+    batchExport:
+      enabled: true
+      bucket: langfuse
+      prefix: exports/
+
+  clickhouse:
+    deploy: true
+    clusterDomain: cluster.local
+    httpPort: 8123
+    nativePort: 9000
+    database: default
+    crdCheck: true
+    auth:
+      username: default
+      existingSecret: langfuse-clickhouse-credentials
+      existingSecretKey: password
+    migration:
+      autoMigrate: true
+      ssl: false
+    cluster:
+      enabled: true
+      shards: 1
+      replicas: 1
+      image:
+        tag: 26.8.36.3
+      storage:
+        className: local-path
+        size: 10Gi
+      resources:
+        requests:
+          cpu: 250m
+          memory: 768Mi
+        limits:
+          cpu: 1500m
+          memory: 1536Mi
+      # Set by Terraform when stable operator credentials are enabled. The
+      # wrapper chart creates and retains this Secret; the operator fills it.
+      externalSecret: {}
+      # Keep the ClickHouse logs Langfuse reads or that are useful for diagnosis;
+      # remove unused high-volume logs while retaining the original resource tuning.
+      settings:
+        query_log:
+          partition_by: toYYYYMM(event_date)
+          ttl: "event_date + INTERVAL 30 DAY DELETE"
+          flush_interval_milliseconds: 7500
+        query_thread_log:
+          "@remove": "1"
+        query_views_log:
+          "@remove": "1"
+        part_log:
+          partition_by: toYYYYMM(event_date)
+          flush_interval_milliseconds: 7500
+        metric_log:
+          "@remove": "1"
+        asynchronous_metric_log:
+          "@remove": "1"
+        trace_log:
+          "@remove": "1"
+        text_log:
+          "@remove": "1"
+        crash_log:
+          "@remove": "1"
+        opentelemetry_span_log:
+          "@remove": "1"
+        session_log:
+          "@remove": "1"
+        zookeeper_log:
+          "@remove": "1"
+        transactions_info_log:
+          "@remove": "1"
+        processors_profile_log:
+          "@remove": "1"
+        asynchronous_insert_log:
+          "@remove": "1"
+        backup_log:
+          "@remove": "1"
+        error_log:
+          flush_interval_milliseconds: 7500
+        blob_storage_log:
+          "@remove": "1"
+        latency_log:
+          "@remove": "1"
+        mark_cache_size: 134217728
+        index_mark_cache_size: 33554432
+        uncompressed_cache_size: 0
+        max_server_memory_usage: 1288490188
+        background_pool_size: 2
+        background_schedule_pool_size: 8
+        background_buffer_flush_schedule_pool_size: 1
+        background_message_broker_schedule_pool_size: 1
+        # Keep two merge threads for the 1.5-CPU limit. Langfuse 4.91's
+        # ClickHouse migration uses an optimize threshold of 25, so a ratio of
+        # 13 gives the background pool capacity 26 without adding worker threads.
+        # The live capacity is checked before Langfuse starts its migrations.
+        background_merges_mutations_concurrency_ratio: 13
+        background_move_pool_size: 1
+        background_common_pool_size: 2
+        background_distributed_schedule_pool_size: 1
+        background_fetches_pool_size: 1
+        max_thread_pool_size: 100
+        max_concurrent_queries: 20
+        async_insert_threads: 2
+        merge_tree:
+          max_bytes_to_merge_at_max_space_in_pool: 1073741824
+          merge_max_block_size: 1024
+          parts_to_delay_insert: 300
+          parts_to_throw_insert: 600
+          number_of_free_entries_in_pool_to_execute_mutation: 1
+          number_of_free_entries_in_pool_to_lower_max_size_of_merge: 0
+          number_of_free_entries_in_pool_to_execute_optimize_entire_partition: 1
+    keeper:
+      enabled: true
+      replicas: 1
+      image:
+        tag: 26.8.36.3
+      storage:
+        className: local-path
+        size: 1Gi
+      resources:
+        requests:
+          cpu: 25m
+          memory: 128Mi
+        limits:
+          cpu: 250m
+          memory: 512Mi
