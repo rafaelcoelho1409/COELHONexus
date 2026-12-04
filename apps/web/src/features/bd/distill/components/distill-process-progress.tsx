@@ -1,16 +1,10 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { Info } from "lucide-react";
 import type { ReactNode } from "react";
-import { fetchPipelineUsage } from "../../rag/api";
 import { ActionButton } from "../../components/action-button";
-import type { DistillRun } from "../entities";
 
 export function DistillProcessProgress({
-  bookId,
-  runId,
-  status,
   statusText,
   error,
   actionFeedback,
@@ -18,9 +12,6 @@ export function DistillProcessProgress({
   controls,
   onOpenInfo,
 }: {
-  bookId: string;
-  runId: string | null;
-  status: DistillRun["status"] | null;
   statusText: string;
   error: string | null;
   actionFeedback: { kind: "status" | "error"; text: string } | null;
@@ -28,13 +19,6 @@ export function DistillProcessProgress({
   controls: ReactNode;
   onOpenInfo: () => void;
 }) {
-  const usage = useQuery({
-    queryKey: ["bd", "pipeline", "usage", bookId, runId] as const,
-    queryFn: () => fetchPipelineUsage(bookId, runId ?? ""),
-    enabled: runId !== null,
-    refetchInterval: status === "queued" || status === "running" ? 3_000 : false,
-    retry: false,
-  });
   const hasMessages = Boolean(error || actionFeedback || startDisabledReason);
 
   return (
@@ -63,18 +47,6 @@ export function DistillProcessProgress({
           />
         </ActionButton>
       </header>
-      <dl aria-label="Distill usage" className="mt-3 grid grid-cols-3 gap-1.5">
-        {[
-          { label: "LLM calls", value: usage.data?.total.calls },
-          { label: "Input tokens", value: usage.data?.total.tokens_in },
-          { label: "Output tokens", value: usage.data?.total.tokens_out },
-        ].map(({ label, value }) => (
-          <div key={label} className="min-w-0 rounded-sm border border-border px-2 py-1.5">
-            <dt className="text-xs text-muted-foreground">{label}</dt>
-            <dd className="text-lg font-semibold tabular-nums">{value?.toLocaleString() ?? "—"}</dd>
-          </div>
-        ))}
-      </dl>
       <fieldset className="mt-3 grid min-w-0 grid-cols-3 gap-1.5 border-0 p-0">
         <legend className="sr-only">Distill Agentic AI controls</legend>
         {controls}

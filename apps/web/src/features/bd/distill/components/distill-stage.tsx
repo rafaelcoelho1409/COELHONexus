@@ -533,6 +533,7 @@ function DistillWorkspaceView({
               : "Waiting for source checks";
   const progressPanel = (
     <DistillProgressPanel
+      bookId={bookId}
       run={controlRun}
       status={progressStatus}
       progress={progress}
@@ -619,9 +620,6 @@ function DistillWorkspaceView({
             startDisabledReason={resumable ? null : startDisabledReason}
             processProgress={
               <DistillProcessProgress
-                bookId={bookId}
-                runId={controlRun?.run_id ?? null}
-                status={progressStatus}
                 statusText={progressStatusText}
                 error={progressError}
                 actionFeedback={startFeedback}

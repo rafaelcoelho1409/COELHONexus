@@ -1,10 +1,13 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import type { StreamStatus } from "@/shared/sse";
+import { fetchPipelineUsage } from "../../rag/api";
 import { DISTILL_NODES } from "../domain/distill-progress";
 import type { DistillRun } from "../entities";
 
 export function DistillProgressPanel({
+  bookId,
   run,
   status,
   progress,
@@ -15,6 +18,7 @@ export function DistillProgressPanel({
   capabilitiesError,
   canExecute,
 }: {
+  bookId: string;
   run: DistillRun | null;
   status: DistillRun["status"] | null;
   progress: DistillRun["progress"] | null;
@@ -25,6 +29,13 @@ export function DistillProgressPanel({
   capabilitiesError: string | null;
   canExecute: boolean;
 }) {
+  const usage = useQuery({
+    queryKey: ["bd", "pipeline", "usage", bookId, run?.run_id ?? null] as const,
+    queryFn: () => fetchPipelineUsage(bookId, run?.run_id ?? ""),
+    enabled: run !== null,
+    refetchInterval: status === "queued" || status === "running" ? 3_000 : false,
+    retry: false,
+  });
   const completed = progress?.completed_units ?? 0;
   const total = progress?.total_units ?? 0;
   const percent = total > 0 ? Math.round((Math.min(completed, total) / total) * 100) : null;
@@ -37,6 +48,19 @@ export function DistillProgressPanel({
       className="min-w-0 rounded-md border border-border bg-card p-3"
     >
       <h3 className="text-sm font-medium">Distill run details</h3>
+
+      <dl aria-label="Distill usage" className="mt-2 grid grid-cols-3 gap-1.5">
+        {[
+          { label: "LLM calls", value: usage.data?.total.calls },
+          { label: "Input tokens", value: usage.data?.total.tokens_in },
+          { label: "Output tokens", value: usage.data?.total.tokens_out },
+        ].map(({ label, value }) => (
+          <div key={label} className="min-w-0 rounded-sm border border-border px-2 py-1.5">
+            <dt className="text-xs text-muted-foreground">{label}</dt>
+            <dd className="text-lg font-semibold tabular-nums">{value?.toLocaleString() ?? "—"}</dd>
+          </div>
+        ))}
+      </dl>
 
       <div
         role="progressbar"
