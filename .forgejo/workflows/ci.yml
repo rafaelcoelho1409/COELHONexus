@@ -16,18 +16,18 @@
 #     NOT override DOCKER_HOST and do NOT start your own dind `services:`.
 #   - The push still runs INSIDE the dind sidecar's network namespace, so
 #     `localhost` there is dind itself, not the host — a k3d host-port
-#     registry (e.g. localhost:5001) is unreachable for pushes.
+#     registry (e.g. localhost:5002) is unreachable for pushes.
 #   - dind allowlists the in-cluster registry hostname as insecure, and k3d
 #     puts it on every node's /etc/hosts — plain-HTTP push just works.
 #
 # Registry privacy: every name the repo shares (skaffold artifacts,
-# values.yaml, Image Updater CR) is the generic `localhost:5001/…`. The
+# values.yaml, Image Updater CR) is the generic `localhost:5002/…`. The
 # actual in-cluster registry endpoint is injected as the repo secret
 # `REGISTRY` (Forgejo masks secret values in logs) — never restate it here.
 # LOCAL_ALIASES below equal the `ci` profile artifact images and are only
 # local tags from this build; CI retags them onto ${REGISTRY} and pushes.
 # The dev Image Updater (k8s/argocd/dev/image-updater.yaml) watches the
-# `localhost:5001/…` names via the `localhost-mirror` alias configured in
+# `localhost:5002/…` names via the `localhost-mirror` alias configured in
 # COELHOCloud/terraform/modules/argocd-image-updater/values.yaml.tpl.
 #
 # NOTE: secrets are per-repo on Forgejo — this repo needs its own `REGISTRY`
@@ -52,7 +52,7 @@ concurrency:
 env:
   REGISTRY: ${{ secrets.REGISTRY }} # in-cluster registry endpoint (private)
   IMAGES: "coelhonexus-server coelhonexus-web"
-  LOCAL_ALIASES: "localhost:5001/coelhonexus-server localhost:5001/coelhonexus-web"
+  LOCAL_ALIASES: "localhost:5002/coelhonexus-server localhost:5002/coelhonexus-web"
   SKAFFOLD_VERSION: v2.18.1 # keep in sync with local dev pin (`skaffold version`)
   DOCKER_BUILDKIT: "1"
 jobs:
@@ -111,9 +111,9 @@ jobs:
           # `skaffold build` only marks the images locally under the
           # $LOCAL_ALIASES names (the skaffold.yaml `ci` profile artifacts,
           # which override local.push=false — the base config's push:true
-          # would make skaffold push to its dead-from-dind localhost:5001
+          # would make skaffold push to its dead-from-dind localhost:5002
           # names itself). No --default-repo: it mangles fully-qualified
-          # names (localhost_5001_... repo) instead of replacing them.
+          # names (localhost_5002_... repo) instead of replacing them.
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
             # Validate only — no push from PRs.
             skaffold build -p ci --tag="${SHORT_SHA}"
