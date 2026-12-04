@@ -91,7 +91,7 @@ function layoutGraph(
   const graphViews = new Map(
     distillGraphNodeViews(graph, manifest, status, progress).map((view) => [view.id, view]),
   );
-  const units: LayoutUnit[] = graph.nodes.flatMap((node) => {
+  const units = graph.nodes.flatMap((node): LayoutUnit[] => {
     if (node.kind === "boundary") return [];
 
     const view = graphViews.get(node.id);
