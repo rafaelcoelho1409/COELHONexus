@@ -1,23 +1,25 @@
 """HTTP orchestration for book-scoped Ask endpoints and streaming turns."""
-
 from __future__ import annotations
+import domains, infra
+from . import schemas
 
 import asyncio
 import json
 import logging
+import math
 import time
 import uuid
 
 from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
 
-import domains
-import infra
-
-from . import schemas
 
 logger = logging.getLogger(__name__)
 _ACTIVE_TASKS: dict[int, asyncio.Task] = {}
+
+
+def _safe_nonnegative_int(value: object) -> int:
+    return max(0, value) if type(value) is int else 0
 
 
 async def get_threads(book_id: str) -> dict:
@@ -202,6 +204,38 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
                         ),
                     }
                 safe_sources_by_query[query[:400]] = safe_source_results
+        fusion = diagnostics.get("fusion")
+        safe_fusion = None
+        if isinstance(fusion, dict):
+            weights = fusion.get("source_weights")
+            safe_weights = {}
+            if isinstance(weights, dict):
+                for source in ("elasticsearch", "qdrant", "neo4j"):
+                    value = weights.get(source)
+                    if isinstance(value, (int, float)) and math.isfinite(value):
+                        safe_weights[source] = float(value)
+            reranker = fusion.get("reranker")
+            safe_reranker = {}
+            if isinstance(reranker, dict):
+                safe_reranker = {
+                    "status": str(reranker.get("status") or "unknown")[:40],
+                    "candidate_count": _safe_nonnegative_int(reranker.get("candidate_count")),
+                    "duration_ms": _safe_nonnegative_int(reranker.get("duration_ms")),
+                    "error_type": str(reranker.get("error_type") or "")[:100],
+                }
+            safe_fusion = {
+                "algorithm": str(fusion.get("algorithm") or "")[:80],
+                "rrf_k": _safe_nonnegative_int(fusion.get("rrf_k")),
+                "source_weights": safe_weights,
+                "query_fusion_count": _safe_nonnegative_int(fusion.get("query_fusion_count")),
+                "source_candidate_count": _safe_nonnegative_int(fusion.get("source_candidate_count")),
+                "book_candidate_count": _safe_nonnegative_int(fusion.get("book_candidate_count")),
+                "web_candidate_count": _safe_nonnegative_int(fusion.get("web_candidate_count")),
+                "reranker": safe_reranker,
+                "selected_count": _safe_nonnegative_int(fusion.get("selected_count")),
+                "selected_book_count": _safe_nonnegative_int(fusion.get("selected_book_count")),
+                "selected_web_count": _safe_nonnegative_int(fusion.get("selected_web_count")),
+            }
         thinking["retrieval_diagnostics"] = {
             "queries": [
                 str(query)[:400]
@@ -209,6 +243,7 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
                 if isinstance(query, str)
             ] if isinstance(diagnostics.get("queries"), list) else [],
             "sources_by_query": safe_sources_by_query,
+            "fusion": safe_fusion,
         }
     node_stage = {
         "plan_research": ("plan", "Planning book research"),

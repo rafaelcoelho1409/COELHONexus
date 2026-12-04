@@ -1,12 +1,10 @@
 """Read and persist run-scoped Distill retrieval context."""
 from __future__ import annotations
+import domains
+from . import domain
 
 import json
 from typing import Any
-
-import domains
-
-from . import domain
 
 
 async def read_persisted_retrieval_context(

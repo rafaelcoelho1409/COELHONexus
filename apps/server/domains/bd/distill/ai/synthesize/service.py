@@ -1,11 +1,10 @@
 """Prepare chapter groups and load persisted learning-unit evidence."""
 from __future__ import annotations
+import domains
 
 import json
 from collections.abc import Awaitable, Callable
 from typing import Any
-
-import domains
 
 
 async def read_learning_units(

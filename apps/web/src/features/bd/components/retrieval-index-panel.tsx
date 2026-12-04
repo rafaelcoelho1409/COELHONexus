@@ -153,6 +153,9 @@ export function RetrievalIndexPanel({ bookId, run, index }: Props) {
   const statusText = retrievalIndexStatusLabel(index, run);
   const activeNodeId = activeRetrievalNode(index);
   const replayPending = replayNode.isPending || resumeIndex.isPending;
+  const replayMessageIsError = Boolean(
+    replayMessage?.startsWith("Replay failed") || replayMessage?.startsWith("Resume failed"),
+  );
   const canReplay = Boolean(
     index && !live && !indexOutdated && ["done", "failed", "cancelled"].includes(index.status),
   );
@@ -171,11 +174,14 @@ export function RetrievalIndexPanel({ bookId, run, index }: Props) {
         <ActionButton
           iconOnly
           onClick={() => setIndexInfoOpen(true)}
-          aria-label="Open Agentic RAG details"
-          title="Agentic RAG details"
+          aria-label={replayMessage ? "Open Agentic RAG details with messages" : "Open Agentic RAG details"}
+          title={replayMessage ? "Agentic RAG details and messages" : "Agentic RAG details"}
           aria-haspopup="dialog"
         >
-          <Info aria-hidden />
+          <Info
+            aria-hidden
+            className={`size-4 ${replayMessage ? "text-warning-text" : "text-muted-foreground"}`}
+          />
         </ActionButton>
       </header>
 
@@ -226,19 +232,6 @@ export function RetrievalIndexPanel({ bookId, run, index }: Props) {
           </div>
         )}
       </div>
-      {replayMessage ? (
-        <p
-          role={
-            replayMessage.startsWith("Replay failed") || replayMessage.startsWith("Resume failed")
-              ? "alert"
-              : "status"
-          }
-          className="mt-3 text-sm"
-        >
-          {replayMessage}
-        </p>
-      ) : null}
-
       <AgenticUsageSheet
         open={usageOpen}
         bookId={bookId}
@@ -255,6 +248,19 @@ export function RetrievalIndexPanel({ bookId, run, index }: Props) {
           closeLabel="Close Agentic RAG details"
           onClose={() => setIndexInfoOpen(false)}
         >
+          {replayMessage ? (
+            <section aria-label="Replay message" className="mb-4">
+              <h3 className="text-sm font-medium">Replay status</h3>
+              <p
+                role={replayMessageIsError ? "alert" : "status"}
+                className={`mt-2 break-words text-sm ${
+                  replayMessageIsError ? "text-destructive-text" : "text-muted-foreground"
+                }`}
+              >
+                {replayMessage}
+              </p>
+            </section>
+          ) : null}
           <section
             aria-label="Retrieval index status"
             className="rounded-sm border border-border bg-card p-4"

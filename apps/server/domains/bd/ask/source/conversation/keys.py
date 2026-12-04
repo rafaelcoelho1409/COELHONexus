@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import domains
+import infra
 
 ACTIVE_TURN_TTL_S = 90
 
@@ -15,6 +16,6 @@ def active_turn_pattern(book_id: str) -> str:
 
 
 def _safe_segment(value: str) -> str:
-    if not domains.bd.identifiers.domain.is_safe_segment(value):
+    if not infra.paths.domain.is_safe_segment(value):
         raise ValueError("book and turn identifiers must be safe path segments")
     return value

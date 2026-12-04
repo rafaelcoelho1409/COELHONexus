@@ -22,6 +22,10 @@ def failure_type(error: BaseException) -> str:
     current = error
     seen: set[int] = set()
     while id(current) not in seen:
+        # An asyncio deadline cancels its current await and chains that
+        # CancelledError into TimeoutError. Report the actionable outer cause.
+        if isinstance(current, TimeoutError):
+            return type(current).__name__
         seen.add(id(current))
         cause = current.__cause__ or current.__context__
         if not isinstance(cause, BaseException):

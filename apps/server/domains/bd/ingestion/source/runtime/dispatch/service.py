@@ -476,7 +476,7 @@ async def _start_automatic_agentic_run(manifest: dict) -> None:
     except Exception as error:
         logger.exception(f"[bd-run] unable to queue automatic agentic processing for {book_id}")
         try:
-            if _safe_run_segment(extraction_run_id):
+            if infra.paths.domain.is_safe_segment(extraction_run_id):
                 agentic_run_id = ingestion.ai.service.automatic_run_id(extraction_run_id)
                 await ingestion.ai.service.mark_ingestion_ai_run_failed(
                     book_id,
@@ -499,13 +499,6 @@ async def _start_automatic_agentic_run(manifest: dict) -> None:
                 )
         except Exception:
             logger.exception(f"[bd-run] unable to persist automatic agentic failure for {book_id}")
-
-
-def _safe_run_segment(value: object) -> bool:
-    return isinstance(value, str) and bool(value) and all(
-        character.isascii() and (character.isalnum() or character in "-_")
-        for character in value
-    )
 
 
 async def _extract(r, storage, manifest: dict, run_id: str, refresh: bool) -> dict:

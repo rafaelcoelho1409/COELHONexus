@@ -3,6 +3,9 @@ from __future__ import annotations
 from ... import ingestion
 
 
+NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION = 1
+
+
 def manifest_key(book_id: str, agentic_run_id: str) -> str:
     return ingestion.source.storage.keys.agentic_retrieval_index_manifest_key(
         book_id,
@@ -23,7 +26,7 @@ def neo4j_resume_prefix(
         agentic_run_id,
     )
     return (
-        f"{base}neo4j-resume/v1/{processed_book_revision}/"
+        f"{base}neo4j-resume/v{NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION}/{processed_book_revision}/"
         f"{processed_book_sha256}/{input_fingerprint}/"
     )
 

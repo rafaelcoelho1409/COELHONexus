@@ -8,21 +8,13 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
-from ...ai import schemas
-
-_BOOK_PAGE_LOCATOR_BULLET_START = re.compile(
-    r"^\s*(?:(?:[-*+•‣▪◦]|\d+[.)])\s*)?Book\s+page\s+\d+\s*(?:[·:–—-]|$)",
-    re.IGNORECASE,
-)
-_DUPLICATE_CHAPTER_OVERVIEW = re.compile(
-    r"^(?:verified lessons in this section\s*:|this section is summarized by the verified lessons below\.?\s*$)",
-    re.IGNORECASE,
-)
+from ... import ai
+from . import patterns
 
 
 def is_book_page_locator_bullet(value: str) -> bool:
     """Return whether a bullet item starts with a book-page locator."""
-    return _BOOK_PAGE_LOCATOR_BULLET_START.match(value) is not None
+    return patterns._BOOK_PAGE_LOCATOR_BULLET_START.match(value) is not None
 
 
 def remove_book_page_locator_bullets(value: str) -> str:
@@ -49,12 +41,12 @@ def chapter_overview_paragraphs(value: str) -> list[str]:
         paragraph
         for raw_paragraph in re.split(r"\n\s*\n", remove_book_page_locator_bullets(value).strip())
         if (paragraph := raw_paragraph.strip())
-        and not _DUPLICATE_CHAPTER_OVERVIEW.match(paragraph)
+        and not patterns._DUPLICATE_CHAPTER_OVERVIEW.match(paragraph)
     ]
 
 
 def chapter_visual_placements(
-    chapter: schemas.ReportSection,
+    chapter: ai.schemas.ReportSection,
 ) -> tuple[dict[int, list[tuple[str, int]]], list[tuple[str, int]]]:
     """Place each chapter visual after the lesson with the strongest evidence-ID overlap."""
     visuals: list[tuple[str, int, set[str]]] = []
@@ -118,7 +110,7 @@ def _svg_number(value: float) -> str:
     return f"{value:.2f}".rstrip("0").rstrip(".")
 
 
-def chart_svg(chart: schemas.ChartSpec, identifier: str) -> str:
+def chart_svg(chart: ai.schemas.ChartSpec, identifier: str) -> str:
     if chart.chart_type == "table":
         return ""
     numeric_rows = [
@@ -248,7 +240,7 @@ def _geojson_positions(value: Any) -> list[tuple[float, float]]:
     return []
 
 
-def map_svg(map_spec: schemas.GeoMapSpec, identifier: str) -> str:
+def map_svg(map_spec: ai.schemas.GeoMapSpec, identifier: str) -> str:
     features = map_spec.geojson.features
     positions = [
         position
@@ -365,7 +357,7 @@ def _diagram_label_lines(value: str, maximum: int = 24) -> list[str]:
     return lines or [""]
 
 
-def _diagram_layers(diagram: schemas.DiagramSpec) -> list[list[str]]:
+def _diagram_layers(diagram: ai.schemas.DiagramSpec) -> list[list[str]]:
     """Lay out directed concepts by dependency depth, keeping siblings together."""
     node_order = {node.node_id: index for index, node in enumerate(diagram.nodes)}
     incoming = {node.node_id: set() for node in diagram.nodes}
@@ -443,7 +435,7 @@ def _diagram_relation_label(relation: str) -> str:
 
 
 def _diagram_node_shape(
-    node: schemas.DiagramNode,
+    node: ai.schemas.DiagramNode,
     *,
     left: float,
     top: float,
@@ -487,7 +479,7 @@ def _diagram_node_shape(
     )
 
 
-def diagram_svg(diagram: schemas.DiagramSpec, identifier: str) -> str:
+def diagram_svg(diagram: ai.schemas.DiagramSpec, identifier: str) -> str:
     node_width = 208
     node_height = max(
         78,
@@ -648,13 +640,13 @@ def diagram_svg(diagram: schemas.DiagramSpec, identifier: str) -> str:
 
 
 def render_html(
-    report: schemas.StudyGuideDocument,
+    report: ai.schemas.StudyGuideDocument,
     source_figure_data: dict[str, bytes] | None = None,
 ) -> str:
     """Render a static, script-free Learning Guide from the validated report model."""
     escape = _escape_report_text
 
-    def source_links(source_refs: list[schemas.SourceRef]) -> str:
+    def source_links(source_refs: list[ai.schemas.SourceRef]) -> str:
         return " ".join(
             f'<a href="/api/v1/bd/ingestion/{escape(report.book_id)}/agentic/runs/{escape(ref.ingestion_ai_run_id)}/pages/{ref.page_number}">p. {ref.page_number}</a>'
             for ref in source_refs
@@ -670,7 +662,7 @@ def render_html(
             if source_id in external_sources_by_id
         )
 
-    def research_finding_html(finding: schemas.ResearchFinding) -> str:
+    def research_finding_html(finding: ai.schemas.ResearchFinding) -> str:
         return (
             "<article><h4>" + escape(finding.title) + "</h4><p>" + escape(finding.summary)
             + "</p><p><strong>Relation to the book:</strong> " + escape(finding.relevance_to_book)
@@ -684,7 +676,7 @@ def render_html(
             + "</p></article>"
         )
 
-    def research_visual_map_html(chapter: schemas.ReportSection) -> str:
+    def research_visual_map_html(chapter: ai.schemas.ReportSection) -> str:
         if not chapter.research_visual_findings:
             return ""
         rows = "".join(
@@ -707,7 +699,7 @@ def render_html(
             + rows + "</ol></figure>"
         )
 
-    def source_figure_html(item: schemas.ReportSourceFigure) -> str:
+    def source_figure_html(item: ai.schemas.ReportSourceFigure) -> str:
         figure_url = (
             "/api/v1/bd/ingestion/" + escape(report.book_id) + "/figures/" + escape(item.figure_name)
             + "?extraction_id=" + escape(report.extraction_run_id) + "&amp;sha256=" + escape(item.image_sha256)
@@ -730,7 +722,7 @@ def render_html(
             + source_links(item.source_refs) + "</figcaption></figure>"
         )
 
-    def lesson_html(lesson: schemas.ReportLesson) -> str:
+    def lesson_html(lesson: ai.schemas.ReportLesson) -> str:
         return (
             "<article><h4>" + escape(lesson.title) + "</h4><p>" + escape(lesson.explanation).replace("\n", "<br>")
             + "</p>"
@@ -747,7 +739,7 @@ def render_html(
             for item in evidence
         )
 
-    def chart_row_evidence(row: schemas.DatasetRow) -> str:
+    def chart_row_evidence(row: ai.schemas.DatasetRow) -> str:
         book_links = evidence_links(row.evidence)
         external_quotes = "".join(
             "<li><q>" + escape(item.quote) + "</q> — "
@@ -762,7 +754,7 @@ def render_html(
         )
         return book_links + external_details
 
-    def map_html(map_spec: schemas.GeoMapSpec, identifier: str) -> str:
+    def map_html(map_spec: ai.schemas.GeoMapSpec, identifier: str) -> str:
         features = "".join(
             "<li><strong>" + escape(feature.properties.label) + "</strong>"
             + (" — " + escape(feature.properties.description) if feature.properties.description else "")
@@ -826,18 +818,7 @@ def render_html(
         )
         diagram_html = [
             "<article><h3>" + escape(diagram.title) + "</h3><p>" + escape(diagram.accessible_description)
-            + "</p>" + diagram_svg(diagram, f"diagram-{index}-{diagram_index}") + "<ul>" + "".join(
-                "<li>" + ("Agent inference: " if node.attribution == "agent_inference" else "")
-                + escape(node.label) + " <span class=\"sources\">" + evidence_links(node.evidence)
-                + "</span></li>" for node in diagram.nodes
-            ) + "</ul>"
-            + "<ol>" + "".join(
-                "<li>" + escape(next((node.label for node in diagram.nodes if node.node_id == edge.source_id), edge.source_id))
-                + " — " + escape(edge.relation.replace("_", " ")) + " → "
-                + escape(next((node.label for node in diagram.nodes if node.node_id == edge.target_id), edge.target_id))
-                + (" (agent inference)" if edge.attribution == "agent_inference" else "")
-                + " <span class=\"sources\">" + evidence_links(edge.evidence) + "</span></li>" for edge in diagram.edges
-            ) + "</ol></article>"
+            + "</p>" + diagram_svg(diagram, f"diagram-{index}-{diagram_index}") + "</article>"
             for diagram_index, diagram in enumerate(chapter.diagrams, start = 1)
         ]
         equation_html = [
@@ -945,12 +926,6 @@ def render_html(
     )
     limitations = "".join(
         "<li>" + lesson_html(item) + "</li>" for item in report.limitation_notes
-    )
-    glossary = "".join(
-        "<dt>" + escape(item.term) + "</dt><dd>" + escape(item.definition)
-        + (" <strong>(agent inference)</strong>" if item.attribution == "agent_inference" else "")
-        + " <span class=\"sources\">" + source_links(item.source_refs) + "</span></dd>"
-        for item in report.glossary
     )
     report_diagrams = "".join(
         "<article><h3>" + escape(diagram.title) + "</h3><p>" + escape(diagram.accessible_description)
@@ -1136,7 +1111,7 @@ def render_html(
         + ("<li><a href=\"#research-context\">Current context and further reading</a></li>" if research.status != "disabled" else "")
         + "<li><a href=\"#key-takeaways\">Key takeaways</a></li>"
         "<li><a href=\"#chapter-connections\">Connections across chapters</a></li>"
-        f"{contents}<li><a href=\"#glossary\">Glossary</a></li><li><a href=\"#limitations\">Limitations</a></li>"
+        f"{contents}<li><a href=\"#limitations\">Limitations</a></li>"
         "</ol></nav><main>"
         f"<section id=\"central-thesis\"><h2>Central thesis</h2><p>{'<strong>Agent inference:</strong> ' if report.central_thesis_attribution == 'agent_inference' else ''}"
         f"{escape(report.central_thesis)}</p>"
@@ -1150,7 +1125,6 @@ def render_html(
         + (f"<section><h2>Whole-book equations</h2>{report_equations}</section>" if report_equations else "")
         + (f"<section><h2>Whole-book charts</h2>{report_charts}</section>" if report_charts else "")
         + (f"<section><h2>Whole-book maps</h2>{report_maps}</section>" if report_maps else "")
-        + f"<section id=\"glossary\"><h2>Glossary</h2><dl>{glossary}</dl></section>"
         + f"<section id=\"limitations\"><h2>Limitations</h2><ul>{limitations}</ul></section>"
         + "</main></body></html>"
     )

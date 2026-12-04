@@ -66,32 +66,46 @@ async def _generate_query_events(
 ) -> AsyncIterator[dict[str, Any]]:
     if backend not in source.params.BACKENDS:
         raise ValueError(f"Unsupported backend: {backend}.")
-    schema = await source.service.query_schema(backend)
-    schema_fingerprint = source.domain.schema_fingerprint(schema)
+    session = ai.bd.tools.query.entities.QuerySession(backend = backend)
     response = await ai.bd.agents.query.drafting.service.generate_query(
         backend = backend,
         user_prompt = user_prompt,
         previous = previous,
-        schema = schema,
+        session = session,
     )
+    schema = session.schema
+    if schema is None:
+        schema = await source.service.query_schema(backend)
+    schema_fingerprint = source.domain.schema_fingerprint(schema)
     model_name = (getattr(response, "response_metadata", None) or {}).get("model_name")
     if model_name:
         yield {"event": "model", "data": str(model_name)}
     candidate = _response_text(backend, response)
-    valid, error = await source.service.validate_query(backend, candidate, schema = schema)
+    validation = _session_validation(session, candidate)
+    if validation is None:
+        validation = await source.service.validate_query(backend, candidate, schema = schema)
+    valid, error = validation
     attempts = 1
     if not valid:
         yield {"event": "repair"}
+        session = ai.bd.tools.query.entities.QuerySession(backend = backend)
         response = await ai.bd.agents.query.drafting.service.generate_query(
             backend = backend,
             user_prompt = user_prompt,
             previous = candidate or previous,
-            schema = schema,
+            session = session,
             repair_error = error,
         )
+        schema = session.schema
+        if schema is None:
+            schema = await source.service.query_schema(backend)
+        schema_fingerprint = source.domain.schema_fingerprint(schema)
         model_name = (getattr(response, "response_metadata", None) or {}).get("model_name") or model_name
         candidate = _response_text(backend, response)
-        valid, error = await source.service.validate_query(backend, candidate, schema = schema)
+        validation = _session_validation(session, candidate)
+        if validation is None:
+            validation = await source.service.validate_query(backend, candidate, schema = schema)
+        valid, error = validation
         attempts = 2
     yield {
         "event": "result",
@@ -105,6 +119,19 @@ async def _generate_query_events(
             "schema_fingerprint": schema_fingerprint,
         },
     }
+
+
+def _session_validation(
+    session: ai.bd.tools.query.entities.QuerySession,
+    candidate: str,
+) -> tuple[bool, str | None] | None:
+    """Reuse tool validation only when the returned query exactly matches it."""
+    if (
+        session.validated_query == candidate
+        and isinstance(session.validation_valid, bool)
+    ):
+        return session.validation_valid, session.validation_error
+    return None
 
 
 def _response_text(backend: str, response: Any) -> str:

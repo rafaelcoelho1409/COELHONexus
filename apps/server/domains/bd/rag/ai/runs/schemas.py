@@ -5,14 +5,14 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-import domains
+import infra
 
 from ... import source
 from .. import params, versions
 
 SafeSegment = Annotated[
     str,
-    StringConstraints(pattern=domains.bd.identifiers.patterns.SAFE_SEGMENT_PATTERN),
+    StringConstraints(pattern=infra.paths.patterns.SAFE_SEGMENT_PATTERN),
 ]
 ObjectKey = Annotated[str, StringConstraints(min_length = 1)]
 Sha256Hex = Annotated[str, StringConstraints(pattern = r"^[0-9a-f]{64}$")]

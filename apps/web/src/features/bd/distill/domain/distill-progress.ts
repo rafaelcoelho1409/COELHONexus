@@ -134,7 +134,7 @@ export const DISTILL_NODES = [
       "When external research is enabled, the chapter-specific search agent plans one focused query per chapter, with at most two searches in flight.",
     reads: ["Logical chapters", "Chapter learning objectives", "Configured Search MCP"],
     writes: ["Chapter-scoped search leads", "Source status"],
-    llm: "The chapter-specific search agent plans one query per chapter. A direct Search MCP fallback runs if agent planning fails.",
+    llm: "The chapter-specific search agent plans one query per chapter and filters the returned candidates. A direct Search MCP fallback runs if agent planning fails.",
     resources: {
       agents: ["web_search_retriever"],
       skills: [],

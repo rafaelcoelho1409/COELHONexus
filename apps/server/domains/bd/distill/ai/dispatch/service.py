@@ -1,12 +1,10 @@
 """Dispatch Distill lifecycle commands through the existing Celery worker."""
 from __future__ import annotations
+import infra
+from .. import service
 
 import hashlib
 import logging
-
-import infra
-
-from .. import service as run_service
 
 
 logger = logging.getLogger(__name__)
@@ -34,7 +32,7 @@ async def start_run(
         raise ValueError("idempotency_key must contain between 1 and 160 characters")
     run_id = _mcp_run_id(book_id, idempotency_key) if idempotency_key else None
     try:
-        manifest = await run_service.create_distill_run(
+        manifest = await service.create_distill_run(
             book_id,
             expected_ingestion_ai_run_id = ingestion_ai_run_id,
             run_id = run_id,
@@ -42,7 +40,7 @@ async def start_run(
     except ValueError:
         if run_id is None:
             raise
-        existing = await run_service.read_run(book_id, run_id)
+        existing = await service.read_run(book_id, run_id)
         if existing is None or (
             ingestion_ai_run_id is not None
             and existing.get("ingestion_ai_run_id") != ingestion_ai_run_id
@@ -56,18 +54,18 @@ async def start_run(
 
 
 async def resume_run(book_id: str, run_id: str) -> dict:
-    manifest = await run_service.queue_resume(book_id, run_id)
+    manifest = await service.queue_resume(book_id, run_id)
     return await _dispatch(manifest, action = "resume")
 
 
 async def replay_from_node(book_id: str, run_id: str, node_id: str) -> dict:
-    manifest = await run_service.queue_node_replay(book_id, run_id, node_id)
+    manifest = await service.queue_node_replay(book_id, run_id, node_id)
     return await _dispatch(manifest, action = "replay")
 
 
 async def cancel_run(book_id: str, run_id: str) -> dict:
-    await run_service.request_cancel(book_id, run_id)
-    manifest = await run_service.read_run(book_id, run_id)
+    await service.request_cancel(book_id, run_id)
+    manifest = await service.read_run(book_id, run_id)
     if manifest is None:
         raise FileNotFoundError(f"Distill run {run_id} was not found")
     return _command_result(manifest)
@@ -102,7 +100,7 @@ async def _dispatch(manifest: dict, *, action: str) -> dict:
             book_id,
             run_id,
         )
-        await run_service.mark_failed(book_id, run_id, error)
+        await service.mark_failed(book_id, run_id, error)
         raise DistillDispatchError(f"Unable to queue the Distill {action}") from error
 
     infra.opentelemetry.service.tag_celery_task(celery_task.id)

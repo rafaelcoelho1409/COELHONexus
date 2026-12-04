@@ -9,6 +9,12 @@ MAX_LEARNING_UNITS_PER_CHUNK = 8
 MAX_CHAPTER_UNITS_PER_REQUEST = 8
 MAX_BOOK_SYNTHESIS_BATCH_SIZE = 8
 MAX_BOOK_SYNTHESIS_CONTEXT_CITATION_IDS = 12
+BOOK_SYNTHESIS_OUTPUT_ALIASES = {"connections": "cross_chapter_connections"}
+BOOK_SYNTHESIS_OUTPUT_ITEMS = {
+    "key_takeaways": "Key takeaway",
+    "cross_chapter_connections": "Cross-chapter connection",
+    "limitations": "Limitation",
+}
 BOOK_CITATION_FIELDS = frozenset({
     "central_thesis_learning_unit_ids",
     "learning_unit_ids",
@@ -49,6 +55,12 @@ OPTIONAL_RESEARCH_PROVIDER_ATTEMPTS = 3
 # A source-grounded quality repair gets one provider retry before retaining the
 # original lesson as unverified.
 QUALITY_REPAIR_PROVIDER_ATTEMPTS = 2
+MIN_REVIEWED_BOOKS = 3
+MIN_COVERAGE_RATING = 4.0
+MIN_CITATION_RATING = 4.5
+MIN_CLARITY_RATING = 4.0
+MIN_USEFULNESS_RATING = 4.0
+MAX_LEARNING_SCORE_REGRESSION = 5.0
 # Chapter coverage review is optional; report a visible fallback rather than
 # holding downstream report stages open through repeated provider retries.
 COVERAGE_REVIEW_CONCURRENCY = 2
@@ -68,6 +80,18 @@ RETRIEVAL_SOURCE_NODES = ("web_search",)
 RETRIEVAL_RESULT_KEY_BY_SOURCE = {
     "web_search": "web_search_result",
 }
+RETRIEVAL_CONTEXT_RESULT_FIELDS = (
+    "query",
+    "include_web",
+    "elasticsearch_result",
+    "qdrant_result",
+    "neo4j_result",
+    "web_search_result",
+)
+RETRIEVAL_CONTEXT_RESULT_SUMMARY_FIELDS = ("evidence", "source_status", "source_queries")
+RETRIEVAL_CONTEXT_PERSISTED_FIELDS = (
+    RETRIEVAL_CONTEXT_RESULT_FIELDS + RETRIEVAL_CONTEXT_RESULT_SUMMARY_FIELDS
+)
 WEB_SEARCH_MAX_RESEARCH_HINTS = 36
 WEB_SEARCH_SOURCES_PER_CHAPTER = 3
 WEB_SEARCH_CONCURRENCY = 2

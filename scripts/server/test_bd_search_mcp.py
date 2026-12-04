@@ -19,6 +19,7 @@ for name, value in {
     os.environ.setdefault(name, value)
 
 import domains  # noqa: E402
+import infra  # noqa: E402
 import ai  # noqa: E402
 from entrypoints.mcp.components import bd as mcp_bd  # noqa: E402
 from fastmcp import Client, FastMCP  # noqa: E402
@@ -27,8 +28,8 @@ from langchain_openai import ChatOpenAI  # noqa: E402
 
 def check_search_domain() -> None:
     domain = mcp_bd.tools.search.domain
-    assert domains.bd.identifiers.domain.is_safe_segment("book-01")
-    assert not domains.bd.identifiers.domain.is_safe_segment("../book-01")
+    assert infra.paths.domain.is_safe_segment("book-01")
+    assert not infra.paths.domain.is_safe_segment("../book-01")
     assert domain.normalize_query("  exact   phrase ", 100) == "exact phrase"
 
 

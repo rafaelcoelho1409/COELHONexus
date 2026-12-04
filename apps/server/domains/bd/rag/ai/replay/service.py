@@ -119,7 +119,7 @@ async def _delete_replay_outputs(
 
 async def replay_index_node(book_id: str, agentic_run_id: str, node_id: str) -> dict[str, Any]:
     """Queue a terminal retrieval-index run from one node, preserving Neo4j resume state."""
-    if not domains.bd.identifiers.domain.is_safe_segment(book_id) or not domains.bd.identifiers.domain.is_safe_segment(agentic_run_id):
+    if not infra.paths.domain.is_safe_segment(book_id) or not infra.paths.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
     if node_id not in params.REPLAY_DESCENDANTS:
         raise ValueError(f"unknown retrieval-index graph node {node_id!r}")

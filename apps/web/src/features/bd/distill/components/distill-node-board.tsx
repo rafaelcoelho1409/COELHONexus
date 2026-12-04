@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ChartNoAxesColumn, X } from "lucide-react";
+import { ChartNoAxesColumn, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { type ReactNode, useState } from "react";
 import { apiErrorMessage } from "@/shared/lib/api-error";
@@ -25,13 +25,10 @@ import {
   DISTILL_NODES,
   DISTILL_USAGE_COUNTERS,
   distillBoardCaption,
-  distillGraphConnections,
-  distillGraphEdgeLabel,
-  distillGraphNodeViews,
-  distillGraphPositions,
   distillNodeStatus,
   distillNodeViews,
 } from "../domain/distill-progress";
+import { distillGraphCanvas } from "../domain/distill-graph-layout";
 import type { DistillGraphLevel, DistillGraphManifest, DistillGraphNode, DistillRun } from "../entities";
 
 const AgenticFlow = dynamic(
@@ -58,6 +55,9 @@ export function DistillNodeBoard({
   progress,
   statusText,
   runId,
+  progressError,
+  actionFeedback,
+  startDisabledReason,
   processProgress,
   progressDetails,
   progressOpen,
@@ -78,6 +78,9 @@ export function DistillNodeBoard({
   progress: DistillRun["progress"] | null;
   statusText: string;
   runId: string | null;
+  progressError: string | null;
+  actionFeedback: { kind: "status" | "error"; text: string } | null;
+  startDisabledReason: string | null;
   processProgress: ReactNode;
   progressDetails: ReactNode;
   progressOpen: boolean;
@@ -95,13 +98,17 @@ export function DistillNodeBoard({
 }) {
   const [mode, setMode] = useState<(typeof MODES)[number]["id"]>("graph");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [graphId, setGraphId] = useState(graphManifest?.root_graph_id ?? "book_distillation");
   const [usageOpen, setUsageOpen] = useState(false);
-  const currentGraph = graphManifest?.graphs.find((graph) => graph.id === graphId) ?? null;
-  const views =
-    currentGraph && graphManifest ? distillGraphNodeViews(currentGraph, graphManifest, status, progress) : [];
+  const rootGraph = graphManifest
+    ? (graphManifest.graphs.find((graph) => graph.id === graphManifest.root_graph_id) ?? null)
+    : null;
+  const graphCanvas = graphManifest ? distillGraphCanvas(graphManifest, status, progress) : null;
+  const views = graphCanvas?.views ?? [];
   const progressViews = distillNodeViews(status, progress);
-  const selectedGraphNode = currentGraph?.nodes.find((node) => node.id === selectedNodeId);
+  const selectedGraphLevel = graphManifest?.graphs.find((graph) =>
+    graph.nodes.some((node) => node.id === selectedNodeId),
+  );
+  const selectedGraphNode = selectedGraphLevel?.nodes.find((node) => node.id === selectedNodeId);
   const selectedStage = DISTILL_NODES.find((node) => node.id === selectedNodeId);
   const selectedView =
     views.find((view) => view.id === selectedNodeId) ??
@@ -111,15 +118,7 @@ export function DistillNodeBoard({
     runWorkflowVersion && graphManifest && runWorkflowVersion !== graphManifest.workflow_version,
   );
 
-  const openNode = (nodeId: string) => {
-    const node = currentGraph?.nodes.find((candidate) => candidate.id === nodeId);
-    if (node?.kind === "subgraph") {
-      setGraphId(node.id);
-      setSelectedNodeId(null);
-      return;
-    }
-    setSelectedNodeId(nodeId);
-  };
+  const openNode = (nodeId: string) => setSelectedNodeId(nodeId);
 
   return (
     <>
@@ -166,7 +165,7 @@ export function DistillNodeBoard({
               <p role="status" className="p-4 text-sm text-muted-foreground">
                 Loading the current LangGraph structure…
               </p>
-            ) : graphError || !graphManifest || !currentGraph ? (
+            ) : graphError || !graphManifest || !rootGraph || !graphCanvas ? (
               <div className="flex flex-col items-start gap-2 p-4">
                 <p role="alert" className="text-sm text-destructive-text">
                   {graphError ?? "The Distill graph structure is unavailable."}
@@ -176,38 +175,26 @@ export function DistillNodeBoard({
             ) : (
               <>
                 <div className="flex min-h-12 items-center gap-2 border-b border-border px-3 py-2">
-                  {currentGraph.id !== graphManifest.root_graph_id ? (
-                    <ActionButton
-                      className="shrink-0 px-2"
-                      onClick={() => {
-                        setGraphId(graphManifest.root_graph_id);
-                        setSelectedNodeId(null);
-                      }}
-                    >
-                      <ArrowLeft aria-hidden />
-                      {graphManifest.graphs.find((graph) => graph.id === graphManifest.root_graph_id)
-                        ?.label ?? "Root graph"}
-                    </ActionButton>
-                  ) : null}
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{currentGraph.label}</p>
-                    <p className="truncate font-mono text-[11px] text-muted-foreground">{currentGraph.id}</p>
+                    <p className="truncate text-sm font-medium">{rootGraph.label}</p>
+                    <p className="truncate font-mono text-[11px] text-muted-foreground">{rootGraph.id}</p>
                   </div>
                 </div>
                 {mode === "graph" ? (
                   <AgenticFlow
-                    key={currentGraph.id}
+                    key={rootGraph.id}
                     views={views}
                     onOpenNode={openNode}
                     onPlayNode={onPlayNode}
                     replayDisabled={replayDisabled}
                     replayPending={replayPending}
                     replayPendingNodeId={replayPendingNodeId}
-                    ariaLabel={`${currentGraph.label} LangGraph`}
-                    connections={distillGraphConnections(currentGraph)}
-                    positions={distillGraphPositions(currentGraph)}
+                    ariaLabel={`${rootGraph.label} LangGraph`}
+                    connections={graphCanvas.connections}
+                    positions={graphCanvas.positions}
+                    groups={graphCanvas.groups}
                     fitView
-                    fitViewOptions={{ padding: 0.18, maxZoom: 0.9 }}
+                    fitViewOptions={{ padding: 0.14, maxZoom: 0.9 }}
                   />
                 ) : (
                   <div className="max-h-[min(76vh,880px)] overflow-y-auto p-3">
@@ -218,19 +205,19 @@ export function DistillNodeBoard({
                       replayDisabled={replayDisabled}
                       replayPending={replayPending}
                       replayPendingNodeId={replayPendingNodeId}
-                      label={`${currentGraph.label} nodes`}
+                      label={`${rootGraph.label} stages`}
                     />
                     <section
-                      aria-label={`${currentGraph.label} graph connections`}
+                      aria-label={`${rootGraph.label} graph connections`}
                       className="mt-4 border-t border-border pt-3"
                     >
                       <h4 className="text-xs font-medium">Graph connections</h4>
                       <ol className="mt-2 flex flex-col gap-1 text-xs text-muted-foreground">
-                        {currentGraph.edges.map((edge) => (
-                          <li key={`${edge.source}-${edge.target}`}>
-                            <code className="font-mono">{edge.source}</code>
-                            <span> — {distillGraphEdgeLabel(edge)} → </span>
-                            <code className="font-mono">{edge.target}</code>
+                        {graphCanvas.connections.map((connection) => (
+                          <li key={`${connection.source}-${connection.target}`}>
+                            <code className="font-mono">{connection.source}</code>
+                            <span> — {connection.label ?? "direct"} → </span>
+                            <code className="font-mono">{connection.target}</code>
                           </li>
                         ))}
                       </ol>
@@ -264,12 +251,12 @@ export function DistillNodeBoard({
         </div>
       </section>
 
-      {selectedGraphNode &&
+      {selectedGraphNode && selectedGraphLevel &&
       selectedGraphNode.kind !== "subgraph" &&
       (selectedGraphNode.kind !== "stage" || !selectedStage) ? (
         <DistillGraphNodeSheet
           node={selectedGraphNode}
-          graph={currentGraph}
+          graph={selectedGraphLevel}
           status={selectedView?.status ?? "pending"}
           runStatus={status}
           bookId={bookId}
@@ -297,6 +284,9 @@ export function DistillNodeBoard({
           status={status}
           statusText={statusText}
           progress={progress}
+          error={progressError}
+          actionFeedback={actionFeedback}
+          startDisabledReason={startDisabledReason}
           onClose={() => onProgressOpenChange(false)}
         />
       ) : null}
@@ -329,11 +319,17 @@ function LearningProgressSheet({
   status,
   statusText,
   progress,
+  error,
+  actionFeedback,
+  startDisabledReason,
   onClose,
 }: {
   status: DistillRun["status"] | null;
   statusText: string;
   progress: DistillRun["progress"] | null;
+  error: string | null;
+  actionFeedback: { kind: "status" | "error"; text: string } | null;
+  startDisabledReason: string | null;
   onClose: () => void;
 }) {
   const dialog = useModalDialog();
@@ -361,6 +357,30 @@ function LearningProgressSheet({
         </ActionButton>
       </header>
       <div className="flex flex-col gap-4 px-5 py-4">
+        {error || actionFeedback || startDisabledReason ? (
+          <section aria-label="Distill messages" className="flex flex-col gap-2">
+            <h3 className="text-sm font-medium">Messages</h3>
+            {error ? (
+              <p role="alert" className="break-words text-sm text-destructive-text">
+                {error}
+              </p>
+            ) : null}
+            {actionFeedback ? (
+              <p
+                role={actionFeedback.kind === "error" ? "alert" : "status"}
+                className={`break-words text-sm ${
+                  actionFeedback.kind === "error" ? "text-destructive-text" : "text-muted-foreground"
+                }`}
+              >
+                {actionFeedback.text}
+              </p>
+            ) : startDisabledReason ? (
+              <p role="status" className="break-words text-sm text-muted-foreground">
+                {startDisabledReason}
+              </p>
+            ) : null}
+          </section>
+        ) : null}
         {status === null ? (
           <p className="text-sm text-muted-foreground">
             Unit and chapter progress appears here when a run starts.

@@ -1,37 +1,101 @@
 """Deterministic ranking and fusion rules for BD retrieval evidence."""
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from . import params
+
+
+def _identity(item: dict[str, Any]) -> str:
+    """Use the shared passage ID across ES/Qdrant, then stable IDs or text."""
+    evidence_id = str(item.get("id") or "").strip()
+    prefix, separator, value = evidence_id.partition(":")
+    if separator and value and prefix in {"elasticsearch", "qdrant"}:
+        # Both indexes are projections of the same versioned passage ID.
+        return f"passage:{value}"
+    if evidence_id:
+        return f"id:{evidence_id}"
+    text = " ".join(str(item.get("text") or "").split()).casefold()
+    return f"text:{text}" if text else ""
+
+
+def _backend_scores(item: dict[str, Any], source: str) -> dict[str, list[float]]:
+    """Read raw score metadata without treating an earlier RRF score as raw."""
+    scores = item.get("backend_scores")
+    if isinstance(scores, dict):
+        normalized: dict[str, list[float]] = {}
+        for name, values in scores.items():
+            if isinstance(values, list):
+                normalized[str(name)] = [
+                    float(value) for value in values
+                    if isinstance(value, (int, float))
+                ]
+            elif isinstance(values, (int, float)):
+                normalized[str(name)] = [float(values)]
+        return normalized
+
+    raw_score = item.get("backend_score")
+    if raw_score is None and not item.get("matched_sources"):
+        raw_score = item.get("score")
+    if isinstance(raw_score, (int, float)):
+        return {source: [float(raw_score)]}
+    return {}
 
 
 def fuse_evidence(
     ranked_lists: list[list[dict[str, Any]]],
     *,
     limit: int | None = None,
+    list_weights: list[float] | None = None,
+    rank_constant: int | None = None,
 ) -> list[dict[str, Any]]:
-    """Fuse backend or query rankings without comparing incomparable raw scores."""
+    """Fuse rankings without comparing raw scores from different backends.
+
+    `list_weights` applies a non-negative weight to each ranked list. Missing
+    weights default to 1.0, preserving ordinary RRF behavior.
+    """
     fused: dict[str, dict[str, Any]] = {}
+    k = params.RRF_K if rank_constant is None else max(0, int(rank_constant))
     for list_index, ranked in enumerate(ranked_lists):
+        weight = 1.0
+        if list_weights is not None and list_index < len(list_weights):
+            try:
+                candidate_weight = float(list_weights[list_index])
+                if math.isfinite(candidate_weight) and candidate_weight >= 0:
+                    weight = candidate_weight
+            except (TypeError, ValueError):
+                pass
+        if weight == 0:
+            continue
         for rank, item in enumerate(ranked, start = 1):
-            text = " ".join(str(item.get("text") or "").split())
-            fingerprint = text.casefold()
-            if not fingerprint:
+            identity = _identity(item)
+            if not identity:
                 continue
-            reciprocal_rank = 1.0 / (params.RRF_K + rank)
-            matched_sources = {str(item.get("source") or "unknown")}
-            prior = fused.get(fingerprint)
+            reciprocal_rank = weight / (k + rank)
+            source = str(item.get("source") or "unknown")
+            matched_sources = {source}
+            inherited_sources = item.get("matched_sources")
+            if isinstance(inherited_sources, list):
+                matched_sources.update(
+                    str(value) for value in inherited_sources if value
+                )
+            backend_scores = _backend_scores(item, source)
+            prior = fused.get(identity)
             if prior is None:
-                fused[fingerprint] = {
+                fused[identity] = {
                     "item": dict(item),
                     "score": reciprocal_rank,
                     "best_rank": (rank, list_index),
                     "matched_sources": matched_sources,
+                    "backend_scores": backend_scores,
                 }
                 continue
             prior["score"] += reciprocal_rank
             prior["matched_sources"].update(matched_sources)
+            for name, values in backend_scores.items():
+                existing = prior["backend_scores"].setdefault(name, [])
+                existing.extend(value for value in values if value not in existing)
             if (rank, list_index) < prior["best_rank"]:
                 prior["item"] = dict(item)
                 prior["best_rank"] = (rank, list_index)
@@ -43,8 +107,10 @@ def fuse_evidence(
     evidence = []
     for _, value in ordered:
         item = value["item"]
-        item["backend_score"] = item.get("score", 0.0)
         item["score"] = value["score"]
         item["matched_sources"] = sorted(value["matched_sources"])
+        item["backend_scores"] = {
+            source: scores for source, scores in sorted(value["backend_scores"].items())
+        }
         evidence.append(item)
     return evidence

@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 
 import domains
+import infra
 
 ROOT_PREFIX = "bd/"
 PREVIOUS_BOOKS_PREFIX = "bd/ingestion/books/"
@@ -231,7 +232,7 @@ def _safe_id(value: str) -> str:
 
 def _safe_segment(value: str, label: str) -> str:
     segment = str(value)
-    if not domains.bd.identifiers.domain.is_safe_segment(segment):
+    if not infra.paths.domain.is_safe_segment(segment):
         raise ValueError(f"{label} must contain letters, numbers, '-' or '_'")
     return segment
 

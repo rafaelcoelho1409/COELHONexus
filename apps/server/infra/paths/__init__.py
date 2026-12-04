@@ -1,4 +1,4 @@
-"""Shared BD identifier contracts."""
+"""Shared path-segment validation primitives."""
 
 from __future__ import annotations
 

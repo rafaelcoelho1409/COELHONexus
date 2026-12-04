@@ -1,12 +1,10 @@
 """Replayable progress and cooperative cancellation for Distill runs."""
 from __future__ import annotations
+import infra
+from . import keys, params
 
 from collections.abc import AsyncIterator
 from typing import Any
-
-import infra
-
-from . import keys, params
 
 
 async def emit(book_id: str, run_id: str, kind: str, **fields: Any) -> None:

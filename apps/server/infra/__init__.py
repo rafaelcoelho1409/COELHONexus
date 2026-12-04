@@ -29,7 +29,18 @@ import importlib
 
 
 if TYPE_CHECKING:
-    from . import elasticsearch, langfuse, rustfs, neo4j, opentelemetry, playwright, postgres, qdrant, valkey
+    from . import (
+        elasticsearch,
+        langfuse,
+        rustfs,
+        neo4j,
+        opentelemetry,
+        playwright,
+        postgres,
+        qdrant,
+        valkey,
+        paths,
+    )
 
 
 __all__ = [
@@ -42,6 +53,7 @@ __all__ = [
     "postgres",
     "qdrant",
     "valkey",
+    "paths",
 ]
 
 

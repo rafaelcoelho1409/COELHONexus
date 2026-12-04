@@ -1,11 +1,12 @@
 """Evidence verification and fallback responses for BD Ask."""
 from __future__ import annotations
-import logging
-import re
 import domains
 from . import patterns
 from .. import format_citations
 from ...... import agents, graphs
+
+import logging
+import re
 
 from langgraph.runtime import Runtime
 

@@ -1,5 +1,4 @@
 """Compile Ask's shared indexed and optional external retrieval workflow."""
-
 from __future__ import annotations
 from . import states
 from ... import entities

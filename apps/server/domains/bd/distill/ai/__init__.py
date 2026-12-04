@@ -2,7 +2,6 @@
 from . import (
     domain,
     entities,
-    evaluation,
     extract_learning_units,
     keys,
     params,
@@ -20,7 +19,6 @@ from . import (
 __all__ = [
     "domain",
     "entities",
-    "evaluation",
     "extract_learning_units",
     "keys",
     "params",

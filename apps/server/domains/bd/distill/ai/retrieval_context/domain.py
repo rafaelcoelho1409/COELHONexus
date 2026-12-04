@@ -1,21 +1,8 @@
 """Build and normalize retrieval context records for BD Distill."""
 from __future__ import annotations
+from .. import entities, params
 
 from typing import Any
-
-from .. import entities
-
-
-_RESULT_FIELDS = (
-    "query",
-    "include_web",
-    "elasticsearch_result",
-    "qdrant_result",
-    "neo4j_result",
-    "web_search_result",
-)
-_RESULT_SUMMARY_FIELDS = ("evidence", "source_status", "source_queries")
-PERSISTED_FIELDS = _RESULT_FIELDS + _RESULT_SUMMARY_FIELDS
 
 
 def source_context(
@@ -60,6 +47,10 @@ def persisted_retrieval_record(
     result_summary: dict[str, Any],
 ) -> dict[str, Any]:
     """Build the run-scoped record containing search results and their status."""
-    record = {key: state.get(key) for key in _RESULT_FIELDS}
-    record.update({key: result_summary[key] for key in _RESULT_SUMMARY_FIELDS if key in result_summary})
+    record = {key: state.get(key) for key in params.RETRIEVAL_CONTEXT_RESULT_FIELDS}
+    record.update({
+        key: result_summary[key]
+        for key in params.RETRIEVAL_CONTEXT_RESULT_SUMMARY_FIELDS
+        if key in result_summary
+    })
     return record

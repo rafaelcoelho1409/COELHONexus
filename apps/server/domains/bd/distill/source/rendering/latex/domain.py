@@ -1,39 +1,12 @@
 """Build a safe, semantic Pandoc document from the validated report model."""
 from __future__ import annotations
+import domains
+from . import entities, params, patterns
 
 import json
 import re
 from datetime import datetime, timezone
 from typing import Any
-
-import domains
-
-from . import entities, params
-
-_SAFE_MATH_COMMANDS = frozenset(
-    "alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi pi varpi "
-    "rho varrho sigma varsigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma "
-    "Upsilon Phi Psi Omega forall exists neg lnot land lor top bot emptyset varnothing in notin ni subset "
-    "subseteq supset supseteq cup cap setminus times cdot ast star circ pm mp div plusminus le leq ge geq "
-    "neq ne equiv sim simeq approx propto cong parallel perp implies iff to mapsto rightarrow leftarrow "
-    "leftrightarrow Rightarrow Leftarrow Leftrightarrow longrightarrow longleftarrow Longrightarrow "
-    "Longleftarrow longleftrightarrow begin end "
-    "sum prod coprod int iint iiint oint lim limsup liminf sup inf max min argmin argmax det gcd lcm "
-    "sin cos tan cot sec csc arcsin arccos arctan sinh cosh tanh log ln lg exp deg dim ker Pr mod pmod "
-    "sqrt frac dfrac tfrac binom dbinom tbinom overline underline bar hat widehat tilde widetilde vec "
-    "dot ddot acute grave check breve mathrm mathbf mathit mathsf mathtt mathcal mathbb mathfrak "
-    "boldsymbol operatorname text textrm textbf textit textsf texttt left right big Big bigg Bigg biggl "
-    "Biggl biggr Biggr lvert rvert lVert rVert langle rangle lceil rceil lfloor rfloor "
-    "quad qquad enspace thinspace hspace phantom vphantom smash mathop limits nolimits displaystyle "
-    "textstyle scriptstyle scriptscriptstyle cases aligned alignedat gathered matrix pmatrix bmatrix Bmatrix "
-    "vmatrix Vmatrix".split()
-)
-_SAFE_MATH_SYMBOL_COMMANDS = frozenset({"\\", "{", "}", "_", ",", ";", "!", " ", "&"})
-_SAFE_MATH_ENVIRONMENTS = frozenset({
-    "aligned", "alignedat", "gathered", "matrix", "pmatrix", "bmatrix", "Bmatrix", "vmatrix", "Vmatrix", "cases",
-})
-_MATH_COMMAND_RE = re.compile(r"\\([A-Za-z]+|.)")
-_MATH_ENVIRONMENT_RE = re.compile(r"\\(begin|end)\s*\{([^{}]+)\}")
 
 
 def _inlines(value: str) -> list[dict[str, Any]]:
@@ -97,8 +70,8 @@ def _safe_equation(value: str) -> bool:
         return False
     environment_stack = []
     environments = []
-    for operation, environment in _MATH_ENVIRONMENT_RE.findall(value):
-        if environment not in _SAFE_MATH_ENVIRONMENTS:
+    for operation, environment in patterns._MATH_ENVIRONMENT_RE.findall(value):
+        if environment not in params.SAFE_MATH_ENVIRONMENTS:
             return False
         environments.append(environment)
         if operation == "begin":
@@ -107,13 +80,16 @@ def _safe_equation(value: str) -> bool:
             return False
     if environment_stack:
         return False
-    for command in _MATH_COMMAND_RE.findall(value):
-        if command not in _SAFE_MATH_COMMANDS and command not in _SAFE_MATH_SYMBOL_COMMANDS:
+    for command in patterns._MATH_COMMAND_RE.findall(value):
+        if command not in params.SAFE_MATH_COMMANDS and command not in params.SAFE_MATH_SYMBOL_COMMANDS:
             return False
     allowed_symbols = " \t\r\n{}[]()=+-*/_^.,:;|<>!&'`~\\"
     if any(not character.isalnum() and character not in allowed_symbols for character in value):
         return False
-    if "&" in value and not any(environment in _SAFE_MATH_ENVIRONMENTS - {"cases"} for environment in environments):
+    if "&" in value and not any(
+        environment in params.SAFE_MATH_ENVIRONMENTS - {"cases"}
+        for environment in environments
+    ):
         return False
     return True
 
@@ -271,21 +247,6 @@ def _diagram_blocks(
     )
     if image is not None:
         blocks.append(image)
-    blocks.extend([
-        _header(4, "Diagram concepts"),
-        _bullet_list([
-            f"{node.label} ({'agent inference' if node.attribution == 'agent_inference' else 'book claim'}); "
-            + "; ".join(f"page {item.page_number}: “{item.quote}”" for item in node.evidence)
-            for node in diagram.nodes
-        ]),
-        _header(4, "Relationships"),
-        _ordered_list([[
-            {"t": "Str", "c": next(node.label for node in diagram.nodes if node.node_id == edge.source_id)},
-            {"t": "Space"}, {"t": "Str", "c": f"— {edge.relation.replace('_', ' ')} →"}, {"t": "Space"},
-            {"t": "Str", "c": next(node.label for node in diagram.nodes if node.node_id == edge.target_id)},
-            {"t": "Space"}, {"t": "Str", "c": f"(pages {', '.join(str(item.page_number) for item in edge.evidence)})"},
-        ] for edge in diagram.edges]),
-    ])
     return blocks
 
 
@@ -625,18 +586,6 @@ def build_document(
         for map_spec in report.maps:
             blocks.extend(_map_blocks(map_spec, assets))
 
-    if report.glossary:
-        blocks.append(_header(1, "Glossary"))
-        for entry in report.glossary:
-            blocks.extend([
-                _header(2, entry.term),
-                _para(entry.definition),
-                _para(f"Attribution: {'Agent inference' if entry.attribution == 'agent_inference' else 'Book claim'}"),
-                _bullet_list([
-                    _source_label(reference) + f" — “{reference.quote}”"
-                    for reference in entry.source_refs
-                ]),
-            ])
     if report.limitation_notes:
         blocks.append(_header(1, "Limitations"))
         blocks.extend(_lesson_list("Limitations", report.limitation_notes, external_sources))

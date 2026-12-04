@@ -1,11 +1,11 @@
 """Object keys for immutable Book Distiller learning-guide runs."""
 from __future__ import annotations
-
 import domains
+import infra
 
 
 def _safe_segment(value: str, label: str) -> str:
-    if not domains.bd.identifiers.domain.is_safe_segment(value):
+    if not infra.paths.domain.is_safe_segment(value):
         raise ValueError(f"{label} must be a safe path segment")
     return value
 

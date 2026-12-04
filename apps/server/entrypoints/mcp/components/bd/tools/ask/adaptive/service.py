@@ -23,7 +23,7 @@ async def ask(
     mode: schemas.AskMode | None = None,
     sub_questions: list[str] | None = None,
 ) -> schemas.AskResult:
-    if not domains.bd.identifiers.domain.is_safe_segment(book_id):
+    if not infra.paths.domain.is_safe_segment(book_id):
         raise ValueError("book_id must be a safe path segment")
     normalized_question = question.strip()
     if not normalized_question or len(normalized_question) > params.MAX_QUESTION_CHARS:
@@ -132,7 +132,7 @@ async def ask(
 
 async def read_readiness(book_id: str) -> dict:
     """Read a consistent snapshot of extraction, Ingestion, and RAG index state."""
-    if not domains.bd.identifiers.domain.is_safe_segment(book_id):
+    if not infra.paths.domain.is_safe_segment(book_id):
         raise ValueError("book_id must be a safe path segment")
     async with (
         infra.valkey.service.client() as redis,

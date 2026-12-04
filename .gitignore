@@ -75,3 +75,5 @@ opencode.json
 .agents/
 
 .ruff_cache/
+
+infrastructure/.data/

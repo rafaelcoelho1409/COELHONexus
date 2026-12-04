@@ -6,6 +6,10 @@ MAX_ATTEMPTS = 2
 # request timeout is 600 seconds. Leave room for both so this outer deadline
 # does not cancel the gate at the same time it reports its own timeout.
 AGENT_TIMEOUT_S = 810.0
-# Planning is a short classification step; leave room for one retry without
-# allowing a slow provider response to dominate the whole Ask run.
-PLANNER_TIMEOUT_S = 45.0
+# Planning is a short classification step, but it shares the distributed LLM
+# admission gate with ingestion and Distill calls. Recent Ask traces waited
+# 33-54s for admission before a 9-26s provider call, so 45s cancelled useful
+# plans while they were still queued. Keep a finite bound with room for that
+# observed queue delay and provider latency; deterministic planning remains
+# the fallback when the deadline expires.
+PLANNER_TIMEOUT_S = 90.0

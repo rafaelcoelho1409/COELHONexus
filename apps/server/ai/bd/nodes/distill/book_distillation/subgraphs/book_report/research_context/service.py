@@ -218,50 +218,57 @@ async def _write_research_context(
             search_session,
             web_search_result if isinstance(web_search_result, dict) else {},
         )
-        try:
-            research_payload = {
-                "book_title": title,
-                "book_synthesis": domains.bd.distill.ai.synthesize.domain.book_summary(synthesis),
-                "preliminary_search_results": _web_search_research_hints(state),
-                "verified_full_text_sources": preloaded_sources,
-                "preliminary_search_results_instructions": (
-                    "Treat preliminary results as unverified leads. The verified_full_text_sources array contains sources "
-                    "already opened through Search MCP; use exact quotations only from their text and cite their source IDs. "
-                    "You may read additional supplied sources through the read_search_source tool. Each result carries "
-                    "chapter_ids and chapter_titles; assign findings to the supported chapter IDs in chapter_ids. Use an "
-                    "empty chapter_ids list only for a genuinely cross-chapter finding. Do not use external sources as "
-                    "evidence for claims made by the book."
-                ),
-            }
-            with domains.settings.llm_counter.service.llm_context(
-                ns = "bd", run_id = state["run_id"], node_id = "research_analyst", stage = "distill",
-            ):
-                result = await domains.settings.chat.service.resilient_ainvoke(
-                    lambda: dependencies.research_analyst.ainvoke({
-                        "messages": [{
-                            "role": "user",
-                            "content": json.dumps(research_payload, ensure_ascii = False),
-                        }],
-                        "files": skills.service.files_for("distill_research_analyst"),
-                    }, config = {
-                        "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
-                    }, context = search_session),
-                    attempts = domains.bd.distill.ai.params.OPTIONAL_RESEARCH_PROVIDER_ATTEMPTS,
-                    wait_base_s = domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
-                )
-            analysis = domains.bd.distill.ai.domain.structured_model_from_agent_result(
-                result,
-                domains.bd.distill.ai.schemas.ResearchAnalysisOutput,
-            )
-        except Exception as error:  # noqa: BLE001 — optional external research never fails Distill.
-            analysis_error_type = type(error).__name__
+        if search_session.error_type == "SearchReadToolUnavailable" and not preloaded_sources:
+            analysis_error_type = search_session.error_type
             logger.warning(
-                "[bd-distill] research analyst unavailable; retaining collected Search MCP sources "
-                "run=%s error_type=%s error=%s",
+                "[bd-distill] skipping research analysis because Search MCP has no source reader run=%s",
                 state["run_id"],
-                type(error).__name__,
-                str(error)[:400],
             )
+        else:
+            try:
+                research_payload = {
+                    "book_title": title,
+                    "book_synthesis": domains.bd.distill.ai.synthesize.domain.book_summary(synthesis),
+                    "preliminary_search_results": _web_search_research_hints(state),
+                    "verified_full_text_sources": preloaded_sources,
+                    "preliminary_search_results_instructions": (
+                        "Treat preliminary results as unverified leads. The verified_full_text_sources array contains sources "
+                        "already opened through Search MCP; use exact quotations only from their text and cite their source IDs. "
+                        "You may read additional supplied sources through the read_search_source tool. Each result carries "
+                        "chapter_ids and chapter_titles; assign findings to the supported chapter IDs in chapter_ids. Use an "
+                        "empty chapter_ids list only for a genuinely cross-chapter finding. Do not use external sources as "
+                        "evidence for claims made by the book."
+                    ),
+                }
+                with domains.settings.llm_counter.service.llm_context(
+                    ns = "bd", run_id = state["run_id"], node_id = "research_analyst", stage = "distill",
+                ):
+                    result = await domains.settings.chat.service.resilient_ainvoke(
+                        lambda: dependencies.research_analyst.ainvoke({
+                            "messages": [{
+                                "role": "user",
+                                "content": json.dumps(research_payload, ensure_ascii = False),
+                            }],
+                            "files": skills.service.files_for("distill_research_analyst"),
+                        }, config = {
+                            "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
+                        }, context = search_session),
+                        attempts = domains.bd.distill.ai.params.OPTIONAL_RESEARCH_PROVIDER_ATTEMPTS,
+                        wait_base_s = domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
+                    )
+                analysis = domains.bd.distill.ai.domain.structured_model_from_agent_result(
+                    result,
+                    domains.bd.distill.ai.schemas.ResearchAnalysisOutput,
+                )
+            except Exception as error:  # noqa: BLE001 — optional external research never fails Distill.
+                analysis_error_type = type(error).__name__
+                logger.warning(
+                    "[bd-distill] research analyst unavailable; retaining collected Search MCP sources "
+                    "run=%s error_type=%s error=%s",
+                    state["run_id"],
+                    type(error).__name__,
+                    str(error)[:400],
+                )
 
         sources = [
             domains.bd.distill.ai.schemas.ResearchSource.model_validate(item)
@@ -321,6 +328,9 @@ async def _write_research_context(
                     "[bd-distill] omitted external findings without verified full-source quotations run=%s",
                     state["run_id"],
                 )
+        if search_session.error_type == "SearchReadToolUnavailable" and not readable_source_ids:
+            research_status = "unavailable"
+            analysis_error_type = analysis_error_type or search_session.error_type
         context = domains.bd.distill.ai.schemas.ResearchContext(
             status = research_status,
             provider_id = search_session.provider_id,
@@ -330,6 +340,8 @@ async def _write_research_context(
             chapters_considered = _count(state.get("web_search_result"), "chapters_considered"),
             chapters_searched = _count(state.get("web_search_result"), "chapters_searched"),
             chapters_with_sources = _chapters_with_sources(state.get("web_search_result")),
+            candidate_source_count = _count(state.get("web_search_result"), "candidate_source_count"),
+            filtered_source_count = _count(state.get("web_search_result"), "filtered_source_count"),
             query_limit_reached_chapters = _count(
                 state.get("web_search_result"),
                 "query_limit_reached_chapters",

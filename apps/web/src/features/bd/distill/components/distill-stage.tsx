@@ -614,8 +614,14 @@ function DistillWorkspaceView({
             progress={progress}
             statusText={progressStatusText}
             runId={controlRun?.run_id ?? null}
+            progressError={progressError}
+            actionFeedback={startFeedback}
+            startDisabledReason={resumable ? null : startDisabledReason}
             processProgress={
               <DistillProcessProgress
+                bookId={bookId}
+                runId={controlRun?.run_id ?? null}
+                status={progressStatus}
                 statusText={progressStatusText}
                 error={progressError}
                 actionFeedback={startFeedback}

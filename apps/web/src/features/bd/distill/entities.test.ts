@@ -51,7 +51,6 @@ const report = {
       charts: [],
     },
   ],
-  glossary: [],
   limitation_notes: [],
   review_notes: [],
   diagrams: [],

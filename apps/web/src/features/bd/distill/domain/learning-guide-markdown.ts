@@ -81,20 +81,9 @@ function chartMarkdown(chart: LearningGuide["chapters"][number]["charts"][number
 }
 
 function diagramMarkdown(diagram: LearningGuide["chapters"][number]["diagrams"][number]): string {
-  const nodes = diagram.nodes.map(
-    (node) =>
-      `- **${node.label}** — ${attribution(node.attribution)}${node.evidence.length ? `\n${evidenceMarkdown(node.evidence)}` : ""}`,
-  );
-  const edges = diagram.edges.map((edge) => {
-    const source = diagram.nodes.find((node) => node.node_id === edge.source_id)?.label ?? edge.source_id;
-    const target = diagram.nodes.find((node) => node.node_id === edge.target_id)?.label ?? edge.target_id;
-    return `- ${source} — ${edge.relation.replaceAll("_", " ")} → ${target}`;
-  });
   return [
     `##### ${diagram.title}`,
     diagram.accessible_description,
-    ...nodes,
-    edges.length ? `Relationships:\n${edges.join("\n")}` : "",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -259,9 +248,6 @@ export function learningGuideMarkdown(report: LearningGuide): string {
       : "",
     report.research_context.sources.length
       ? `### External sources\n\n${report.research_context.sources.map((source) => `- [${source.title}](${source.url}) — ${source.snippet}${source.publisher ? ` (${source.publisher})` : ""}`).join("\n")}`
-      : "",
-    report.glossary.length
-      ? `## Glossary\n\n${report.glossary.map((entry) => `### ${entry.term}\n\n${entry.definition}\n\n${attribution(entry.attribution)}${citations(entry.source_refs)}`).join("\n\n")}`
       : "",
     report.limitation_notes.length
       ? `## Limitations and caveats\n\n${report.limitation_notes.map(lessonMarkdown).join("\n\n")}`

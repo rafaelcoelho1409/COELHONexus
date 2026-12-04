@@ -209,8 +209,10 @@ function AgenticFlowGroupCard({ data }: NodeProps<AgenticFlowGroupNode>) {
       <Handle id="target-top" type="target" position={Position.Top} isConnectable={false} />
       <Handle id="target-left" type="target" position={Position.Left} isConnectable={false} />
       <Handle id="source-bottom" type="source" position={Position.Bottom} isConnectable={false} />
+      <Handle id="source-right" type="source" position={Position.Right} isConnectable={false} />
       <div
-        aria-hidden={!data.onOpen ? "true" : undefined}
+        role={!data.onOpen ? "group" : undefined}
+        aria-label={!data.onOpen ? data.label : undefined}
         className="pointer-events-none relative h-full rounded-md border border-dashed border-border bg-muted/30"
       >
         {data.onOpen ? (

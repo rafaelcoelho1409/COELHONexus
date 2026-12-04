@@ -173,6 +173,13 @@ def fuse_evidence(
     ranked_lists: list[list[dict[str, Any]]],
     *,
     limit: int | None = None,
+    list_weights: list[float] | None = None,
+    rank_constant: int | None = None,
 ) -> list[dict[str, Any]]:
     """Fuse backend or query rankings without comparing incomparable raw scores."""
-    return domain.fuse_evidence(ranked_lists, limit = limit)
+    return domain.fuse_evidence(
+        ranked_lists,
+        limit = limit,
+        list_weights = list_weights,
+        rank_constant = rank_constant,
+    )

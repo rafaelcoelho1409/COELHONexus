@@ -12,12 +12,12 @@ from pydantic import (
     model_validator,
 )
 
-from ... import identifiers
+import infra
 from . import patterns
 
 SafeSegment = Annotated[
     str,
-    StringConstraints(pattern=identifiers.patterns.SAFE_SEGMENT_PATTERN),
+    StringConstraints(pattern=infra.paths.patterns.SAFE_SEGMENT_PATTERN),
 ]
 Sha256Hex = Annotated[str, StringConstraints(pattern = patterns.SHA256_HEX_PATTERN)]
 NonEmptyText = Annotated[str, StringConstraints(strip_whitespace = True, min_length = 1)]

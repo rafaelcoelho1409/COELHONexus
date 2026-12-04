@@ -1,5 +1,7 @@
 """Run identity, immutable artifacts, lifecycle, and LangGraph execution for Distill."""
 from __future__ import annotations
+import ai, domains, infra
+from . import keys, params, progress, schemas, versions
 
 import asyncio
 import contextlib
@@ -12,11 +14,6 @@ from typing import Any
 
 from langgraph.types import Overwrite
 
-import ai
-import domains
-import infra
-
-from . import keys, params, progress, schemas, versions
 
 logger = logging.getLogger(__name__)
 
@@ -499,7 +496,7 @@ async def read_run(
     *,
     storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any] | None:
-    if not domains.bd.identifiers.domain.is_safe_segment(book_id) or not domains.bd.identifiers.domain.is_safe_segment(run_id):
+    if not infra.paths.domain.is_safe_segment(book_id) or not infra.paths.domain.is_safe_segment(run_id):
         raise ValueError("book_id and run_id must be safe path segments")
     if storage is None:
         storage = infra.rustfs.service.get_storage()
@@ -529,7 +526,7 @@ async def read_current_run(
     except json.JSONDecodeError:
         return None
     run_id = pointer.get("run_id") if isinstance(pointer, dict) else None
-    if not domains.bd.identifiers.domain.is_safe_segment(run_id):
+    if not infra.paths.domain.is_safe_segment(run_id):
         return None
     run = await read_run(book_id, run_id, storage = storage)
     source = await domains.bd.ingestion.source.storage.service.read_manifest(storage, book_id)
@@ -548,7 +545,7 @@ async def list_runs(
     run_ids = await storage.list_subfolders(keys.runs_prefix(book_id))
     runs = await asyncio.gather(*(
         read_run(book_id, run_id, storage = storage)
-        for run_id in run_ids if domains.bd.identifiers.domain.is_safe_segment(run_id)
+        for run_id in run_ids if infra.paths.domain.is_safe_segment(run_id)
     ))
     return sorted((run for run in runs if run is not None), key = lambda run: run["created_at"], reverse = True)
 
@@ -561,12 +558,12 @@ async def create_distill_run(
     storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any]:
     """Create one immutable run pinned to the completed extraction and QA candidate."""
-    if not domains.bd.identifiers.domain.is_safe_segment(book_id):
+    if not infra.paths.domain.is_safe_segment(book_id):
         raise ValueError("book_id must be a safe path segment")
-    if expected_ingestion_ai_run_id is not None and not domains.bd.identifiers.domain.is_safe_segment(expected_ingestion_ai_run_id):
+    if expected_ingestion_ai_run_id is not None and not infra.paths.domain.is_safe_segment(expected_ingestion_ai_run_id):
         raise ValueError("ingestion_ai_run_id must be a safe path segment")
     run_id = run_id or uuid.uuid4().hex
-    if not domains.bd.identifiers.domain.is_safe_segment(run_id):
+    if not infra.paths.domain.is_safe_segment(run_id):
         raise ValueError("run_id must be a safe path segment")
     if storage is None:
         storage = infra.rustfs.service.get_storage()
@@ -582,7 +579,7 @@ async def create_distill_run(
         if source_manifest is None or source_manifest.get("status") != domains.bd.ingestion.source.storage.params.STATUS_DONE:
             raise ValueError("book extraction must be complete before Distill can start")
         extraction_run_id = source_manifest.get("extraction_id")
-        if not domains.bd.identifiers.domain.is_safe_segment(extraction_run_id):
+        if not infra.paths.domain.is_safe_segment(extraction_run_id):
             raise ValueError("the completed extraction has no valid run ID")
         source_manifest_key = domains.bd.ingestion.source.storage.keys.manifest_key(book_id)
         source_manifest_sha256 = _canonical_sha256(source_manifest)
@@ -970,7 +967,7 @@ async def queue_node_replay(book_id: str, run_id: str, node_id: str) -> dict[str
 
 
 async def request_cancel(book_id: str, run_id: str) -> dict[str, Any]:
-    if not domains.bd.identifiers.domain.is_safe_segment(book_id) or not domains.bd.identifiers.domain.is_safe_segment(run_id):
+    if not infra.paths.domain.is_safe_segment(book_id) or not infra.paths.domain.is_safe_segment(run_id):
         raise ValueError("book_id and run_id must be safe path segments")
     storage = infra.rustfs.service.get_storage()
     async with (
@@ -1039,7 +1036,7 @@ async def request_cancel(book_id: str, run_id: str) -> dict[str, Any]:
 
 async def wipe_run(book_id: str, run_id: str) -> dict[str, Any]:
     """Delete a terminal candidate, its checkpoints, usage, and progress without touching source pages."""
-    if not domains.bd.identifiers.domain.is_safe_segment(book_id) or not domains.bd.identifiers.domain.is_safe_segment(run_id):
+    if not infra.paths.domain.is_safe_segment(book_id) or not infra.paths.domain.is_safe_segment(run_id):
         raise ValueError("book_id and run_id must be safe path segments")
     storage = infra.rustfs.service.get_storage()
     try:

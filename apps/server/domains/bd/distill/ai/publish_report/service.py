@@ -1,13 +1,12 @@
 """Assemble, validate, and publish a citation-resolvable Learning Guide."""
 from __future__ import annotations
+import domains
 
 import hashlib
 import json
 from dataclasses import dataclass
 from collections.abc import Awaitable, Callable
 from typing import Any
-
-import domains
 
 
 @dataclass(frozen = True, slots = True)
@@ -789,23 +788,6 @@ async def publish_report(
     for page_number in uncovered_pages:
         review_notes.append(f"No verified learning unit cited page {page_number}; inspect this page for omitted material.")
     review_required = True
-    glossary_items = {}
-    for unit in learning_units.values():
-        if unit["kind"] == "definition":
-            key = unit["title"].casefold()
-            current = glossary_items.get(key)
-            if current is None or unit["confidence"] > current["confidence"]:
-                glossary_items[key] = unit
-    glossary = [
-        domains.bd.distill.ai.schemas.GlossaryEntry(
-            term = unit["title"],
-            definition = unit["explanation"],
-            attribution = attribution_for(unit["attribution"], [unit["learning_unit_id"]]),
-            source_refs = source_refs([unit["learning_unit_id"]]),
-            verification_status = unit["verification_status"],
-        )
-        for unit in sorted(glossary_items.values(), key = lambda item: item["title"].casefold())
-    ]
     report = domains.bd.distill.ai.schemas.StudyGuideDocument(
         title = f"{state.get('title') or 'Book'} — Learning Guide",
         book_id = book_id,
@@ -830,7 +812,6 @@ async def publish_report(
             report_lesson(item.model_dump(mode = "json")) for item in book_synthesis.cross_chapter_connections
         ],
         chapters = chapters,
-        glossary = glossary,
         limitation_notes = [report_lesson(item.model_dump(mode = "json")) for item in book_synthesis.limitations],
         decision_brief = decision_brief,
         research_context = research_context,
@@ -840,7 +821,7 @@ async def publish_report(
         uncovered_pages = uncovered_pages,
         review_required = review_required,
     )
-    for page_number in domains.bd.distill.ai.evaluation.evidence_page_numbers(report):
+    for page_number in domains.bd.distill.ai.domain.evidence_page_numbers(report):
         source_page = source_page_by_number.get(page_number)
         if source_page is None:
             continue
@@ -848,7 +829,7 @@ async def publish_report(
         if hashlib.sha256(page_text.encode("utf-8")).hexdigest() != source_page["source_sha256"]:
             raise ValueError(f"normalized source page {page_number} failed its report integrity check")
         source_text_by_page[page_number] = page_text
-    structural_quality = domains.bd.distill.ai.evaluation.assess_report_structure(
+    structural_quality = domains.bd.distill.ai.domain.assess_report_structure(
         report,
         expected_page_count = state["expected_page_count"],
         expected_page_numbers = [page["page_number"] for page in source_pages],

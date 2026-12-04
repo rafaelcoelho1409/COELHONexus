@@ -1,20 +1,15 @@
 """Compile the structured report into PDF using the local Pandoc and LuaLaTeX tools."""
 from __future__ import annotations
+import domains
+from . import entities, params, patterns, versions
 
 import asyncio
 import contextlib
 import hashlib
 import os
-import re
 import signal
 import tempfile
 from pathlib import Path
-
-import domains
-
-from . import entities, params, versions
-
-_ASSET_NAME_RE = re.compile(r"^[A-Za-z0-9_-]+\.(?:svg|png)$")
 
 
 async def _capture_version(command: tuple[str, ...]) -> str:
@@ -117,7 +112,7 @@ def _write_assets(asset_list: tuple[entities.ReportAsset, ...], asset_directory:
     paths = []
     asset_directory.mkdir()
     for asset in asset_list:
-        if not _ASSET_NAME_RE.fullmatch(asset.filename):
+        if not patterns._ASSET_NAME_RE.fullmatch(asset.filename):
             raise ValueError("the report contains an invalid visual asset name")
         expected_media_type = "image/svg+xml" if asset.filename.endswith(".svg") else "image/png"
         if asset.media_type != expected_media_type:

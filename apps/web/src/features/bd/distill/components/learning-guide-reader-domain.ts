@@ -84,7 +84,6 @@ export type StudyPage = {
     | "decision-brief"
     | "research-context"
     | "chapter"
-    | "glossary"
     | "limitations"
     | "visuals";
   chapterIndex?: number;
@@ -139,8 +138,6 @@ export function createStudyPages(report: LearningGuide): StudyPage[] {
       chapterIndex,
     });
   });
-  if (report.glossary.length)
-    pages.push({ id: "glossary", title: "Glossary", group: "Reference", kind: "glossary" });
   if (report.limitation_notes.length)
     pages.push({
       id: "limitations",
@@ -234,8 +231,6 @@ export function studyPageSearchText(page: StudyPage, report: LearningGuide): str
     };
   } else if (page.kind === "chapter") {
     content = report.chapters[page.chapterIndex ?? -1];
-  } else if (page.kind === "glossary") {
-    content = report.glossary;
   } else if (page.kind === "limitations") {
     content = report.limitation_notes;
   } else {
@@ -337,12 +332,6 @@ export function pageOutline(page: StudyPage, report: LearningGuide): TocEntry[] 
         : []),
     ];
   }
-  if (page.kind === "glossary") {
-    return [
-      entry(`${anchor}-title`, "Glossary"),
-      ...report.glossary.map((term, index) => entry(`${anchor}-term-${index + 1}`, term.term)),
-    ];
-  }
   if (page.kind === "limitations") {
     return [
       entry(`${anchor}-title`, "Limitations and caveats"),
@@ -419,10 +408,6 @@ export function pageFacts(page: StudyPage, report: LearningGuide): string[] {
         : []),
     ];
   }
-  if (page.kind === "glossary") {
-    const pending = report.glossary.filter((term) => term.verification_status === "unverified").length;
-    return [`${report.glossary.length} terms`, ...(pending ? [`${pending} need review`] : [])];
-  }
   if (page.kind === "limitations") return [`${report.limitation_notes.length} caveats`];
   return [
     `${visualGroups(report).reduce(
@@ -467,8 +452,6 @@ export function needsReview(page: StudyPage, report: LearningGuide | undefined):
             chapter.coverage_review.uncovered_learning_unit_ids.length > 0)))
     );
   }
-  if (page.kind === "glossary")
-    return report.glossary.some((term) => term.verification_status === "unverified");
   if (page.kind === "limitations")
     return report.limitation_notes.some((lesson) => lesson.verification_status === "unverified");
   return false;

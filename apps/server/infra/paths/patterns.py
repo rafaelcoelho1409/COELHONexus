@@ -1,4 +1,4 @@
-"""Patterns for BD identifier contracts."""
+"""Regular expressions for path-segment contracts."""
 
 from __future__ import annotations
 

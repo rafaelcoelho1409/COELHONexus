@@ -63,6 +63,126 @@ async def _chapter_search_target(
     }
 
 
+async def _invoke_search_agent(
+    request: dict[str, Any],
+    dependencies: graphs.distill.book_distillation.entities.DistillDependencies,
+    session: ai.bd.tools.web_search.entities.SearchSession,
+) -> Any:
+    with domains.settings.llm_counter.service.llm_context(
+        ns = "bd",
+        run_id = dependencies.run_id,
+        node_id = "web_search",
+        stage = "retrieval",
+    ):
+        return await dependencies.web_search_retriever.ainvoke(
+            {"messages": [{
+                "role": "user",
+                "content": json.dumps(request, ensure_ascii = False),
+            }]},
+            config = {
+                "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
+            },
+            context = session,
+        )
+
+
+def _filter_only_request(
+    request: dict[str, Any],
+    session: ai.bd.tools.web_search.entities.SearchSession,
+) -> dict[str, Any]:
+    """Prepare bounded search metadata for the agent's failure-only selection pass."""
+    return {
+        **request,
+        "mode": "filter_only",
+        "candidate_sources": [
+            {
+                key: str(source.get(key) or "")[:limit]
+                for key, limit in (
+                    ("source_id", 64),
+                    ("title", 240),
+                    ("url", 500),
+                    ("snippet", 1200),
+                    ("publisher", 160),
+                    ("published_at", 80),
+                )
+            }
+            for source in session.sources.values()
+        ],
+    }
+
+
+def _apply_search_result_selection(
+    session: ai.bd.tools.web_search.entities.SearchSession,
+    result: Any,
+) -> dict[str, Any]:
+    """Fail closed unless structured decisions cover every candidate exactly once."""
+    candidates = list(session.sources.values())
+    candidate_ids = {source.get("source_id") for source in candidates}
+    if not candidates:
+        return {
+            "candidate_source_count": 0,
+            "filtered_source_count": 0,
+            "filter_status": "not_needed",
+            "filter_rejections": [],
+        }
+
+    structured = result.get("structured_response") if isinstance(result, dict) else None
+    try:
+        selection = domains.bd.distill.ai.schemas.SearchResultSelectionOutput.model_validate(structured)
+    except Exception:  # noqa: BLE001 — an unreviewed result cannot be sent downstream.
+        selection = None
+
+    decisions = selection.decisions if selection is not None else []
+    decision_ids = [decision.source_id for decision in decisions]
+    if (
+        selection is None
+        or len(decision_ids) != len(candidates)
+        or set(decision_ids) != candidate_ids
+    ):
+        session.sources.clear()
+        session.query_results.clear()
+        session.status = "unavailable"
+        session.error_type = "SearchResultSelectionUnavailable"
+        return {
+            "candidate_source_count": len(candidates),
+            "filtered_source_count": 0,
+            "filter_status": "unavailable",
+            "filter_rejections": [],
+        }
+
+    decision_by_id = {decision.source_id: decision for decision in decisions}
+    selected_ids = {
+        source_id
+        for source_id, decision in decision_by_id.items()
+        if decision.keep
+    }
+    rejected = [
+        {
+            "source_id": source_id,
+            "title": str(session.sources[source_id].get("title") or "Search result")[:240],
+            "reason": decision.reason,
+        }
+        for source_id, decision in decision_by_id.items()
+        if not decision.keep
+    ]
+    session.sources = {
+        source_id: source
+        for source_id, source in session.sources.items()
+        if source_id in selected_ids
+    }
+    session.query_results = {
+        query: [source for source in sources if source.get("source_id") in selected_ids]
+        for query, sources in session.query_results.items()
+    }
+    session.status = "complete" if selected_ids else "no_results"
+    return {
+        "candidate_source_count": len(candidates),
+        "filtered_source_count": len(rejected),
+        "filter_status": "complete",
+        "filter_rejections": rejected,
+    }
+
+
 async def _search_chapter(
     target: dict[str, Any],
     dependencies: graphs.distill.book_distillation.entities.DistillDependencies,
@@ -94,30 +214,16 @@ async def _search_chapter(
             max_queries = 1,
             max_sources = domains.bd.distill.ai.params.WEB_SEARCH_SOURCES_PER_CHAPTER,
         )
+        search_request = {
+            "book_title": target.get("book_title", ""),
+            "chapter_title": target["title"],
+            "section_path": target["section_path"],
+            "learning_objectives": target["learning_objectives"],
+            "current_date": datetime.now(timezone.utc).date().isoformat(),
+        }
+        agent_result = None
         try:
-            search_request = {
-                "book_title": target.get("book_title", ""),
-                "chapter_title": target["title"],
-                "section_path": target["section_path"],
-                "learning_objectives": target["learning_objectives"],
-                "current_date": datetime.now(timezone.utc).date().isoformat(),
-            }
-            with domains.settings.llm_counter.service.llm_context(
-                ns = "bd",
-                run_id = dependencies.run_id,
-                node_id = "web_search",
-                stage = "retrieval",
-            ):
-                await dependencies.web_search_retriever.ainvoke(
-                    {"messages": [{
-                        "role": "user",
-                        "content": json.dumps(search_request, ensure_ascii = False),
-                    }]},
-                    config = {
-                        "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
-                    },
-                    context = session,
-                )
+            agent_result = await _invoke_search_agent(search_request, dependencies, session)
         except asyncio.CancelledError:
             raise
         except Exception as error:  # noqa: BLE001 — external research is optional to the book report.
@@ -151,6 +257,26 @@ async def _search_chapter(
         if not session.queries:
             session.status = "unavailable"
             session.error_type = session.error_type or "SearchQueryNotGenerated"
+        if session.sources and not (
+            isinstance(agent_result, dict) and agent_result.get("structured_response") is not None
+        ):
+            try:
+                agent_result = await _invoke_search_agent(
+                    _filter_only_request(search_request, session),
+                    dependencies,
+                    session,
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:  # noqa: BLE001 — unreviewed search leads are withheld.
+                logger.warning(
+                    "BD Distill chapter source selection failed chapter_id=%s error_type=%s",
+                    chapter_id,
+                    type(error).__name__,
+                )
+        selection_summary = _apply_search_result_selection(session, agent_result)
+        if selection_summary["filter_status"] == "unavailable":
+            session.status = "unavailable"
         status = session.status
         for source in session.sources.values():
             source["chapter_ids"] = list(dict.fromkeys([
@@ -174,6 +300,7 @@ async def _search_chapter(
         "session": session,
         "query_limit_reached": session.query_limit_reached,
         "retry_attempts": retry_attempt,
+        **selection_summary,
     }
 
 
@@ -291,6 +418,10 @@ async def retrieve(
             "error_type": result["session"].error_type,
             "query_limit_reached": result["query_limit_reached"],
             "retry_attempts": result["retry_attempts"],
+            "candidate_source_count": result["candidate_source_count"],
+            "filtered_source_count": result["filtered_source_count"],
+            "filter_status": result["filter_status"],
+            "filter_rejections": result["filter_rejections"],
         }
         for result in results
     ]
@@ -382,6 +513,8 @@ async def retrieve(
             for result in results
         ),
         "chapters_with_sources": sum(bool(item["source_ids"]) for item in chapter_queries),
+        "candidate_source_count": sum(item["candidate_source_count"] for item in chapter_queries),
+        "filtered_source_count": sum(item["filtered_source_count"] for item in chapter_queries),
         "query_limit_reached_chapters": sum(
             bool(item["query_limit_reached"]) for item in chapter_queries
         ),

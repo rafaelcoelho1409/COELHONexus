@@ -1,12 +1,11 @@
 """Prepare source-linked Distill learning-unit inputs from the pinned book artifacts."""
 from __future__ import annotations
+import domains
 
 import hashlib
 import json
 from collections.abc import Awaitable, Callable
 from typing import Any
-
-import domains
 
 
 async def prepare_units(

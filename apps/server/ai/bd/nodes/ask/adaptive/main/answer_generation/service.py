@@ -1,8 +1,9 @@
 """Book-evidence answer generation for BD Ask."""
 from __future__ import annotations
-import logging
 import domains
 from ...... import agents, graphs
+
+import logging
 
 from langgraph.runtime import Runtime
 

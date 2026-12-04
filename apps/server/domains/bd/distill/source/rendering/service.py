@@ -1,10 +1,9 @@
 """Orchestrate deterministic report formatting and PDF generation."""
 from __future__ import annotations
+import domains
 
 import hashlib
 from typing import Any
-
-import domains
 
 
 async def read_source_figure_data(

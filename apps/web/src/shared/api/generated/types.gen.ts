@@ -1245,32 +1245,6 @@ export type GeoMapSpec = {
 };
 
 /**
- * GlossaryEntry
- */
-export type GlossaryEntry = {
-    /**
-     * Term
-     */
-    term: string;
-    /**
-     * Definition
-     */
-    definition: string;
-    /**
-     * Attribution
-     */
-    attribution?: 'book' | 'agent_inference';
-    /**
-     * Source Refs
-     */
-    source_refs: Array<SourceRef>;
-    /**
-     * Verification Status
-     */
-    verification_status: 'verified' | 'unverified';
-};
-
-/**
  * GraphEdge
  */
 export type GraphEdge = {
@@ -3377,7 +3351,7 @@ export type StudyGuideDocument = {
     /**
      * Schema Version
      */
-    schema_version?: '1.0' | '1.1' | '1.2' | '1.3' | '1.4' | '1.5' | '1.6' | '1.7' | '1.8' | '1.9' | '1.10' | '1.11' | '1.12' | '1.13';
+    schema_version?: '1.0' | '1.1' | '1.2' | '1.3' | '1.4' | '1.5' | '1.6' | '1.7' | '1.8' | '1.9' | '1.10' | '1.11' | '1.12' | '1.13' | '1.14' | '1.15' | '1.16';
     /**
      * Title
      */
@@ -3454,10 +3428,6 @@ export type StudyGuideDocument = {
      * Chapters
      */
     chapters: Array<ReportSection>;
-    /**
-     * Glossary
-     */
-    glossary?: Array<GlossaryEntry>;
     /**
      * Limitation Notes
      */

@@ -13,6 +13,7 @@ from deepagents import (
 from deepagents.backends import StateBackend
 from deepagents.profiles.harness import harness_profiles
 from langchain.agents.middleware import ModelCallLimitMiddleware
+from langchain.agents.structured_output import ToolStrategy
 from langchain_openai import ChatOpenAI
 
 
@@ -43,7 +44,8 @@ def web_search_retriever(model = None):
         ),
     )
     search_tool = tools.web_search.tools.search_mcp_web
-    allowed_tools = frozenset({search_tool.name})
+    schema = domains.bd.distill.ai.schemas.SearchResultSelectionOutput
+    allowed_tools = frozenset({search_tool.name, schema.__name__})
     agent = create_deep_agent(
         model = model,
         tools = [search_tool],
@@ -56,6 +58,7 @@ def web_search_retriever(model = None):
                 exit_behavior = "end",
             ),
         ],
+        response_format = ToolStrategy(schema = schema, handle_errors = False),
         skills = [],
         permissions = [],
         backend = StateBackend(),

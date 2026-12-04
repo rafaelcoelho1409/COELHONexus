@@ -14,7 +14,6 @@ from typing import Any
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 logger = logging.getLogger(__name__)
-_RESUME_CHECKPOINT_SCHEMA_VERSION = 1
 
 
 def _estimate_graph_tokens(text: str) -> int:
@@ -193,7 +192,7 @@ def _graph_resume_fingerprints(
         for title, rows in batches
     ]
     identity = {
-        "schema_version": _RESUME_CHECKPOINT_SCHEMA_VERSION,
+        "schema_version": domains.bd.rag.ai.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION,
         "workflow_version": domains.bd.rag.ai.versions.WORKFLOW_VERSION,
         "book_id": graph_state["book_id"],
         "agentic_run_id": graph_state["agentic_run_id"],
@@ -289,7 +288,7 @@ async def index_book_graph(
     restored_graph = None
     if (
         graph_checkpoint
-        and graph_checkpoint.get("schema_version") == _RESUME_CHECKPOINT_SCHEMA_VERSION
+        and graph_checkpoint.get("schema_version") == domains.bd.rag.ai.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION
         and graph_checkpoint.get("input_fingerprint") == input_fingerprint
         and type(graph_checkpoint.get("graph_cleared")) is bool
     ):
@@ -310,7 +309,7 @@ async def index_book_graph(
         extraction = cached.get("extraction") if cached else None
         if (
             cached is None
-            or cached.get("schema_version") != _RESUME_CHECKPOINT_SCHEMA_VERSION
+            or cached.get("schema_version") != domains.bd.rag.ai.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION
             or cached.get("batch_fingerprint") != batch_fingerprint
             or not isinstance(extraction, dict)
             or not isinstance(extraction.get("entities"), list)
@@ -472,7 +471,7 @@ async def index_book_graph(
                 context.storage,
                 batch_checkpoint_keys[batch_number - 1],
                 {
-                    "schema_version": _RESUME_CHECKPOINT_SCHEMA_VERSION,
+                    "schema_version": domains.bd.rag.ai.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION,
                     "batch_fingerprint": batch_fingerprints[batch_number - 1],
                     "extraction": extraction,
                     "split_count": split_counter[0],
@@ -590,7 +589,7 @@ async def index_book_graph(
             revision = graph_state["processed_book_revision"],
         )
         graph_checkpoint = {
-            "schema_version": _RESUME_CHECKPOINT_SCHEMA_VERSION,
+            "schema_version": domains.bd.rag.ai.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION,
             "input_fingerprint": input_fingerprint,
             "graph_cleared": False,
             "graph_batches_empty_count": graph_batches_empty_count,
@@ -647,7 +646,7 @@ async def index_book_graph(
             graph_state["processed_book_revision"],
         )
         write_checkpoint = {
-            "schema_version": _RESUME_CHECKPOINT_SCHEMA_VERSION,
+            "schema_version": domains.bd.rag.ai.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION,
             "input_fingerprint": input_fingerprint,
             "node_batches_completed": 0,
             "relationship_batches_completed": 0,
@@ -676,11 +675,11 @@ async def index_book_graph(
         )
     if (
         write_checkpoint is None
-        or write_checkpoint.get("schema_version") != _RESUME_CHECKPOINT_SCHEMA_VERSION
+        or write_checkpoint.get("schema_version") != domains.bd.rag.ai.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION
         or write_checkpoint.get("input_fingerprint") != input_fingerprint
     ):
         write_checkpoint = {
-            "schema_version": _RESUME_CHECKPOINT_SCHEMA_VERSION,
+            "schema_version": domains.bd.rag.ai.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION,
             "input_fingerprint": input_fingerprint,
             "node_batches_completed": 0,
             "relationship_batches_completed": 0,

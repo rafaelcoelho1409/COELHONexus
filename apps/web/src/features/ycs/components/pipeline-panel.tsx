@@ -299,6 +299,7 @@ export function PipelinePanel({
       else toast("Node replay returned no phase ids.");
     },
   });
+  const replayError = replay.isError ? apiErrorMessage(replay.error) : null;
 
   function stepView(prefix: PipelinePrefix): StepView {
     const snap = snapshots[prefix];
@@ -406,12 +407,15 @@ export function PipelinePanel({
             type="button"
             iconOnly
             aria-haspopup="dialog"
-            aria-label="Open Agentic RAG details"
-            title="Agentic RAG details"
+            aria-label={replayError ? "Open Agentic RAG details with messages" : "Open Agentic RAG details"}
+            title={replayError ? "Agentic RAG details and messages" : "Agentic RAG details"}
             onClick={() => setDetailsOpen(true)}
             className="shrink-0"
           >
-            <Info aria-hidden />
+            <Info
+              aria-hidden
+              className={`size-4 ${replayError ? "text-warning-text" : "text-muted-foreground"}`}
+            />
           </ActionButton>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -455,12 +459,6 @@ export function PipelinePanel({
         ariaLabel="Agentic RAG pipeline"
       />
 
-      {replay.isError ? (
-        <p role="alert" className="text-sm text-destructive-text">
-          Node replay failed — {apiErrorMessage(replay.error)}
-        </p>
-      ) : null}
-
       {sheet === "videos" ? <PipelineVideosSheet rows={videoRows} onClose={() => setSheet(null)} /> : null}
       {sheet === "usage" ? (
         <PipelineUsageSheet
@@ -479,6 +477,14 @@ export function PipelinePanel({
           closeLabel="Close Agentic RAG details"
           onClose={() => setDetailsOpen(false)}
         >
+          {replayError ? (
+            <section aria-label="Pipeline errors" className="mb-4">
+              <h3 className="text-sm font-medium">Pipeline errors</h3>
+              <p role="alert" className="mt-2 break-words text-sm text-destructive-text">
+                Node replay failed — {replayError}
+              </p>
+            </section>
+          ) : null}
           <section
             aria-label="Agentic RAG run status"
             className="rounded-sm border border-border bg-card p-4"

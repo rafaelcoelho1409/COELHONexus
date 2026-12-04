@@ -390,6 +390,16 @@ const researchChapterResultSchema = z.looseObject({
   status: z.string(),
   source_ids: z.array(z.string()).catch([]),
   error_type: z.string().nullable().catch(null),
+  candidate_source_count: z.number().int().nonnegative().catch(0),
+  filtered_source_count: z.number().int().nonnegative().catch(0),
+  filter_status: z.enum(["complete", "not_needed", "unavailable"]).catch("not_needed"),
+  filter_rejections: z
+    .array(z.looseObject({
+      source_id: z.string(),
+      title: z.string(),
+      reason: z.string(),
+    }))
+    .catch([]),
 });
 
 const researchContextSchema = z.looseObject({
@@ -403,6 +413,8 @@ const researchContextSchema = z.looseObject({
   chapters_considered: z.number().int().nonnegative().catch(0),
   chapters_searched: z.number().int().nonnegative().catch(0),
   chapters_with_sources: z.number().int().nonnegative().catch(0),
+  candidate_source_count: z.number().int().nonnegative().catch(0),
+  filtered_source_count: z.number().int().nonnegative().catch(0),
   chapters_skipped_by_budget: z.number().int().nonnegative().catch(0),
   chapter_results: z.array(researchChapterResultSchema).catch([]),
   error_type: z.string().nullable().catch(null),
@@ -586,17 +598,6 @@ export const learningGuideSchema = z.looseObject({
   key_takeaways: z.array(reportLessonSchema).catch([]),
   cross_chapter_connections: z.array(reportLessonSchema).catch([]),
   chapters: z.array(reportSectionSchema),
-  glossary: z
-    .array(
-      z.looseObject({
-        term: z.string(),
-        definition: z.string(),
-        attribution: z.enum(["book", "agent_inference"]).catch("book"),
-        source_refs: z.array(sourceRefSchema).catch([]),
-        verification_status: z.enum(["verified", "unverified"]).catch("unverified"),
-      }),
-    )
-    .catch([]),
   limitation_notes: z.array(reportLessonSchema).catch([]),
   review_notes: z.array(z.string()).catch([]),
   diagrams: z.array(diagramSchema).catch([]),
@@ -613,6 +614,8 @@ export const learningGuideSchema = z.looseObject({
     chapters_considered: 0,
     chapters_searched: 0,
     chapters_with_sources: 0,
+    candidate_source_count: 0,
+    filtered_source_count: 0,
     chapters_skipped_by_budget: 0,
     chapter_results: [],
     error_type: null,

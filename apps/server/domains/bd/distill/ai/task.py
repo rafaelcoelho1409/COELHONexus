@@ -1,16 +1,15 @@
 """Celery entry point for resumable Book Distiller Distill runs."""
 from __future__ import annotations
+import domains
+import infra.celery
+import infra.valkey
+from . import params, service
 
 import asyncio
 import contextlib
 import logging
 import uuid
 
-import domains
-import infra.celery
-import infra.valkey
-
-from . import params, service
 
 logger = logging.getLogger(__name__)
 

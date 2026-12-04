@@ -83,7 +83,13 @@ def _fallback_plan(state: dict, error: Exception) -> dict:
     else:
         queries = []
 
-    logger.exception("BD Ask planner failed; using bounded deterministic search queries")
+    if isinstance(error, TimeoutError):
+        logger.warning(
+            "BD Ask planner exceeded its %.0fs deadline; using bounded deterministic search queries",
+            agents.ask.params.PLANNER_TIMEOUT_S,
+        )
+    else:
+        logger.exception("BD Ask planner failed; using bounded deterministic search queries")
     return {
         "mode": mode,
         "intent": "book",

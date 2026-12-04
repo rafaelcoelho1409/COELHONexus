@@ -292,7 +292,7 @@ export function AgenticPipelineOverview({
   const chapterSummary = chapterProgressSummary(chapters, progress?.processed_pages ?? []);
   const [mode, setMode] = useState<(typeof MODES)[number]["id"]>("graph");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [chapterDetailsOpen, setChapterDetailsOpen] = useState(false);
+  const [pipelineDetailsOpen, setPipelineDetailsOpen] = useState(false);
   const selectedNode = AGENTIC_NODES.find((node) => node.id === selectedNodeId);
   const runStatus = status ?? run?.status ?? "pending";
   const total = run?.expected_page_count ?? 0;
@@ -339,6 +339,25 @@ export function AgenticPipelineOverview({
     .filter(([, count]) => count > 0)
     .map(([reason, count]) => `${count} ${qualityReviewReasonLabels[reason] ?? reason}`)
     .join(" · ");
+  const visualFailedCount = run?.visual_failed_count ?? 0;
+  const visualFailedPages = run?.visual_failed_pages ?? [];
+  const auditWarningPages = progress?.audit_warning_pages ?? [];
+  const reviewNotices = [
+    run?.status === "done" && contentSelectionReviewPages.length > 0
+      ? `Conservative page selections · ${contentSelectionReviewCount} ${contentSelectionReviewCount === 1 ? "page" : "pages"} retained for review · Pages ${contentSelectionReviewPages.join(", ")}`
+      : null,
+    run?.status === "done" && visualFailedCount > 0
+      ? `Visual extraction failures · ${visualFailedCount} figure transcription${visualFailedCount === 1 ? " needs" : "s need"} review${visualFailedPages.length > 0 ? ` · Pages ${visualFailedPages.join(", ")}` : ""}`
+      : null,
+    run?.status === "done" && run.quality_status === "complete_with_review"
+      ? `Quality review · ${qualityReviewSummary || "Review the quality report for details."}`
+      : null,
+    auditWarningPages.length > 0
+      ? `Audit warnings · ${auditWarningPages.length} ${auditWarningPages.length === 1 ? units.singular : units.plural} · Pages ${auditWarningPages.join(", ")}`
+      : null,
+  ].filter((notice): notice is string => notice !== null);
+  const hasReviewNotices = reviewNotices.length > 0;
+  const hasPipelineMessages = hasReviewNotices || Boolean(error) || Boolean(replayError);
   const views = agenticNodeViews(graphProgress, runStatus, total, units.plural, summary);
   const caption = agenticBoardCaption(
     graphProgress,
@@ -364,44 +383,19 @@ export function AgenticPipelineOverview({
           </div>
           <ActionButton
             iconOnly
-            onClick={() => setChapterDetailsOpen(true)}
-            aria-label="Open chapter progress"
-            title="Chapter progress"
+            onClick={() => setPipelineDetailsOpen(true)}
+            aria-label={
+              hasPipelineMessages ? "Open pipeline information with messages" : "Open pipeline information"
+            }
+            title={hasPipelineMessages ? "Pipeline information and messages" : "Pipeline information"}
             aria-haspopup="dialog"
           >
-            <Info aria-hidden />
+            <Info
+              aria-hidden
+              className={`size-4 ${hasPipelineMessages ? "text-warning-text" : "text-muted-foreground"}`}
+            />
           </ActionButton>
         </header>
-        {error ? (
-          <p role="alert" className="mt-3 break-words text-sm text-destructive-text">
-            Agentic processing failed — {error}
-          </p>
-        ) : null}
-        {replayError ? (
-          <p role="alert" className="mt-3 break-words text-sm text-destructive-text">
-            {replayError}
-          </p>
-        ) : null}
-        {run?.status === "done" && contentSelectionReviewPages.length > 0 ? (
-          <p className="mt-3 break-words text-xs text-warning-text">
-            Conservative page selections · {contentSelectionReviewCount} pages retained for review · Pages{" "}
-            {contentSelectionReviewPages.join(", ")}
-          </p>
-        ) : null}
-        {run?.status === "done" && (run.visual_failed_count ?? 0) > 0 ? (
-          <p className="mt-3 break-words text-xs text-warning-text">
-            Visual extraction failures · {run.visual_failed_count} figure transcription{" "}
-            {(run.visual_failed_count ?? 0) === 1 ? " needs" : "s need"} review
-            {(run.visual_failed_pages?.length ?? 0) > 0
-              ? ` · Pages ${run.visual_failed_pages?.join(", ")}`
-              : ""}
-          </p>
-        ) : null}
-        {run?.status === "done" && run.quality_status === "complete_with_review" ? (
-          <p className="mt-2 break-words text-xs text-warning-text">
-            Quality review · {qualityReviewSummary || "Review the quality report for details."}
-          </p>
-        ) : null}
         <div className="mt-3 grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)]">
           <ActionButton
             className="w-full justify-center whitespace-nowrap px-2"
@@ -445,25 +439,47 @@ export function AgenticPipelineOverview({
             </div>
           ) : null}
         </div>
-        {progress && progress.audit_warning_pages.length > 0 ? (
-          <p className="mt-3 text-xs text-warning-text">
-            Audit warnings · {progress.audit_warning_pages.length}{" "}
-            {progress.audit_warning_pages.length === 1 ? "page" : "pages"} · Pages{" "}
-            {progress.audit_warning_pages.join(", ")}
-          </p>
-        ) : null}
       </section>
-      {chapterDetailsOpen ? (
+      {pipelineDetailsOpen ? (
         <SideSheet
-          title="Chapter progress"
+          title="Pipeline information"
           subtitle={
             chapterSummary
               ? `${chapterSummary.completed} of ${chapterSummary.total} chapters complete`
               : "Progress by chapter"
           }
-          closeLabel="Close chapter progress"
-          onClose={() => setChapterDetailsOpen(false)}
+          closeLabel="Close pipeline information"
+          onClose={() => setPipelineDetailsOpen(false)}
         >
+          {error || replayError ? (
+            <section aria-label="Pipeline errors" className="mb-4">
+              <h3 className="text-sm font-medium">Pipeline errors</h3>
+              <div className="mt-2 flex flex-col gap-2">
+                {error ? (
+                  <p role="alert" className="break-words text-sm text-destructive-text">
+                    Agentic processing failed — {error}
+                  </p>
+                ) : null}
+                {replayError ? (
+                  <p role="alert" className="break-words text-sm text-destructive-text">
+                    {replayError}
+                  </p>
+                ) : null}
+              </div>
+            </section>
+          ) : null}
+          {hasReviewNotices ? (
+            <section aria-label="Review notices" className="mb-4">
+              <h3 className="text-sm font-medium">Review notices</h3>
+              <ul className="mt-2 flex flex-col gap-2">
+                {reviewNotices.map((notice) => (
+                  <li key={notice} className="break-words text-xs text-warning-text">
+                    {notice}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
           <section aria-label="Chapter progress entries" className="rounded-sm border border-border bg-card p-4">
             {chapterRows.length > 0 ? (
               <ol

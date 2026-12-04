@@ -3,6 +3,8 @@ from __future__ import annotations
 from . import service
 from ....... import graphs
 
+import time
+
 from langgraph.runtime import Runtime
 
 
@@ -11,7 +13,9 @@ async def retrieve(
     runtime: Runtime[graphs.ask.adaptive.entities.AskContext],
 ) -> dict:
     async def execute() -> dict:
+        started = time.monotonic()
         result = await service.search_external_evidence(state, runtime)
+        duration_ms = max(0, int((time.monotonic() - started) * 1000))
         status = str(result.get("external_search_status") or "unavailable")
         query = str(
             result.get("external_search_query")
@@ -28,6 +32,7 @@ async def retrieve(
                 "evidence": evidence,
                 "queries": [query] if query and status != "not_requested" else [],
                 "error_type": result.get("external_search_error"),
+                "duration_ms": duration_ms,
             },
         }
 

@@ -1,5 +1,7 @@
 """Validated agent, manifest, source, and Learning Guide contracts."""
 from __future__ import annotations
+from . import versions
+import infra
 
 import json
 import math
@@ -15,9 +17,8 @@ from pydantic import (
     model_validator,
 )
 
-from . import versions
 
-SafeSegment = Annotated[str, StringConstraints(pattern = r"^[A-Za-z0-9_-]+$")]
+SafeSegment = Annotated[str, StringConstraints(pattern = infra.paths.patterns.SAFE_SEGMENT_PATTERN)]
 FigureName = Annotated[str, StringConstraints(pattern = r"^[A-Za-z0-9_-]+\.png$")]
 Sha256Hex = Annotated[str, StringConstraints(pattern = r"^[0-9a-f]{64}$")]
 NonEmptyText = Annotated[str, StringConstraints(strip_whitespace = True, min_length = 1)]
@@ -604,6 +605,41 @@ class ResearchFinding(BaseModel):
     evidence_quotes: list[ResearchEvidenceQuote] = Field(default_factory = list, max_length = 8)
 
 
+class SearchResultDecision(BaseModel):
+    """One bounded relevance decision for a Search MCP candidate."""
+
+    model_config = ConfigDict(extra = "forbid")
+
+    source_id: SafeSegment
+    keep: bool
+    reason: NonEmptyText = Field(max_length = 240)
+
+
+class SearchResultSelectionOutput(BaseModel):
+    """Structured decisions returned after the chapter-scoped search call."""
+
+    model_config = ConfigDict(extra = "forbid")
+
+    decisions: list[SearchResultDecision] = Field(default_factory = list, max_length = 3)
+
+    @model_validator(mode = "after")
+    def _validate_unique_source_ids(self) -> SearchResultSelectionOutput:
+        source_ids = [decision.source_id for decision in self.decisions]
+        if len(source_ids) != len(set(source_ids)):
+            raise ValueError("search result decisions must use unique source IDs")
+        return self
+
+
+class ResearchSourceRejection(BaseModel):
+    """A short, auditable reason a search candidate was withheld."""
+
+    model_config = ConfigDict(extra = "forbid")
+
+    source_id: SafeSegment
+    title: NonEmptyText = Field(max_length = 240)
+    reason: NonEmptyText = Field(max_length = 240)
+
+
 class ResearchChapterResult(BaseModel):
     """Auditable outcome for one chapter-scoped external search."""
 
@@ -625,6 +661,10 @@ class ResearchChapterResult(BaseModel):
     error_type: str | None = Field(default = None, max_length = 80)
     query_limit_reached: bool = False
     retry_attempts: int = Field(default = 0, ge = 0, strict = True)
+    candidate_source_count: int = Field(default = 0, ge = 0, strict = True)
+    filtered_source_count: int = Field(default = 0, ge = 0, strict = True)
+    filter_status: Literal["complete", "not_needed", "unavailable"] = "not_needed"
+    filter_rejections: list[ResearchSourceRejection] = Field(default_factory = list, max_length = 3)
 
 
 class ResearchContext(BaseModel):
@@ -638,6 +678,8 @@ class ResearchContext(BaseModel):
     chapters_considered: int = Field(default = 0, ge = 0, strict = True)
     chapters_searched: int = Field(default = 0, ge = 0, strict = True)
     chapters_with_sources: int = Field(default = 0, ge = 0, strict = True)
+    candidate_source_count: int = Field(default = 0, ge = 0, strict = True)
+    filtered_source_count: int = Field(default = 0, ge = 0, strict = True)
     query_limit_reached_chapters: int = Field(default = 0, ge = 0, strict = True)
     chapters_skipped_by_budget: int = Field(default = 0, ge = 0, strict = True)
     chapter_results: list[ResearchChapterResult] = Field(default_factory = list, max_length = 500)
@@ -724,16 +766,6 @@ class ReportSection(BaseModel):
         if isinstance(data, dict):
             return {key: value for key, value in data.items() if key != "illustration"}
         return data
-
-
-class GlossaryEntry(BaseModel):
-    model_config = ConfigDict(extra = "forbid")
-
-    term: NonEmptyText
-    definition: NonEmptyText
-    attribution: Literal["book", "agent_inference"] = "book"
-    source_refs: list[SourceRef] = Field(min_length = 1)
-    verification_status: Literal["verified", "unverified"]
 
 
 class DiagramNode(BaseModel):
@@ -1033,8 +1065,16 @@ class VisualArtifactOutput(BaseModel):
 class StudyGuideDocument(BaseModel):
     model_config = ConfigDict(extra = "forbid")
 
+    @model_validator(mode = "before")
+    @classmethod
+    def _discard_legacy_glossary(cls, data):
+        """Ignore the removed glossary field in report artifacts written by older versions."""
+        if isinstance(data, dict):
+            return {key: value for key, value in data.items() if key != "glossary"}
+        return data
+
     schema_version: Literal[
-        "1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14",
+        "1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16",
     ] = versions.REPORT_SCHEMA_VERSION
     title: NonEmptyText
     book_id: SafeSegment
@@ -1055,7 +1095,6 @@ class StudyGuideDocument(BaseModel):
     key_takeaways: list[ReportLesson]
     cross_chapter_connections: list[ReportLesson]
     chapters: list[ReportSection]
-    glossary: list[GlossaryEntry] = Field(default_factory = list)
     limitation_notes: list[ReportLesson] = Field(default_factory = list)
     review_notes: list[str] = Field(default_factory = list)
     diagrams: list[DiagramSpec] = Field(default_factory = list)
@@ -1111,6 +1150,28 @@ class DistillFailureContext(BaseModel):
     ] = "unknown"
     status_code: int | None = Field(default = None, ge = 100, le = 599, strict = True)
     failed_at: float = Field(gt = 0)
+
+
+class HumanLearningReview(BaseModel):
+    """One paired human review of a book and its Learning Guide."""
+
+    model_config = ConfigDict(extra = "forbid")
+
+    book_id: str = Field(min_length = 1)
+    distill_run_id: str = Field(min_length = 1)
+    coverage_rating: int = Field(ge = 1, le = 5, strict = True)
+    citation_accuracy_rating: int = Field(ge = 1, le = 5, strict = True)
+    clarity_rating: int = Field(ge = 1, le = 5, strict = True)
+    usefulness_rating: int = Field(ge = 1, le = 5, strict = True)
+    source_comprehension_score: float = Field(ge = 0, le = 100)
+    guide_comprehension_score: float = Field(ge = 0, le = 100)
+    source_delayed_recall_score: float = Field(ge = 0, le = 100)
+    guide_delayed_recall_score: float = Field(ge = 0, le = 100)
+    guide_transfer_score: float = Field(ge = 0, le = 100)
+    source_reading_minutes: float = Field(gt = 0)
+    guide_reading_minutes: float = Field(gt = 0)
+    missed_topics: list[str] = Field(default_factory = list)
+    unsupported_claims: list[str] = Field(default_factory = list)
 
 
 class StructuralQuality(BaseModel):

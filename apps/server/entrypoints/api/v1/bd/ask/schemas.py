@@ -3,11 +3,21 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+import infra
+
 
 class AskRequest(BaseModel):
     question: str = Field(min_length = 1, max_length = 8000)
-    thread_id: str = Field(min_length = 1, max_length = 128, pattern = r"^[A-Za-z0-9_-]+$")
-    book_id: str = Field(min_length = 1, max_length = 128, pattern = r"^[A-Za-z0-9_-]+$")
+    thread_id: str = Field(
+        min_length = 1,
+        max_length = 128,
+        pattern = infra.paths.patterns.SAFE_SEGMENT_PATTERN,
+    )
+    book_id: str = Field(
+        min_length = 1,
+        max_length = 128,
+        pattern = infra.paths.patterns.SAFE_SEGMENT_PATTERN,
+    )
     force_mode: str | None = None
     sub_questions: list[str] = Field(default_factory = list, max_length = 4)
 

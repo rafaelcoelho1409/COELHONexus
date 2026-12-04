@@ -425,12 +425,22 @@ function StudyPageContent({
                 : "The selected research connection is not supported by this Distill adapter."}
           </p>
         ) : null}
+        {research.error_type === "SearchReadToolUnavailable" ? (
+          <p className="text-sm text-muted-foreground">
+            Search returned leads, but the configured Search MCP has no compatible full-text reader. No research findings were generated from snippets.
+          </p>
+        ) : null}
         {research.chapters_considered > 0 ? (
           <p className="text-xs text-muted-foreground">
             {`Chapter-scoped searches: ${research.chapters_searched} of ${research.chapters_considered} chapters; usable sources in ${research.chapters_with_sources} chapters`}
             {research.chapters_skipped_by_budget > 0
               ? `; ${research.chapters_skipped_by_budget} skipped by the search budget.`
               : "."}
+          </p>
+        ) : null}
+        {research.candidate_source_count > 0 ? (
+          <p className="text-xs text-muted-foreground">
+            {`Search-result filter rejected ${research.filtered_source_count} of ${research.candidate_source_count} candidate results; ${research.sources.length} unique source(s) retained.`}
           </p>
         ) : null}
         {research.chapter_results.length > 0 ? (
@@ -444,6 +454,12 @@ function StudyPageContent({
                   <span className="font-medium">{item.title}</span>
                   <span className="text-muted-foreground">
                     {` — ${item.status.replaceAll("_", " ")}; ${item.source_ids.length} source(s)`}
+                    {item.candidate_source_count > 0
+                      ? `; filtered ${item.filtered_source_count} of ${item.candidate_source_count} candidate(s)`
+                      : ""}
+                    {item.filter_status === "unavailable"
+                      ? "; unreviewed candidates withheld"
+                      : ""}
                     {item.error_type ? `; ${item.error_type}` : ""}
                   </span>
                   {item.query ? (
@@ -451,6 +467,11 @@ function StudyPageContent({
                   ) : (
                     <p className="mt-1 text-xs text-muted-foreground">No search query was generated.</p>
                   )}
+                  {item.filter_rejections.map((rejection) => (
+                    <p key={rejection.source_id} className="mt-1 text-xs text-muted-foreground">
+                      {`Filtered: ${rejection.title} — ${rejection.reason}`}
+                    </p>
+                  ))}
                 </li>
               ))}
             </ol>
@@ -540,33 +561,6 @@ function StudyPageContent({
         anchor={anchor}
         onPreviewPage={onPreviewPage}
       />
-    );
-  }
-
-  if (page.kind === "glossary") {
-    return (
-      <section id={anchor} aria-labelledby={`${anchor}-title`}>
-        <h3 id={`${anchor}-title`} className="text-lg font-semibold">
-          Glossary
-        </h3>
-        <dl className="mt-3 space-y-4">
-          {report.glossary.map((entry, entryIndex) => (
-            <div
-              id={`${anchor}-term-${entryIndex + 1}`}
-              key={entry.term}
-              className="border-t border-border pt-3"
-            >
-              <dt className="font-medium">{entry.term}</dt>
-              <dd className="mt-1 text-sm text-muted-foreground">{entry.definition}</dd>
-              <Attribution value={entry.attribution} />
-              <CitationList sources={entry.source_refs} pageHref={pageHref} onPreviewPage={onPreviewPage} />
-              {entry.verification_status === "unverified" ? (
-                <p className="mt-1 text-xs text-warning-text">Evidence needs review</p>
-              ) : null}
-            </div>
-          ))}
-        </dl>
-      </section>
     );
   }
 

@@ -2,7 +2,7 @@
 from __future__ import annotations
 import domains
 from . import config, params
-from .... import middlewares, prompts
+from .... import middlewares, prompts, tools
 
 from deepagents import (
     FilesystemPermission,
@@ -18,7 +18,7 @@ from langchain_openai import ChatOpenAI
 
 
 def query_agent(model = None):
-    """Build the configured tool-free DeepAgent for drafting BD store queries."""
+    """Build the configured schema-aware DeepAgent for drafting BD store queries."""
     if model is None:
         model = domains.settings.chat.service.build_chat_model(
             timeout_s = config.MODEL.timeout_s,
@@ -42,12 +42,18 @@ def query_agent(model = None):
             general_purpose_subagent = GeneralPurposeSubagentProfile(enabled = False),
         ),
     )
+    query_tools = [
+        tools.query.tools.bd_query_get_schema,
+        tools.query.tools.bd_query_validate,
+    ]
+    allowed_tools = frozenset(tool.name for tool in query_tools)
     agent = create_deep_agent(
         model = model,
-        tools = [],
+        tools = query_tools,
+        context_schema = tools.query.entities.QuerySession,
         system_prompt = prompts.query.prompts.SYSTEM_PROMPT,
         middleware = [
-            middlewares.middleware.ToolAllowlistMiddleware(frozenset()),
+            middlewares.middleware.ToolAllowlistMiddleware(allowed_tools),
             ModelCallLimitMiddleware(
                 run_limit = params.MAX_MODEL_CALLS,
                 exit_behavior = "end",
@@ -70,9 +76,17 @@ def query_agent(model = None):
     )
     tool_node = agent.nodes.get("tools")
     available_tools = getattr(getattr(tool_node, "bound", None), "_tools_by_name", None)
-    if (
-        not isinstance(available_tools, dict)
-        or set(available_tools) - params.EXCLUDED_TOOLS - {"read_file"}
-    ):
-        raise RuntimeError("DeepAgents exposed an unreviewed tool to the BD Query agent")
+    error_message = "DeepAgents exposed an unreviewed tool to the BD Query drafter"
+    if not isinstance(available_tools, dict):
+        raise TypeError(error_message)
+    missing_tools = allowed_tools - set(available_tools)
+    if missing_tools:
+        raise RuntimeError(
+            f"DeepAgents did not expose the BD Query tools: {', '.join(sorted(missing_tools))}"
+        )
+    unreviewed_tools = (
+        set(available_tools) - params.EXCLUDED_TOOLS - allowed_tools - {"read_file"}
+    )
+    if unreviewed_tools:
+        raise RuntimeError(f"{error_message}: {', '.join(sorted(unreviewed_tools))}")
     return agent

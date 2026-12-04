@@ -125,7 +125,7 @@ source_pages = [
         "disposition": "discarded_blank",
     },
 ]
-quality = domains.bd.distill.ai.evaluation.assess_report_structure(
+quality = domains.bd.distill.ai.domain.assess_report_structure(
     report,
     expected_page_count = 2,
     source_pages = source_pages,
@@ -136,7 +136,7 @@ check("all pinned page references and evidence quotes resolve", (
     quality.citation_integrity_passed, quality.quote_support_passed, quality.errors,
 ), (True, True, []))
 
-missing_text_quality = domains.bd.distill.ai.evaluation.assess_report_structure(
+missing_text_quality = domains.bd.distill.ai.domain.assess_report_structure(
     report,
     expected_page_count = 2,
     source_pages = source_pages,
@@ -144,7 +144,7 @@ missing_text_quality = domains.bd.distill.ai.evaluation.assess_report_structure(
 )
 check("citation checks fail closed when the source page is unavailable", missing_text_quality.quote_support_passed, False)
 
-review_type = domains.bd.distill.ai.evaluation.HumanLearningReview
+review_type = domains.bd.distill.ai.schemas.HumanLearningReview
 reviews = [
     review_type(
         book_id = f"book{number}",
@@ -163,17 +163,17 @@ reviews = [
     )
     for number in range(1, 4)
 ]
-aggregate = domains.bd.distill.ai.evaluation.aggregate_human_reviews(reviews)
+aggregate = domains.bd.distill.ai.domain.aggregate_human_reviews(reviews)
 check("three positive paired human reviews meet the initial small-beta gate",
       (aggregate["reviewed_book_count"], aggregate["small_beta_gate_passed"]), (3, True))
 check("beta evaluation reports each book separately", sorted(aggregate["per_book"]), ["book1", "book2", "book3"])
 reviews[0] = reviews[0].model_copy(update = {"unsupported_claims": ["lesson-1"]})
-aggregate = domains.bd.distill.ai.evaluation.aggregate_human_reviews(reviews)
+aggregate = domains.bd.distill.ai.domain.aggregate_human_reviews(reviews)
 check("a critical unsupported-claim review blocks the small-beta gate",
       (aggregate["unsupported_claim_count"], aggregate["small_beta_gate_passed"]), (1, False))
 reviews[0] = reviews[0].model_copy(update = {"unsupported_claims": []})
 reviews[0] = reviews[0].model_copy(update = {"guide_comprehension_score": 60})
-aggregate = domains.bd.distill.ai.evaluation.aggregate_human_reviews(reviews)
+aggregate = domains.bd.distill.ai.domain.aggregate_human_reviews(reviews)
 check("a weak learning result for one book cannot be hidden by the pooled average",
       (aggregate["per_book"]["book1"]["comprehension_delta"], aggregate["small_beta_gate_passed"]), (-20.0, False))
 

@@ -1,6 +1,7 @@
 """Invocation helpers for the BD Query DeepAgent."""
 from __future__ import annotations
 from . import agent
+from .... import tools
 
 import json
 from typing import Any
@@ -13,15 +14,14 @@ async def generate_query(
     backend: str,
     user_prompt: str,
     previous: str,
-    schema: dict[str, Any],
+    session: tools.query.entities.QuerySession,
     repair_error: str | None = None,
 ) -> AIMessage:
-    """Invoke the BD Query DeepAgent and return its final assistant message."""
+    """Invoke the BD Query DeepAgent with backend-scoped schema tools."""
     details = {
         "backend": backend,
         "user_request": user_prompt,
         "previous_query": previous,
-        "schema": schema,
         "validation_error": repair_error,
     }
     result = await agent.query_agent().ainvoke({
@@ -30,7 +30,7 @@ async def generate_query(
             "content": json.dumps(details, ensure_ascii = False, default = str),
         }],
         "files": {},
-    })
+    }, context = session)
     messages = result.get("messages") if isinstance(result, dict) else None
     if isinstance(messages, list):
         for message in reversed(messages):

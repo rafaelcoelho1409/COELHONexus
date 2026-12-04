@@ -80,21 +80,14 @@ export function IngestionStage(): JSX.Element {
                 type="button"
                 iconOnly
                 aria-haspopup="dialog"
-                aria-label="Open Agentic RAG details"
-                title="Agentic RAG details"
+                aria-label="Open Agentic RAG details with a message"
+                title="Agentic RAG details and message"
                 onClick={() => setDetailsOpen(true)}
                 className="shrink-0"
               >
-                <Info aria-hidden />
+                <Info aria-hidden className="size-4 text-warning-text" />
               </ActionButton>
             </header>
-            <p className="text-sm text-muted-foreground">
-              No Agentic RAG run is active. Choose videos on the{" "}
-              <Link href={stageHref("source")} className="text-primary-text underline underline-offset-2">
-                Source tab
-              </Link>
-              ; its ingestion and retrieval-index progress will show here.
-            </p>
             <IngestionAgenticStructure steps={IDLE_STEPS} onOpenUsage={() => setUsageOpen(true)} />
             {usageOpen ? (
               <PipelineUsageSheet
@@ -117,6 +110,13 @@ export function IngestionStage(): JSX.Element {
                   className="rounded-sm border border-border bg-card p-4"
                 >
                   <h3 className="text-sm font-medium">Run from Source</h3>
+                  <p role="status" className="mt-2 text-sm text-muted-foreground">
+                    No Agentic RAG run is active. Choose videos on the{" "}
+                    <Link href={stageHref("source")} className="text-primary-text underline underline-offset-2">
+                      Source tab
+                    </Link>
+                    ; its ingestion and retrieval-index progress will show here.
+                  </p>
                   <p className="mt-2 text-sm text-muted-foreground">
                     Agentic RAG processes the videos selected and ingested on the Source tab. This graph shows
                     transcript retrieval, search indexing, and the parallel vector and knowledge-graph writes.

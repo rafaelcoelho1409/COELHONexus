@@ -52,9 +52,9 @@ async def read_index(
     *,
     storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any] | None:
-    if not domains.bd.identifiers.domain.is_safe_segment(
+    if not infra.paths.domain.is_safe_segment(
         book_id
-    ) or not domains.bd.identifiers.domain.is_safe_segment(agentic_run_id):
+    ) or not infra.paths.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
     if storage is None:
         storage = infra.rustfs.service.get_storage()
@@ -114,7 +114,7 @@ async def read_current_index(
     *,
     storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any] | None:
-    if not domains.bd.identifiers.domain.is_safe_segment(book_id):
+    if not infra.paths.domain.is_safe_segment(book_id):
         raise ValueError("book_id must be a safe path segment")
     storage = storage or infra.rustfs.service.get_storage()
     pointer_key = ingestion.source.storage.keys.current_retrieval_index_key(book_id)
@@ -124,7 +124,7 @@ async def read_current_index(
     if not isinstance(pointer, dict):
         raise TypeError("the current retrieval-index pointer must be a JSON object")
     run_id = pointer.get("agentic_run_id")
-    if not isinstance(run_id, str) or not domains.bd.identifiers.domain.is_safe_segment(
+    if not isinstance(run_id, str) or not infra.paths.domain.is_safe_segment(
         run_id
     ):
         raise ValueError("the current retrieval-index pointer is malformed")
@@ -188,7 +188,7 @@ async def has_active_index_run(book_id: str) -> bool:
         for agentic_run_id in run_ids:
             if (
                 agentic_run_id == "current"
-                or not domains.bd.identifiers.domain.is_safe_segment(agentic_run_id)
+                or not infra.paths.domain.is_safe_segment(agentic_run_id)
             ):
                 continue
             if await redis.exists(keys.lock_key(book_id, agentic_run_id)):
@@ -205,7 +205,7 @@ async def list_book_indexes(
     storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> list[dict[str, Any]]:
     """Load every valid retrieval-index manifest owned by a book."""
-    if not domains.bd.identifiers.domain.is_safe_segment(book_id):
+    if not infra.paths.domain.is_safe_segment(book_id):
         raise ValueError("book_id must be a safe path segment")
     storage = storage or infra.rustfs.service.get_storage()
     run_ids = await storage.list_subfolders(
@@ -216,7 +216,7 @@ async def list_book_indexes(
             read_index(book_id, run_id, storage=storage)
             for run_id in run_ids
             if run_id != "current"
-            and domains.bd.identifiers.domain.is_safe_segment(run_id)
+            and infra.paths.domain.is_safe_segment(run_id)
         )
     )
     return [manifest for manifest in manifests if manifest is not None]
@@ -224,9 +224,9 @@ async def list_book_indexes(
 
 async def queue_index(book_id: str, agentic_run_id: str) -> dict[str, Any]:
     """Idempotently queue the post-publication retrieval branch for one completed run."""
-    if not domains.bd.identifiers.domain.is_safe_segment(
+    if not infra.paths.domain.is_safe_segment(
         book_id
-    ) or not domains.bd.identifiers.domain.is_safe_segment(agentic_run_id):
+    ) or not infra.paths.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
     async with (
         infra.valkey.service.client() as redis,
@@ -317,7 +317,7 @@ async def _queue_index_locked(
             previous_run_id = previous_pointer.get("agentic_run_id")
             previous_revision = previous_pointer.get("processed_book_revision")
             if (
-                domains.bd.identifiers.domain.is_safe_segment(previous_run_id)
+                infra.paths.domain.is_safe_segment(previous_run_id)
                 and isinstance(previous_revision, int)
                 and not isinstance(previous_revision, bool)
                 and previous_revision > 0
@@ -423,9 +423,9 @@ async def request_cancel(book_id: str, agentic_run_id: str) -> dict[str, Any]:
 
 async def wipe_index(book_id: str, agentic_run_id: str) -> dict[str, Any]:
     """Delete all BD retrieval projections for one book, preserving its processed source."""
-    if not domains.bd.identifiers.domain.is_safe_segment(
+    if not infra.paths.domain.is_safe_segment(
         book_id
-    ) or not domains.bd.identifiers.domain.is_safe_segment(agentic_run_id):
+    ) or not infra.paths.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
     storage = infra.rustfs.service.get_storage()
     async with (
@@ -462,7 +462,7 @@ async def wipe_index(book_id: str, agentic_run_id: str) -> dict[str, Any]:
         run_ids.add(agentic_run_id)
         manifests: dict[str, dict[str, Any]] = {}
         for run_id in sorted(run_ids):
-            if not domains.bd.identifiers.domain.is_safe_segment(run_id):
+            if not infra.paths.domain.is_safe_segment(run_id):
                 continue
             if await ingestion.ai.progress.service.run_execution_lock_is_held(
                 redis, book_id, run_id
@@ -537,7 +537,7 @@ async def wipe_index(book_id: str, agentic_run_id: str) -> dict[str, Any]:
 
         objects_deleted = 0
         for run_id in run_ids:
-            if not domains.bd.identifiers.domain.is_safe_segment(run_id):
+            if not infra.paths.domain.is_safe_segment(run_id):
                 continue
             objects_deleted += await storage.delete_prefix(
                 ingestion.source.storage.keys.agentic_retrieval_index_prefix(
