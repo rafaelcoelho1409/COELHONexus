@@ -49,19 +49,6 @@ export function DistillProgressPanel({
     >
       <h3 className="text-sm font-medium">Distill run details</h3>
 
-      <dl aria-label="Distill usage" className="mt-2 grid grid-cols-3 gap-1.5">
-        {[
-          { label: "LLM calls", value: usage.data?.total.calls },
-          { label: "Input tokens", value: usage.data?.total.tokens_in },
-          { label: "Output tokens", value: usage.data?.total.tokens_out },
-        ].map(({ label, value }) => (
-          <div key={label} className="min-w-0 rounded-sm border border-border px-2 py-1.5">
-            <dt className="text-xs text-muted-foreground">{label}</dt>
-            <dd className="text-lg font-semibold tabular-nums">{value?.toLocaleString() ?? "—"}</dd>
-          </div>
-        ))}
-      </dl>
-
       <div
         role="progressbar"
         aria-label="Learning units completed"
@@ -79,6 +66,9 @@ export function DistillProgressPanel({
       </div>
 
       <dl className="mt-2 grid grid-cols-1 gap-2 text-xs">
+        <ProgressMetric label="LLM calls" value={usage.data?.total.calls?.toLocaleString() ?? "—"} />
+        <ProgressMetric label="Input tokens" value={usage.data?.total.tokens_in?.toLocaleString() ?? "—"} />
+        <ProgressMetric label="Output tokens" value={usage.data?.total.tokens_out?.toLocaleString() ?? "—"} />
         <ProgressMetric
           label="Learning units"
           value={
