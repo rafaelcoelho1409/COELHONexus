@@ -10,7 +10,7 @@ import { readMessages } from "@/shared/sse";
 
 import { queryAiUrl } from "../api";
 import { streamErrorText } from "../ask";
-import { queryAiEventSchema } from "../entities";
+import { queryAiEventSchema, type AskUsage } from "../entities";
 import type { QueryBackend } from "../params";
 import { AI_IDLE, AI_STARTED, type AiState, aiText, applyAiEvent } from "../query";
 
@@ -23,6 +23,7 @@ export type QueryAi = {
     /** What is in the editor now, so a follow-up can refine it. */
     previous: string;
     onText: (text: string) => void;
+    onUsage: (usage: AskUsage) => void;
   }) => void;
   stop: () => void;
 };
@@ -48,7 +49,7 @@ export function useQueryAi(): QueryAi {
     );
   }, []);
 
-  const start = useCallback<QueryAi["start"]>(({ backend, prompt, previous, onText }) => {
+  const start = useCallback<QueryAi["start"]>(({ backend, prompt, previous, onText, onUsage }) => {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -71,6 +72,7 @@ export function useQueryAi(): QueryAi {
           setState((current) => applyAiEvent(current, frame));
           const text = aiText(frame);
           if (text !== null) onText(text);
+          if (frame.usage) onUsage(frame.usage);
           if (frame.event === "done" || frame.event === "error") break;
         }
         if (controller.signal.aborted) return;

@@ -32,9 +32,9 @@ import { useAgenticUsage } from "../hooks/use-agentic-run";
 import { useModalDialog } from "../hooks/use-modal-dialog";
 import { SideSheet } from "../rag/components/side-sheet";
 import { ActionButton } from "./action-button";
+import type { AgenticFlowConnection, AgenticFlowPosition } from "./agentic-flow";
 import { AgenticNodeDetailsList, AgenticNodeList, AgenticPills, AgenticStatusBadge } from "./agentic-parts";
 import { ToggleGroup } from "./toggle-group";
-import type { AgenticFlowConnection, AgenticFlowPosition } from "./agentic-flow";
 
 // The graph library is only needed once a graph is on screen.
 const AgenticFlow = dynamic(() => import("./agentic-flow").then((module) => module.AgenticFlow), {
@@ -114,6 +114,7 @@ export function AgenticProgressBar({
   onResume,
   onStop,
   onWipe,
+  placeholder = false,
 }: {
   status: AgenticRunStatus["status"] | null;
   progress: AgenticProgress | null;
@@ -132,22 +133,27 @@ export function AgenticProgressBar({
   onResume: () => void;
   onStop: () => void;
   onWipe: () => void;
+  /** Render disabled controls while the shared ingestion workspace has no selected book. */
+  placeholder?: boolean;
 }) {
   const completed = progress?.processed_pages.length ?? 0;
   const percent = agenticPercent(completed, total);
-  const statusText = cancelRequested
-    ? "Stopping"
-    : status === null
-      ? extractionDone
-        ? "Ready to run"
-        : "Not started"
-      : status === "queued"
-        ? "Queued"
-        : status === "running"
-          ? "Processing pages"
-          : status;
+  const statusText = placeholder
+    ? "Select a book"
+    : cancelRequested
+      ? "Stopping"
+      : status === null
+        ? extractionDone
+          ? "Ready to run"
+          : "Not started"
+        : status === "queued"
+          ? "Queued"
+          : status === "running"
+            ? "Processing pages"
+            : status;
   const resumable = status === "failed" || status === "cancelled";
-  const startDisabled = actionPending || !extractionDone || status === "queued" || status === "running";
+  const startDisabled =
+    placeholder || actionPending || !extractionDone || status === "queued" || status === "running";
 
   return (
     <div className="min-w-0">
@@ -177,20 +183,24 @@ export function AgenticProgressBar({
           aria-label={resumable ? "Resume Agentic AI" : "Start Agentic AI"}
           className="w-full"
           title={
-            !extractionDone
-              ? "Complete Docling extraction before starting Agentic AI."
-              : status === "queued" || status === "running"
-                ? "An Agentic AI run is already active."
-                : status === "done"
-                  ? "Start a new candidate; the completed run and its artifacts are preserved."
-                  : undefined
+            placeholder
+              ? "Select or upload a book to start Agentic AI."
+              : !extractionDone
+                ? "Complete Docling extraction before starting Agentic AI."
+                : status === "queued" || status === "running"
+                  ? "An Agentic AI run is already active."
+                  : status === "done"
+                    ? "Start a new candidate; the completed run and its artifacts are preserved."
+                    : undefined
           }
         >
           {actionPending ? (resumable ? "Resuming…" : "Starting…") : resumable ? "Resume" : "Start"}
         </ActionButton>
         <ActionButton
           onClick={onStop}
-          disabled={!(status === "queued" || status === "running") || cancelPending || cancelRequested}
+          disabled={
+            placeholder || !(status === "queued" || status === "running") || cancelPending || cancelRequested
+          }
           aria-busy={cancelPending || cancelRequested}
           aria-label="Stop Agentic AI"
           className="w-full"
@@ -206,7 +216,7 @@ export function AgenticProgressBar({
         </ActionButton>
         <ActionButton
           onClick={onWipe}
-          disabled={!hasRun || status === "queued" || status === "running" || wipePending}
+          disabled={placeholder || !hasRun || status === "queued" || status === "running" || wipePending}
           aria-busy={wipePending}
           aria-label="Wipe Agentic AI"
           className="w-full"
@@ -227,7 +237,9 @@ export function AgenticProgressBar({
         aria-valuemin={0}
         aria-valuemax={total > 0 ? total : 100}
         aria-valuenow={total > 0 ? completed : 0}
-        aria-valuetext={`${completed} of ${total} ${units.plural} AI processed`}
+        aria-valuetext={
+          placeholder ? "No book selected" : `${completed} of ${total} ${units.plural} AI processed`
+        }
         className="mt-2 h-1.5 w-full overflow-hidden rounded-sm bg-muted"
       >
         <div className="h-full bg-primary" style={{ width: `${percent ?? 0}%` }} />
@@ -271,6 +283,7 @@ export function AgenticPipelineOverview({
   replayDisabled = false,
   replayPending = false,
   replayPendingNodeId = null,
+  placeholder = false,
 }: {
   bookId: string;
   run: AgenticRunStatus | null;
@@ -285,6 +298,8 @@ export function AgenticPipelineOverview({
   replayDisabled?: boolean;
   replayPending?: boolean;
   replayPendingNodeId?: string | null;
+  /** Use the real graph as a non-book-specific preview before the user selects or uploads a book. */
+  placeholder?: boolean;
 }) {
   const live = status === "queued" || status === "running";
   const usage = useAgenticUsage(bookId, run?.agentic_run_id ?? null, live, run !== null);
@@ -359,14 +374,16 @@ export function AgenticPipelineOverview({
   const hasReviewNotices = reviewNotices.length > 0;
   const hasPipelineMessages = hasReviewNotices || Boolean(error) || Boolean(replayError);
   const views = agenticNodeViews(graphProgress, runStatus, total, units.plural, summary);
-  const caption = agenticBoardCaption(
-    graphProgress,
-    runStatus,
-    run !== null,
-    graphProgress.processed_pages.length,
-    total,
-    units.plural,
-  );
+  const caption = placeholder
+    ? "Select or upload a book to populate run progress and usage."
+    : agenticBoardCaption(
+        graphProgress,
+        runStatus,
+        run !== null,
+        graphProgress.processed_pages.length,
+        total,
+        units.plural,
+      );
 
   return (
     <div className="min-w-0">
@@ -384,6 +401,7 @@ export function AgenticPipelineOverview({
           <ActionButton
             iconOnly
             onClick={() => setPipelineDetailsOpen(true)}
+            disabled={placeholder}
             aria-label={
               hasPipelineMessages ? "Open pipeline information with messages" : "Open pipeline information"
             }
@@ -400,18 +418,13 @@ export function AgenticPipelineOverview({
           <ActionButton
             className="w-full justify-center whitespace-nowrap px-2"
             onClick={onOpenUsage}
+            disabled={placeholder}
             aria-haspopup="dialog"
           >
             <ChartNoAxesColumn aria-hidden />
             LLM usage
           </ActionButton>
-          <ToggleGroup
-            legend="Pipeline shown as"
-            options={MODES}
-            value={mode}
-            onChange={setMode}
-            fullWidth
-          />
+          <ToggleGroup legend="Pipeline shown as" options={MODES} value={mode} onChange={setMode} fullWidth />
         </div>
         <div className="mt-3 min-w-0 overflow-hidden rounded-sm border border-border bg-background">
           {mode === "graph" ? (
@@ -480,7 +493,10 @@ export function AgenticPipelineOverview({
               </ul>
             </section>
           ) : null}
-          <section aria-label="Chapter progress entries" className="rounded-sm border border-border bg-card p-4">
+          <section
+            aria-label="Chapter progress entries"
+            className="rounded-sm border border-border bg-card p-4"
+          >
             {chapterRows.length > 0 ? (
               <ol
                 // biome-ignore lint/a11y/noNoninteractiveTabindex: a long chapter list scrolls, so keyboard users must be able to focus it to scroll it (WCAG 2.1.1)
@@ -546,11 +562,13 @@ export function AgenticPipelineUsage({
   run,
   status,
   retrievalIndex,
+  placeholder = false,
 }: {
   bookId: string;
   run: AgenticRunStatus | null;
   status: AgenticRunStatus["status"] | null;
   retrievalIndex: RetrievalIndexStatus | null;
+  placeholder?: boolean;
 }) {
   const ingestionLive = status === "queued" || status === "running";
   const retrievalLive = retrievalIndex?.status === "queued" || retrievalIndex?.status === "running";
@@ -576,6 +594,7 @@ export function AgenticPipelineUsage({
       hasRun={hasRun}
       loading={loading}
       failed={failed}
+      placeholder={placeholder}
     />
   );
 }
@@ -681,10 +700,20 @@ function AgenticNodeSheet({
               <span>LLM</span>
               <span className="text-sm">{details.llm}</span>
             </div>
-            {note ? <p role="status" className="text-sm text-muted-foreground">{note}</p> : null}
+            {note ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                {note}
+              </p>
+            ) : null}
           </TabsContent>
           <TabsContent value="llm-calls" className="flex flex-col gap-3 pt-4">
-            <AgenticUsageBreakdown usage={usage} nodeId={node.id} loading={loading} failed={failed} hasRun={hasRun} />
+            <AgenticUsageBreakdown
+              usage={usage}
+              nodeId={node.id}
+              loading={loading}
+              failed={failed}
+              hasRun={hasRun}
+            />
           </TabsContent>
           <TabsContent value="resources" className="pt-4">
             <section aria-label="Agents, skills, and tools">
@@ -702,17 +731,30 @@ function PipelineUsageTotal({
   hasRun,
   loading,
   failed,
+  placeholder = false,
 }: {
   usage: AgenticUsage["total"] | undefined;
   hasRun: boolean;
   loading: boolean;
   failed: boolean;
+  placeholder?: boolean;
 }) {
   return (
     <section aria-label="Pipeline usage" className="min-w-0 rounded-md border border-border bg-card p-3">
       <h3 className="text-sm font-medium">Pipeline usage</h3>
-      <p className="mt-1 text-xs text-muted-foreground">Combined Ingestion and Agentic RAG calls and token counts.</p>
-      {usage ? (
+      <p className="mt-1 text-xs text-muted-foreground">
+        Combined Ingestion and Agentic RAG calls and token counts.
+      </p>
+      {placeholder ? (
+        <dl className="mt-3 grid grid-cols-1 gap-2">
+          {["LLM calls", "Input tokens", "Output tokens", "Reasoning tokens", "Errors"].map((label) => (
+            <div key={label} className="rounded-sm border border-border px-3 py-2">
+              <dt className="text-xs text-muted-foreground">{label}</dt>
+              <dd className="text-lg font-semibold tabular-nums">—</dd>
+            </div>
+          ))}
+        </dl>
+      ) : usage ? (
         <dl className="mt-3 grid grid-cols-1 gap-2">
           {[
             ["LLM calls", usage.calls],
@@ -882,17 +924,19 @@ export function AgenticUsageBreakdown({
         </p>
       ) : !hasRun ? (
         <p className="text-sm text-muted-foreground">
-          {pendingMessage ?? (nodeId
-            ? "Usage will appear after this node runs."
-            : "No Agentic AI run yet. Usage appears here once one has started.")}
+          {pendingMessage ??
+            (nodeId
+              ? "Usage will appear after this node runs."
+              : "No Agentic AI run yet. Usage appears here once one has started.")}
         </p>
       ) : rows.length > 0 ? (
         <AgenticUsageTable rows={rows} mode={mode} caption={caption} />
       ) : (
         <p className="text-sm text-muted-foreground">
-          {emptyMessage ?? (nodeId
-            ? "No LLM calls have been recorded for this node. This may be expected for deterministic stages."
-            : "No LLM calls have been recorded for this run.")}
+          {emptyMessage ??
+            (nodeId
+              ? "No LLM calls have been recorded for this node. This may be expected for deterministic stages."
+              : "No LLM calls have been recorded for this run.")}
         </p>
       )}
     </>

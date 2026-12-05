@@ -15,6 +15,7 @@ export const llmCountersSchema = z.looseObject({
       tokens_in: z.number().catch(0),
       tokens_out: z.number().catch(0),
       reasoning_tokens: z.number().catch(0),
+      errors: z.number().catch(0),
     })
     .nullish()
     .catch(null),
@@ -187,6 +188,7 @@ export const queryAiEventSchema = z.looseObject({
   ok: z.boolean().nullish().catch(null),
   final: z.string().nullish().catch(null),
   error: z.string().nullish().catch(null),
+  usage: llmCountersSchema.nullish().catch(null),
 });
 export type QueryAiEvent = z.infer<typeof queryAiEventSchema>;
 

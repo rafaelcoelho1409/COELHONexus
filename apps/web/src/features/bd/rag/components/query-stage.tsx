@@ -11,15 +11,16 @@ import { ContextBar } from "@/shared/layout/context-bar";
 import { apiErrorMessage } from "@/shared/lib/api-error";
 
 import { fetchQueryLabels, runRawQuery, saveQueryHistory } from "../api";
+import type { AskUsage } from "../entities";
 import { useQueryAi } from "../hooks/use-query-ai";
 import { QUERY_BACKENDS, QUERY_SCAFFOLDS, type QueryBackend } from "../params";
 import { type RunState, runStateOf, runStatus } from "../query";
-import { McpToolsCatalog } from "./mcp-tools-catalog";
 import { QueryAiBar } from "./query-ai-bar";
 import { QueryEditor } from "./query-editor";
 import { QueryHistorySheet, queryHistoryKey } from "./query-history-sheet";
 import { QueryResults } from "./query-results";
 import { QuerySchemaSheet } from "./query-schema-sheet";
+import { QueryUsageSheet } from "./query-usage-sheet";
 import { BackendTabs, EditorActions, EditorHeader } from "./query-toolbar";
 
 type PerBackend<T> = Record<QueryBackend, T>;
@@ -37,7 +38,8 @@ export function QueryStage(): JSX.Element {
   const [versions, setVersions] = useState<PerBackend<number>>({ elasticsearch: 0, qdrant: 0, neo4j: 0 });
   const [prompt, setPrompt] = useState("");
   const [aiBackend, setAiBackend] = useState<QueryBackend | null>(null);
-  const [sheet, setSheet] = useState<"schema" | "history" | null>(null);
+  const [sheet, setSheet] = useState<"schema" | "history" | "usage" | null>(null);
+  const [usageByBackend, setUsageByBackend] = useState<Partial<Record<QueryBackend, AskUsage | null>>>({});
   const ai = useQueryAi();
   // What each backend last saved to the history, so running the same query again does not add a second entry.
   const lastSaved = useRef<Partial<Record<QueryBackend, string>>>({});
@@ -85,11 +87,13 @@ export function QueryStage(): JSX.Element {
     if (!text) return;
     const target = backend;
     setAiBackend(target);
+    setUsageByBackend((current) => ({ ...current, [target]: null }));
     ai.start({
       backend: target,
       prompt: text,
       previous: drafts[target],
       onText: (next) => setDraft(target, next),
+      onUsage: (usage) => setUsageByBackend((current) => ({ ...current, [target]: usage })),
     });
   };
 
@@ -100,7 +104,6 @@ export function QueryStage(): JSX.Element {
   return (
     <div className="flex flex-col gap-4">
       <ContextBar end={<BackendTabs backend={backend} onChange={setBackend} />} />
-      <McpToolsCatalog />
 
       <div
         className={`grid min-w-0 grid-cols-1 items-start gap-4 ${
@@ -124,6 +127,8 @@ export function QueryStage(): JSX.Element {
             onGenerate={generate}
             onStop={ai.stop}
             onRun={run}
+            hasUsage={usageByBackend[backend] !== null && usageByBackend[backend] !== undefined}
+            onUsage={() => setSheet("usage")}
           />
           <EditorActions
             queryRunning={running}
@@ -174,6 +179,9 @@ export function QueryStage(): JSX.Element {
           }}
           onClose={() => setSheet(null)}
         />
+      ) : null}
+      {sheet === "usage" ? (
+        <QueryUsageSheet backend={backend} usage={usageByBackend[backend] ?? null} onClose={() => setSheet(null)} />
       ) : null}
     </div>
   );

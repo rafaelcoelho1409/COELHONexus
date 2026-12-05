@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import ai
+import domains
 
 from .. import source
 
@@ -18,27 +19,35 @@ async def generate_query_stream(
     backend: str,
     user_prompt: str,
     previous: str,
+    usage_id: str | None = None,
 ) -> AsyncIterator[dict[str, str]]:
     try:
         async for event in _generate_query_events(
             backend = backend,
             user_prompt = user_prompt,
             previous = previous,
+            usage_id = usage_id,
         ):
             if event["event"] == "result":
                 result = event["data"]
                 yield {"data": json.dumps({"event": "chunk", "data": result["query"]})}
-                yield {"data": json.dumps({
+                done: dict[str, Any] = {
                     "event": "done",
                     "ok": result["valid"],
                     "final": result["query"],
                     "error": result["validation_error"],
-                })}
+                }
+                if usage_id:
+                    done["usage"] = await domains.settings.llm_counter.service.read_counters("bd", usage_id)
+                yield {"data": json.dumps(done)}
             else:
                 yield {"data": json.dumps(event)}
     except Exception as error:  # noqa: BLE001 - LLM/provider errors are sent to the SSE client.
         logger.warning(f"[bd:query:ai] generation failed: {type(error).__name__}: {error}")
-        yield {"data": json.dumps({"event": "error", "error": f"{type(error).__name__}: {error}"})}
+        failure: dict[str, Any] = {"event": "error", "error": f"{type(error).__name__}: {error}"}
+        if usage_id:
+            failure["usage"] = await domains.settings.llm_counter.service.read_counters("bd", usage_id)
+        yield {"data": json.dumps(failure)}
 
 
 async def draft_query(
@@ -63,6 +72,7 @@ async def _generate_query_events(
     backend: str,
     user_prompt: str,
     previous: str,
+    usage_id: str | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     if backend not in source.params.BACKENDS:
         raise ValueError(f"Unsupported backend: {backend}.")
@@ -72,6 +82,7 @@ async def _generate_query_events(
         user_prompt = user_prompt,
         previous = previous,
         session = session,
+        usage_id = usage_id,
     )
     schema = session.schema
     if schema is None:
@@ -95,6 +106,7 @@ async def _generate_query_events(
             previous = candidate or previous,
             session = session,
             repair_error = error,
+            usage_id = usage_id,
         )
         schema = session.schema
         if schema is None:

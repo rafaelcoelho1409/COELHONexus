@@ -4,6 +4,7 @@ import domains
 from . import schemas
 
 import time
+import uuid
 
 from fastapi import HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -75,11 +76,14 @@ def generate_query(
 ) -> StreamingResponse:
     if not payload.prompt.strip():
         raise HTTPException(status_code = 400, detail = "`prompt` is required.")
+    usage_id = uuid.uuid4().hex
+
     async def event_source():
         async for frame in domains.bd.query.ai.service.generate_query_stream(
             backend = backend,
             user_prompt = payload.prompt,
             previous = payload.previous,
+            usage_id = usage_id,
         ):
             yield f"data: {frame['data']}\n\n"
 

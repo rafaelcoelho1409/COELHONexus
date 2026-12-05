@@ -20,6 +20,7 @@ type AskUsageMode = "node" | "model" | "node_model";
 type AskUsageRow = {
   key: string;
   node: string | null;
+  provider: string | null;
   model: string | null;
   calls: number;
   tokens_in: number;
@@ -36,14 +37,17 @@ const ASK_USAGE_MODES: readonly { id: AskUsageMode; label: string }[] = [
 function askUsageRows(usage: AskUsage | null, mode: AskUsageMode): AskUsageRow[] {
   if (!usage) return [];
   if (mode === "model") {
-    return usageModelRows(usage).map((row) => ({ key: row.model, node: null, ...row }));
+    return usageModelRows(usage).map((row) => {
+      const { provider, model } = splitProviderModel(row.model);
+      return { ...row, key: row.model, node: null, provider, model };
+    });
   }
   const rows: AskUsageRow[] = [];
   for (const [node, value] of Object.entries(usage.by_node)) {
     const models = Object.entries(value.by_model);
     if (mode === "node_model") {
       for (const [model, counts] of models) {
-        rows.push({ key: `${node}:${model}`, node, model, ...counts });
+        rows.push({ key: `${node}:${model}`, node, ...splitProviderModel(model), ...counts });
       }
       continue;
     }
@@ -56,9 +60,16 @@ function askUsageRows(usage: AskUsage | null, mode: AskUsageMode): AskUsageRow[]
       }),
       { calls: 0, tokens_in: 0, tokens_out: 0, reasoning_tokens: 0 },
     );
-    rows.push({ key: node, node, model: null, ...total });
+    rows.push({ key: node, node, provider: null, model: null, ...total });
   }
   return rows.sort((left, right) => right.tokens_in + right.tokens_out - (left.tokens_in + left.tokens_out));
+}
+
+function splitProviderModel(modelId: string): Pick<AskUsageRow, "provider" | "model"> {
+  const separator = modelId.indexOf("/");
+  return separator < 0
+    ? { provider: "—", model: modelId }
+    : { provider: modelId.slice(0, separator), model: modelId.slice(separator + 1) };
 }
 
 type PipelineUsageSheetBaseProps = {
@@ -467,6 +478,11 @@ function AskUsageTable({ rows, mode }: { rows: AskUsageRow[]; mode: AskUsageMode
             ) : null}
             {mode !== "node" ? (
               <th scope="col" className="px-3 py-2 font-medium">
+                Provider
+              </th>
+            ) : null}
+            {mode !== "node" ? (
+              <th scope="col" className="px-3 py-2 font-medium">
                 Model
               </th>
             ) : null}
@@ -491,6 +507,9 @@ function AskUsageTable({ rows, mode }: { rows: AskUsageRow[]; mode: AskUsageMode
                 <th scope="row" className="px-3 py-1.5 text-left font-medium">
                   {row.node}
                 </th>
+              ) : null}
+              {mode !== "node" ? (
+                <td className="break-all px-3 py-1.5 font-mono text-xs">{row.provider}</td>
               ) : null}
               {mode !== "node" ? (
                 <td className="break-all px-3 py-1.5 font-mono text-xs">{row.model}</td>

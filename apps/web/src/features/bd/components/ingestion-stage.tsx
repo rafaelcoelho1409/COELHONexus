@@ -10,6 +10,7 @@ import { ContextBar } from "@/shared/layout/context-bar";
 
 import { BOOK_PARAM, type BookViewId, bookHref, bookPagesHref, PAGE_PARAM, parsePageParam } from "../params";
 import { BookView } from "./book-view";
+import { IngestionWorkspacePlaceholder } from "./ingestion-workspace-placeholder";
 import { LibraryPicker } from "./library-list";
 import { UploadDropzone } from "./upload-dropzone";
 
@@ -51,6 +52,8 @@ export function IngestionStage({ view = "pipeline" }: { view?: BookViewId }) {
             activeView={view}
             pageControlsHost={view === "materials" ? pageControlsHost : null}
           />
+        ) : view === "pipeline" ? (
+          <IngestionWorkspacePlaceholder />
         ) : (
           <section
             aria-label="No book open"

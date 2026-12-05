@@ -18,6 +18,8 @@ export function QueryAiBar({
   onGenerate,
   onStop,
   onRun,
+  hasUsage,
+  onUsage,
 }: {
   prompt: string;
   onPrompt: (text: string) => void;
@@ -26,6 +28,8 @@ export function QueryAiBar({
   onGenerate: () => void;
   onStop: () => void;
   onRun: () => void;
+  hasUsage: boolean;
+  onUsage: () => void;
 }): JSX.Element {
   const id = useId();
 
@@ -69,15 +73,20 @@ export function QueryAiBar({
           aria-describedby={`${id}-hint`}
           className="field-sizing-content max-h-40 min-h-9 w-full resize-none rounded-sm border border-input bg-background px-3 py-2 text-sm"
         />
-        {running ? (
-          <Button variant="outline" size="lg" onClick={onStop}>
-            <Square aria-hidden /> Stop
+        <div className="flex flex-wrap gap-2 sm:justify-end">
+          <Button variant="outline" size="lg" onClick={onUsage} disabled={!hasUsage}>
+            LLM usage
           </Button>
-        ) : (
-          <Button size="lg" onClick={onGenerate} disabled={!prompt.trim()}>
-            <Sparkles aria-hidden /> Generate
-          </Button>
-        )}
+          {running ? (
+            <Button variant="outline" size="lg" onClick={onStop}>
+              <Square aria-hidden /> Stop
+            </Button>
+          ) : (
+            <Button size="lg" onClick={onGenerate} disabled={!prompt.trim()}>
+              <Sparkles aria-hidden /> Generate
+            </Button>
+          )}
+        </div>
       </div>
     </div>
   );

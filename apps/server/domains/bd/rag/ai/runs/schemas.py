@@ -1,9 +1,9 @@
 """Durable status contract for one processed-book retrieval index."""
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 import infra
 
@@ -31,6 +31,17 @@ Neo4jStage = Literal[
 
 class RetrievalIndexManifest(BaseModel):
     model_config = ConfigDict(extra = "forbid")
+
+    @model_validator(mode = "before")
+    @classmethod
+    def remove_legacy_graph_state_fields(cls, value: Any) -> Any:
+        """Drop graph-only keys that older workers persisted into the manifest."""
+        if not isinstance(value, dict):
+            return value
+        normalized = dict(value)
+        normalized.pop("neo4j_status", None)
+        normalized.pop("neo4j_error", None)
+        return normalized
 
     schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4"] = versions.SCHEMA_VERSION
     workflow_version: str = versions.WORKFLOW_VERSION

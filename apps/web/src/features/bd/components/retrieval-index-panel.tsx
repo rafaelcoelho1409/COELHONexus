@@ -124,9 +124,10 @@ type Props = {
   bookId: string;
   run: AgenticRunStatus | null;
   index: RetrievalIndexStatus | null;
+  placeholder?: boolean;
 };
 
-export function RetrievalIndexPanel({ bookId, run, index }: Props) {
+export function RetrievalIndexPanel({ bookId, run, index, placeholder = false }: Props) {
   const [mode, setMode] = useState<(typeof MODES)[number]["id"]>("graph");
   const [usageOpen, setUsageOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -170,10 +171,16 @@ export function RetrievalIndexPanel({ bookId, run, index }: Props) {
           <h3 id="retrieval-index-graph-heading" className="text-sm font-medium">
             Agentic RAG
           </h3>
+          {placeholder ? (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Select or upload a book to populate retrieval progress.
+            </p>
+          ) : null}
         </div>
         <ActionButton
           iconOnly
           onClick={() => setIndexInfoOpen(true)}
+          disabled={placeholder}
           aria-label={replayMessage ? "Open Agentic RAG details with messages" : "Open Agentic RAG details"}
           title={replayMessage ? "Agentic RAG details and messages" : "Agentic RAG details"}
           aria-haspopup="dialog"
@@ -272,10 +279,7 @@ export function RetrievalIndexPanel({ bookId, run, index }: Props) {
                 label="Processed pages"
                 value={(index?.processed_page_count ?? run?.processed_page_count ?? 0).toLocaleString()}
               />
-              <Metric
-                label="Active stage"
-                value={activeNodeId ? nodeLabel(activeNodeId) : "—"}
-              />
+              <Metric label="Active stage" value={activeNodeId ? nodeLabel(activeNodeId) : "—"} />
               <Metric
                 label="Elasticsearch documents"
                 value={(index?.elasticsearch_document_count ?? 0).toLocaleString()}
@@ -293,11 +297,11 @@ export function RetrievalIndexPanel({ bookId, run, index }: Props) {
               />
               {index && index.graph_batches_total > 0 ? (
                 <>
+                  <Metric label="Graph extraction batches" value={graphBatchSummary(index)} />
                   <Metric
-                    label="Graph extraction batches"
-                    value={graphBatchSummary(index)}
+                    label="Batches with no facts"
+                    value={index.graph_batches_empty_count.toLocaleString()}
                   />
-                  <Metric label="Batches with no facts" value={index.graph_batches_empty_count.toLocaleString()} />
                   <Metric
                     label="Entity-only batches"
                     value={index.graph_batches_entity_only_count.toLocaleString()}
@@ -337,11 +341,11 @@ export function RetrievalIndexPanel({ bookId, run, index }: Props) {
               </div>
               {selectedNodeId === "neo4j" && index && index.graph_batches_total > 0 ? (
                 <>
+                  <Metric label="Graph extraction batches" value={graphBatchSummary(index)} />
                   <Metric
-                    label="Graph extraction batches"
-                    value={graphBatchSummary(index)}
+                    label="Batches with no facts"
+                    value={index.graph_batches_empty_count.toLocaleString()}
                   />
-                  <Metric label="Batches with no facts" value={index.graph_batches_empty_count.toLocaleString()} />
                   <Metric
                     label="Entity-only batches"
                     value={index.graph_batches_entity_only_count.toLocaleString()}

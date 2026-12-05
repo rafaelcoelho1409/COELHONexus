@@ -2,25 +2,31 @@
 
 import { Check } from "lucide-react";
 import { apiErrorMessage } from "@/shared/lib/api-error";
-import { retrievalIndexNeedsUpdate, retrievalIndexProgress, retrievalIndexStatusLabel } from "../domain/retrieval-index";
+import {
+  retrievalIndexNeedsUpdate,
+  retrievalIndexProgress,
+  retrievalIndexStatusLabel,
+} from "../domain/retrieval-index";
 import type { AgenticRunStatus, RetrievalIndexStatus } from "../entities";
-import { useBdOverlays } from "../hooks/use-overlays";
 import {
   useCancelRetrievalIndex,
   useResumeRetrievalIndex,
   useStartRetrievalIndex,
   useWipeRetrievalIndex,
 } from "../hooks/use-bd-data";
+import { useBdOverlays } from "../hooks/use-overlays";
 import { ActionButton } from "./action-button";
 
 export function RetrievalIndexProgress({
   bookId,
   run,
   index,
+  placeholder = false,
 }: {
   bookId: string;
   run: AgenticRunStatus | null;
   index: RetrievalIndexStatus | null;
+  placeholder?: boolean;
 }) {
   const start = useStartRetrievalIndex();
   const resume = useResumeRetrievalIndex();
@@ -37,7 +43,7 @@ export function RetrievalIndexProgress({
   const completedNodes = Object.values(index?.node_status ?? {}).filter((status) => status === "done").length;
   const totalNodes = Math.max(5, Object.keys(index?.node_status ?? {}).length);
   const progress = retrievalIndexProgress(index, completedNodes, totalNodes);
-  const statusText = retrievalIndexStatusLabel(index, run);
+  const statusText = placeholder ? "Select a book" : retrievalIndexStatusLabel(index, run);
   const successful = index?.status === "done" && !outdated;
   const mutationError = start.error ?? resume.error ?? cancel.error ?? wipe.error;
   const error = mutationError ? apiErrorMessage(mutationError) : index?.error;
@@ -128,13 +134,7 @@ export function RetrievalIndexProgress({
               : undefined
           }
         >
-          {start.isPending
-            ? "Starting…"
-            : resume.isPending
-              ? "Resuming…"
-              : canResume
-                ? "Resume"
-                : "Start"}
+          {start.isPending ? "Starting…" : resume.isPending ? "Resuming…" : canResume ? "Resume" : "Start"}
         </ActionButton>
         <ActionButton
           onClick={stopIndex}
@@ -162,7 +162,11 @@ export function RetrievalIndexProgress({
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={progress}
-        aria-valuetext={`${progress}% · ${completedNodes} of ${totalNodes} stages complete`}
+        aria-valuetext={
+          placeholder
+            ? "No book selected"
+            : `${progress}% · ${completedNodes} of ${totalNodes} stages complete`
+        }
         className="mt-2 h-1.5 w-full overflow-hidden rounded-sm bg-muted"
       >
         <div className="h-full bg-primary" style={{ width: `${progress}%` }} />

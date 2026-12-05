@@ -352,28 +352,28 @@ const CONNECTIONS: readonly AgenticFlowConnection[] = [
 
 const POSITIONS: Readonly<Record<string, AgenticFlowPosition>> = {
   plan_research: { x: 662, y: 0 },
-  direct_answer: { x: 16, y: 165 },
-  prepare_retrieval: { x: 662, y: 205 },
-  elasticsearch: { x: 278, y: 370 },
-  qdrant: { x: 523, y: 370 },
-  neo4j: { x: 768, y: 370 },
-  web_search: { x: 1013, y: 370 },
-  fuse_evidence: { x: 662, y: 535 },
-  grade_documents: { x: 662, y: 700 },
-  rewrite_query: { x: 250, y: 860 },
-  generate: { x: 662, y: 860 },
-  synthesize: { x: 1074, y: 860 },
-  critic: { x: 662, y: 1020 },
-  format_citations: { x: 662, y: 1180 },
+  direct_answer: { x: 16, y: 150 },
+  prepare_retrieval: { x: 662, y: 180 },
+  elasticsearch: { x: 278, y: 325 },
+  qdrant: { x: 523, y: 325 },
+  neo4j: { x: 768, y: 325 },
+  web_search: { x: 1013, y: 325 },
+  fuse_evidence: { x: 662, y: 470 },
+  grade_documents: { x: 662, y: 635 },
+  rewrite_query: { x: 250, y: 780 },
+  generate: { x: 662, y: 780 },
+  synthesize: { x: 1074, y: 780 },
+  critic: { x: 662, y: 925 },
+  format_citations: { x: 662, y: 1070 },
 };
 
 const RETRIEVAL_GROUP = {
   id: "retrieve_evidence",
-  label: "retrieve_evidence",
+  label: "Retrieve book evidence",
   x: 262,
-  y: 155,
+  y: 145,
   width: 1000,
-  height: 530,
+  height: 475,
 } as const;
 
 const VIEW_MODES: readonly { id: ViewMode; label: string }[] = [
@@ -788,8 +788,8 @@ export function BdAskAgenticGraph({
             positions={POSITIONS}
             groups={[retrievalGroup]}
             fitView
-            fitViewOptions={{ padding: 0.08 }}
-            className="h-[min(100vh,960px)] min-h-[800px]"
+            fitViewOptions={{ padding: 0.08, maxZoom: 0.9 }}
+            className="h-[min(100vh,1040px)] min-h-[800px]"
           />
         ) : (
           <div className="p-3">

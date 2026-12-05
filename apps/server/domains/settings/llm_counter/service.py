@@ -321,14 +321,19 @@ class LLMCounterCallback(AsyncCallbackHandler):
         span, t0, req_model = self._pending.pop(run_id, (None, None, None))
         try:
             usage = domain.extract_usage(response)
-            model = usage.model or "unknown"
+            reported_model = usage.model.strip() if usage.model else ""
+            model = (
+                reported_model
+                if reported_model and reported_model.lower() != "unknown"
+                else req_model or "unknown"
+            )
             await bump_current_call(usage = usage, model = model)
             domains.settings.observability.service.record_chat_response(
                 span, model = model, input_tokens = usage.tokens_in or None, output_tokens = usage.tokens_out or None,
             )
             domains.settings.observability.service.record_gen_ai_call(
                 operation     = "chat",
-                model         = model if usage.model else (req_model or "unknown"),
+                model         = model,
                 outcome       = "ok",
                 duration_s    = (time.monotonic() - t0) if t0 is not None else 0.0,
                 input_tokens  = usage.tokens_in or None,
