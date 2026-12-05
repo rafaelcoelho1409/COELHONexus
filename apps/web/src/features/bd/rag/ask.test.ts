@@ -59,7 +59,7 @@ describe("Book Distiller Ask domain", () => {
 
   it("aggregates usage across graph nodes by runtime model id", () => {
     const usage: AskUsage = {
-      total: { calls: 2, tokens_in: 12, tokens_out: 5, reasoning_tokens: 1 },
+      total: { calls: 2, tokens_in: 12, tokens_out: 5, reasoning_tokens: 1, errors: 0 },
       by_node: {
         retrieve: {
           by_model: {
