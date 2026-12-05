@@ -1,12 +1,15 @@
 """Invocation helpers for the YCS Query DeepAgent."""
 from __future__ import annotations
 
+import contextlib
 import json
-from typing import Any
 
 from langchain_core.messages import AIMessage
 
+import domains
+
 from . import agent
+from ... import tools
 
 
 async def generate_query(
@@ -14,24 +17,37 @@ async def generate_query(
     backend: str,
     user_prompt: str,
     previous: str,
-    schema: dict[str, Any],
+    session: tools.query.entities.QuerySession,
     repair_error: str | None = None,
+    usage_id: str | None = None,
 ) -> AIMessage:
-    """Invoke the YCS Query agent with the request and live schema."""
+    """Invoke the YCS Query agent with its backend-pinned schema tools."""
     details = {
         "backend": backend,
         "user_request": user_prompt,
         "previous_query": previous,
-        "schema": schema,
         "validation_error": repair_error,
     }
-    result = await agent.query_agent().ainvoke({
-        "messages": [{
-            "role": "user",
-            "content": json.dumps(details, ensure_ascii = False, default = str),
-        }],
-        "files": {},
-    })
+    counter = domains.settings.llm_counter.service
+    usage_context = (
+        counter.llm_context(
+            ns = "ycs",
+            run_id = usage_id,
+            node_id = f"query_generate_{backend}",
+            stage = "query",
+        )
+        if usage_id
+        else contextlib.nullcontext()
+    )
+    callbacks = [counter.LLMCounterCallback()] if usage_id else None
+    with usage_context:
+        result = await agent.query_agent().ainvoke({
+            "messages": [{
+                "role": "user",
+                "content": json.dumps(details, ensure_ascii = False, default = str),
+            }],
+            "files": {},
+        }, config = {"callbacks": callbacks} if callbacks else None, context = session)
     messages = result.get("messages") if isinstance(result, dict) else None
     if isinstance(messages, list):
         for message in reversed(messages):

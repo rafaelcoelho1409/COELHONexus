@@ -41,7 +41,7 @@ def register_tools(mcp: FastMCP) -> None:
             book_id: BD book identifier whose current published index should be searched.
             question: Question to answer from the indexed book.
             mode: Optional route override: fast, standard, or deep.
-            sub_questions: Optional research questions for deep mode, with a maximum of four.
+            sub_questions: Optional research questions for deep mode, with a maximum of five.
         """
         return await ask_handlers.ask(book_id, question, mode, sub_questions)
 

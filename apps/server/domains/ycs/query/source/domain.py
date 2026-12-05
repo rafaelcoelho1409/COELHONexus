@@ -4,6 +4,7 @@ Store calls and orchestration live in `source/indexes/` and `source/service.py`.
 These helpers define the YCS query contract and normalize store responses."""
 from __future__ import annotations
 
+import hashlib
 import json
 from re import Match
 from typing import Any
@@ -12,6 +13,18 @@ import infra
 
 from ... import ingestion
 from . import entities, errors, params, patterns
+
+
+def schema_fingerprint(schema: dict[str, Any]) -> str:
+    """Return a stable identifier for a backend schema snapshot."""
+    encoded = json.dumps(
+        schema,
+        ensure_ascii = False,
+        sort_keys = True,
+        separators = (",", ":"),
+        default = str,
+    )
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def _snippet(text: str | None) -> str:

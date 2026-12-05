@@ -145,6 +145,8 @@ def is_epub_section_heading(title: str, boundary: str) -> bool:
 
 
 def _epub_section_starts(headings, navigation):
+    if not headings:
+        return []
     navigation_starts = _epub_navigation_starts(headings, navigation)
     if navigation_starts:
         return navigation_starts

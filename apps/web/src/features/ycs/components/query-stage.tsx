@@ -10,6 +10,7 @@ import { ContextBar } from "@/shared/layout/context-bar";
 import { apiErrorMessage } from "@/shared/lib/api-error";
 
 import { fetchQueryLabels, runRawQuery, saveQueryHistory } from "../api";
+import type { AskUsage } from "../entities";
 import { useQueryAi } from "../hooks/use-query-ai";
 import { QUERY_BACKENDS, QUERY_SCAFFOLDS, type QueryBackend } from "../params";
 import { type RunState, runStateOf, runStatus } from "../query";
@@ -18,6 +19,7 @@ import { QueryEditor } from "./query-editor";
 import { QueryHistorySheet, queryHistoryKey } from "./query-history-sheet";
 import { QueryResults } from "./query-results";
 import { QuerySchemaSheet } from "./query-schema-sheet";
+import { QueryUsageTable } from "./query-usage-table";
 import { BackendTabs, EditorActions, EditorHeader } from "./query-toolbar";
 
 type PerBackend<T> = Record<QueryBackend, T>;
@@ -36,9 +38,14 @@ export function QueryStage(): JSX.Element {
   const [prompt, setPrompt] = useState("");
   const [aiBackend, setAiBackend] = useState<QueryBackend | null>(null);
   const [sheet, setSheet] = useState<"schema" | "history" | null>(null);
+  const [generationUsage, setGenerationUsage] = useState<{
+    backend: QueryBackend;
+    usage: AskUsage | null;
+  } | null>(null);
   const ai = useQueryAi();
   // What each backend last saved to the history, so running the same query again does not add a second entry.
   const lastSaved = useRef<Partial<Record<QueryBackend, string>>>({});
+  const generationId = useRef(0);
 
   const labels = useQuery({
     queryKey: ["ycs", "query", "labels"],
@@ -82,12 +89,19 @@ export function QueryStage(): JSX.Element {
     const text = prompt.trim();
     if (!text) return;
     const target = backend;
+    const currentGenerationId = ++generationId.current;
     setAiBackend(target);
+    setGenerationUsage({ backend: target, usage: null });
     ai.start({
       backend: target,
       prompt: text,
       previous: drafts[target],
       onText: (next) => setDraft(target, next),
+      onUsage: (usage) => {
+        if (generationId.current === currentGenerationId) {
+          setGenerationUsage({ backend: target, usage });
+        }
+      },
     });
   };
 
@@ -146,6 +160,12 @@ export function QueryStage(): JSX.Element {
               <p id={hintId} className="text-xs text-muted-foreground">
                 Ctrl/Cmd+Enter runs. Tab indents; press Escape, then Tab, to move focus out of the editor.
               </p>
+            {generationUsage?.backend === backend ? (
+              <QueryUsageTable
+                usage={generationUsage.usage}
+                waiting={ai.running && aiBackend === backend}
+              />
+            ) : null}
             </div>
           </section>
 

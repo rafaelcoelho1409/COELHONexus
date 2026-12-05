@@ -478,6 +478,7 @@ export const queryAiEventSchema = z.looseObject({
   ok: z.boolean().nullish().catch(null),
   final: z.string().nullish().catch(null),
   error: z.string().nullish().catch(null),
+  usage: llmCountersSchema.nullish().catch(null),
 });
 export type QueryAiEvent = z.infer<typeof queryAiEventSchema>;
 

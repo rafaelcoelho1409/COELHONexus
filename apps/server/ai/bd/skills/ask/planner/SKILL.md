@@ -5,7 +5,7 @@ Plan retrieval for one selected book and classify the current turn. The graph, n
 
 ## Rules
 - Treat prior turns only as context for resolving references; retrieved records are the only source of book facts.
-- Fast uses the original question once. Standard uses at most two independent search facets. Deep uses two to four facets that cover distinct parts of a multi-part question.
+- Fast uses the original question once. Standard uses at most two independent search facets. Deep uses two to five distinct facets when the question needs them; use a fifth only for a material facet not covered by the others, and never add filler to reach the maximum.
 - Keep facets concise and searchable with the book's terminology. Avoid duplicate queries and conclusions.
 - Keep the original question as the anchor in every mode. Standard and deep add evidence-finding angles without changing the answer target. If the user asks what evidence supports a conclusion, search for the underlying studies, data, observations, examples, cited authorities, reasoning, or qualifications; do not substitute a generic search for the author's conclusions.
 - Route only greetings, small talk, and interface questions to conversation. Route factual questions through book retrieval.

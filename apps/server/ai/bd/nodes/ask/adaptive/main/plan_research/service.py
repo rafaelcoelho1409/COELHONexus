@@ -45,6 +45,7 @@ def _fallback_plan(state: dict, error: Exception) -> dict:
     forced = str(state.get("force_mode", "standard")).casefold()
     mode = forced if forced in {"fast", "standard", "deep"} else "standard"
     max_questions = graphs.ask.adaptive.params.MAX_RESEARCH_QUESTIONS
+    max_sub_questions = graphs.ask.adaptive.params.MAX_RESEARCH_SUB_QUESTIONS
     supplied = state.get("supplied_sub_questions") or []
     candidates = list(dict.fromkeys(
         str(item).strip() for item in supplied if str(item).strip()
@@ -54,7 +55,9 @@ def _fallback_plan(state: dict, error: Exception) -> dict:
     elif candidates:
         query_limit = 2 if mode == "standard" else max_questions
         secondary = [item for item in candidates if item.casefold() != question.casefold()]
-        queries = list(dict.fromkeys(([question] if question else []) + secondary))[:query_limit]
+        queries = list(
+            dict.fromkeys(([question] if question else []) + secondary[:max_sub_questions])
+        )[:query_limit]
     elif question:
         if mode == "deep":
             queries = [
@@ -109,6 +112,7 @@ async def plan_research(
     runtime: Runtime[graphs.ask.adaptive.entities.AskContext],
 ) -> dict:
     max_questions = graphs.ask.adaptive.params.MAX_RESEARCH_QUESTIONS
+    max_sub_questions = graphs.ask.adaptive.params.MAX_RESEARCH_SUB_QUESTIONS
     domains.settings.llm_counter.service.set_node(node = "plan_research")
     try:
         plan = await agents.ask.service.invoke(
@@ -119,7 +123,7 @@ async def plan_research(
                 "question": state.get("question", ""),
                 "requested_mode": state.get("force_mode", ""),
                 "conversation_history": state.get("conversation_history", [])[-6:],
-                "candidate_sub_questions": state.get("supplied_sub_questions", [])[:max_questions],
+                "candidate_sub_questions": state.get("supplied_sub_questions", [])[:max_sub_questions],
             },
             timeout_s = agents.ask.params.PLANNER_TIMEOUT_S,
         )
@@ -130,7 +134,7 @@ async def plan_research(
     question = str(state.get("question", "")).strip()
     candidates = (
         plan.sub_questions or state.get("supplied_sub_questions") or [question]
-    )[:max_questions]
+    )[:max_sub_questions]
     candidates = list(dict.fromkeys(str(item).strip() for item in candidates if str(item).strip()))
     if mode == "fast":
         queries = [question] if question else []
@@ -143,7 +147,9 @@ async def plan_research(
         secondary = [item for item in candidates if item.casefold() != question.casefold()]
         if not secondary and question:
             secondary = [evidence_query]
-        queries = list(dict.fromkeys(([question] if question else []) + secondary))[:query_limit]
+        queries = list(
+            dict.fromkeys(([question] if question else []) + secondary[:max_sub_questions])
+        )[:query_limit]
     # The model's intent and boolean are advisory. An explicit request for
     # current information or an online search must reach the retrieval graph,
     # even if the planner accidentally labels it as conversation or omits the

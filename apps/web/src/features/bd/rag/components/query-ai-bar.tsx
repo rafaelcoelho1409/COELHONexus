@@ -18,8 +18,6 @@ export function QueryAiBar({
   onGenerate,
   onStop,
   onRun,
-  hasUsage,
-  onUsage,
 }: {
   prompt: string;
   onPrompt: (text: string) => void;
@@ -28,8 +26,6 @@ export function QueryAiBar({
   onGenerate: () => void;
   onStop: () => void;
   onRun: () => void;
-  hasUsage: boolean;
-  onUsage: () => void;
 }): JSX.Element {
   const id = useId();
 
@@ -74,9 +70,6 @@ export function QueryAiBar({
           className="field-sizing-content max-h-40 min-h-9 w-full resize-none rounded-sm border border-input bg-background px-3 py-2 text-sm"
         />
         <div className="flex flex-wrap gap-2 sm:justify-end">
-          <Button variant="outline" size="lg" onClick={onUsage} disabled={!hasUsage}>
-            LLM usage
-          </Button>
           {running ? (
             <Button variant="outline" size="lg" onClick={onStop}>
               <Square aria-hidden /> Stop

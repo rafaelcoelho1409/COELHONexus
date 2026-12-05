@@ -34,7 +34,7 @@ async def ask(
         for item in normalized_sub_questions
     ):
         raise ValueError(
-            "sub_questions must contain at most four non-empty questions of at most 1000 characters"
+            "sub_questions must contain at most five non-empty questions of at most 1000 characters"
         )
 
     async with (

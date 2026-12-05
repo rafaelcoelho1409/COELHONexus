@@ -7,6 +7,7 @@ import functools
 import io
 import logging
 
+from docling.datamodel import document as docling_document
 from docling.datamodel.backend_options import EpubBackendOptions
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.pipeline_options import (
@@ -29,16 +30,30 @@ from docling_core.types.doc import (
 logger = logging.getLogger(__name__)
 
 
+def _register_epub_zip_format() -> None:
+    """Keep Docling from expanding EPUBs as generic ZIP archives."""
+    # Docling identifies ZIP formats by suffix; without EPUB here it tries to
+    # convert META-INF/container.xml as a standalone document.
+    zip_suffix_mimetypes = getattr(docling_document, "_ZIP_SUFFIX_MIMETYPES", None)
+    if isinstance(zip_suffix_mimetypes, dict):
+        zip_suffix_mimetypes.setdefault(".epub", "application/epub+zip")
+
+
 @functools.cache
-def converter():
-    """The Docling converter, built once per process for PDFs and EPUBs."""
+def converter(*, include_epub_images: bool = True):
+    """Build and cache a Docling converter for PDFs and the chosen EPUB image policy."""
+    _register_epub_zip_format()
     pdf_options = PdfPipelineOptions(artifacts_path = params.ARTIFACTS_PATH)
     pdf_options.do_ocr = config.DOCLING.ocr
     pdf_options.do_table_structure = config.DOCLING.table_structure
     pdf_options.generate_picture_images = config.DOCLING.figures
     pdf_options.images_scale = config.DOCLING.images_scale
     pdf_options.heading_hierarchy_options = HeadingHierarchyOptions(enabled = config.DOCLING.heading_hierarchy)
-    epub_options = EpubBackendOptions(fetch_images = True, enable_local_fetch = True, enable_remote_fetch = False)
+    epub_options = EpubBackendOptions(
+        fetch_images = include_epub_images,
+        enable_local_fetch = include_epub_images,
+        enable_remote_fetch = False,
+    )
     return DocumentConverter(format_options = {
         InputFormat.PDF:  PdfFormatOption(pipeline_options = pdf_options),
         InputFormat.EPUB: EpubFormatOption(backend_options = epub_options),
@@ -91,7 +106,16 @@ def convert_slice(pdf_path: str, first: int, last: int) -> entities.SliceResult:
 
 def convert_epub(epub_path: str, navigation=()) -> entities.SliceResult:
     """Convert an EPUB once, then divide its ordered Markdown into reader-sized sections."""
-    document = converter().convert(epub_path).document
+    try:
+        document = converter().convert(epub_path).document
+    except ValueError as error:
+        if "min() iterable argument is empty" not in str(error):
+            raise
+        logger.warning(
+            "Docling failed converting EPUB with an empty-iterable error; retrying without image fetching: %s",
+            error,
+        )
+        document = converter(include_epub_images = False).convert(epub_path).document
     markdown = document.export_to_markdown()
     sections = domain.epub_sections(markdown, navigation)
     section_titles = domain.epub_section_titles(markdown, navigation)

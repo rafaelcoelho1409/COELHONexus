@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import hashlib
 from datetime import UTC, datetime
 from typing import Any
 
@@ -12,14 +11,7 @@ from . import params, schemas
 
 
 def _fingerprint(schema_data: dict[str, Any]) -> str:
-    encoded = json.dumps(
-        schema_data,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-        default=str,
-    )
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    return domains.ycs.query.source.domain.schema_fingerprint(schema_data)
 
 
 def _max_limit(backend: str) -> int:

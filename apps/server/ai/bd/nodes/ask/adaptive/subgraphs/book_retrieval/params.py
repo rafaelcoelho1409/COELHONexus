@@ -3,7 +3,8 @@
 import os
 
 
-MAX_QUERIES = 4
+# Deep planning allows the original question plus up to five evidence facets.
+MAX_QUERIES = 6
 MAX_QUERY_CHARS = 1000
 SOURCE_ORDER = ("elasticsearch", "qdrant", "neo4j")
 MAX_MERGED_EVIDENCE = 20

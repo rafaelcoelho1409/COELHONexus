@@ -20,7 +20,7 @@ import { QueryEditor } from "./query-editor";
 import { QueryHistorySheet, queryHistoryKey } from "./query-history-sheet";
 import { QueryResults } from "./query-results";
 import { QuerySchemaSheet } from "./query-schema-sheet";
-import { QueryUsageSheet } from "./query-usage-sheet";
+import { QueryUsageTable } from "./query-usage-table";
 import { BackendTabs, EditorActions, EditorHeader } from "./query-toolbar";
 
 type PerBackend<T> = Record<QueryBackend, T>;
@@ -38,11 +38,15 @@ export function QueryStage(): JSX.Element {
   const [versions, setVersions] = useState<PerBackend<number>>({ elasticsearch: 0, qdrant: 0, neo4j: 0 });
   const [prompt, setPrompt] = useState("");
   const [aiBackend, setAiBackend] = useState<QueryBackend | null>(null);
-  const [sheet, setSheet] = useState<"schema" | "history" | "usage" | null>(null);
-  const [usageByBackend, setUsageByBackend] = useState<Partial<Record<QueryBackend, AskUsage | null>>>({});
+  const [sheet, setSheet] = useState<"schema" | "history" | null>(null);
+  const [generationUsage, setGenerationUsage] = useState<{
+    backend: QueryBackend;
+    usage: AskUsage | null;
+  } | null>(null);
   const ai = useQueryAi();
   // What each backend last saved to the history, so running the same query again does not add a second entry.
   const lastSaved = useRef<Partial<Record<QueryBackend, string>>>({});
+  const generationId = useRef(0);
 
   const labels = useQuery({
     queryKey: ["bd", "query", "labels"],
@@ -86,14 +90,19 @@ export function QueryStage(): JSX.Element {
     const text = prompt.trim();
     if (!text) return;
     const target = backend;
+    const currentGenerationId = ++generationId.current;
     setAiBackend(target);
-    setUsageByBackend((current) => ({ ...current, [target]: null }));
+    setGenerationUsage({ backend: target, usage: null });
     ai.start({
       backend: target,
       prompt: text,
       previous: drafts[target],
       onText: (next) => setDraft(target, next),
-      onUsage: (usage) => setUsageByBackend((current) => ({ ...current, [target]: usage })),
+      onUsage: (usage) => {
+        if (generationId.current === currentGenerationId) {
+          setGenerationUsage({ backend: target, usage });
+        }
+      },
     });
   };
 
@@ -127,8 +136,6 @@ export function QueryStage(): JSX.Element {
             onGenerate={generate}
             onStop={ai.stop}
             onRun={run}
-            hasUsage={usageByBackend[backend] !== null && usageByBackend[backend] !== undefined}
-            onUsage={() => setSheet("usage")}
           />
           <EditorActions
             queryRunning={running}
@@ -153,6 +160,12 @@ export function QueryStage(): JSX.Element {
             <p id={hintId} className="text-xs text-muted-foreground">
               Ctrl/Cmd+Enter runs. Tab indents; press Escape, then Tab, to move focus out of the editor.
             </p>
+            {generationUsage?.backend === backend ? (
+              <QueryUsageTable
+                usage={generationUsage.usage}
+                waiting={ai.running && aiBackend === backend}
+              />
+            ) : null}
           </div>
         </section>
 
@@ -179,9 +192,6 @@ export function QueryStage(): JSX.Element {
           }}
           onClose={() => setSheet(null)}
         />
-      ) : null}
-      {sheet === "usage" ? (
-        <QueryUsageSheet backend={backend} usage={usageByBackend[backend] ?? null} onClose={() => setSheet(null)} />
       ) : null}
     </div>
   );

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+import uuid
 
 from fastapi import HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -64,6 +65,7 @@ def generate_query(
 ) -> StreamingResponse:
     if not payload.prompt.strip():
         raise HTTPException(status_code = 400, detail = "`prompt` is required.")
+    usage_id = uuid.uuid4().hex
 
     async def event_source():
         async for frame in domains.ycs.query.ai.service.generate_query_stream(
@@ -71,6 +73,7 @@ def generate_query(
             user_prompt = payload.prompt,
             previous = payload.previous,
             request = request,
+            usage_id = usage_id,
         ):
             yield f"data: {frame['data']}\n\n"
 

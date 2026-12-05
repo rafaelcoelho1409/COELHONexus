@@ -7,7 +7,7 @@ async def rewrite_queries(
     state: dict,
     _runtime,
 ) -> dict:
-    max_questions = graphs.ask.adaptive.params.MAX_RESEARCH_QUESTIONS
+    max_questions = graphs.ask.adaptive.params.MAX_REWRITE_QUERIES
     previous_queries = list(dict.fromkeys([
         *(state.get("retrieval_diagnostics") or {}).get("queries", []),
         *(state.get("queries") or []),

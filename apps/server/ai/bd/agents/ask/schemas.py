@@ -13,7 +13,13 @@ class AskPlan(BaseModel):
     intent: Literal["book", "conversation"] = "book"
     use_external_search: bool = False
     external_search_query: str = Field(default = "", max_length = 400)
-    sub_questions: list[str] = Field(default_factory = list, max_length = 4)
+    sub_questions: list[str] = Field(
+        default_factory = list,
+        max_length = 5,
+        description = (
+            "Up to five distinct evidence-search facets for Deep mode; use fewer when they cover the question."
+        ),
+    )
     strategy: str = Field(max_length = 500)
     neo4j_intent: domains.bd.rag.source.retrieval.schemas.Neo4jQueryIntent = Field(
         default_factory = domains.bd.rag.source.retrieval.schemas.Neo4jQueryIntent,
