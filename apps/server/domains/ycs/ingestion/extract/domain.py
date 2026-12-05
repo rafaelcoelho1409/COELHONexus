@@ -71,9 +71,19 @@ def normalize_video_ids(raws: list[str]) -> tuple[list[str], list[str]]:
 
 
 def build_video_args(video_id: str) -> list[str]:
-    """Full single-video metadata extraction (`--dump-json`)."""
+    """Full single-video metadata extraction (`--dump-json`).
+
+    Metadata extraction does not need a playable/downloadable format. Keep
+    yt-dlp from failing the metadata request when YouTube exposes no formats.
+    """
     url = f"https://www.youtube.com/watch?v={video_id}"
-    return [*domains.ycs.source.content.params.BASE_ARGS, "--dump-json", "--no-playlist", url]
+    return [
+        *domains.ycs.source.content.params.BASE_ARGS,
+        "--ignore-no-formats-error",
+        "--dump-json",
+        "--no-playlist",
+        url,
+    ]
 
 
 def build_playlist_args(playlist_id: str, max_videos: int) -> list[str]:

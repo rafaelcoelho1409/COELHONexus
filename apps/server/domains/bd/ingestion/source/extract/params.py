@@ -10,4 +10,3 @@ ARTIFACTS_PATH = os.environ.get("DOCLING_ARTIFACTS_PATH") or None
 FIGURE_FORMAT = "PNG"
 FIGURE_CONTENT_TYPE = "image/png"
 FIGURE_NAME_FORMAT = "p{page_no:04d}-{index}.png"
-EPUB_FIGURE_NAME_FORMAT = "s{section_no:04d}-{index}.png"

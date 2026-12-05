@@ -57,11 +57,10 @@ EXTRACT_CONCURRENCY = max(
     1, int(os.environ.get("YCS_NEO4J_CONCURRENCY", "3") or "3"),
 )
 
-# 2026-09-14: 600 -> 700. Must exceed this client's own ChatOpenAI
-# timeout (650s, see neo4j_task) — otherwise THIS watchdog fires first
-# and cancels a call the endpoint was still legitimately working on,
-# making the larger client budget pointless. NEO4J_EXTRACT_
-# SEM_LEASE_S below derives from this, so it scales automatically.
+# Hard upper bound for one Docling Graph batch. Individual LLM requests
+# have a shorter async deadline in the YCS graph-extractor adapter; this
+# watchdog also covers pipeline overhead and a possible evidence retry.
+# The semaphore lease below derives from this value automatically.
 GRAPH_BATCH_TIMEOUT_S = max(
     300.0, float(os.environ.get("YCS_NEO4J_BATCH_WATCHDOG_S", "700") or "700"),
 )
@@ -131,9 +130,9 @@ MIN_PENDING_FOR_INFRA_HALT = 6
 # (3), so only a genuinely larger batch's all-fail streak counts as
 # real outage evidence.
 
-# Per-video Bolt write budget. add_graph_documents
-# is a SYNC driver call — run in a thread + watchdog so a wedged
-# connection can't hang the task past its retry budget.
+# Per-video Bolt write budget. Neo4j writes use the SYNC driver — run
+# them in a thread + watchdog so a wedged connection can't hang the
+# task past its retry budget.
 WRITE_TIMEOUT_S = 120.0
 
 # 2026-09-13: tuned against baai/bge-m3's score distribution back when

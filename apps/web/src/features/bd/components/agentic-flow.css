@@ -26,6 +26,10 @@
   pointer-events: none;
 }
 
+.bd-agentic-flow.page-scrollable .react-flow__pane {
+  touch-action: pan-y;
+}
+
 .bd-agentic-flow .react-flow__edge-path {
   stroke: var(--neutral-8);
   stroke-width: 1.5;

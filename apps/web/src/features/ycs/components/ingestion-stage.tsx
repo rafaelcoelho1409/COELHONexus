@@ -6,6 +6,7 @@
 
 import { Info } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import type { JSX } from "react";
 import { useState } from "react";
 
@@ -56,7 +57,8 @@ const IDLE_STEPS: ReadonlyArray<Step> = [
 ];
 
 export function IngestionStage(): JSX.Element {
-  const { tracking } = usePipelineTracking();
+  const router = useRouter();
+  const { tracking, clearTracking } = usePipelineTracking();
   // Library refresh ticks: one per phase reaching SUCCESS, then a final sweep when the chain ends.
   const [refreshTick, setRefreshTick] = useState(0);
   const [usageOpen, setUsageOpen] = useState(false);
@@ -68,7 +70,17 @@ export function IngestionStage(): JSX.Element {
       <div className="min-w-0">
         {tracking ? (
           // A new dispatch or retry starts with fresh progress and node selection.
-          <PipelinePanel key={tracking.extract} tracking={tracking} onPhaseDone={bump} onAllDone={bump} />
+          <PipelinePanel
+            key={tracking.extract}
+            tracking={tracking}
+            onPhaseDone={bump}
+            onAllDone={bump}
+            onWiped={() => {
+              clearTracking();
+              bump();
+              router.replace(stageHref("ingestion"));
+            }}
+          />
         ) : (
           <section aria-label="Agentic RAG ingestion structure" className="flex min-w-0 flex-col gap-3">
             <header className="flex items-start gap-2">
@@ -76,17 +88,26 @@ export function IngestionStage(): JSX.Element {
                 <h2 className="text-base font-medium">Agentic RAG</h2>
                 <StatusBadge tone="queued" label="Waiting for a run" />
               </div>
-              <ActionButton
-                type="button"
-                iconOnly
-                aria-haspopup="dialog"
-                aria-label="Open Agentic RAG details with a message"
-                title="Agentic RAG details and message"
-                onClick={() => setDetailsOpen(true)}
-                className="shrink-0"
-              >
-                <Info aria-hidden className="size-4 text-warning-text" />
-              </ActionButton>
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                <ActionButton
+                  type="button"
+                  title="Choose videos on the Source tab to start ingestion"
+                  onClick={() => router.push(stageHref("source"))}
+                >
+                  Start
+                </ActionButton>
+                <ActionButton
+                  type="button"
+                  iconOnly
+                  aria-haspopup="dialog"
+                  aria-label="Open Agentic RAG details with a message"
+                  title="Agentic RAG details and message"
+                  onClick={() => setDetailsOpen(true)}
+                  className="shrink-0"
+                >
+                  <Info aria-hidden className="size-4 text-warning-text" />
+                </ActionButton>
+              </div>
             </header>
             <IngestionAgenticStructure steps={IDLE_STEPS} onOpenUsage={() => setUsageOpen(true)} />
             {usageOpen ? (

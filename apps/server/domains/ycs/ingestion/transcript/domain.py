@@ -31,6 +31,57 @@ class CaptionTrack:
     base_url:          str
 
 
+_LANGUAGE_MARKERS = {
+    "en": frozenset({
+        "about", "after", "also", "and", "are", "because", "been", "being",
+        "but", "can", "could", "did", "does", "for", "from", "had", "has",
+        "have", "her", "him", "his", "how", "into", "its", "more", "not",
+        "our", "should", "some", "than", "that", "the", "their", "them",
+        "there", "these", "they", "this", "those", "through", "was", "were",
+        "what", "when", "where", "which", "who", "will", "with", "would",
+        "you", "your",
+    }),
+    "pt": frozenset({
+        "ainda", "aí", "além", "ao", "aos", "aquela", "aquele", "as", "até",
+        "bem", "com", "como", "da", "das", "de", "dela", "dele", "do", "e",
+        "dos", "ela", "ele", "em", "então", "essa", "esse", "está", "estão",
+        "eu", "foi", "foram", "isso", "já", "mais", "mas", "mesmo", "muito",
+        "na", "nas",
+        "não", "nem", "no", "nos", "nossa", "nosso", "ou", "para", "pela",
+        "o", "pelo", "porque", "por", "qual", "quando", "que", "se", "sem", "ser",
+        "são", "sobre", "sua", "seu", "também", "tem", "uma", "umas", "uns", "vai",
+        "você", "vocês", "é",
+    }),
+}
+
+
+def detect_transcript_language(text: str) -> str | None:
+    """Conservatively distinguish Portuguese from English transcript text.
+
+    YouTube's caption track language can describe a translated track rather
+    than the language actually returned by a transcript endpoint. This small
+    stopword check only overrides that metadata when a long sample has a
+    clear signal; otherwise callers should keep YouTube's language code.
+    """
+    words = re.findall(r"[^\W\d_]+", text.casefold(), flags = re.UNICODE)
+    if len(words) < 40:
+        return None
+
+    scores = {
+        language: sum(word in markers for word in words)
+        for language, markers in _LANGUAGE_MARKERS.items()
+    }
+    ranked = sorted(scores.items(), key = lambda item: item[1], reverse = True)
+    (best, best_score), (_, other_score) = ranked
+    if (
+        best_score < 6
+        or best_score - other_score < 5
+        or best_score < other_score * 1.5
+    ):
+        return None
+    return best
+
+
 def _select_best_track(
     tracks:        list[CaptionTrack],
     prefer_manual: bool = True,

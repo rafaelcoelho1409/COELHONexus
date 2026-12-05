@@ -3,8 +3,6 @@ import type { OutlineProvenance } from "../entities";
 
 const OUTLINE_SOURCE_LABELS: Record<string, string> = {
   pdf_bookmarks: "PDF bookmark outline",
-  epub3_nav: "EPUB table of contents",
-  epub2_ncx: "EPUB navigation map",
   docling_headings: "extracted page headings",
   missing: "source outline",
 };
@@ -44,7 +42,6 @@ function outlineNotice(provenance: OutlineProvenance): string | null {
 export function ChapterTree({
   tree,
   activePage,
-  unitLabel,
   isExtracted,
   onOpenPage,
   pageLabels,
@@ -54,7 +51,6 @@ export function ChapterTree({
 }: {
   tree: readonly ChapterNode[];
   activePage: number | null;
-  unitLabel: "page" | "section";
   isExtracted: (page: number) => boolean;
   onOpenPage: (page: number) => void;
   pageLabels?: ReadonlyMap<number, number>;
@@ -98,9 +94,7 @@ export function ChapterTree({
                 >
                   <span className="min-w-0 flex-1 truncate">{chapter.title}</span>{" "}
                   <span className="tabular shrink-0 text-xs text-muted-foreground">
-                    {unitLabel === "page"
-                      ? `p. ${pageLabels?.get(chapter.firstPage) ?? chapter.firstPage}`
-                      : `Section ${chapter.firstPage}`}
+                    {`p. ${pageLabels?.get(chapter.firstPage) ?? chapter.firstPage}`}
                   </span>
                 </button>
                 {chapter.entries.length > 0 ? (
@@ -121,9 +115,7 @@ export function ChapterTree({
                         >
                           <span className="min-w-0 flex-1 truncate">{entry.title}</span>{" "}
                           <span className="tabular shrink-0">
-                            {unitLabel === "page"
-                              ? `p. ${pageLabels?.get(entry.page) ?? entry.page}`
-                              : `Section ${entry.page}`}
+                            {`p. ${pageLabels?.get(entry.page) ?? entry.page}`}
                           </span>
                         </button>
                       </li>

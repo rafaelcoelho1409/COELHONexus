@@ -244,7 +244,7 @@ export function LibraryPanel({ refreshTick }: { refreshTick: number }): JSX.Elem
   return (
     <section
       aria-label="Library"
-      className="flex min-h-0 min-w-0 flex-col gap-3 xl:sticky xl:top-[calc(var(--chrome-top)+1rem)] xl:h-[calc(100dvh-var(--chrome-top)-2.5rem)]"
+      className="flex h-[calc(100dvh-var(--chrome-top)-2.5rem)] min-h-0 min-w-0 flex-col gap-3 xl:sticky xl:top-[calc(var(--chrome-top)+1rem)]"
     >
       <h2 className="text-base font-medium">
         Library{" "}
@@ -320,8 +320,8 @@ export function LibraryPanel({ refreshTick }: { refreshTick: number }): JSX.Elem
         </p>
       ) : null}
 
-      <div className="min-h-0 rounded-md border border-border bg-card xl:flex-1 xl:overflow-y-auto xl:overscroll-contain">
-        <div className="z-10 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-t-md border-b border-border bg-card px-3 py-1 sm:sticky sm:top-(--chrome-top) xl:top-0">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-md border border-border bg-card">
+        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-t-md border-b border-border bg-card px-3 py-1">
           <label className="flex min-h-9 cursor-pointer items-center gap-3 text-sm">
             <span className="flex size-9 items-center justify-center">
               <input

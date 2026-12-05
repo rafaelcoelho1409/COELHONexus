@@ -114,7 +114,7 @@ describe("The third navbar", () => {
     const materials = screen.getByRole("tab", { name: "Pages" });
     const picker = screen.getByRole("button", { name: /Library|Book/ });
     const upload = screen.getByText("Upload book");
-    const hint = screen.getByText(/PDF or EPUB · up to 300 MB/);
+    const hint = screen.getByText(/PDF · up to 300 MB/);
     const bar = pipeline.closest("div.border-b");
     expect(bar).not.toBeNull();
     for (const control of [picker, upload, hint, materials]) expect(bar).toContainElement(control);
@@ -183,10 +183,10 @@ describe("Library", () => {
     expect(push).toHaveBeenCalledWith("/bd/ingestion?book=new", { scroll: false });
   });
 
-  it("shows EPUB format, section count and file size in a library option", async () => {
+  it("shows PDF format, page count and file size in a library option", async () => {
     serveLibrary([
       bookRow({
-        filename: "field-notes.epub",
+        filename: "field-notes.pdf",
         size_bytes: 1_536,
         n_pages: 2,
         pages_done: 1,
@@ -196,12 +196,12 @@ describe("Library", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Library · 1" }));
     const list = await screen.findByRole("list", { name: "Ingested books" });
-    expect(within(list).getByRole("listitem")).toHaveTextContent("EPUB · 1/2 sections · 1.5 KB");
+    expect(within(list).getByRole("listitem")).toHaveTextContent("PDF · 1/2 pages · 1.5 KB");
   });
 
   it("filters the searchable book picker and closes it with Escape", async () => {
     serveLibrary([
-      bookRow({ title: "The Quiet Archive", filename: "quiet-archive.epub" }),
+      bookRow({ title: "The Quiet Archive", filename: "quiet-archive.pdf" }),
       bookRow({ book_id: "second", title: "Field Notes", filename: "field-notes.pdf" }),
     ]);
     renderStage();
@@ -290,7 +290,7 @@ describe("Upload", () => {
     const user = userEvent.setup({ applyAccept: false });
 
     await user.upload(choose(), new File(["hi"], "notes.txt", { type: "text/plain" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Only PDF or EPUB files can be uploaded.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Only PDF files can be uploaded.");
 
     await user.upload(choose(), pdf("huge.pdf", 301 * 1024 * 1024));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/over 300 MB/));
@@ -303,19 +303,6 @@ describe("Upload", () => {
     renderStage();
 
     await userEvent.upload(choose(), pdf());
-    await waitFor(() =>
-      expect(push).toHaveBeenCalledWith(`/bd/ingestion?book=${BOOK_ID}`, { scroll: false }),
-    );
-    expect(await screen.findByText("Extraction queued.")).toBeInTheDocument();
-  });
-
-  it("accepts an EPUB whose browser media type is generic", async () => {
-    serveLibrary();
-    server.use(http.post(API, () => HttpResponse.json(queued)));
-    renderStage();
-
-    const epub = new File(["PK"], "novel.epub", { type: "application/octet-stream" });
-    await userEvent.setup({ applyAccept: false }).upload(choose(), epub);
     await waitFor(() =>
       expect(push).toHaveBeenCalledWith(`/bd/ingestion?book=${BOOK_ID}`, { scroll: false }),
     );
@@ -369,34 +356,7 @@ describe("Upload", () => {
 });
 
 describe("A book being extracted", () => {
-  it("shows EPUB reader units as sections rather than invented pages", async () => {
-    const epubName = "field-notes.epub";
-    serveLibrary([bookRow({ filename: epubName, n_pages: 2, pages_done: 1, status: "done" })]);
-    serveBook(snapshot({ filename: epubName, n_pages: 2, status: "done", pages: [pageEntry(1)] }, null));
-    server.use(
-      http.get(`${API}/${BOOK_ID}/pages/1`, () =>
-        HttpResponse.json({ book_id: BOOK_ID, page: 1, markdown: "# Opening\n\nThe opening section." }),
-      ),
-    );
-    renderStage(BOOK_ID);
-
-    await openPipeline();
-    expect(await screen.findByRole("progressbar", { name: "Sections extracted" })).toHaveAttribute(
-      "aria-valuetext",
-      "1 of 2 sections",
-    );
-    await userEvent.click(screen.getByRole("tab", { name: "Pages" }));
-    await userEvent.click(screen.getByRole("button", { name: BOOK_TITLE }));
-    expect(await screen.findByText("EPUB · 1/2 sections · 18 MB")).toBeInTheDocument();
-    expect(await screen.findByRole("article", { name: "Section 1" })).toHaveTextContent(
-      "The opening section.",
-    );
-    expect(screen.getByRole("list", { name: "Extracted sections" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Reading mode" }));
-    expect(await screen.findByRole("dialog", { name: BOOK_TITLE })).toHaveTextContent("Section 1 / 2");
-  });
-
-  it("searches extracted units by section title and number", async () => {
+  it("searches extracted pages by heading and number", async () => {
     const rows = [pageEntry(1), pageEntry(2), pageEntry(3)];
     serveLibrary([bookRow({ status: "done", pages_done: 3 })]);
     serveBook(snapshot({ status: "done", n_pages: 3, pages: rows }, null));

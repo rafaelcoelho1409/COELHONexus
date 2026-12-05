@@ -807,29 +807,74 @@ async def _already_current(
     video_id: str,
     content_hash: str,
     index_profile: str,
+    lang: str,
 ) -> bool:
-    """Same content-hash skip as the bulk path's pre-pass — a Rerun
-    over an unchanged video shouldn't re-embed it. Best-effort: any
-    lookup trouble falls through to "not current" (re-embed), never
-    raises."""
+    """Skip re-embedding when transcript and index profile match.
+
+    Lookup failures fall through to a re-embed. Language-only differences
+    are repaired in the existing payload; a failed payload repair raises so
+    the caller records it instead of reporting an unchanged point as fixed.
+    """
     try:
-        points, _ = await qdrant.scroll(
+        points, next_offset = await qdrant.scroll(
             collection_name = params.QDRANT_COLLECTION,
             scroll_filter = infra.qdrant.service.models.Filter(must = [
                 infra.qdrant.service.models.FieldCondition(key = "video_id", match = infra.qdrant.service.models.MatchAny(any = [video_id])),
             ]),
-            limit = 1,
-            with_payload = ["content_hash", "index_profile_fingerprint"],
+            limit = 256,
+            with_payload = ["content_hash", "index_profile_fingerprint", "lang"],
             with_vectors = False,
         )
     except Exception:
         return False
     payload = (points[0].payload or {}) if points else {}
-    return bool(
+    current = bool(
         points
         and payload.get("content_hash") == content_hash
         and payload.get("index_profile_fingerprint") == index_profile
     )
+    if not current:
+        return False
+    language_mismatch = any((point.payload or {}).get("lang") != lang for point in points)
+    while next_offset is not None and not language_mismatch:
+        try:
+            points, next_offset = await qdrant.scroll(
+                collection_name = params.QDRANT_COLLECTION,
+                scroll_filter = infra.qdrant.service.models.Filter(must = [
+                    infra.qdrant.service.models.FieldCondition(
+                        key = "video_id",
+                        match = infra.qdrant.service.models.MatchAny(any = [video_id]),
+                    ),
+                ]),
+                offset = next_offset,
+                limit = 256,
+                with_payload = ["lang"],
+                with_vectors = False,
+            )
+        except Exception:
+            # Repair the whole video's payload when a complete scan cannot
+            # confirm that every chunk already has the requested language.
+            language_mismatch = True
+            break
+        language_mismatch = any((point.payload or {}).get("lang") != lang for point in points)
+    if language_mismatch:
+        await qdrant.set_payload(
+            collection_name = params.QDRANT_COLLECTION,
+            payload = {"lang": lang},
+            points = infra.qdrant.service.models.FilterSelector(
+                filter = infra.qdrant.service.models.Filter(must = [
+                    infra.qdrant.service.models.FieldCondition(
+                        key = "video_id",
+                        match = infra.qdrant.service.models.MatchAny(any = [video_id]),
+                    ),
+                ]),
+            ),
+        )
+        logger.info(
+            f"[ycs:ingestion:streaming] {video_id}: updated Qdrant language payload "
+            f"to {lang} without re-embedding",
+        )
+    return True
 
 
 async def _flush_buffer(
@@ -1029,6 +1074,7 @@ async def stream_video_to_qdrant(
     if not isinstance(meta, dict):
         meta = {}
     content = transcript.get("content") or ""
+    lang = transcript.get("lang", "en")
     content_hash = domain.content_hash(content)
 
     if await _already_current(
@@ -1036,6 +1082,7 @@ async def stream_video_to_qdrant(
         video_id,
         content_hash,
         domain.index_profile_fingerprint(chunk_size, chunk_overlap),
+        lang,
     ):
         logger.info(f"[ycs:ingestion:streaming] {video_id}: unchanged, skipping re-embed")
         return {"video_id": video_id, "chunks": 0, "skipped": True, **part_group}
@@ -1045,7 +1092,7 @@ async def stream_video_to_qdrant(
         video_id = video_id,
         content = content,
         metadata = domain.build_chunk_metadata(
-            lang =         transcript.get("lang", "en"),
+            lang =         lang,
             channel_id =   transcript.get("channel_id", ""),
             title =        meta.get("title", ""),
             channel =      meta.get("channel", ""),

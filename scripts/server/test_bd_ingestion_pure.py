@@ -4,11 +4,8 @@ manifest, and the shapes the run reports with. None of it needs Docling, torch, 
     cd apps/server && .venv/bin/python ../../scripts/server/test_bd_ingestion_pure.py
 """
 import importlib
-import io
 import os
 import sys
-import tempfile
-import zipfile
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
@@ -62,7 +59,6 @@ check("pages done in the middle split the run in two", extract.pending_slices(10
 check("a finished book has nothing left", extract.pending_slices(6, set(range(1, 7)), 5), [])
 check("a slice never exceeds `size`", all(b - a < 3 for a, b in extract.pending_slices(20, {7}, 3)), True)
 check("a figure is named by page and order", extract.figure_name(12, 2), "p0012-2.png")
-check("an EPUB figure is named by section and order", extract.epub_figure_name(12, 2), "s0012-2.png")
 check("the structured document keeps no pixels, only the picture's place",
       extract.strip_images({"texts": [{"text": "a"}], "pictures": [{"image": {"uri": "data:image/png;base64,AAAA"}, "prov": [1]}]}),
       {"texts": [{"text": "a"}], "pictures": [{"image": None, "prov": [1]}]})
@@ -141,36 +137,10 @@ check("an error is told by its type", dispatch.error_text(ValueError("bad")), "V
 # ---- the API image must be able to import all of this without Docling -------------------------------------------------------
 check("importing the package did not import Docling, torch or pypdfium2", [m for m in ("docling", "torch", "pypdfium2") if m in sys.modules], [])
 
-epub_buffer = io.BytesIO()
-with zipfile.ZipFile(epub_buffer, "w") as archive:
-    archive.writestr("mimetype", b"application/epub+zip", compress_type = zipfile.ZIP_STORED)
-    archive.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="OEBPS/package.opf"/></rootfiles></container>')
-    archive.writestr("OEBPS/package.opf", '<package><metadata><title>Fixture EPUB title</title></metadata><manifest><item id="chapter" href="chapter.xhtml"/></manifest><spine><itemref idref="chapter"/></spine></package>')
-    archive.writestr("OEBPS/chapter.xhtml", "<html><body><h1>Chapter</h1></body></html>")
-EPUB = epub_buffer.getvalue()
-check("format detection distinguishes supported PDF and EPUB inputs",
-      [storage.detect_format(b"%PDF-1.7"), storage.detect_format(EPUB), storage.detect_format(b"PK not a book")],
-      ["pdf", "epub", None])
-check("the source extension is normalized and unknown suffixes stay unsupported",
-      [storage.format_from_filename("book.PDF"), storage.format_from_filename("book.epub"), storage.format_from_filename("book.zip")],
-      ["pdf", "epub", None])
-check("PDF and EPUB sources have distinct canonical keys", (keys.source_key("b1"), keys.source_key("b1", "epub")),
-      ("bd/books/b1/source.pdf", "bd/books/b1/source.epub"))
-
-epub_units = extract.epub_sections("Front matter\n\n# Part I\n\nOpening.\n\n## Chapter 1\n\nText.\n\n# Part II\n\nMore text.")
-check("EPUB Markdown is split at its highest-level headings while preserving order and its preface",
-      (len(epub_units), [unit.page_no for unit in epub_units], [unit.headings[0].text for unit in epub_units],
-       "Front matter" in epub_units[0].markdown, "More text." in epub_units[1].markdown),
-      (2, [1, 2], ["Part I", "Part II"], True, True))
-fenced_units = extract.epub_sections("# Chapter 1\n\n```md\n# Not a section\n```\n\n# Chapter 2")
-check("EPUB headings inside fenced code do not split sections", len(fenced_units), 2)
-title_units = extract.epub_sections("# Book title\n\n## Chapter One\n\nText.\n\n## Chapter Two\n\nMore text.")
-check("a lone title heading does not collapse repeated chapter headings into one section",
-      (extract.epub_section_level("# Book title\n\n## Chapter One\n\n## Chapter Two"), len(title_units), title_units[0].headings[0].text),
-      (2, 2, "Book title"))
-check("EPUB headings become the shared outline and chapter navigation", outline.to_dicts(outline.from_content_units(epub_units)),
-      [{"level": 1, "title": "Part I", "page": 1}, {"level": 2, "title": "Chapter 1", "page": 1},
-       {"level": 1, "title": "Part II", "page": 2}])
+check("only PDF bytes are supported", [storage.detect_format(b"%PDF-1.7"), storage.detect_format(b"PK not a book")], ["pdf", None])
+check("only PDF filenames have a supported source format",
+      [storage.format_from_filename("book.PDF"), storage.format_from_filename("book.zip")], ["pdf", None])
+check("the canonical source key is a PDF", keys.source_key("b1"), "bd/books/b1/source.pdf")
 sys.modules["pypdfium2"] = ModuleType("pypdfium2")
 outline_service = importlib.import_module("domains.bd.ingestion.source.outline.service")
 
@@ -208,9 +178,3 @@ check("PDF outline inspection supports legacy tuple and method-wrapper bookmark 
       [(info.n_pages, info.title, outline.to_dicts(info.outline)) for info in (legacy_info, modern_info)],
       [(5, "Fixture PDF", [{"level": 1, "title": "Legacy API", "page": 3}]),
        (5, "Fixture PDF", [{"level": 1, "title": "Method API", "page": 5}])])
-
-with tempfile.NamedTemporaryFile(suffix = ".epub") as fixture:
-    fixture.write(EPUB)
-    fixture.flush()
-    check("EPUB package inspection reads title metadata without unpacking the book", outline_service.inspect_epub(fixture.name).title,
-          "Fixture EPUB title")

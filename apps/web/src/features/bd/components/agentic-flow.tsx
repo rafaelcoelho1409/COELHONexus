@@ -264,6 +264,7 @@ export function AgenticFlow({
   className,
   fitView = false,
   fitViewOptions,
+  preventScrolling = true,
 }: {
   views: readonly AgenticNodeView[];
   onOpenNode: (nodeId: string) => void;
@@ -281,6 +282,8 @@ export function AgenticFlow({
   className?: string;
   fitView?: boolean;
   fitViewOptions?: FitViewOptions;
+  /** Allow wheel gestures over the graph to scroll its page instead of being consumed by the canvas. */
+  preventScrolling?: boolean;
 }) {
   const groupNodes: AgenticFlowGroupNode[] = (groups ?? []).map((group) => ({
     id: group.id,
@@ -380,7 +383,7 @@ export function AgenticFlow({
         zoomOnScroll
         zoomOnPinch
         zoomOnDoubleClick={false}
-        preventScrolling
+        preventScrolling={preventScrolling}
         proOptions={{ hideAttribution: false }}
       >
         <ReactFlowNodeInternals nodeIds={nodes.map((node) => node.id)} revision={nodes} />

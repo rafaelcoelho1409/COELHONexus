@@ -1,26 +1,78 @@
 """ycs/agents service — builders for the Ask runtime (graph + LLM clients)."""
 from __future__ import annotations
-import ai, domains
+import ai, domains, infra
+
+import logging
 
 from fastapi import HTTPException, Request
 
 
-# In-memory per-pod cancelled-turn registry; upgrade to Valkey for >1
-# worker. Mark → stream loop observes → clear on finalize.
+# The local set makes same-pod cancellation immediate; the Valkey flag lets
+# the stream observe cancellation when the API request lands on another pod.
 _CANCELLED_TURN_IDS: set[int] = set()
+CANCEL_FLAG_TTL_S = 1_800
+CANCEL_VALKEY_TIMEOUT_S = 1.0
+logger = logging.getLogger(__name__)
 
 
-def mark_turn_cancelled(turn_id: int) -> None:
+def _cancel_flag_key(turn_id: int) -> str:
+    return f"coelhonexus:ycs:ask:cancel:{turn_id}"
+
+
+async def mark_turn_cancelled(turn_id: int) -> None:
     _CANCELLED_TURN_IDS.add(turn_id)
+    try:
+        async with infra.valkey.service.client(
+            connect_timeout_s = CANCEL_VALKEY_TIMEOUT_S,
+            op_timeout_s = CANCEL_VALKEY_TIMEOUT_S,
+        ) as redis:
+            await infra.valkey.service.set_flag(
+                redis,
+                _cancel_flag_key(turn_id),
+                CANCEL_FLAG_TTL_S,
+                error_label = f"[ycs:cancel] Valkey flag failed for turn_id={turn_id}",
+            )
+    except Exception as error:
+        logger.warning(
+            f"[ycs:cancel] Valkey unavailable for turn_id={turn_id}: "
+            f"{type(error).__name__}: {error}"
+        )
 
 
-def is_turn_cancelled(turn_id: int | None) -> bool:
-    return turn_id is not None and turn_id in _CANCELLED_TURN_IDS
+async def is_turn_cancelled(
+    turn_id: int | None,
+    redis: infra.valkey.service.ValkeyClient | None = None,
+) -> bool:
+    if turn_id is None:
+        return False
+    if turn_id in _CANCELLED_TURN_IDS:
+        return True
+    if redis is None:
+        return False
+    return await infra.valkey.service.flag_is_set(redis, _cancel_flag_key(turn_id))
 
 
-def clear_turn_cancelled(turn_id: int | None) -> None:
-    if turn_id is not None:
-        _CANCELLED_TURN_IDS.discard(turn_id)
+async def clear_turn_cancelled(
+    turn_id: int | None,
+    redis: infra.valkey.service.ValkeyClient | None = None,
+) -> None:
+    if turn_id is None:
+        return
+    _CANCELLED_TURN_IDS.discard(turn_id)
+    if redis is not None:
+        await infra.valkey.service.clear_flag(redis, _cancel_flag_key(turn_id))
+        return
+    try:
+        async with infra.valkey.service.client(
+            connect_timeout_s = CANCEL_VALKEY_TIMEOUT_S,
+            op_timeout_s = CANCEL_VALKEY_TIMEOUT_S,
+        ) as client:
+            await infra.valkey.service.clear_flag(client, _cancel_flag_key(turn_id))
+    except Exception as error:
+        logger.warning(
+            f"[ycs:cancel] Valkey flag cleanup failed for turn_id={turn_id}: "
+            f"{type(error).__name__}: {error}"
+        )
 
 
 async def build_graph_from_request(request: Request):

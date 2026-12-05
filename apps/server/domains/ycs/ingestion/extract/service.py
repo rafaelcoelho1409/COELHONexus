@@ -98,21 +98,66 @@ class YtDlpExtractor:
     async def extract_batch(self, video_ids: list[str]) -> list[schemas.VideoMetadata]:
         """Parallel extraction. Per-task failures land as `None` in
         gather's result list — caller filters."""
+        videos, _errors = await self.extract_batch_with_errors(video_ids)
+        return videos
+
+    async def extract_batch_with_errors(
+        self,
+        video_ids: list[str],
+    ) -> tuple[list[schemas.VideoMetadata], dict[str, str]]:
+        """Extract a batch and retain a safe, per-video failure summary."""
         valid, rejected = domain.normalize_video_ids(video_ids)
         if rejected:
             logger.info(f"[yt-dlp:batch] rejected {len(rejected)} unparseable inputs")
-        coros = [self._safe_extract(vid) for vid in valid]
+        coros = [self._safe_extract_with_error(vid) for vid in valid]
         results = await asyncio.gather(*coros)
-        return [v for v in results if v is not None]
+        videos = [video for video, _error in results if video is not None]
+        errors = {
+            video_id: error
+            for video_id, (_video, error) in zip(valid, results)
+            if error is not None
+        }
+        return videos, errors
 
     async def _safe_extract(self, video_id: str) -> schemas.VideoMetadata | None:
         """Per-batch wrapper: log + return None on per-video failure
         rather than tear down the whole gather."""
+        video, _error = await self._safe_extract_with_error(video_id)
+        return video
+
+    async def _safe_extract_with_error(
+        self,
+        video_id: str,
+    ) -> tuple[schemas.VideoMetadata | None, str | None]:
         try:
-            return await self.extract_video(video_id)
+            return await self.extract_video(video_id), None
         except (domains.ycs.source.content.errors.YtDlpTimeoutError, domains.ycs.source.content.errors.YtDlpSubprocessError, domains.ycs.source.content.errors.YtDlpJsonParseError) as e:
-            logger.info(f"[yt-dlp:batch] skip {video_id}: {type(e).__name__}")
-            return None
+            summary = self._metadata_error_summary(e)
+            logger.info(f"[yt-dlp:batch] skip {video_id}: {summary}")
+            return None, summary
+
+    @staticmethod
+    def _metadata_error_summary(error: Exception) -> str:
+        """Return useful yt-dlp failure detail without exposing raw stderr."""
+        errors = domains.ycs.source.content.errors
+        if isinstance(error, errors.YtDlpSubprocessError):
+            known_reasons = (
+                "Requested format is not available",
+                "Video unavailable",
+                "Private video",
+                "Sign in to confirm your age",
+                "This video is only available to Music Premium members",
+            )
+            stderr = error.stderr.casefold()
+            for reason in known_reasons:
+                if reason.casefold() in stderr:
+                    return reason
+            return f"yt-dlp exited with code {error.returncode}"
+        if isinstance(error, errors.YtDlpTimeoutError):
+            return "yt-dlp metadata extraction timed out"
+        if isinstance(error, errors.YtDlpJsonParseError):
+            return "yt-dlp returned invalid metadata JSON"
+        return f"yt-dlp metadata extraction failed ({type(error).__name__})"
 
     async def extract_playlist(
         self, playlist_id: str, max_videos: int = 0,

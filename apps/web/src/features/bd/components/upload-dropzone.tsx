@@ -10,8 +10,7 @@ import { useUploadBook } from "../hooks/use-bd-data";
 import { useBdOverlays } from "../hooks/use-overlays";
 import { MAX_UPLOAD_LABEL } from "../params";
 
-/** PDF and EPUB files are checked here before anything is sent. The answer decides what happens next: a queued book (or one that
- * resumes) and a cached one are opened; one that is already being extracted is opened too, to follow its live run. */
+/** PDF files are checked here before anything is sent. Queued, cached and running books are opened in the workspace. */
 export function UploadDropzone({
   onOpen,
   autoChain = false,
@@ -94,7 +93,7 @@ export function UploadDropzone({
         <input
           id={inputId}
           type="file"
-          accept="application/pdf,.pdf,application/epub+zip,.epub"
+          accept="application/pdf,.pdf"
           className="sr-only"
           disabled={busy}
           aria-describedby={problem ? `${hintId} ${errorId}` : hintId}
@@ -102,7 +101,7 @@ export function UploadDropzone({
         />
       </label>
       <p id={hintId} className="text-xs text-muted-foreground">
-        PDF or EPUB · up to {MAX_UPLOAD_LABEL}
+        PDF · up to {MAX_UPLOAD_LABEL}
       </p>
       {progressHost && percent !== null
         ? createPortal(

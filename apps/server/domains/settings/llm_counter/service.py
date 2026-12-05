@@ -120,6 +120,8 @@ async def bump_response(response: Any, *, deployment: str | None = None) -> None
     model the call was sent to, used when the response names none. A no-op outside a context."""
     if _active() is None:
         return
+    if deployment is None:
+        deployment = domains.settings.chat.service.ENDPOINT.model
     await bump_current_call(
         usage = domain.extract_usage(response), model = domain.model_from_response(response, deployment),
     )
@@ -321,12 +323,7 @@ class LLMCounterCallback(AsyncCallbackHandler):
         span, t0, req_model = self._pending.pop(run_id, (None, None, None))
         try:
             usage = domain.extract_usage(response)
-            reported_model = usage.model.strip() if usage.model else ""
-            model = (
-                reported_model
-                if reported_model and reported_model.lower() != "unknown"
-                else req_model or "unknown"
-            )
+            model = domain.pick_first_real_model(usage.model, req_model) or "unknown"
             await bump_current_call(usage = usage, model = model)
             domains.settings.observability.service.record_chat_response(
                 span, model = model, input_tokens = usage.tokens_in or None, output_tokens = usage.tokens_out or None,

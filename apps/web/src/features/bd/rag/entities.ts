@@ -38,7 +38,7 @@ export const threadsResponseSchema = z.looseObject({
   items: z.array(threadSummarySchema).catch([]),
 });
 
-/** One cited page or learning unit. `page` is optional for EPUB sections and synthesized study material. */
+/** One cited page or synthesized study material item. */
 const citationSchema = z.looseObject({
   title: z.string().catch(""),
   url: z.string().catch(""),

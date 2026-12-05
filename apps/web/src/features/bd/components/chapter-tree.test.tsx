@@ -8,7 +8,6 @@ describe("ChapterTree outline quality", () => {
       <ChapterTree
         tree={[]}
         activePage={1}
-        unitLabel="page"
         isExtracted={() => true}
         onOpenPage={() => undefined}
         outlineProvenance={{
@@ -37,12 +36,11 @@ describe("ChapterTree outline quality", () => {
       <ChapterTree
         tree={[]}
         activePage={1}
-        unitLabel="page"
         isExtracted={() => true}
         onOpenPage={() => undefined}
         outlineProvenance={{
-          source: "epub3_nav",
-          selected_source: "epub3_nav",
+          source: "docling_headings",
+          selected_source: "docling_headings",
           status: "usable",
           source_entry_count: 12,
           mapped_entry_count: 12,

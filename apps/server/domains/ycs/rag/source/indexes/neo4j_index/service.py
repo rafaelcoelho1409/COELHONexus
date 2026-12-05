@@ -105,6 +105,122 @@ async def _release_extract_slot(redis: Any, key: str, token: str) -> None:
         pass
 
 
+def _cypher_identifier(value: str) -> str:
+    """Quote a sanitized graph label/type as a Cypher identifier."""
+    return "`" + value.replace("`", "``") + "`"
+
+
+def _write_graph_document(
+    neo4j_graph: infra.neo4j.service.Neo4jGraph,
+    graph_document: Any,
+) -> None:
+    """Persist a YCS graph document using native Cypher, without APOC.
+
+    LangChain's generic writer performs schema reflection when source
+    documents are included. That reflection calls ``apoc.meta.data`` and
+    fails on the COELHO Cloud Neo4j configuration, where APOC is sandboxed.
+    The YCS schema is known here, so write its entities, relationships,
+    source document, and ``MENTIONS`` edges directly.
+
+    The source document is written last. It is the ingestion completion tag;
+    keeping it until all entity and relation writes succeed ensures a retry
+    cannot mistake a partially indexed transcript for a complete one.
+    """
+    entities_by_type: dict[str, list[dict[str, Any]]] = {}
+    for node in graph_document.nodes or []:
+        node_id = domain.coerce_entity_id(getattr(node, "id", None)).strip()
+        if not node_id:
+            continue
+        entity_type = domain.sanitize_neo4j_label(getattr(node, "type", None))
+        properties = getattr(node, "properties", None)
+        node_properties = dict(properties) if isinstance(properties, dict) else {}
+        node_properties.pop("id", None)
+        entities_by_type.setdefault(entity_type, []).append({
+            "id": node_id,
+            "properties": node_properties,
+        })
+
+    if not entities_by_type:
+        raise ValueError("YCS graph document contains no writable entities")
+
+    for entity_type, rows in entities_by_type.items():
+        neo4j_graph.query(
+            "UNWIND $rows AS row "
+            "MERGE (e:__Entity__ {id: row.id}) "
+            "SET e += row.properties "
+            f"SET e:{_cypher_identifier(entity_type)}:"
+            f"{_cypher_identifier(params.PROJECT_LABEL)}:"
+            f"{_cypher_identifier(params.SOURCE_LABEL)}",
+            params = {"rows": rows},
+        )
+
+    relationships_by_type: dict[str, list[dict[str, Any]]] = {}
+    for relationship in graph_document.relationships or []:
+        source_id = domain.coerce_entity_id(
+            getattr(getattr(relationship, "source", None), "id", None),
+        ).strip()
+        target_id = domain.coerce_entity_id(
+            getattr(getattr(relationship, "target", None), "id", None),
+        ).strip()
+        if not source_id or not target_id:
+            continue
+        relationship_type = domain.sanitize_neo4j_label(
+            getattr(relationship, "type", None),
+            fallback="RELATED_TO",
+        )
+        properties = getattr(relationship, "properties", None)
+        relationships_by_type.setdefault(relationship_type, []).append({
+            "source_id": source_id,
+            "target_id": target_id,
+            "properties": dict(properties) if isinstance(properties, dict) else {},
+        })
+
+    for relationship_type, rows in relationships_by_type.items():
+        neo4j_graph.query(
+            "UNWIND $rows AS row "
+            "MATCH (source:__Entity__ {id: row.source_id}) "
+            "MATCH (target:__Entity__ {id: row.target_id}) "
+            f"MERGE (source)-[r:{_cypher_identifier(relationship_type)}]->(target) "
+            "SET r += row.properties",
+            params = {"rows": rows},
+        )
+
+    source_document = getattr(graph_document, "source", None)
+    if source_document is None:
+        raise ValueError("YCS graph document is missing its source transcript")
+    source_metadata = getattr(source_document, "metadata", None)
+    metadata = dict(source_metadata) if isinstance(source_metadata, dict) else {}
+    video_id = str(metadata.get("video_id") or "").strip()
+    if not video_id:
+        raise ValueError("YCS graph document source is missing video_id metadata")
+    content = str(getattr(source_document, "page_content", None) or "")
+    document_properties = {
+        **metadata,
+        "id": hashlib.sha256(content.encode("utf-8")).hexdigest(),
+        "text": content,
+    }
+    entity_ids = list(dict.fromkeys(
+        domain.coerce_entity_id(getattr(node, "id", None)).strip()
+        for node in graph_document.nodes or []
+        if domain.coerce_entity_id(getattr(node, "id", None)).strip()
+    ))
+    neo4j_graph.query(
+        "MERGE (d:Document {id: $document_id}) "
+        "SET d += $document_properties "
+        f"SET d:{_cypher_identifier(params.PROJECT_LABEL)}:"
+        f"{_cypher_identifier(params.SOURCE_LABEL)} "
+        "WITH d "
+        "UNWIND $entity_ids AS entity_id "
+        "MATCH (e:__Entity__ {id: entity_id}) "
+        "MERGE (d)-[:MENTIONS]->(e)",
+        params = {
+            "document_id": document_properties["id"],
+            "document_properties": document_properties,
+            "entity_ids": entity_ids,
+        },
+    )
+
+
 @asynccontextmanager
 async def _distributed_extract_slot(
     redis: Any, key: str, limit: int, lease_s: float,
@@ -502,8 +618,18 @@ async def extract_and_store_graph(
                 logger.exception(f"[ycs:graph] {vid} unexpected error")
             return vid, None, err
 
-    pool = [asyncio.create_task(_extract_one(doc)) for doc in documents]
+    pool: list[asyncio.Task] = []
     try:
+        if documents:
+            await asyncio.wait_for(
+                asyncio.to_thread(
+                    neo4j_graph.query,
+                    "CREATE CONSTRAINT IF NOT EXISTS "
+                    "FOR (e:__Entity__) REQUIRE e.id IS UNIQUE",
+                ),
+                timeout = params.WRITE_TIMEOUT_S,
+            )
+        pool = [asyncio.create_task(_extract_one(doc)) for doc in documents]
         for fut in asyncio.as_completed(pool):
             vid, gdoc, err = await fut
             total_processed += 1
@@ -577,20 +703,16 @@ async def extract_and_store_graph(
                         f"({len(gdoc.nodes)} nodes, "
                         f"{len(gdoc.relationships or [])} rels) — kept"
                     )
-                # video_id tagging happens NATIVELY inside
-                # add_graph_documents: langchain-neo4j's include_source
-                # path runs `SET d += $document.metadata`, and our
-                # source Documents carry {video_id, title, channel}.
-                # 2026-09-14: sync driver call in a thread + watchdog
-                # A bounded write ensures a wedged Bolt
-                # connection must not hang the task past its budget.
+                # Use the YCS-owned native-Cypher writer; the generic
+                # LangChain source-document path performs APOC schema
+                # reflection, which is sandboxed in COELHO Cloud.
+                # Keep sync Bolt writes in a thread with a watchdog.
                 try:
                     await asyncio.wait_for(
                         asyncio.to_thread(
-                            neo4j_graph.add_graph_documents,
-                            [gdoc],
-                            include_source = True,
-                            baseEntityLabel = True,
+                            _write_graph_document,
+                            neo4j_graph,
+                            gdoc,
                         ),
                         timeout = params.WRITE_TIMEOUT_S,
                     )
@@ -631,35 +753,6 @@ async def extract_and_store_graph(
                             } if vid else None,
                         })
                     continue
-                # Best-effort source tagging — does not affect
-                # success/failure accounting (the graph data itself
-                # already landed correctly above; a missed tag is a
-                # scoping gap for resolve_entities, not data loss).
-                # Scoped by video_id: Document's real MERGE key is a
-                # content-hash LangChain auto-derives when metadata
-                # carries no "id" — video_id is the reliable property
-                # already used elsewhere in this file for this exact
-                # video-scoped-query purpose. See params.py's
-                # params.PROJECT_LABEL/params.SOURCE_LABEL comment for why.
-                try:
-                    await asyncio.wait_for(
-                        asyncio.to_thread(
-                            neo4j_graph.query,
-                            f"MATCH (d:Document {{video_id: $video_id}}) "
-                            f"SET d:{params.PROJECT_LABEL}:{params.SOURCE_LABEL} "
-                            "WITH d "
-                            "MATCH (d)-[:MENTIONS]->(e:__Entity__) "
-                            f"SET e:{params.PROJECT_LABEL}:{params.SOURCE_LABEL}",
-                            params = {"video_id": vid},
-                        ),
-                        timeout = params.WRITE_TIMEOUT_S,
-                    )
-                except Exception as tag_err:  # noqa: BLE001 - tagging failure is part of this item's retry result.
-                    logger.warning(
-                        f"[ycs:graph] {vid} source-tagging failed "
-                        f"(graph write itself succeeded): "
-                        f"{type(tag_err).__name__}: {str(tag_err)[:200]}"
-                    )
                 total_nodes += len(gdoc.nodes)
                 total_relationships += len(gdoc.relationships or [])
                 if vid and vid not in completed_ids:

@@ -210,7 +210,7 @@ manifest = {
     "extraction_id": extraction_id,
     "status": "done",
     "n_pages": 2,
-    "filename": "an_example_book.epub",
+    "filename": "an_example_book.pdf",
     "pages": [
         {"page": 1, "key": keys.page_key(book_id, 1, extraction_id), "pictures": 0},
         {"page": 2, "key": keys.page_key(book_id, 2, extraction_id), "pictures": 0},
@@ -710,7 +710,7 @@ def single_page_book(book: str, text: str) -> tuple[dict, dict[str, str], str]:
     page_key = keys.page_key(book, 1, extraction)
     return {
         "book_id": book, "extraction_id": extraction, "status": "done", "n_pages": 1,
-        "filename": "an_example_book.epub",
+        "filename": "an_example_book.pdf",
         "pages": [{"page": 1, "key": page_key, "pictures": 0}],
     }, {page_key: text}, extraction
 

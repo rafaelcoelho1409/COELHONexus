@@ -165,113 +165,6 @@ def from_dicts(rows: list[dict]) -> list[entities.OutlineEntry]:
     return [entities.OutlineEntry(level = int(r["level"]), title = str(r["title"]), page = int(r["page"])) for r in rows]
 
 
-def from_content_units(units) -> list[entities.OutlineEntry]:
-    """Build the section tree from heading metadata attached to ordered extracted units."""
-    n_units = len(units)
-    entries = [
-        entities.OutlineEntry(level = heading.level, title = heading.text, page = unit.page_no)
-        for unit in units
-        for heading in unit.headings
-    ]
-    return normalize(entries, n_units)
-
-
-def from_epub_navigation(units, navigation: tuple[entities.EpubNavigationEntry, ...]) -> list[entities.OutlineEntry]:
-    """Map publisher TOC entries onto extracted EPUB reader units."""
-    return map_epub_navigation(units, navigation)[0]
-
-
-def map_epub_navigation(
-    units,
-    navigation: tuple[entities.EpubNavigationEntry, ...],
-) -> tuple[list[entities.OutlineEntry], int]:
-    """Map publisher navigation to reader units and return the number of mapped TOC entries."""
-    if not units or not navigation:
-        return [], 0
-
-    unit_headings = {}
-    for unit in units:
-        headings = [
-            heading.text.strip()
-            for heading in unit.headings
-            if isinstance(heading.text, str) and heading.text.strip()
-        ]
-        unit_headings[unit.page_no] = headings
-
-    mapped_entries: list[tuple[entities.EpubNavigationEntry, entities.OutlineEntry]] = []
-    previous_page = 1
-    seen: set[tuple[int, str]] = set()
-    for navigation_entry in navigation:
-        label = _outline_tokens(navigation_entry.title)
-        if not label:
-            continue
-        best_page = None
-        best_heading = ""
-        best_score = 0.0
-        for page_no, headings in unit_headings.items():
-            if page_no < previous_page:
-                continue
-            for heading in headings:
-                heading_tokens = _outline_tokens(heading)
-                score = max(
-                    _navigation_heading_score(label, heading_tokens),
-                    _navigation_heading_score(_outline_tokens(navigation_entry.target_heading), heading_tokens),
-                )
-                if score > best_score:
-                    best_page = page_no
-                    best_heading = heading
-                    best_score = score
-        if best_page is None or best_score < 0.72:
-            continue
-        title = " ".join(navigation_entry.title.split())[:params.TITLE_MAX_CHARS]
-        key = (best_page, " ".join(_outline_tokens(title)))
-        if key in seen:
-            continue
-        seen.add(key)
-        mapped_entries.append((
-            navigation_entry,
-            entities.OutlineEntry(
-                level = max(1, min(navigation_entry.level, 8)),
-                title = title or best_heading[:params.TITLE_MAX_CHARS],
-                page = best_page,
-            ),
-        ))
-        previous_page = best_page
-
-    entries: list[entities.OutlineEntry] = []
-    active_part: entities.OutlineEntry | None = None
-    numbered_since_part = False
-    for navigation_entry, entry in mapped_entries:
-        part_match = re.match(r"^part\s+([ivxlcdm]+|\d+)\b", entry.title, re.IGNORECASE)
-        if part_match is not None:
-            part_page = _part_marker_page(part_match.group(1), entry.page, unit_headings)
-            if part_page is not None:
-                entry = entities.OutlineEntry(level = entry.level, title = entry.title, page = part_page)
-            active_part = entry
-            numbered_since_part = False
-            entries.append(entry)
-            continue
-        number_match = re.match(
-            r"^(?:(?:chapter|strategy)\s+)?0*(\d{1,3})(?:[.):\s—–-]|$)",
-            navigation_entry.title.strip(),
-            re.IGNORECASE,
-        )
-        if number_match is not None:
-            marker_page = _number_marker_page(
-                int(number_match.group(1)),
-                entry.page,
-                unit_headings,
-            )
-            page = marker_page or entry.page
-            if active_part is not None and not numbered_since_part:
-                page = min(page, active_part.page)
-            numbered_since_part = True
-            entry = entities.OutlineEntry(level = entry.level, title = entry.title, page = page)
-        entries.append(entry)
-
-    return normalize(entries, len(units)), len(mapped_entries)
-
-
 def assess_outline(
     entries: list[entities.OutlineEntry],
     n_units: int,
@@ -354,7 +247,7 @@ def align_outline_to_headings(
         best = (0.0, entry.page)
         for page in range(max(1, entry.page - max_page_distance), min(n_pages, entry.page + max_page_distance) + 1):
             for heading in headings_by_page.get(page, []):
-                score = _navigation_heading_score(_outline_tokens(entry.title), _outline_tokens(heading))
+                score = _heading_match_score(_outline_tokens(entry.title), _outline_tokens(heading))
                 if score > best[0] or (score == best[0] and abs(page - entry.page) < abs(best[1] - entry.page)):
                     best = (score, page)
         page = best[1] if best[0] >= 0.8 else entry.page
@@ -378,7 +271,7 @@ def _outline_tokens(value: str) -> list[str]:
     return re.findall(r"[a-z0-9]+", normalized)
 
 
-def _navigation_heading_score(label: list[str], heading: list[str]) -> float:
+def _heading_match_score(label: list[str], heading: list[str]) -> float:
     if not label or not heading:
         return 0.0
     label_set = set(label)
@@ -391,23 +284,3 @@ def _navigation_heading_score(label: list[str], heading: list[str]) -> float:
     heading_coverage = len(shared) / len(heading_set)
     label_coverage = len(shared) / len(label_set)
     return 0.72 * heading_coverage + 0.28 * label_coverage
-
-
-def _number_marker_page(number: int, title_page: int, unit_headings: dict[int, list[str]]) -> int | None:
-    marker = re.compile(rf"^\s*0*{number}[.)]?\s*$")
-    candidates = [
-        page_no for page_no, headings in unit_headings.items()
-        if max(1, title_page - 2) <= page_no <= title_page
-        and any(marker.fullmatch(heading) for heading in headings)
-    ]
-    return max(candidates) if candidates else None
-
-
-def _part_marker_page(part_number: str, title_page: int, unit_headings: dict[int, list[str]]) -> int | None:
-    marker = re.compile(rf"^\s*part\s+{re.escape(part_number)}(?:\s|$)", re.IGNORECASE)
-    candidates = [
-        page_no for page_no, headings in unit_headings.items()
-        if max(1, title_page - 2) <= page_no <= title_page
-        and any(marker.match(heading) for heading in headings)
-    ]
-    return min(candidates) if candidates else None

@@ -4,7 +4,7 @@ TypedDict shape is the contract between nodes — LangGraph merges
 each node's returned partial state into this."""
 from __future__ import annotations
 
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from langchain_core.documents import Document
 
@@ -19,6 +19,7 @@ class YouTubeRAGState(TypedDict):
     grounded:           bool              # Is generation grounded in documents?
     citations:          list[dict]        # Formatted citations with video title + URL
     retrieval_sources:  list[str]         # Which retrievers found documents
+    retrieval_statuses: NotRequired[dict[str, str]]  # Latest health of each retrieval arm
     # Prior Q+A pairs (oldest-first). Threaded down from `AdaptiveRAGState`
     # by `run_standard` so the `generate` node sees the multi-turn context
     # — sub-agents (DEEP fan-out) receive [] because their sub-question is

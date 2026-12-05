@@ -225,7 +225,7 @@ function failure(status: number, text: string): UploadError {
   }
 }
 
-/** Uploads a PDF or EPUB (multipart, field `file`). `onProgress` gets the fraction sent, 0 to 1. The same file is the same
+/** Uploads a PDF (multipart, field `file`). `onProgress` gets the fraction sent, 0 to 1. The same file is the same
  * book: the answer says whether the extraction was queued, is already cached, or is already running. */
 export function uploadBook(
   file: File,

@@ -2,7 +2,7 @@
 from __future__ import annotations
 import domains
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -10,20 +10,42 @@ from pydantic import BaseModel, Field
 # Agentic RAG Requests
 class RAGSearchRequest(BaseModel):
     """Adaptive RAG question. `force_mode` overrides auto-classification (fast/standard/deep)."""
-    question:    domains.ycs.source.content.schemas.NonEmptyStr
+    question: Annotated[
+        domains.ycs.source.content.schemas.NonEmptyStr,
+        Field(max_length = domains.ycs.ask.rag.adaptive.params.MAX_QUESTION_CHARS),
+    ]
     # `thread_id` accepts the soft-empty sentinels ("" or "default") the
     # handler treats as "no thread, no cache, no history" — Pydantic's
     # NonEmptyStr would 422 on "" and the frontend has to special-case it.
-    thread_id:   str                                      = "default"
-    max_retries: int                                      = 3
+    thread_id: str = Field(
+        default = "default",
+        max_length = domains.ycs.ask.rag.adaptive.params.MAX_THREAD_ID_CHARS,
+    )
+    max_retries: int = Field(
+        default = domains.ycs.ask.rag.adaptive.params.MAX_RETRIES,
+        ge = 0,
+        le = domains.ycs.ask.rag.adaptive.params.MAX_RETRIES,
+    )
     force_mode:  Literal["fast", "standard", "deep"] | None = None
-    channel_ids: list[domains.ycs.source.content.schemas.NonEmptyStr] | None                 = None
+    channel_ids: Annotated[
+        list[Annotated[
+            domains.ycs.source.content.schemas.NonEmptyStr,
+            Field(max_length = domains.ycs.ask.rag.adaptive.params.MAX_CHANNEL_ID_CHARS),
+        ]] | None,
+        Field(max_length = domains.ycs.ask.rag.adaptive.params.MAX_CHANNEL_IDS),
+    ] = None
     # 2026-09-16: the plan-preview/approval UI was removed — DEEP now
     # always runs straight through, same as FAST/STANDARD. This still
     # accepts a caller-supplied plan (skips the `plan_research` LLM
     # call) for programmatic use; nothing in the frontend populates it
     # anymore.
-    sub_questions: list[domains.ycs.source.content.schemas.NonEmptyStr] | None        = None
+    sub_questions: Annotated[
+        list[Annotated[
+            domains.ycs.source.content.schemas.NonEmptyStr,
+            Field(max_length = domains.ycs.ask.rag.adaptive.params.MAX_SUB_QUESTION_CHARS),
+        ]] | None,
+        Field(max_length = domains.ycs.ask.rag.adaptive.params.MAX_SUB_QUESTIONS),
+    ] = None
 
 
 # Ingestion

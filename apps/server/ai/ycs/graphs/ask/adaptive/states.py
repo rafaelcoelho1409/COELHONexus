@@ -21,6 +21,7 @@ class AdaptiveAskState(TypedDict, total = False):
     citations: list[dict]
     grounded: bool
     retrieval_sources: list[str]
+    retrieval_statuses: dict[str, str]
     retry_count: int
     search_query: str
     conversation_history: list[dict]

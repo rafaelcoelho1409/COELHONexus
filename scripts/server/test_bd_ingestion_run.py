@@ -6,7 +6,6 @@ against a throwaway `redis-server`, an in-memory RustFS and a stand-in for the D
 """
 import asyncio
 import atexit
-import io
 import json
 import os
 import socket
@@ -14,7 +13,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -105,7 +103,6 @@ infra.rustfs.service.get_storage = lambda: STORAGE
 N_PAGES = 12
 OUTLINE = (Entry(1, "Part I", 1), Entry(2, "Chapter 1", 2), Entry(2, "Chapter 2", 8))
 CALLS: list[tuple[int, int]] = []
-EPUB_CALLS = 0
 BEHAVIOR = SimpleNamespace(fail_on_first = None, cancel_after_calls = None, book_id = None)
 
 
@@ -126,37 +123,17 @@ def fake_convert_slice(pdf_path, first, last):
     return ent.SliceResult(pages = pages, figures = figures, structured = {"texts": [], "pictures": []})
 
 
-def fake_convert_epub(epub_path):
-    global EPUB_CALLS
-    EPUB_CALLS += 1
-    assert Path(epub_path).suffix == ".epub", "the worker must preserve the EPUB extension for Docling"
-    assert Path(epub_path).read_bytes() == EPUB, "the worker must hand the extractor the stored EPUB"
-    ent = ingestion.extract.entities
-    pages = (
-        ent.PageExtract(1, "# Chapter One\n\nOpening text.", (ent.Heading(1, "Chapter One"),), 0, 0, 0, ()),
-        ent.PageExtract(2, "# Chapter Two\n\nMiddle text.", (ent.Heading(1, "Chapter Two"),), 0, 0, 0, ()),
-        ent.PageExtract(3, "# Chapter Three\n\nClosing text.", (ent.Heading(1, "Chapter Three"),), 0, 0, 0, ()),
-    )
-    return ent.SliceResult(pages = pages, figures = (), structured = {"texts": [], "pictures": []})
-
-
 async def _raise_cancel() -> None:
     async with R.client() as r:
         await cancel.service.request_cancel(r, BEHAVIOR.book_id)
 
 
-ingestion.extract.service = SimpleNamespace(convert_slice = fake_convert_slice, convert_epub = fake_convert_epub)
+ingestion.extract.service = SimpleNamespace(convert_slice = fake_convert_slice)
 ingestion.outline.service = SimpleNamespace(
     inspect_pdf = lambda path: ingestion.outline.entities.PdfInfo(n_pages = N_PAGES, title = "A Test Book", outline = OUTLINE),
-    inspect_epub = lambda path: ingestion.outline.entities.EpubInfo(title = "A Test EPUB"),
 )
 
 PDF = b"%PDF-1.7\n" + b"x" * 200
-epub_buffer = io.BytesIO()
-with zipfile.ZipFile(epub_buffer, "w") as archive:
-    archive.writestr("mimetype", b"application/epub+zip", compress_type = zipfile.ZIP_STORED)
-    archive.writestr("META-INF/container.xml", "<container/>")
-EPUB = epub_buffer.getvalue()
 
 
 async def events_of(book_id: str) -> list[dict]:
@@ -176,10 +153,10 @@ async def main() -> None:
         check("a file that is not a PDF is refused", True, True)
 
     try:
-        await dispatch.service.accept_upload("mismatch.pdf", EPUB)
-        check("a PDF filename cannot hide EPUB content", True, False)
+        await dispatch.service.accept_upload("mismatch.pdf", b"PK not a PDF")
+        check("a PDF filename cannot hide unsupported content", True, False)
     except ingestion.errors.UnreadableBook:
-        check("a PDF filename cannot hide EPUB content", True, True)
+        check("a PDF filename cannot hide unsupported content", True, True)
 
     gate = await dispatch.service.accept_upload("My_Book.pdf", PDF)
     book_id = gate["book_id"]
@@ -223,27 +200,6 @@ async def main() -> None:
     snap = await dispatch.service.read_snapshot(book_id)
     check("the snapshot joins manifest and progress", (snap["manifest"]["status"], snap["progress"]["status"]), ("done", "done"))
     check("an unknown book has no snapshot", await dispatch.service.read_snapshot("nope"), None)
-
-    # ---- EPUB conversion ----
-    epub_gate = await dispatch.service.accept_upload("A_Test_EPUB.epub", EPUB)
-    epub_id = epub_gate["book_id"]
-    check("an EPUB upload stores the archive under its own source key",
-          STORAGE.objects[ingestion.storage.keys.source_key(epub_id, "epub")] == EPUB, True)
-    epub_result = await dispatch.service.run(epub_id, epub_gate["run_id"])
-    epub_manifest = await store.read_manifest(STORAGE, epub_id)
-    check("Docling extracts an EPUB into ordered heading sections",
-          (epub_result["status"], epub_manifest["title"], epub_manifest["n_pages"],
-           [unit["section_path"] for unit in epub_manifest["pages"]]),
-          ("done", "A Test EPUB", 3, [["Chapter One"], ["Chapter Two"], ["Chapter Three"]]))
-    check("EPUB section markdown and structured output are persisted",
-          (await store.read_page(STORAGE, epub_id, 2),
-           ingestion.storage.keys.structured_key(epub_id, 1, 3, epub_manifest["extraction_id"]) in STORAGE.objects),
-          ("# Chapter Two\n\nMiddle text.", True))
-    check("an EPUB stream advertises section positions through the compatible reader event shape",
-          ([event["kind"] for event in await events_of(epub_id)].count("page"), EPUB_CALLS), (3, 1))
-    check("EPUB structured output lives under the extraction's raw prefix",
-          ingestion.storage.keys.structured_key(epub_id, 1, 3, epub_manifest["extraction_id"]) in STORAGE.objects, True)
-    await dispatch.service.wipe_book(epub_id)
 
     # ---- migration of a legacy book ----
     legacy_book_id = "legacy-demo"

@@ -222,7 +222,7 @@ function BookDetail({
   const wipeExtraction = useWipeExtraction();
   const { confirm, notice } = useBdOverlays();
   const { manifest } = snapshot;
-  const units = bookUnits(manifest.filename);
+  const units = bookUnits();
   const { state, status } = run;
   const live = isLive(status);
 
@@ -621,7 +621,6 @@ function BookDetail({
       <ChapterTree
         tree={tree}
         activePage={page}
-        unitLabel={units.singular}
         heading={activeView === "materials" && agentic.status === "done" ? "Contents" : "Chapters"}
         emptyMessage={
           activeView === "materials" && agentic.status === "done"
@@ -818,9 +817,7 @@ function BookDetail({
       <div aria-live="polite" className={activeView === "materials" && reading ? "text-sm" : "mt-3 text-sm"}>
         {cancelling && live ? (
           <p className="text-warning-text">
-            {units.singular === "page"
-              ? "Cancelling — the run stops between slices of 5 pages, which can take a moment."
-              : "Cancelling — the current EPUB conversion finishes before stopping."}
+            Cancelling — the run stops between slices of 5 pages, which can take a moment.
           </p>
         ) : status === "queued" ? (
           <p className="text-muted-foreground">Queued — waiting for a worker to pick it up.</p>
@@ -853,7 +850,7 @@ function BookDetail({
               completed={completed}
               total={total}
               units={units}
-              ratePerMinute={units.singular === "page" ? run.pagesPerMinute : null}
+              ratePerMinute={run.pagesPerMinute}
               streaming={run.streaming}
               streamStatus={run.streamStatus}
               statusText={

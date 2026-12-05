@@ -20,8 +20,8 @@ export function IngestionWorkspacePlaceholder(): JSX.Element {
         <header>
           <h2 className="text-xl font-semibold tracking-tight">No book open.</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Upload a PDF or EPUB, or open a book from the library. The panels below show where its extraction,
-            Agentic AI, and retrieval-index details will appear.
+            Upload a PDF, or open a book from the library. The panels below show where its extraction, Agentic AI,
+            and retrieval-index details will appear.
           </p>
         </header>
         <dl className="mt-3 grid grid-cols-2 gap-2 text-sm md:grid-cols-4">

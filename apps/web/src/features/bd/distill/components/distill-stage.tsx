@@ -84,7 +84,7 @@ function DistillStage({ view }: { view: "agents" | "study" }) {
       />
       {selectedBook ? (
         <p className="text-xs text-muted-foreground">
-          {selectedBook.n_pages} {bookUnits(selectedBook.filename).plural}
+          {selectedBook.n_pages} {bookUnits().plural}
         </p>
       ) : null}
     </>

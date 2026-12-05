@@ -170,11 +170,9 @@ export function PageList({
                 >
                   <span className="flex items-baseline gap-2">
                     <span className="tabular shrink-0 font-medium">
-                      {units.singular === "page"
-                        ? "p. " +
-                          (processedNumbers?.get(row.page) ?? row.page) +
-                          (processedNumbers?.has(row.page) ? " · source " + row.page : "")
-                        : "Section " + row.page}
+                      {"p. " +
+                        (processedNumbers?.get(row.page) ?? row.page) +
+                        (processedNumbers?.has(row.page) ? " · source " + row.page : "")}
                     </span>{" "}
                     {where ? (
                       <span className="min-w-0 truncate text-xs text-muted-foreground">{where}</span>

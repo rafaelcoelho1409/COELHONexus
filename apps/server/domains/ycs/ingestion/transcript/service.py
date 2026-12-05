@@ -1176,7 +1176,21 @@ class PlaywrightTranscriptService:
                     is_auto_generated = selected.is_auto_generated
 
                 def _ok(segments: list[dict], method: str, note: str = "") -> dict[str, Any]:
+                    nonlocal language
                     elapsed = time.time() - start_time
+                    page_content = " ".join(s["text"] for s in segments)
+                    detected_lang = domain.detect_transcript_language(page_content)
+                    reported_primary = language.split("-", 1)[0].casefold()
+                    if (
+                        detected_lang
+                        and reported_primary in {"en", "pt", "auto", "unknown", "und"}
+                        and reported_primary != detected_lang
+                    ):
+                        log.warning(
+                            f"[transcript-service] {video_id}: caption track lang={language}, "
+                            f"transcript text looks like {detected_lang}; correcting metadata",
+                        )
+                        language = detected_lang
                     log.info(
                         f"[transcript-service] OK {video_id} method={method} "
                         f"segments={len(segments)} time={elapsed:.2f}s{note}",
@@ -1184,8 +1198,9 @@ class PlaywrightTranscriptService:
                     return {
                         "video_id":          video_id,
                         "language":          language,
+                        "language_checked":  True,
                         "is_auto_generated": is_auto_generated,
-                        "page_content":      " ".join(s["text"] for s in segments),
+                        "page_content":      page_content,
                         "segments":          segments,
                         "method":            method,
                     }
@@ -1451,16 +1466,103 @@ async def _check_existing_transcriptions(
             result = await es_client.search(
                 index   = infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS,
                 query   = {"terms": {"video_id": video_ids}},
-                _source = ["video_id", "lang"],
+                _source = ["video_id", "lang", "language_checked"],
                 size    = len(video_ids) * 10,  # up to 10 langs per video
             )
         existing: dict[str, set[str]] = {}
+        unverified: list[tuple[str, str]] = []
         for hit in result.get("hits", {}).get("hits", []):
             source = hit.get("_source", {})
             vid = source.get("video_id")
             lang = source.get("lang")
             if vid and lang:
-                existing.setdefault(vid, set()).add(lang)
+                if source.get("language_checked") is True:
+                    existing.setdefault(vid, set()).add(lang)
+                elif hit.get("_id"):
+                    unverified.append((vid, str(hit["_id"])))
+
+        # Legacy cache rows have no content-language validation marker. Fetch
+        # their text in bounded groups once, correct mismatched labels in
+        # place, and mark each row checked so later cache lookups stay small.
+        for offset in range(0, len(unverified), 100):
+            batch = unverified[offset:offset + 100]
+            doc_ids = [doc_id for _, doc_id in batch]
+            content_result = await es_client.search(
+                index   = infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS,
+                query   = {"ids": {"values": doc_ids}},
+                _source = ["video_id", "lang", "content"],
+                size    = len(doc_ids),
+            )
+            corrections: list[tuple[str, str, str, str]] = []
+            operations: list[dict[str, Any]] = []
+            for hit in content_result.get("hits", {}).get("hits", []):
+                source = hit.get("_source", {})
+                vid = source.get("video_id")
+                lang = source.get("lang")
+                doc_id = hit.get("_id")
+                index_name = hit.get("_index") or infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS
+                content = source.get("content") or ""
+                if not vid or not lang or not doc_id or not content.strip():
+                    continue
+                detected_lang = domain.detect_transcript_language(content)
+                stored_primary = lang.split("-", 1)[0].casefold()
+                resolved_lang = lang
+                if (
+                    detected_lang
+                    and stored_primary in {"en", "pt"}
+                    and stored_primary != detected_lang
+                ):
+                    resolved_lang = detected_lang
+                    log.warning(
+                        f"[transcription-cache] Correcting {vid} language metadata "
+                        f"from {lang} to {detected_lang} based on transcript text",
+                    )
+                    try:
+                        passage_result = await es_client.update_by_query(
+                            index = infra.elasticsearch.keys.INDEX_YCS_RAG_PASSAGES,
+                            query = {"bool": {"filter": [
+                                {"term": {"video_id": vid}},
+                                {"term": {"lang": lang}},
+                            ]}},
+                            script = {
+                                "source": "ctx._source.lang = params.lang",
+                                "params": {"lang": resolved_lang},
+                            },
+                            conflicts = "proceed",
+                            refresh = True,
+                        )
+                        if passage_result.get("failures") or passage_result.get("timed_out"):
+                            raise RuntimeError(
+                                "Elasticsearch update_by_query reported incomplete passage updates",
+                            )
+                    except Exception as passage_error:
+                        log.warning(
+                            f"[transcription-cache] Could not sync passage language "
+                            f"for {vid}; leaving cache row unverified for retry: "
+                            f"{type(passage_error).__name__}: {passage_error}"
+                        )
+                        continue
+                corrections.append((vid, str(index_name), str(doc_id), resolved_lang))
+                operations.extend((
+                    {"update": {
+                        "_index": str(index_name),
+                        "_id": str(doc_id),
+                    }},
+                    {"doc": {"lang": resolved_lang, "language_checked": True}},
+                ))
+            if not operations:
+                continue
+            response = await es_client.bulk(operations = operations, refresh = "wait_for")
+            for correction, item in zip(corrections, response.get("items", [])):
+                vid, _, _, resolved_lang = correction
+                outcome = item.get("update", {})
+                if outcome.get("error") or int(outcome.get("status", 500)) >= 300:
+                    log.error(
+                        f"[transcription-cache] Could not validate language metadata "
+                        f"for {vid}: {outcome.get('error') or outcome.get('status')}"
+                    )
+                    continue
+                existing.setdefault(vid, set()).add(resolved_lang)
         return existing
     except Exception as e:
         log.warning(f"[transcription-cache] ES lookup failed: {e}")
@@ -1725,6 +1827,7 @@ async def fetch_transcriptions_batch(
             meta = (video_metadata or {}).get(vid, {})
             base_fields = {
                 "lang":          lang,
+                "language_checked": True,
                 "is_auto":       is_auto,
                 "method":        result.get("method", "dom_scrape"),
                 "channel_id":    meta.get("channel_id"),

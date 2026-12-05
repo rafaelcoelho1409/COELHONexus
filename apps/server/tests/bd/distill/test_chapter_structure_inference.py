@@ -63,7 +63,7 @@ class ChapterStructureInferenceTests(unittest.TestCase):
         resolution = self.domain.arbitrate_chapter_structure(
             source,
             inferred,
-            {"status": "usable", "selected_source": "epub3_nav"},
+            {"status": "usable", "selected_source": "pdf_bookmarks"},
         )
 
         self.assertEqual(resolution["selected_structure"], "ingestion")

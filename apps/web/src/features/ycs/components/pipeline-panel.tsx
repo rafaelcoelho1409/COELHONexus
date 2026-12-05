@@ -9,7 +9,7 @@
  * reused as a lookup key, not task ids). */
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Info } from "lucide-react";
+import { Info, Play, Square, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { JSX } from "react";
 import { useEffect, useRef, useState } from "react";
@@ -20,7 +20,7 @@ import {
   getYcsAdminTaskTaskIdOptions,
 } from "@/shared/api";
 import { apiErrorMessage } from "@/shared/lib/api-error";
-import { replayPipelineNode } from "../api";
+import { replayPipelineNode, rerunPipeline, stopPipeline, wipePipeline } from "../api";
 import {
   extractBarState,
   extractSuccessLabel,
@@ -37,11 +37,13 @@ import {
   subPhaseLabel,
   subPhasePct,
   successHint,
+  wipeSummaryLine,
 } from "../domain";
 import { llmCountersSchema, taskSnapshotSchema } from "../entities";
 import { useYcsOverlays } from "../hooks/use-overlays";
 import type { PipelineTracking } from "../hooks/use-pipeline-tracking";
 import { useVideoRows } from "../hooks/use-video-rows";
+import { ActionButton } from "./action-button";
 import {
   ingestionHref,
   LLM_USAGE_REFRESH_MS,
@@ -49,7 +51,6 @@ import {
   PIPELINE_POLL_BACKOFF_MS,
   PIPELINE_POLL_MS,
 } from "../params";
-import { ActionButton } from "./action-button";
 import { IngestionAgenticStructure } from "./ingestion-agentic-structure";
 import type { Step, StepView } from "./pipeline-steps";
 import { PipelineUsageSheet } from "./pipeline-usage-sheet";
@@ -177,16 +178,19 @@ export function PipelinePanel({
   tracking,
   onPhaseDone,
   onAllDone,
+  onWiped,
 }: {
   tracking: PipelineTracking;
   onPhaseDone: () => void;
   onAllDone: () => void;
+  onWiped?: () => void;
 }): JSX.Element {
   const router = useRouter();
   const { confirm, toast } = useYcsOverlays();
   const [sheet, setSheet] = useState<"videos" | "usage" | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [replayNodeId, setReplayNodeId] = useState<string | null>(null);
+  const [stopRequested, setStopRequested] = useState(false);
 
   const extractQuery = useQuery({
     ...getYcsAdminTaskTaskIdOptions({ path: { task_id: tracking.extract } }),
@@ -249,11 +253,16 @@ export function PipelinePanel({
     ...(extractSnap.meta?.no_transcript_ids ?? []),
     ...(extractSnap.result?.no_transcript_ids ?? []),
   ]);
+  const metadataErrors = {
+    ...(extractSnap.result?.metadata?.extraction_errors ?? {}),
+    ...(extractSnap.meta?.node_progress?.playwright?.metadata_errors ?? {}),
+  };
   const videoRows = useVideoRows({
     videoIds: tracking.videoIds,
     items: allItems,
     snapshots,
     noTranscriptIds,
+    metadataErrors,
   });
 
   const [now, setNow] = useState(() => Date.now());
@@ -300,6 +309,34 @@ export function PipelinePanel({
     },
   });
   const replayError = replay.isError ? apiErrorMessage(replay.error) : null;
+  const start = useMutation({
+    mutationFn: () => rerunPipeline(tracking.extract),
+    onSuccess: (queued) => {
+      if (queued) {
+        toast("YCS ingestion queued for the selected videos.");
+        router.push(ingestionHref(queued.phases));
+      } else {
+        toast("The pipeline could not be started because the backend returned no phase IDs.");
+      }
+    },
+    onError: (error) => toast(`Could not start YCS ingestion — ${apiErrorMessage(error)}`),
+  });
+  const stop = useMutation({
+    mutationFn: () => stopPipeline(tracking.extract),
+    onSuccess: () => {
+      setStopRequested(true);
+      toast("Stop requested. Active work will drain to its next safe checkpoint.");
+    },
+    onError: (error) => toast(`Could not stop YCS ingestion — ${apiErrorMessage(error)}`),
+  });
+  const wipe = useMutation({
+    mutationFn: () => wipePipeline(tracking.extract),
+    onSuccess: (result) => {
+      toast(wipeSummaryLine(result));
+      onWiped?.();
+    },
+    onError: (error) => toast(`Could not wipe YCS ingestion outputs — ${apiErrorMessage(error)}`),
+  });
 
   function stepView(prefix: PipelinePrefix): StepView {
     const snap = snapshots[prefix];
@@ -393,6 +430,29 @@ export function PipelinePanel({
   }
 
   const videoCount = tracking.videoIds.length || allItems.length;
+
+  async function handleStop(): Promise<void> {
+    if (allTerminal || stop.isPending || stopRequested || wipe.isPending) return;
+    const ok = await confirm({
+      title: "Stop YCS ingestion?",
+      message:
+        "Requests a cooperative stop at safe checkpoints. Active work may finish its current unit, queued work is cancelled, and completed writes are preserved for a later rerun.",
+      confirmLabel: "Stop",
+    });
+    if (ok) stop.mutate();
+  }
+
+  async function handleWipe(): Promise<void> {
+    if (wipe.isPending || start.isPending || stop.isPending || replay.isPending) return;
+    const ok = await confirm({
+      title: "Wipe YCS ingestion outputs?",
+      message:
+        `Deletes Elasticsearch metadata and transcripts, Qdrant vectors, and Neo4j video/document data for these ${videoCount} selected videos. Active work is stopped as part of the wipe. Shared entity nodes that are still referenced are preserved. This cannot be undone.`,
+      confirmLabel: "Wipe",
+    });
+    if (ok) wipe.mutate();
+  }
+
   return (
     <section aria-label="Agentic RAG progress" className="flex min-w-0 flex-col gap-3">
       {/* The one place a screen reader hears the run: it changes when a phase changes state, not at every poll. */}
@@ -403,20 +463,46 @@ export function PipelinePanel({
       <header className="flex min-w-0 flex-col gap-1.5">
         <div className="flex items-start justify-between gap-2">
           <h2 className="whitespace-nowrap text-base font-medium">Agentic RAG</h2>
-          <ActionButton
-            type="button"
-            iconOnly
-            aria-haspopup="dialog"
-            aria-label={replayError ? "Open Agentic RAG details with messages" : "Open Agentic RAG details"}
-            title={replayError ? "Agentic RAG details and messages" : "Agentic RAG details"}
-            onClick={() => setDetailsOpen(true)}
-            className="shrink-0"
-          >
-            <Info
-              aria-hidden
-              className={`size-4 ${replayError ? "text-warning-text" : "text-muted-foreground"}`}
-            />
-          </ActionButton>
+          <div className="flex min-w-0 flex-wrap justify-end gap-1.5">
+            <ActionButton
+              type="button"
+              disabled={!allTerminal || start.isPending || stop.isPending || wipe.isPending || replay.isPending}
+              onClick={() => start.mutate()}
+            >
+              <Play aria-hidden className="size-4" />
+              {start.isPending ? "Starting…" : "Start"}
+            </ActionButton>
+            <ActionButton
+              type="button"
+              disabled={allTerminal || stop.isPending || stopRequested || start.isPending || wipe.isPending}
+              onClick={() => void handleStop()}
+            >
+              <Square aria-hidden className="size-4" />
+              {stop.isPending || stopRequested ? "Stopping…" : "Stop"}
+            </ActionButton>
+            <ActionButton
+              type="button"
+              disabled={wipe.isPending || start.isPending || stop.isPending || replay.isPending}
+              onClick={() => void handleWipe()}
+            >
+              <Trash2 aria-hidden className="size-4" />
+              {wipe.isPending ? "Wiping…" : "Wipe"}
+            </ActionButton>
+            <ActionButton
+              type="button"
+              iconOnly
+              aria-haspopup="dialog"
+              aria-label={replayError ? "Open Agentic RAG details with messages" : "Open Agentic RAG details"}
+              title={replayError ? "Agentic RAG details and messages" : "Agentic RAG details"}
+              onClick={() => setDetailsOpen(true)}
+              className="shrink-0"
+            >
+              <Info
+                aria-hidden
+                className={`size-4 ${replayError ? "text-warning-text" : "text-muted-foreground"}`}
+              />
+            </ActionButton>
+          </div>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           {videoCount > 0 && (

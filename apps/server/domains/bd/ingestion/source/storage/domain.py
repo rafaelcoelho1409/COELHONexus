@@ -3,9 +3,7 @@ from __future__ import annotations
 from . import params, patterns
 
 import hashlib
-import io
 import json
-import zipfile
 
 
 def book_id(data: bytes) -> str:
@@ -18,33 +16,13 @@ def looks_like_pdf(data: bytes) -> bool:
     return data[:1024].lstrip().startswith(params.PDF_MAGIC)
 
 
-def looks_like_epub(data: bytes) -> bool:
-    """Whether the ZIP contains EPUB's required media-type marker and container directory."""
-    try:
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            if len(archive.filelist) > 1000:
-                return False
-            info = archive.getinfo("mimetype")
-            return (
-                info.file_size <= 64
-                and "META-INF/container.xml" in archive.NameToInfo
-                and archive.read(info) == params.EPUB_MIMETYPE
-            )
-    except (EOFError, KeyError, OSError, RuntimeError, zipfile.BadZipFile):
-        return False
-
-
 def detect_format(data: bytes) -> str | None:
-    if looks_like_pdf(data):
-        return "pdf"
-    if looks_like_epub(data):
-        return "epub"
-    return None
+    return "pdf" if looks_like_pdf(data) else None
 
 
 def format_from_filename(filename: str) -> str | None:
     suffix = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-    return suffix if suffix in ("pdf", "epub") else None
+    return "pdf" if suffix == "pdf" else None
 
 
 def book_title(filename: str, metadata_title: str) -> str:

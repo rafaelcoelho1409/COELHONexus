@@ -27,22 +27,16 @@ def legacy_book_prefix(book_id: str) -> str:
     return LEGACY_BOOKS_PREFIX + book_id.strip().strip("/") + "/"
 
 
-def source_key(book_id: str, source_format: str = "pdf") -> str:
-    if source_format not in ("pdf", "epub"):
-        raise ValueError(f"unsupported book format: {source_format}")
-    return f"{book_prefix(book_id)}source.{source_format}"
+def source_key(book_id: str) -> str:
+    return f"{book_prefix(book_id)}source.pdf"
 
 
-def previous_source_key(book_id: str, source_format: str = "pdf") -> str:
-    if source_format not in ("pdf", "epub"):
-        raise ValueError(f"unsupported book format: {source_format}")
-    return f"{previous_book_prefix(book_id)}source.{source_format}"
+def previous_source_key(book_id: str) -> str:
+    return f"{previous_book_prefix(book_id)}source.pdf"
 
 
-def legacy_source_key(book_id: str, source_format: str = "pdf") -> str:
-    if source_format not in ("pdf", "epub"):
-        raise ValueError(f"unsupported book format: {source_format}")
-    return f"{legacy_book_prefix(book_id)}source.{source_format}"
+def legacy_source_key(book_id: str) -> str:
+    return f"{legacy_book_prefix(book_id)}source.pdf"
 
 
 def manifest_key(book_id: str) -> str:

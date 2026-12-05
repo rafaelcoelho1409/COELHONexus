@@ -37,6 +37,13 @@ function Steps({ stages }: { stages: AskTurn["stages"] }): JSX.Element {
 }
 
 function DeepPlan({ deep }: { deep: AskDeep }): JSX.Element {
+  const completed = deep.cards.filter((card) => card.status === "done").length;
+  const failed = deep.cards.filter((card) => card.status === "failed").length;
+  const deadlines = deep.cards.filter((card) => card.status === "deadline").length;
+  const empty = deep.cards.filter((card) => card.status === "empty").length;
+  const settled = completed + failed + deadlines + empty;
+  const progress = deep.cards.length === 0 ? 0 : Math.round((settled / deep.cards.length) * 100);
+
   return (
     <div className="mt-3 border-t border-border pt-3">
       {deep.banner ? <p className="text-sm font-medium">{deep.banner}</p> : null}
@@ -44,30 +51,68 @@ function DeepPlan({ deep }: { deep: AskDeep }): JSX.Element {
         <p className="mt-1 text-xs whitespace-pre-wrap text-muted-foreground">{deep.planText}</p>
       ) : null}
       {deep.cards.length ? (
-        <ul className="m-0 mt-2 flex list-none flex-col gap-1.5 p-0">
-          {deep.cards.map((card) => (
-            <li key={card.question}>
-              <details className="rounded-sm border border-border">
-                <summary className="flex min-h-9 cursor-pointer items-center gap-3 px-3 py-1.5 text-sm">
-                  <StatusBadge
-                    tone={card.status === "done" ? "done" : "queued"}
-                    label={card.status === "done" ? "Done" : "Waiting"}
-                  />
-                  <span className="min-w-0 flex-1 break-words">{card.question}</span>
-                </summary>
-                {card.answer ? (
-                  <div className="border-t border-border px-3 py-2 text-sm">
-                    <Markdown text={card.answer} />
-                  </div>
-                ) : (
-                  <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
-                    No answer yet.
-                  </p>
-                )}
-              </details>
-            </li>
-          ))}
-        </ul>
+        <>
+          <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span>Research progress</span>
+            <span className="tabular-nums">
+              {completed} succeeded · {failed + deadlines + empty} incomplete · {deep.cards.length - settled} pending
+            </span>
+          </div>
+          <div
+            role="progressbar"
+            aria-label="Deep research sub-question progress"
+            aria-valuemin={0}
+            aria-valuemax={deep.cards.length}
+            aria-valuenow={settled}
+            className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted"
+          >
+            <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${progress}%` }} />
+          </div>
+          <ul className="m-0 mt-2 flex list-none flex-col gap-1.5 p-0">
+            {deep.cards.map((card) => (
+              <li key={card.question}>
+                <details className="rounded-sm border border-border">
+                  <summary className="flex min-h-9 cursor-pointer items-center gap-3 px-3 py-1.5 text-sm">
+                    <StatusBadge
+                      tone={
+                        card.status === "done"
+                          ? "done"
+                          : card.status === "failed"
+                            ? "failed"
+                            : card.status === "deadline"
+                              ? "partial"
+                              : card.status === "empty"
+                                ? "partial"
+                              : "queued"
+                      }
+                      label={
+                        card.status === "done"
+                          ? "Done"
+                          : card.status === "failed"
+                            ? "Failed"
+                            : card.status === "deadline"
+                              ? "Timed out"
+                              : card.status === "empty"
+                                ? "No evidence"
+                              : "Waiting"
+                      }
+                    />
+                    <span className="min-w-0 flex-1 break-words">{card.question}</span>
+                  </summary>
+                  {card.answer ? (
+                    <div className="border-t border-border px-3 py-2 text-sm">
+                      <Markdown text={card.answer} />
+                    </div>
+                  ) : (
+                    <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
+                      No answer yet.
+                    </p>
+                  )}
+                </details>
+              </li>
+            ))}
+          </ul>
+        </>
       ) : null}
     </div>
   );

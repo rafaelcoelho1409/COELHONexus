@@ -152,12 +152,13 @@ export async function pipelineVideoIds(extractId: string): Promise<string[]> {
   return pipelineSavedStateSchema.parse(result.data).video_ids;
 }
 
-/** Stop: the running phase gets SIGTERM, queued phases are cancelled; completed phases keep writes. */
+/** Stop: active tasks cancel cooperatively at safe checkpoints, queued tasks are revoked, and completed writes stay available.
+ */
 export async function stopPipeline(extractId: string): Promise<void> {
   await postYcsContentVideosPipelineExtractIdStop({ path: { extract_id: extractId }, throwOnError: true });
 }
 
-/** Wipe: sweeps ES + Qdrant + Neo4j for the dispatch's videos (revokes in-flight phases first). */
+/** Wipe: deletes ES, Qdrant, and Neo4j outputs for the dispatch's videos, then revokes in-flight tasks. */
 export async function wipePipeline(extractId: string): Promise<PipelineWipe> {
   const result = await postYcsContentVideosPipelineExtractIdWipe({
     path: { extract_id: extractId },
@@ -166,7 +167,7 @@ export async function wipePipeline(extractId: string): Promise<PipelineWipe> {
   return pipelineWipeSchema.parse(result.data);
 }
 
-/** Rerun the same dispatch from scratch; returns fresh phase ids for the ingestion redirect. */
+/** Rerun the saved video selection and return fresh phase ids for the ingestion redirect. */
 export async function rerunPipeline(extractId: string): Promise<PipelineQueued | null> {
   const result = await postYcsContentVideosPipelineExtractIdRerun({
     path: { extract_id: extractId },

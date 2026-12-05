@@ -103,6 +103,11 @@ export function PipelineVideosSheet({
                       {row.channel ? (
                         <span className="block text-xs text-muted-foreground">{row.channel}</span>
                       ) : null}
+                      {row.metadataError ? (
+                        <span className="block text-xs text-warning-text" title={row.metadataError}>
+                          Metadata: {row.metadataError}
+                        </span>
+                      ) : null}
                     </th>
                     {STORES.map((store) => (
                       <td key={store.key} className="px-2 py-2">

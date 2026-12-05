@@ -88,6 +88,13 @@ async def retrieve(
     sources = list({
         doc.metadata.get("source", "unknown") for doc in documents
     })
+    retrieval_statuses = dict(state.get("retrieval_statuses") or {})
+    for arm, status in (arm_status or {}).items():
+        # A breaker skip is an action taken because of an earlier result;
+        # preserve that result so the trace still explains why this arm stopped.
+        if status == "skipped" and retrieval_statuses.get(arm) not in (None, "skipped"):
+            continue
+        retrieval_statuses[arm] = status
     domains.ycs.ask.observability.service.record_retrieved_docs(
         route = str(state.get("route") or "unknown"),
         mode = str(state.get("mode") or "standard"),
@@ -100,6 +107,7 @@ async def retrieve(
         "documents":           documents,
         "pre_grade_documents": merged_pre_grade,
         "retrieval_sources":   sources,
+        "retrieval_statuses":  retrieval_statuses,
         "skipped_arms":        sorted(skipped),
         "arm_empty_streaks":   streaks,
     }

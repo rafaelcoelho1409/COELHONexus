@@ -7,7 +7,7 @@
  * persists it. */
 
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { pipelineVideoIds } from "../api";
 import { PIPELINE_ACTIVE_STORAGE_KEY, PIPELINE_STORAGE_TTL_MS } from "../params";
@@ -70,9 +70,21 @@ function writeStored(tracking: PipelineTracking): void {
   }
 }
 
-export function usePipelineTracking(): { tracking: PipelineTracking | null } {
+export function usePipelineTracking(): {
+  tracking: PipelineTracking | null;
+  clearTracking: () => void;
+} {
   const params = useSearchParams();
   const [tracking, setTracking] = useState<PipelineTracking | null>(null);
+
+  const clearTracking = useCallback(() => {
+    try {
+      localStorage.removeItem(PIPELINE_ACTIVE_STORAGE_KEY);
+    } catch {
+      // Tracking still clears for this page view when storage is unavailable.
+    }
+    setTracking(null);
+  }, []);
 
   const extract = params.get("extract");
   const qdrant = params.get("qdrant");
@@ -125,5 +137,5 @@ export function usePipelineTracking(): { tracking: PipelineTracking | null } {
     };
   }, [extract, qdrant, neo4j]);
 
-  return { tracking };
+  return { tracking, clearTracking };
 }

@@ -42,10 +42,13 @@ def _tokens_from_usage(usage: dict) -> tuple[int, int, int]:
 
 
 def pick_first_real_model(*candidates: Any) -> str | None:
-    """The first non-empty model string among `candidates`."""
+    """The first usable model name among `candidates`."""
     for c in candidates:
-        if isinstance(c, str) and c:
-            return c
+        if not isinstance(c, str):
+            continue
+        model = c.strip()
+        if model and model.casefold() not in {"unknown", "none", "null", "n/a"}:
+            return model
     return None
 
 
@@ -92,7 +95,7 @@ def extract_usage(response: Any) -> entities.Usage:
         if isinstance(response_meta, dict):
             models += [
                 response_meta.get("model_name"), response_meta.get("model"),
-                response_meta.get("ls_model_name"), response_meta.get("ls_provider"),
+                response_meta.get("ls_model_name"),
             ]
             raw = response_meta.get("response") or response_meta.get("model_extra") or {}
             if isinstance(raw, dict):
@@ -190,20 +193,21 @@ def empty_payload(spec: entities.Namespace, run_id: str) -> dict[str, Any]:
 
 
 def model_from_response(response: Any, fallback: str | None = None) -> str:
-    """The model a call is counted under: `fallback` when it is a `provider/model` id, else the response's own model,
-    else LiteLLM's hidden params, else `fallback` / 'unknown'."""
-    model = _get(response, "model")
-    if isinstance(fallback, str) and "/" in fallback:
-        return fallback
-    if isinstance(model, str) and model:
+    """Prefer the serving model reported in the response, then request metadata and the configured fallback."""
+    model = pick_first_real_model(_get(response, "model"))
+    if model:
         return model
     hidden = _get(response, "_hidden_params")
     if isinstance(hidden, dict):
-        for key in ("model_id", "model"):
-            val = hidden.get(key)
-            if isinstance(val, str) and val:
-                return val
-    return fallback or "unknown"
+        model = pick_first_real_model(hidden.get("model_id"), hidden.get("model"))
+        if model:
+            return model
+    # LangChain AIMessage responses commonly keep the serving name in
+    # response_metadata rather than on the message itself.
+    model = extract_usage(response).model
+    if model:
+        return model
+    return pick_first_real_model(fallback) or "unknown"
 
 
 def failure_kind(exc: BaseException) -> str:

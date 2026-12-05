@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import asyncio
 import json
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+
+import httpx
 
 from ai.ycs.agents.rag.graph_extractor import errors, schemas, service
 
@@ -138,6 +142,63 @@ class DoclingGraphServiceTests(unittest.TestCase):
         with patch.object(service, "run_pipeline", side_effect=run_pipeline):
             with self.assertRaises(ProviderTimeout):
                 service.extract_text("sample text", model)
+
+    def test_async_client_bridge_enforces_deadline_and_cancels_request(self) -> None:
+        async def scenario() -> None:
+            request_cancelled = asyncio.Event()
+
+            class SlowModel:
+                async def ainvoke(self, _messages):
+                    try:
+                        await asyncio.sleep(5)
+                    finally:
+                        request_cancelled.set()
+
+            client = service.ChatModelJSONClient(
+                SlowModel(),
+                event_loop=asyncio.get_running_loop(),
+                timeout_s=0.02,
+            )
+            with self.assertRaises(httpx.ReadTimeout):
+                await asyncio.to_thread(client._invoke, client.model, [])
+            self.assertTrue(request_cancelled.is_set())
+
+        asyncio.run(scenario())
+
+    def test_cancelling_async_extraction_cancels_in_flight_model_request(self) -> None:
+        async def scenario() -> None:
+            request_started = threading.Event()
+            request_cancelled = threading.Event()
+
+            class SlowModel:
+                model_name = "test-model"
+
+                def bind(self, **_kwargs):
+                    return self
+
+                async def ainvoke(self, _messages):
+                    request_started.set()
+                    try:
+                        await asyncio.Event().wait()
+                    finally:
+                        request_cancelled.set()
+
+            def run_pipeline(config):
+                config.llm_client.get_json_response(
+                    "extract",
+                    json.dumps({"type": "object", "properties": {"ok": {"type": "boolean"}}}),
+                )
+
+            with patch.object(service, "run_pipeline", side_effect=run_pipeline):
+                extraction = asyncio.create_task(
+                    service.aextract_text("sample text", SlowModel(), timeout_s=30.0)
+                )
+                self.assertTrue(await asyncio.to_thread(request_started.wait, 1.0))
+                extraction.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await extraction
+
+            self.assertTrue(await asyncio.to_thread(request_cancelled.wait, 1.0))
 
 
 if __name__ == "__main__":

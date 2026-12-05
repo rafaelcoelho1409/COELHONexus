@@ -140,7 +140,7 @@ export function LibraryPicker({
             <ul aria-label="Ingested books" className="max-h-64 overflow-auto">
               {filtered.map((row) => {
                 const status = toBookStatus(row.status);
-                const units = bookUnits(row.filename);
+                const units = bookUnits();
                 const current = row.book_id === selected;
                 return (
                   <li
@@ -184,10 +184,10 @@ export function LibraryPicker({
                   {rows.length > 0
                     ? query
                       ? "No match."
-                      : "No books yet. Upload a PDF or EPUB to start."
+                      : "No books yet. Upload a PDF to start."
                     : library.isPending
                       ? "Loading library…"
-                      : "No books yet. Upload a PDF or EPUB to start."}
+                      : "No books yet. Upload a PDF to start."}
                 </li>
               ) : null}
             </ul>

@@ -8,12 +8,13 @@ import { StatusBadge } from "./status-badge";
 
 const STATUS: Record<
   AskAgenticNodeStatus,
-  { tone: "queued" | "running" | "done" | "failed" | "na"; label: string }
+  { tone: "queued" | "running" | "done" | "failed" | "cancelled" | "na"; label: string }
 > = {
   queued: { tone: "queued", label: "Queued" },
   active: { tone: "running", label: "Running" },
   done: { tone: "done", label: "Done" },
   failed: { tone: "failed", label: "Failed" },
+  cancelled: { tone: "cancelled", label: "Cancelled" },
   skipped: { tone: "na", label: "Not selected" },
 };
 
@@ -57,6 +58,7 @@ function latestActivity(node: AskAgenticNode, turn: AskTurn | null): string {
   if (node.status === "skipped") return "This route was not selected for the current turn.";
   if (node.status === "queued") return "Waiting for this node to run.";
   if (node.status === "failed") return "The current turn failed in this node or its route.";
+  if (node.status === "cancelled") return "The turn was cancelled while this node was the latest active step.";
   if (node.status === "active") return "This node is processing the current question.";
   return "This node completed in the current turn.";
 }
@@ -95,6 +97,7 @@ export function AskAgenticNodeSheet({
   const retrievalSources = (turn?.graph.retrieval_sources ?? []).map(
     (source) => RETRIEVAL_SOURCE_LABELS[source] ?? source,
   );
+  const retrievalStatuses = Object.entries(turn?.graph.retrieval_statuses ?? {});
 
   return (
     <SideSheet
@@ -126,6 +129,14 @@ export function AskAgenticNodeSheet({
               <dd className="mt-1 break-words text-sm">{route}</dd>
             </div>
           </dl>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <ResourceSection label="Reads" entries={node.architecture.reads} />
+            <ResourceSection label="Writes" entries={node.architecture.writes} />
+          </div>
+          <section aria-label="Model work" className="rounded-sm border border-border bg-card p-3">
+            <h3 className="text-sm font-medium">Model work</h3>
+            <p className="mt-2 mb-0 text-sm text-muted-foreground">{node.architecture.modelWork}</p>
+          </section>
           <section aria-label="Latest node activity" className="rounded-sm border border-border bg-card p-3">
             <h3 className="text-sm font-medium">Latest update</h3>
             <p className="mt-2 mb-0 break-words text-sm text-muted-foreground">
@@ -167,6 +178,31 @@ export function AskAgenticNodeSheet({
               </ul>
             </section>
           ) : null}
+          {retrievalStatuses.length > 0 && node.id === "retrieve" ? (
+            <section aria-label="Retrieval store outcomes" className="rounded-sm border border-border bg-card p-3">
+              <h3 className="text-sm font-medium">Retrieval store outcomes</h3>
+              <ul className="mt-2 mb-0 flex list-none flex-col gap-2 p-0">
+                {retrievalStatuses.map(([store, status]) => {
+                  const label =
+                    store === "es" ? "Elasticsearch" :
+                    store === "qdrant" ? "Qdrant hybrid" :
+                    store === "neo4j" ? "Neo4j" : store;
+                  const outcome =
+                    status === "ok" ? { tone: "done" as const, label: "Results found" } :
+                    status === "empty" ? { tone: "partial" as const, label: "No matches" } :
+                    status === "failed" ? { tone: "failed" as const, label: "Failed" } :
+                    status === "skipped" ? { tone: "na" as const, label: "Skipped" } :
+                    { tone: "na" as const, label: status };
+                  return (
+                    <li key={store} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                      <span>{label}</span>
+                      <StatusBadge tone={outcome.tone} label={outcome.label} />
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ) : null}
           {node.id === "run_subagents" && (turn?.deep?.cards.length ?? 0) > 0 ? (
             <section
               aria-label="Research sub-questions"
@@ -179,8 +215,28 @@ export function AskAgenticNodeSheet({
                     <p className="m-0 text-sm">{card.question}</p>
                     <StatusBadge
                       className="mt-1"
-                      tone={card.status === "done" ? "done" : "queued"}
-                      label={card.status === "done" ? "Done" : "Queued"}
+                      tone={
+                        card.status === "done"
+                          ? "done"
+                          : card.status === "failed"
+                            ? "failed"
+                            : card.status === "deadline"
+                              ? "partial"
+                              : card.status === "empty"
+                                ? "partial"
+                              : "queued"
+                      }
+                      label={
+                        card.status === "done"
+                          ? "Done"
+                          : card.status === "failed"
+                            ? "Failed"
+                            : card.status === "deadline"
+                              ? "Timed out"
+                              : card.status === "empty"
+                                ? "No evidence"
+                              : "Queued"
+                      }
                     />
                     {card.answer ? (
                       <p className="mt-1 mb-0 text-xs text-muted-foreground">{card.answer}</p>

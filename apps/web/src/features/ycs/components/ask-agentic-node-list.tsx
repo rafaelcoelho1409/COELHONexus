@@ -10,12 +10,13 @@ const GROUPS = [
 
 const STATUS: Record<
   AskAgenticNodeStatus,
-  { tone: "queued" | "running" | "done" | "failed" | "na"; label: string }
+  { tone: "queued" | "running" | "done" | "failed" | "cancelled" | "na"; label: string }
 > = {
   queued: { tone: "queued", label: "Queued" },
   active: { tone: "running", label: "Running" },
   done: { tone: "done", label: "Done" },
   failed: { tone: "failed", label: "Failed" },
+  cancelled: { tone: "cancelled", label: "Cancelled" },
   skipped: { tone: "na", label: "Not selected" },
 };
 

@@ -78,6 +78,8 @@ const taskNodeProgressSchema = z.looseObject({
   completed_ids: z.array(z.string()).catch([]),
   failed_ids: z.array(z.string()).catch([]),
   no_transcript_ids: z.array(z.string()).catch([]),
+  metadata_failed_ids: z.array(z.string()).catch([]),
+  metadata_errors: z.record(z.string(), z.string()).catch({}),
 });
 
 const taskMetaSchema = z.looseObject({
@@ -130,7 +132,13 @@ const taskResultSchema = z.looseObject({
     .nullish()
     .catch(null),
   metadata: z
-    .looseObject({ indexed: z.number().catch(0) })
+    .looseObject({
+      indexed: z.number().catch(0),
+      failed: z.number().catch(0),
+      extraction_failed: z.number().catch(0),
+      extraction_failed_ids: z.array(z.string()).catch([]),
+      extraction_errors: z.record(z.string(), z.string()).catch({}),
+    })
     .nullish()
     .catch(null),
   transcriptions: z
@@ -341,12 +349,14 @@ const askSubQuestionSchema = z.looseObject({
   status: z.string().catch("queued"),
   answer: z.string().nullish().catch(null),
   answer_preview: z.string().nullish().catch(null),
+  error_kind: z.string().nullish().catch(null),
 });
 
 /** A `sub_results` event item — different keys than the persisted card shape. */
 const subResultSchema = z.looseObject({
   sub_question: z.string().catch(""),
   answer: z.string().catch(""),
+  error_kind: z.string().catch(""),
 });
 
 const askGraphStateSchema = z.looseObject({
@@ -354,7 +364,8 @@ const askGraphStateSchema = z.looseObject({
   active_node: z.string().nullish().catch(null),
   visited_nodes: z.array(z.string()).catch([]),
   retrieval_sources: z.array(z.string()).catch([]),
-  status: z.enum(["idle", "running", "done", "failed"]).catch("idle"),
+  retrieval_statuses: z.record(z.string(), z.string()).catch({}),
+  status: z.enum(["idle", "running", "done", "failed", "cancelled"]).catch("idle"),
 });
 
 /** The persisted per-turn trace (Postgres `conversation_history.thinking_state` JSONB). */
@@ -404,6 +415,7 @@ export const askEventSchema = z.looseObject({
   graph: askGraphStateSchema.nullish().catch(null),
   status: z.string().nullish().catch(null),
   retrieval_sources: z.array(z.string()).nullish().catch(null),
+  retrieval_statuses: z.record(z.string(), z.string()).nullish().catch(null),
   documents: z.unknown().nullish().catch(null),
   document_count: z.number().nullish().catch(null),
   generation: z.string().nullish().catch(null),
@@ -415,6 +427,7 @@ export const askEventSchema = z.looseObject({
   latest_sub_question: z.string().nullish().catch(null),
   latest_sub_answer: z.string().nullish().catch(null),
   latest_sub_answer_preview: z.string().nullish().catch(null),
+  latest_sub_error_kind: z.string().nullish().catch(null),
   duration_ms: z.number().nullish().catch(null),
   usage: llmCountersSchema.nullish().catch(null),
   error: z.string().nullish().catch(null),

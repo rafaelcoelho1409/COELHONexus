@@ -9,16 +9,15 @@ import json
 import time
 
 
-async def write_source(storage: infra.rustfs.service.RustFSStorage, book_id: str, data: bytes, source_format: str = "pdf") -> None:
-    content_type = params.EPUB_TYPE if source_format == "epub" else params.PDF_TYPE
-    await storage.write(keys.source_key(book_id, source_format), data, content_type = content_type)
+async def write_source(storage: infra.rustfs.service.RustFSStorage, book_id: str, data: bytes) -> None:
+    await storage.write(keys.source_key(book_id), data, content_type = params.PDF_TYPE)
 
 
-async def read_source(storage: infra.rustfs.service.RustFSStorage, book_id: str, source_format: str = "pdf") -> bytes:
+async def read_source(storage: infra.rustfs.service.RustFSStorage, book_id: str) -> bytes:
     for key in (
-        keys.source_key(book_id, source_format),
-        keys.previous_source_key(book_id, source_format),
-        keys.legacy_source_key(book_id, source_format),
+        keys.source_key(book_id),
+        keys.previous_source_key(book_id),
+        keys.legacy_source_key(book_id),
     ):
         try:
             return await storage.read_bytes(key)
@@ -153,7 +152,6 @@ async def update_run_metadata(
     record = await read_run_metadata(storage, manifest["book_id"], extraction_id) or {
         "run_id": extraction_id,
         "book_id": manifest["book_id"],
-        "source_format": domain.format_from_filename(manifest.get("filename", "")) or "pdf",
         "created_at": now,
         "attempts": [],
     }
@@ -306,8 +304,8 @@ async def migrate_legacy_book(
 
 def _legacy_destination(old_key: str, old_prefix: str, book_id: str, extraction_id: str) -> str:
     relative = old_key[len(old_prefix):]
-    if relative in ("source.pdf", "source.epub"):
-        return keys.source_key(book_id, relative.removeprefix("source."))
+    if relative == "source.pdf":
+        return keys.source_key(book_id)
     if relative == "manifest.json":
         return keys.manifest_key(book_id)
     return keys.raw_prefix(book_id, extraction_id) + relative
@@ -324,8 +322,8 @@ def _previous_destination(old_key: str, old_prefix: str, book_id: str) -> str:
             if artifact_path == "run.json":
                 return keys.run_metadata_key(book_id, extraction_id)
             return keys.extraction_prefix(book_id, extraction_id) + artifact_path
-    if relative in ("source.pdf", "source.epub"):
-        return keys.source_key(book_id, relative.removeprefix("source."))
+    if relative == "source.pdf":
+        return keys.source_key(book_id)
     if relative == "manifest.json":
         return keys.manifest_key(book_id)
     return ""

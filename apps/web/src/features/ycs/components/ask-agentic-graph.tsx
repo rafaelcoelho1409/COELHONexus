@@ -110,6 +110,79 @@ const RESOURCES = {
   },
 } satisfies Record<string, AskAgenticNode["resources"]>;
 
+const NODE_ARCHITECTURE = {
+  prepare: {
+    reads: ["Current question", "Recent thread turns", "Selected channel scope"],
+    writes: ["Resolved question", "Question intent", "Selected route"],
+    modelWork: "Resolve follow-up references and classify the question when needed.",
+  },
+  direct_answer: {
+    reads: ["Question", "Recent thread turns"],
+    writes: ["Conversational answer"],
+    modelWork: "One chat completion; transcript retrieval is skipped for conversational turns.",
+  },
+  retrieve: {
+    reads: ["Question", "Selected channel scope", "Retrieval retry state"],
+    writes: ["Transcript passages", "Retrieval source names"],
+    modelWork: "Search Elasticsearch, Qdrant hybrid retrieval, and Neo4j in parallel; no answer-generation call.",
+  },
+  grade_documents: {
+    reads: ["Question", "Retrieved transcript passages"],
+    writes: ["Relevant passages", "Evidence sufficiency"],
+    modelWork: "Grade retrieved passages for direct relevance to the question.",
+  },
+  rewrite_query: {
+    reads: ["Question", "Graded evidence", "Retry count"],
+    writes: ["Refined retrieval question"],
+    modelWork: "Rewrite once when the current evidence is insufficient.",
+  },
+  generate: {
+    reads: ["Question", "Relevant transcript passages", "Recent thread turns"],
+    writes: ["Grounded answer", "Confidence and support signals"],
+    modelWork: "Generate an answer from the selected transcript evidence.",
+  },
+  check_hallucination: {
+    reads: ["Generated answer", "Retrieved transcript passages"],
+    writes: ["Support check", "Verification route"],
+    modelWork: "Check generated claims against the retrieved transcripts.",
+  },
+  fallback_answer: {
+    reads: ["Question", "Closest transcript matches", "Available external context"],
+    writes: ["Cautious answer", "Evidence limitations"],
+    modelWork: "Answer with explicit limits when no passage passes relevance grading.",
+  },
+  corroborate: {
+    reads: ["Question", "Draft answer", "Transcript evidence"],
+    writes: ["Corroboration notes", "Updated answer context"],
+    modelWork: "Use the configured optional external search only when transcript support remains uncertain.",
+  },
+  format_citations: {
+    reads: ["Final answer", "Retrieved transcript passages"],
+    writes: ["Deduplicated video and timestamp citations"],
+    modelWork: "No LLM call; format source metadata for the answer.",
+  },
+  plan_research: {
+    reads: ["Question", "Recent thread turns", "Channel scope"],
+    writes: ["Focused sub-questions", "Research plan"],
+    modelWork: "The research planner produces a bounded plan for Deep mode.",
+  },
+  run_subagents: {
+    reads: ["Research plan", "Sub-questions", "Channel scope"],
+    writes: ["Sub-question answers", "Retrieved evidence", "Per-question status"],
+    modelWork: "Run planned YCS Ask research agents under a bounded concurrency cap; each retrieves channel-scoped video evidence.",
+  },
+  synthesize: {
+    reads: ["Sub-question answers", "Their transcript evidence"],
+    writes: ["Combined answer", "Synthesis confidence"],
+    modelWork: "Combine the completed research results into one transcript-grounded response.",
+  },
+  critic: {
+    reads: ["Synthesis", "Sub-question evidence", "Citations"],
+    writes: ["Final support assessment", "Confidence score"],
+    modelWork: "The critic checks whether the synthesized answer is adequately supported.",
+  },
+} satisfies Record<keyof typeof RESOURCES, AskAgenticNode["architecture"]>;
+
 const NODE_DEFINITIONS: ReadonlyArray<{
   id: keyof typeof RESOURCES;
   label: string;
@@ -264,11 +337,12 @@ function nodeStatus(
   group: AskAgenticNodeGroup,
   route: AskRoute,
 ): AskAgenticNodeStatus {
-  const graph = turn?.graph ?? {
+  const graph: AskTurn["graph"] = turn?.graph ?? {
     route: "",
     active_node: null,
     visited_nodes: [],
     retrieval_sources: [],
+    retrieval_statuses: {},
     status: "idle" as const,
   };
   const active = aliases.includes(graph.active_node ?? "");
@@ -277,6 +351,9 @@ function nodeStatus(
 
   if (graph.status === "failed" && (active || (lastVisited !== undefined && aliases.includes(lastVisited)))) {
     return "failed";
+  }
+  if (graph.status === "cancelled" && lastVisited !== undefined && aliases.includes(lastVisited)) {
+    return "cancelled";
   }
   if (active && graph.status === "running") return "active";
   if (visited) return "done";
@@ -287,10 +364,11 @@ function nodeStatus(
 }
 
 function graphStatus(turn: AskTurn | null): {
-  tone: "queued" | "running" | "done" | "failed" | "na";
+  tone: "queued" | "running" | "done" | "failed" | "cancelled" | "na";
   label: string;
 } {
   if (turn?.error || turn?.graph.status === "failed") return { tone: "failed", label: "Failed" };
+  if (turn?.graph.status === "cancelled") return { tone: "cancelled", label: "Cancelled" };
   if (turn?.streaming || turn?.graph.status === "running") return { tone: "running", label: "Running" };
   if (turn?.graph.status === "done") return { tone: "done", label: "Complete" };
   return { tone: "na", label: "Ready" };
@@ -337,6 +415,7 @@ function nodeViews(turn: AskTurn | null): AskAgenticNode[] {
     group: definition.group,
     status: nodeStatus(turn, definition.aliases, definition.group, route),
     resources: RESOURCES[definition.id],
+    architecture: NODE_ARCHITECTURE[definition.id],
     activity: activityForNode(definition.id, turn),
   }));
 }
@@ -379,7 +458,7 @@ export function YcsAskAgenticGraph({
           <span className="font-medium text-foreground">Route:</span> {routeLabel(turn, route)}
         </p>
 
-        <div className="mt-2 grid w-full min-w-0 grid-cols-3 gap-2">
+        <div className="mt-3 grid w-full min-w-0 grid-cols-1 gap-2 sm:grid-cols-3">
           <label htmlFor="ycs-ask-mode" className="flex h-10 min-w-0 items-center gap-1 text-xs">
             <span className="shrink-0 font-medium max-[400px]:hidden">Effort</span>
             <select

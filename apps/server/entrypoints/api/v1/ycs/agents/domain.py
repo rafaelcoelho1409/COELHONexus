@@ -34,6 +34,8 @@ def serialize_update(node_name: str, update: dict[str, Any]) -> dict[str, Any]:
         result["intent"] = update["intent"]
     if "retrieval_sources" in update:
         result["retrieval_sources"] = update["retrieval_sources"] or []
+    if "retrieval_statuses" in update:
+        result["retrieval_statuses"] = update["retrieval_statuses"] or {}
     if "sub_questions" in update and update["sub_questions"]:
         result["sub_questions"] = update["sub_questions"]
     if "research_plan" in update and update["research_plan"]:

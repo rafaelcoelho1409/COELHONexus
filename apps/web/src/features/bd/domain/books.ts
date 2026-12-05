@@ -3,19 +3,17 @@ import type { BookRow } from "@/shared/api";
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_LABEL } from "../params";
 
 export type BookStatus = "ready" | "queued" | "extracting" | "done" | "failed" | "cancelled" | "unknown";
-export type BookUnits = { singular: "page" | "section"; plural: "pages" | "sections" };
-export type BookFormat = "PDF" | "EPUB" | "Unknown";
+export type BookUnits = { singular: "page"; plural: "pages" };
+export type BookFormat = "PDF" | "Unknown";
 
 const PDF_UNITS: BookUnits = { singular: "page", plural: "pages" };
-const EPUB_UNITS: BookUnits = { singular: "section", plural: "sections" };
 
-export function bookUnits(filename: string): BookUnits {
-  return /\.epub$/i.test(filename) ? EPUB_UNITS : PDF_UNITS;
+export function bookUnits(): BookUnits {
+  return PDF_UNITS;
 }
 
 export function bookFormat(filename: string): BookFormat {
   if (/\.pdf$/i.test(filename)) return "PDF";
-  if (/\.epub$/i.test(filename)) return "EPUB";
   return "Unknown";
 }
 
@@ -76,10 +74,8 @@ export function fmtBytes(bytes: number): string {
 
 /** Why a file cannot be sent, or null. The server checks the content too; this only saves a round trip. */
 export function bookFileProblem(file: { name: string; size: number; type: string }): string | null {
-  const extension = /\.pdf$/i.test(file.name) ? "pdf" : /\.epub$/i.test(file.name) ? "epub" : null;
-  const mediaType =
-    file.type === "application/pdf" ? "pdf" : file.type === "application/epub+zip" ? "epub" : null;
-  if (!extension && !mediaType) return "Only PDF or EPUB files can be uploaded.";
+  const isPdf = /\.pdf$/i.test(file.name) || file.type === "application/pdf";
+  if (!isPdf) return "Only PDF files can be uploaded.";
   if (file.size === 0) return "That file is empty.";
   if (file.size > MAX_UPLOAD_BYTES) return `That file is over ${MAX_UPLOAD_LABEL} (${fmtBytes(file.size)}).`;
   return null;

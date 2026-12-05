@@ -51,20 +51,17 @@ describe("library", () => {
 
 describe("bookFileProblem", () => {
   const pdf = { name: "Book.PDF", size: 1_000, type: "" };
-  const epub = { name: "Book.EPUB", size: 1_000, type: "application/octet-stream" };
 
-  it("accepts PDF and EPUB by extension or media type", () => {
+  it("accepts PDFs by extension or media type", () => {
     expect(bookFileProblem(pdf)).toBeNull();
-    expect(bookFileProblem(epub)).toBeNull();
     expect(bookFileProblem({ name: "scan", size: 1_000, type: "application/pdf" })).toBeNull();
-    expect(bookFileProblem({ name: "ebook", size: 1_000, type: "application/epub+zip" })).toBeNull();
   });
 
   it("refuses other files, empty files and files over 300 MB before anything is sent", () => {
     expect(bookFileProblem({ name: "notes.txt", size: 1_000, type: "text/plain" })).toMatch(
-      /Only PDF or EPUB/,
+      /Only PDF/,
     );
-    expect(bookFileProblem({ name: "misnamed.epub", size: 1_000, type: "application/pdf" })).toBeNull();
+    expect(bookFileProblem({ name: "misnamed.bin", size: 1_000, type: "application/pdf" })).toBeNull();
     expect(bookFileProblem({ ...pdf, size: 0 })).toMatch(/empty/);
     expect(bookFileProblem({ ...pdf, size: 300 * 1024 * 1024 })).toBeNull();
     expect(bookFileProblem({ ...pdf, size: 300 * 1024 * 1024 + 1 })).toMatch(/over 300 MB/);
@@ -72,17 +69,14 @@ describe("bookFileProblem", () => {
 });
 
 describe("bookUnits", () => {
-  it("uses sections for EPUB and preserves page labels for older PDF books", () => {
-    expect(bookUnits("novel.EPUB")).toEqual({ singular: "section", plural: "sections" });
-    expect(bookUnits("scan.pdf")).toEqual({ singular: "page", plural: "pages" });
-    expect(bookUnits("older-book")).toEqual({ singular: "page", plural: "pages" });
+  it("uses pages for ingestion units", () => {
+    expect(bookUnits()).toEqual({ singular: "page", plural: "pages" });
   });
 });
 
 describe("bookFormat", () => {
   it("shows supported file formats without depending on filename case", () => {
     expect(bookFormat("guide.PDF")).toBe("PDF");
-    expect(bookFormat("novel.epub")).toBe("EPUB");
     expect(bookFormat("unknown.docx")).toBe("Unknown");
   });
 });

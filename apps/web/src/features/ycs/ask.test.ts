@@ -204,7 +204,10 @@ describe("applyAskEvent", () => {
     expect(turn.deep?.cards.map((card) => card.status)).toEqual(["queued", "queued"]);
     turn = applyAskEvent(
       turn,
-      event({ node: "run_subagent", sub_results: [{ sub_question: "Part A?", answer: "A is 1" }] }),
+      event({
+        node: "run_subagent",
+        sub_results: [{ sub_question: "Part A?", answer: "A is 1", error_kind: "" }],
+      }),
     );
     expect(turn.deep?.cards[0]).toMatchObject({ status: "done", answer: "A is 1" });
     expect(turn.deep?.cards[1]?.status).toBe("queued");

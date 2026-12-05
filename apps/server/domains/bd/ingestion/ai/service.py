@@ -1802,7 +1802,6 @@ async def run_ingestion_ai(
                 "title",
                 "subtitle",
                 "authors",
-                "source_format",
                 "outline",
                 "outline_provenance",
             )
@@ -1811,7 +1810,6 @@ async def run_ingestion_ai(
         read_source_page_image = None
         if (
             patch_verifier is not None
-            and source_manifest.get("source_format", "pdf") == "pdf"
             and (
                 type(source_manifest.get("size_bytes")) is not int
                 or source_manifest["size_bytes"] <= params.SOURCE_PDF_VERIFY_MAX_BYTES
@@ -1819,7 +1817,7 @@ async def run_ingestion_ai(
         ):
             try:
                 source_page_images = source_pages.service.PdfPageImageReader(
-                    lambda: source.storage.service.read_source(storage, book_id, "pdf"),
+                    lambda: source.storage.service.read_source(storage, book_id),
                     source_size_bytes = source_manifest.get("size_bytes"),
                     expected_page_count = len(source_page_refs),
                 )

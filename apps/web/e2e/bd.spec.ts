@@ -210,7 +210,7 @@ test.describe("Book Distiller · Ingestion", () => {
       page.getByRole("navigation", { name: "Book Distiller stages" }).getByText("Ingestion"),
     ).toBeVisible();
     await page.getByRole("button", { name: "Library · 0" }).click();
-    await expect(page.getByText("No books yet. Upload a PDF or EPUB to start.")).toBeVisible();
+    await expect(page.getByText("No books yet. Upload a PDF to start.")).toBeVisible();
   });
 
   test("upload, then the pages fill in live, then done", async ({ page }) => {
@@ -338,7 +338,7 @@ test.describe("Book Distiller · Ingestion", () => {
     await page.getByRole("button", { name: `Delete ${TITLE}` }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
     await page.getByRole("button", { name: "Library · 0" }).click();
-    await expect(page.getByText("No books yet. Upload a PDF or EPUB to start.")).toBeVisible();
+    await expect(page.getByText("No books yet. Upload a PDF to start.")).toBeVisible();
     expect(state.calls).toEqual(["delete"]);
   });
 
@@ -349,7 +349,7 @@ test.describe("Book Distiller · Ingestion", () => {
       state: () => stateOf({ inLibrary: false }),
       ready: async (page) => {
         await page.getByRole("button", { name: "Library · 0" }).click();
-        await expect(page.getByText("No books yet. Upload a PDF or EPUB to start.")).toBeVisible();
+        await expect(page.getByText("No books yet. Upload a PDF to start.")).toBeVisible();
       },
     },
     {

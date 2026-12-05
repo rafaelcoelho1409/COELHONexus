@@ -789,7 +789,8 @@ export function BdAskAgenticGraph({
             groups={[retrievalGroup]}
             fitView
             fitViewOptions={{ padding: 0.08, maxZoom: 0.9 }}
-            className="h-[min(100vh,1040px)] min-h-[800px]"
+            className="page-scrollable h-[min(100vh,1040px)] min-h-[800px]"
+            preventScrolling={false}
           />
         ) : (
           <div className="p-3">

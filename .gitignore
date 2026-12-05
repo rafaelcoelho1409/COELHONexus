@@ -73,7 +73,11 @@ opencode.json
 .antigravitycli/
 .codex/
 .agents/
+.aws/
+.codegraph/
 
 .ruff_cache/
 
 infrastructure/.data/
+# Local CodeGraph index
+.codegraph/

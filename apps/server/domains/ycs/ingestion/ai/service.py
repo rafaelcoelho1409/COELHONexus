@@ -30,6 +30,8 @@ class _IngestionProgressReporter:
         self._lock = threading.RLock()
         self.metadata_done: set[str] = set()
         self.metadata_items: dict[str, dict[str, Any]] = {}
+        self.metadata_failed_ids: set[str] = set()
+        self.metadata_errors: dict[str, str] = {}
         self.transcription_completed_ids: set[str] = set()
         self.transcription_failed_ids: set[str] = set()
         self.no_transcript_ids: set[str] = set()
@@ -133,8 +135,20 @@ class _IngestionProgressReporter:
         return "PROGRESS"
 
     def _node_progress(self) -> dict[str, dict[str, Any]]:
+        playwright_failed_ids = (
+            self.transcription_failed_ids
+            if self.include_transcription
+            else self.metadata_failed_ids
+        )
+        elasticsearch_failed_ids = (
+            self.metadata_index_failed_ids
+            | self.transcription_failed_ids
+            | self.elasticsearch_failed_ids
+        )
+        if not self.include_transcription:
+            elasticsearch_failed_ids |= self.metadata_failed_ids
         playwright_completed = (
-            self.metadata_done - self.transcription_failed_ids
+            self.metadata_done - self.metadata_failed_ids
             if not self.include_transcription
             else self.transcription_completed_ids
         )
@@ -147,23 +161,19 @@ class _IngestionProgressReporter:
                 | self.no_transcript_ids
             )
         )
-        elasticsearch_failed = (
-            self.metadata_index_failed_ids
-            | self.transcription_failed_ids
-            | self.elasticsearch_failed_ids
-        )
+        elasticsearch_failed = elasticsearch_failed_ids
+        metadata_terminal_ids = self.metadata_indexed_ids
+        if self.include_transcription:
+            metadata_terminal_ids = metadata_terminal_ids | self.metadata_failed_ids
         elasticsearch_completed = (
-            self.metadata_indexed_ids
+            metadata_terminal_ids
             if not self.include_transcription
-            else (
-                self.metadata_indexed_ids
-                & (self.elasticsearch_completed_ids | self.no_transcript_ids)
-            )
+            else metadata_terminal_ids & (self.elasticsearch_completed_ids | self.no_transcript_ids)
         ) - elasticsearch_failed
         elasticsearch_terminal = (
             elasticsearch_completed
             | elasticsearch_failed
-            | (self.metadata_indexed_ids & self.no_transcript_ids)
+            | (metadata_terminal_ids & self.no_transcript_ids)
         )
         return {
             "playwright": {
@@ -171,14 +181,16 @@ class _IngestionProgressReporter:
                     started = True,
                     current = len(playwright_terminal),
                     total = len(self.video_ids),
-                    failed_ids = self.transcription_failed_ids,
+                    failed_ids = playwright_failed_ids,
                 ),
                 "phase": "transcription",
                 "current": len(playwright_terminal),
                 "total": len(self.video_ids),
                 "completed_ids": sorted(playwright_completed),
-                "failed_ids": sorted(self.transcription_failed_ids),
+                "failed_ids": sorted(playwright_failed_ids),
                 "no_transcript_ids": sorted(self.no_transcript_ids),
+                "metadata_failed_ids": sorted(self.metadata_failed_ids),
+                "metadata_errors": dict(self.metadata_errors),
             },
             "elasticsearch": {
                 "state": self._node_state(
@@ -193,6 +205,8 @@ class _IngestionProgressReporter:
                 "completed_ids": sorted(elasticsearch_completed),
                 "failed_ids": sorted(elasticsearch_failed),
                 "no_transcript_ids": sorted(self.no_transcript_ids),
+                "metadata_failed_ids": sorted(self.metadata_failed_ids),
+                "metadata_errors": dict(self.metadata_errors),
             },
         }
 
@@ -217,7 +231,17 @@ class _IngestionProgressReporter:
             fetch_failed_ids = {
                 str(video_id) for video_id in state.get("fetch_failed_ids", []) if video_id
             }
+            self.metadata_failed_ids.update(
+                str(video_id) for video_id in state.get("metadata_failed_ids", []) if video_id
+            )
+            self.metadata_errors.update(
+                {
+                    str(video_id): str(error)
+                    for video_id, error in (state.get("metadata_errors") or {}).items()
+                }
+            )
             self.metadata_done.update(fetch_failed_ids)
+            self.metadata_done.update(self.metadata_failed_ids)
             self.transcription_failed_ids.update(fetch_failed_ids)
             self.no_transcript_ids.update(
                 str(video_id) for video_id in state.get("no_transcript_ids", []) if video_id
@@ -274,12 +298,14 @@ class _IngestionProgressReporter:
         self,
         metadata_by_id: dict[str, dict[str, Any]],
         failed_ids: list[str],
+        errors: dict[str, str] | None = None,
     ) -> None:
         with self._lock:
             self.metadata_items.update(metadata_by_id)
             self.metadata_done.update(metadata_by_id)
             self.metadata_done.update(failed_ids)
-            self.transcription_failed_ids.update(failed_ids)
+            self.metadata_failed_ids.update(failed_ids)
+            self.metadata_errors.update(errors or {})
             current = len(self.metadata_done)
             phase = "metadata_done" if current >= len(self.video_ids) else "metadata"
             self._emit({
@@ -287,6 +313,8 @@ class _IngestionProgressReporter:
                 "current": current,
                 "total": len(self.video_ids),
                 "failed_ids": self._failed_ids(),
+                "metadata_failed_ids": sorted(self.metadata_failed_ids),
+                "metadata_errors": dict(self.metadata_errors),
                 "all_items": self._all_items(),
             })
 
@@ -517,6 +545,8 @@ async def run_ingestion_graph_async(
 
         metadata_indexed = 0
         metadata_failed = 0
+        metadata_extraction_failed_ids: set[str] = set()
+        metadata_extraction_errors: dict[str, str] = {}
         transcript_indexed = 0
         transcript_failed = 0
         transcript_cached = 0
@@ -534,6 +564,17 @@ async def run_ingestion_graph_async(
             metadata_result = outcome.get("metadata_result", {})
             metadata_indexed += int(metadata_result.get("indexed", 0) or 0)
             metadata_failed += int(metadata_result.get("failed", 0) or 0)
+            metadata_extraction_failed_ids.update(
+                str(video_id)
+                for video_id in outcome.get("metadata_failed_ids", [])
+                if video_id
+            )
+            metadata_extraction_errors.update(
+                {
+                    str(video_id): str(error)
+                    for video_id, error in (outcome.get("metadata_errors") or {}).items()
+                }
+            )
             transcription_result = outcome.get("transcription_result", {})
             transcript_indexed += int(transcription_result.get("indexed", 0) or 0)
             transcript_failed += int(transcription_result.get("failed", 0) or 0)
@@ -629,7 +670,13 @@ async def run_ingestion_graph_async(
 
         return {
             "total_videos": len(video_ids),
-            "metadata": {"indexed": metadata_indexed, "failed": metadata_failed},
+            "metadata": {
+                "indexed": metadata_indexed,
+                "failed": metadata_failed,
+                "extraction_failed": len(metadata_extraction_failed_ids),
+                "extraction_failed_ids": sorted(metadata_extraction_failed_ids),
+                "extraction_errors": metadata_extraction_errors,
+            },
             "transcriptions": {
                 "indexed": transcript_indexed,
                 "failed": transcript_failed,

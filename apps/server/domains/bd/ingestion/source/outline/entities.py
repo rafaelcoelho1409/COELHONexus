@@ -17,20 +17,3 @@ class PdfInfo:
     n_pages: int
     title: str
     outline: tuple[OutlineEntry, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class EpubInfo:
-    """EPUB package metadata and publisher navigation read before document conversion."""
-    title: str
-    navigation: tuple[EpubNavigationEntry, ...] = ()
-    navigation_source: str = "missing"
-
-
-@dataclass(frozen=True, slots=True)
-class EpubNavigationEntry:
-    """A TOC label and its hierarchy, in publisher navigation order."""
-    level: int
-    title: str
-    target: str
-    target_heading: str = ""

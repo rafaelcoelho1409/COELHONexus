@@ -767,6 +767,7 @@ class SmartRetriever:
         # The caller owns the skip set and never skips Qdrant (primary
         # vector arm stays live).
         arm_docs: dict[str, int] = {}
+        arm_failures: set[str] = set()
         arm_status: dict[str, str] = {a: "skipped" for a in skip_arms}
         if tasks:
             results = await asyncio.gather(
@@ -780,17 +781,13 @@ class SmartRetriever:
                         f"[ycs:smart] {name} failed: "
                         f"{type(result).__name__}: {str(result)[:200]}"
                     )
-                    arm_status[group] = "failed"
+                    arm_failures.add(group)
                     continue
                 if group == "neo4j" and isinstance(result, tuple):
                     docs, neo_status = result
                     arm_docs[group] = arm_docs.get(group, 0) + len(docs)
                     if neo_status in ("extraction_failed", "traversal_failed"):
-                        arm_status[group] = "failed"
-                    elif arm_docs[group] > 0:
-                        arm_status[group] = "ok"
-                    else:
-                        arm_status.setdefault(group, "empty")
+                        arm_failures.add(group)
                     logger.info(
                         f"[ycs:smart] {name} returned {len(docs)} "
                         f"documents ({neo_status})"
@@ -801,11 +798,14 @@ class SmartRetriever:
                     f"[ycs:smart] {name} returned {len(result)} documents"
                 )
                 arm_docs[group] = arm_docs.get(group, 0) + len(result)
-                if len(result) > 0:
-                    arm_status[group] = "ok"
-                else:
-                    arm_status.setdefault(group, "empty")
                 all_docs.extend(result)
+            for group in {self._arm_group(name) for name in tasks}:
+                if arm_docs.get(group, 0) > 0:
+                    arm_status[group] = "ok"
+                elif group in arm_failures:
+                    arm_status[group] = "failed"
+                else:
+                    arm_status[group] = "empty"
             # Qdrant is the load-bearing arm — its status is reported
             # like the others, but the caller (retrieve node) never adds
             # it to `skip_arms`.

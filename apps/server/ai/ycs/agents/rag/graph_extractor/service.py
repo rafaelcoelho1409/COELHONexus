@@ -4,10 +4,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import threading
 import tempfile
+import time
+from concurrent.futures import TimeoutError as FutureTimeoutError
 from pathlib import Path
 from typing import Any, Iterator, Literal, Mapping
 
+import httpx
 import json_repair
 from docling_graph import PipelineConfig, run_pipeline
 from docling_graph.llm_clients.schema_utils import normalize_schema_for_response_format
@@ -17,6 +21,7 @@ from . import entities, errors, schemas
 
 
 logger = logging.getLogger(__name__)
+DEFAULT_LLM_REQUEST_TIMEOUT_S = 180.0
 
 
 class ChatModelJSONClient:
@@ -27,11 +32,59 @@ class ChatModelJSONClient:
         model: Any,
         *,
         instructions: str = "",
+        event_loop: asyncio.AbstractEventLoop | None = None,
+        timeout_s: float = DEFAULT_LLM_REQUEST_TIMEOUT_S,
+        cancellation_event: threading.Event | None = None,
+        source_name: str = "source.md",
     ) -> None:
         self.model = model
         self.instructions = instructions.strip()
+        self.event_loop = event_loop
+        self.timeout_s = timeout_s
+        self.cancellation_event = cancellation_event
+        self.source_name = source_name
         self.output_limit_hit = False
         self.last_model_error: Exception | None = None
+
+    def _invoke(self, request: Any, messages: list[Any]) -> Any:
+        """Bridge Docling Graph's sync client hook to cancellable async I/O."""
+        if self.event_loop is None:
+            return request.invoke(messages)
+        if not self.event_loop.is_running():
+            raise RuntimeError("graph extraction event loop is not running")
+
+        async def invoke_with_deadline() -> Any:
+            try:
+                async with asyncio.timeout(self.timeout_s):
+                    return await request.ainvoke(messages)
+            except TimeoutError as error:
+                raise httpx.ReadTimeout(
+                    f"Graph extraction LLM request exceeded {self.timeout_s:.0f}s"
+                ) from error
+
+        future = asyncio.run_coroutine_threadsafe(invoke_with_deadline(), self.event_loop)
+        bridge_deadline = time.monotonic() + self.timeout_s + 10.0
+        while True:
+            if self.cancellation_event is not None and self.cancellation_event.is_set():
+                future.cancel()
+                raise asyncio.CancelledError
+
+            remaining = bridge_deadline - time.monotonic()
+            if remaining <= 0:
+                future.cancel()
+                logger.error(
+                    "[ycs:graph-extractor] async LLM bridge exceeded its %.0fs deadline source=%s",
+                    self.timeout_s,
+                    self.source_name,
+                )
+                raise httpx.ReadTimeout(
+                    f"Graph extraction LLM bridge exceeded {self.timeout_s:.0f}s"
+                )
+
+            try:
+                return future.result(timeout=min(0.1, remaining))
+            except FutureTimeoutError:
+                continue
 
     def get_json_response(
         self,
@@ -73,7 +126,7 @@ class ChatModelJSONClient:
         try:
             self.output_limit_hit = False
             self.last_model_error = None
-            response = request.invoke(messages)
+            response = self._invoke(request, messages)
         except Exception as error:
             self.last_model_error = error
             error_description = f"{type(error).__name__}: {error}"
@@ -193,6 +246,9 @@ def extract_text(
     *,
     instructions: str = "",
     source_name: str = "source.md",
+    event_loop: asyncio.AbstractEventLoop | None = None,
+    timeout_s: float = DEFAULT_LLM_REQUEST_TIMEOUT_S,
+    cancellation_event: threading.Event | None = None,
 ) -> entities.GraphExtraction:
     """Run the complete Docling Graph pipeline on an in-memory text document."""
     if not text.strip():
@@ -211,6 +267,10 @@ def extract_text(
         client = ChatModelJSONClient(
             model,
             instructions=instructions,
+            event_loop=event_loop,
+            timeout_s=timeout_s,
+            cancellation_event=cancellation_event,
+            source_name=source_name,
         )
         config = PipelineConfig(
             source=source_path,
@@ -278,12 +338,23 @@ async def aextract_text(
     *,
     instructions: str = "",
     source_name: str = "source.md",
+    timeout_s: float = DEFAULT_LLM_REQUEST_TIMEOUT_S,
 ) -> entities.GraphExtraction:
-    """Run Docling Graph outside the event loop's thread."""
-    return await asyncio.to_thread(
+    """Run Docling Graph off-loop with a bounded, cancellable model request."""
+    event_loop = asyncio.get_running_loop()
+    cancellation_event = threading.Event()
+    worker = asyncio.create_task(asyncio.to_thread(
         extract_text,
         text,
         model,
         instructions=instructions,
         source_name=source_name,
-    )
+        event_loop=event_loop,
+        timeout_s=timeout_s,
+        cancellation_event=cancellation_event,
+    ))
+    try:
+        return await worker
+    except asyncio.CancelledError:
+        cancellation_event.set()
+        raise

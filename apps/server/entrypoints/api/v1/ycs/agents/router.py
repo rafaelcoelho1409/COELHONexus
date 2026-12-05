@@ -127,7 +127,7 @@ async def cancel_turn_endpoint(
     request: Request,
 ) -> dict:
     """Mark turn for early SSE exit and delete its PG row; idempotent (second call returns deleted=0)."""
-    service.mark_turn_cancelled(turn_id)
+    await service.mark_turn_cancelled(turn_id)
     try:
         n = await domains.ycs.ask.conversation.service.delete_turn(request.app.state.pg_url, turn_id)
     except Exception as e:
@@ -536,6 +536,7 @@ async def rag_search_stream(
             "active_node": None,
             "visited_nodes": [],
             "retrieval_sources": [],
+            "retrieval_statuses": {},
             "status": "running",
         })
         graph["active_node"] = node_name
@@ -576,6 +577,8 @@ async def rag_search_stream(
             state["mode"] = update["mode"]
         if update.get("retrieval_sources") is not None:
             graph["retrieval_sources"] = list(update.get("retrieval_sources") or [])
+        if update.get("retrieval_statuses") is not None:
+            graph["retrieval_statuses"] = dict(update.get("retrieval_statuses") or {})
         if update.get("sub_questions"):
             deep = state.get("deep")
             if not isinstance(deep, dict):
@@ -612,9 +615,15 @@ async def rag_search_stream(
                             "produced no answer.)_"
                         )
                     error_kind = latest.get("error_kind") or ""
+                    result_status = (
+                        "deadline" if error_kind == "deadline" else
+                        "empty" if error_kind == "no_docs" else
+                        "failed" if error_kind else
+                        "done"
+                    )
                     for sq in deep["sub_questions"]:
                         if sq.get("question") == target:
-                            sq["status"] = "done"
+                            sq["status"] = result_status
                             sq["answer"] = full_answer
                             sq["error_kind"] = error_kind
                             sq["answer_preview"] = full_answer[:200]
@@ -624,14 +633,14 @@ async def rag_search_stream(
                 rs = stages.setdefault(
                     "retrieve", {"status": "active", "action": ""},
                 )
-                done = sum(
+                settled = sum(
                     1 for sq in deep["sub_questions"]
-                    if sq.get("status") == "done"
+                    if sq.get("status") in {"done", "failed", "deadline", "empty"}
                 )
                 total = len(deep["sub_questions"])
                 rs["status"] = "active"
                 rs["action"] = (
-                    f"Researching sub-questions ({done}/{total} done)"
+                    f"Researching sub-questions ({settled}/{total} settled)"
                 )
         if update.get("confidence_score") is not None:
             deep = state.get("deep")
@@ -684,6 +693,7 @@ async def rag_search_stream(
     async def event_generator():
         _sess_id = payload.thread_id or domains.ycs.ask.conversation.params.DEFAULT_THREAD_ID
         _user_id = (effective_channel_ids or ["default"])[0]
+        cancel_client = None
         # 2026-09-15: same thread-tagging as sync `/search` so the
         # conversation-level usage counter captures this stream too.
         domains.settings.llm_counter.service.set_context(ns = "ycs", run_id = _sess_id)
@@ -784,6 +794,16 @@ async def rag_search_stream(
             params.LANGGRAPH_WATCHDOG_S / params.STREAM_PERSIST_INTERVAL_S
         )
         try:
+            try:
+                cancel_client = infra.valkey.service.new_valkey(
+                    connect_timeout_s = service.CANCEL_VALKEY_TIMEOUT_S,
+                    op_timeout_s = service.CANCEL_VALKEY_TIMEOUT_S,
+                )
+            except Exception as error:
+                logger.warning(
+                    f"[ycs:stream] Valkey cancellation polling unavailable: "
+                    f"{type(error).__name__}: {error}"
+                )
             if turn_id is not None:
                 yield (
                     "data: "
@@ -865,7 +885,7 @@ async def rag_search_stream(
             producer_tasks.append(producer_task)
             try:
                 while True:
-                    if service.is_turn_cancelled(turn_id):
+                    if await service.is_turn_cancelled(turn_id, cancel_client):
                         cancelled = True
                         break
                     if await request.is_disconnected():
@@ -1435,7 +1455,12 @@ async def rag_search_stream(
                 _session_cm.__exit__(None, None, None)
             except Exception:
                 pass
-            service.clear_turn_cancelled(turn_id)
+            await service.clear_turn_cancelled(turn_id, cancel_client)
+            if cancel_client is not None:
+                try:
+                    await cancel_client.aclose()
+                except Exception:
+                    pass
 
     return StreamingResponse(
         event_generator(),

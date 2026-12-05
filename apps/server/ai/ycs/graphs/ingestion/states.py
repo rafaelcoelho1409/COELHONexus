@@ -9,6 +9,8 @@ class IngestionChunkState(TypedDict, total = False):
     extract_id: str | None
     replay_node: str | None
     metadata_videos: list[dict[str, Any]]
+    metadata_failed_ids: list[str]
+    metadata_errors: dict[str, str]
     metadata_result: dict[str, Any]
     transcription_result: dict[str, Any]
     transcript_docs: list[dict[str, Any]]

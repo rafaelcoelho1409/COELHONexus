@@ -7,6 +7,7 @@ import "./ask-agentic-flow.css";
 
 import {
   BaseEdge,
+  Controls,
   type Edge,
   type EdgeProps,
   Handle,
@@ -16,43 +17,41 @@ import {
   Position,
   ReactFlow,
 } from "@xyflow/react";
-import { Info } from "lucide-react";
+import { Check, Circle, CircleDot, Info, X } from "lucide-react";
 
 import { ReactFlowNodeInternals } from "@/shared/lib/react-flow-node-internals";
 
 import type { AskAgenticNode, AskAgenticNodeStatus } from "./ask-agentic-types";
-import { StatusBadge } from "./status-badge";
 
-const FLOW_HEIGHT = 1320;
-const FLOW_RIGHT_GUTTER = 472;
+const FLOW_RIGHT_GUTTER = 1_080;
 const NODE_GAP = 24;
 const NODE_WIDTH = 216;
-const NODE_HEIGHT = 92;
+const NODE_HEIGHT = 136;
 const END_WIDTH = 56;
 const END_HEIGHT = 32;
 
 const POSITIONS: Readonly<Record<string, { x: number; y: number; width?: number }>> = {
-  prepare: { x: 8, y: 16, width: 448 },
-  direct_answer: { x: 8, y: 148 },
-  retrieve: { x: 240, y: 148 },
-  grade_documents: { x: 240, y: 292 },
-  rewrite_query: { x: 8, y: 292 },
-  fallback_answer: { x: 8, y: 440 },
-  generate: { x: 240, y: 440 },
-  check_hallucination: { x: 240, y: 584 },
-  corroborate: { x: 8, y: 584 },
-  format_citations: { x: 240, y: 728 },
-  plan_research: { x: 8, y: 728 },
-  run_subagents: { x: 240, y: 872 },
-  synthesize: { x: 8, y: 1016 },
-  critic: { x: 240, y: 1160 },
+  prepare: { x: 280, y: 16, width: 448 },
+  direct_answer: { x: 8, y: 184 },
+  retrieve: { x: 280, y: 184 },
+  plan_research: { x: 816, y: 184 },
+  grade_documents: { x: 280, y: 328 },
+  run_subagents: { x: 816, y: 328 },
+  rewrite_query: { x: 552, y: 472 },
+  generate: { x: 280, y: 472 },
+  synthesize: { x: 816, y: 472 },
+  fallback_answer: { x: 552, y: 616 },
+  check_hallucination: { x: 280, y: 616 },
+  critic: { x: 816, y: 616 },
+  corroborate: { x: 552, y: 760 },
+  format_citations: { x: 280, y: 760 },
 };
 
 const END_POSITIONS = {
-  end_conversation: { x: 88, y: 264, label: "END · conversation" },
-  end_fallback: { x: 88, y: 552, label: "END · limited evidence" },
-  end_standard: { x: 320, y: 840, label: "END · standard" },
-  end_deep: { x: 320, y: 1272, label: "END · deep research" },
+  end_conversation: { x: 88, y: 336, label: "END · conversation" },
+  end_fallback: { x: 632, y: 776, label: "END · limited evidence" },
+  end_standard: { x: 360, y: 912, label: "END · standard" },
+  end_deep: { x: 916, y: 768, label: "END · deep research" },
 } as const;
 
 const FLOW_LABELS: Readonly<Record<string, string>> = {
@@ -72,15 +71,13 @@ const FLOW_LABELS: Readonly<Record<string, string>> = {
   critic: "Review answer support",
 };
 
-const STATUS: Record<
-  AskAgenticNodeStatus,
-  { tone: "queued" | "running" | "done" | "failed" | "na"; label: string }
-> = {
-  queued: { tone: "queued", label: "Queued" },
-  active: { tone: "running", label: "Running" },
-  done: { tone: "done", label: "Done" },
-  failed: { tone: "failed", label: "Failed" },
-  skipped: { tone: "na", label: "Not selected" },
+const STATUS: Record<AskAgenticNodeStatus, { label: string }> = {
+  queued: { label: "Queued" },
+  active: { label: "Running" },
+  done: { label: "Done" },
+  failed: { label: "Failed" },
+  cancelled: { label: "Cancelled" },
+  skipped: { label: "Not selected" },
 };
 
 type AskFlowNodeData = {
@@ -96,7 +93,9 @@ type AskFlowNodeData = {
 type AskFlowNode = Node<AskFlowNodeData, "ask-agentic">;
 type AskFlowEndData = { label: string };
 type AskFlowEndNode = Node<AskFlowEndData, "ask-agentic-end">;
-type AskFlowGraphNode = AskFlowNode | AskFlowEndNode;
+type AskFlowGroupData = { label: string };
+type AskFlowGroupNode = Node<AskFlowGroupData, "ask-agentic-group">;
+type AskFlowGraphNode = AskFlowNode | AskFlowEndNode | AskFlowGroupNode;
 
 function AskFlowNodeCard({ data }: NodeProps<AskFlowNode>) {
   const state = STATUS[data.status];
@@ -133,32 +132,31 @@ function AskFlowNodeCard({ data }: NodeProps<AskFlowNode>) {
       />
       <Handle id="target-left" type="target" position={Position.Left} isConnectable={false} />
       <Handle id="target-right" type="target" position={Position.Right} isConnectable={false} />
-      <fieldset
-        aria-label={`${data.accessibleLabel} — ${state.label}`}
+      <div
+        data-node-id={data.id}
         data-status={data.status}
-        style={{ width: data.width, height: NODE_HEIGHT, pointerEvents: "none" }}
-        className={`relative isolate m-0 flex min-w-0 flex-col overflow-hidden rounded-md border bg-card p-0 ${border}${data.status === "skipped" ? " opacity-65" : ""}`}
+        style={{ width: data.width, height: NODE_HEIGHT }}
+        className={`flex h-full w-full flex-col overflow-hidden rounded-md border bg-card ${border}${data.status === "skipped" ? " opacity-65" : ""}`}
       >
-        <legend className="sr-only">{`${data.accessibleLabel} — ${state.label}`}</legend>
         <button
           type="button"
           onClick={data.onOpen}
           aria-label={`Open ${data.accessibleLabel} node details — ${state.label}`}
           aria-haspopup="dialog"
-          style={{ pointerEvents: "auto" }}
-          className="nodrag nopan absolute inset-0 z-10 flex min-h-0 flex-col items-start justify-center overflow-hidden rounded-md border-0 bg-transparent px-3 py-2 text-left text-foreground hover:bg-muted/20 focus-visible:outline-2 focus-visible:outline-ring"
+          className="nodrag nopan pointer-events-auto flex h-full min-h-0 min-w-0 flex-col justify-start overflow-hidden rounded-md px-3 py-2.5 text-left text-foreground hover:bg-muted focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-ring"
         >
-          <span className="flex min-w-0 items-center gap-1.5 text-xs font-medium leading-4">
-            <span className="truncate">{data.label}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <AskStatusGlyph status={data.status} />
+            <span className="min-w-0 truncate text-sm">{data.label}</span>
             <Info aria-hidden className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
           </span>
-          <span className="mt-0.5 font-mono text-xs text-muted-foreground">{data.id}</span>
-          <StatusBadge tone={state.tone} label={state.label} className="mt-0.5 gap-1 text-xs" />
+          <span className="mt-1 truncate font-mono text-xs text-muted-foreground">{data.id}</span>
+          <span className="sr-only">— {state.label}</span>
           {data.activity ? (
-            <span className="mt-1 w-full truncate text-xs text-muted-foreground">{data.activity}</span>
+            <span className="mt-1 w-full truncate font-mono text-xs text-muted-foreground">{data.activity}</span>
           ) : null}
         </button>
-      </fieldset>
+      </div>
       <Handle id="source-bottom" type="source" position={Position.Bottom} isConnectable={false} />
       <Handle
         id="source-bottom-left"
@@ -180,6 +178,16 @@ function AskFlowNodeCard({ data }: NodeProps<AskFlowNode>) {
   );
 }
 
+function AskStatusGlyph({ status }: { status: AskAgenticNodeStatus }) {
+  if (status === "active") {
+    return <CircleDot aria-hidden className="size-3 shrink-0 animate-pulse text-running-text" />;
+  }
+  if (status === "done") return <Check aria-hidden className="size-3 shrink-0 text-success-text" />;
+  if (status === "failed") return <X aria-hidden className="size-3 shrink-0 text-destructive-text" />;
+  if (status === "cancelled") return <Circle aria-hidden className="size-3 shrink-0 text-warning-text" />;
+  return <Circle aria-hidden className="size-3 shrink-0 text-muted-foreground" />;
+}
+
 function AskFlowEndCard({ data }: NodeProps<AskFlowEndNode>) {
   return (
     <>
@@ -193,6 +201,18 @@ function AskFlowEndCard({ data }: NodeProps<AskFlowEndNode>) {
         END
       </div>
     </>
+  );
+}
+
+function AskFlowGroupCard({ data }: NodeProps<AskFlowGroupNode>) {
+  return (
+    <div
+      role="group"
+      aria-label={data.label}
+      className="pointer-events-none relative h-full w-full rounded-md border border-dashed border-border bg-muted/30"
+    >
+      <span className="absolute top-2 left-3 font-mono text-xs text-muted-foreground">{data.label}</span>
+    </div>
   );
 }
 
@@ -219,6 +239,7 @@ function HallucinationRetryEdge({ id, sourceX, sourceY, targetX, targetY, marker
 const NODE_TYPES = {
   "ask-agentic": AskFlowNodeCard,
   "ask-agentic-end": AskFlowEndCard,
+  "ask-agentic-group": AskFlowGroupCard,
 };
 const EDGE_TYPES = {
   "deep-route": DeepRouteEdge,
@@ -325,10 +346,39 @@ export function AskAgenticFlow({
   onOpen: (nodeId: string) => void;
 }) {
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
-  const flowNodes: AskFlowGraphNode[] = nodes.map((node) => {
+  const flowNodes: AskFlowGraphNode[] = [
+    {
+      id: "standard-subgraph",
+      type: "ask-agentic-group",
+      position: { x: 264, y: 136 },
+      width: 504,
+      height: 808,
+      zIndex: -1,
+      draggable: false,
+      selectable: false,
+      focusable: false,
+      style: { width: 504, height: 808 },
+      data: { label: "Standard transcript RAG" },
+    },
+    {
+      id: "deep-subgraph",
+      type: "ask-agentic-group",
+      position: { x: 800, y: 136 },
+      width: 256,
+      height: 664,
+      zIndex: -1,
+      draggable: false,
+      selectable: false,
+      focusable: false,
+      style: { width: 256, height: 664 },
+      data: { label: "Deep research" },
+    },
+  ];
+
+  for (const node of nodes) {
     const position = POSITIONS[node.id] ?? { x: 8, y: 16, width: NODE_WIDTH };
     const width = position.width ?? NODE_WIDTH;
-    return {
+    flowNodes.push({
       id: node.id,
       type: "ask-agentic",
       position: { x: position.x, y: position.y },
@@ -343,8 +393,8 @@ export function AskAgenticFlow({
         width,
         onOpen: () => onOpen(node.id),
       },
-    };
-  });
+    });
+  }
 
   for (const [id, position] of Object.entries(END_POSITIONS)) {
     flowNodes.push({
@@ -399,8 +449,7 @@ export function AskAgenticFlow({
 
   return (
     <figure
-      className="ycs-ask-flow mx-auto w-full"
-      style={{ height: FLOW_HEIGHT }}
+      className="ycs-ask-flow mx-auto h-[min(100vh,1040px)] min-h-[800px] w-full"
       aria-label="YCS Ask LangGraph: prepare and route the question, then run conversation, transcript retrieval and verification, or deep research. Terminal paths end at END."
     >
       <ReactFlow
@@ -409,9 +458,9 @@ export function AskAgenticFlow({
         nodeTypes={NODE_TYPES}
         edgeTypes={EDGE_TYPES}
         fitView
-        fitViewOptions={{ padding: 0.12 }}
-        minZoom={0.4}
-        maxZoom={1}
+        fitViewOptions={{ padding: 0.08, maxZoom: 0.9 }}
+        minZoom={0.18}
+        maxZoom={2.25}
         nodesDraggable={false}
         nodesConnectable={false}
         elementsSelectable={false}
@@ -421,9 +470,11 @@ export function AskAgenticFlow({
         zoomOnScroll={false}
         zoomOnPinch={false}
         zoomOnDoubleClick={false}
+        preventScrolling={false}
         proOptions={{ hideAttribution: false }}
       >
         <ReactFlowNodeInternals nodeIds={flowNodes.map((node) => node.id)} revision={flowNodes} />
+        <Controls showInteractive={false} position="bottom-right" />
       </ReactFlow>
     </figure>
   );

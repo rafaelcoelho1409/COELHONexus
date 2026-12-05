@@ -8,7 +8,11 @@ import { ASK_FAILED_ANSWER_PREFIX, ASK_STAGES, THREAD_LABEL_MAX } from "./params
 export type AskStageId = "retrieve" | "grade" | "generate" | "verify";
 export type AskStageStatus = "queued" | "active" | "done";
 type AskStageView = { status: AskStageStatus; action: string };
-type AskDeepCard = { question: string; status: "queued" | "done"; answer: string };
+type AskDeepCard = {
+  question: string;
+  status: "queued" | "done" | "failed" | "deadline" | "empty";
+  answer: string;
+};
 export type AskDeep = { banner: string | null; planText: string; cards: AskDeepCard[] };
 export type UsageTotal = { calls: number; tokens_in: number; tokens_out: number };
 export type AskGraphState = {
@@ -16,7 +20,8 @@ export type AskGraphState = {
   active_node: string | null;
   visited_nodes: string[];
   retrieval_sources: string[];
-  status: "idle" | "running" | "done" | "failed";
+  retrieval_statuses: Record<string, string>;
+  status: "idle" | "running" | "done" | "failed" | "cancelled";
 };
 
 function normalizeGraph(
@@ -26,6 +31,7 @@ function normalizeGraph(
         active_node?: string | null;
         visited_nodes?: string[];
         retrieval_sources?: string[];
+        retrieval_statuses?: Record<string, string>;
         status?: AskGraphState["status"];
       }
     | null
@@ -37,6 +43,7 @@ function normalizeGraph(
     active_node: value?.active_node === undefined ? fallback.active_node : value.active_node,
     visited_nodes: value?.visited_nodes ?? fallback.visited_nodes,
     retrieval_sources: value?.retrieval_sources ?? fallback.retrieval_sources,
+    retrieval_statuses: value?.retrieval_statuses ?? fallback.retrieval_statuses,
     status: value?.status ?? fallback.status,
   };
 }
@@ -99,7 +106,14 @@ export function newLiveTurn(question: string, channelIds: string[] | null = null
     mode: "",
     stages: freshStages(),
     deep: null,
-    graph: { route: "", active_node: "prepare", visited_nodes: [], retrieval_sources: [], status: "running" },
+    graph: {
+      route: "",
+      active_node: "prepare",
+      visited_nodes: [],
+      retrieval_sources: [],
+      retrieval_statuses: {},
+      status: "running",
+    },
     answer: "",
     citations: [],
     usage: null,
@@ -199,16 +213,42 @@ function deepSynthBanner(count: number): string {
   return `Synthesizing — merging ${count} sub-answer${count === 1 ? "" : "s"}…`;
 }
 
-function flipCard(cards: AskDeepCard[], question: string, answer: string): AskDeepCard[] {
+function flipCard(
+  cards: AskDeepCard[],
+  question: string,
+  answer: string,
+  errorKind: string | null = null,
+): AskDeepCard[] {
   return cards.map((card) =>
-    card.question === question ? { ...card, status: "done" as const, answer } : card,
+    card.question === question
+      ? {
+          ...card,
+          status:
+            errorKind === "deadline"
+              ? "deadline"
+              : errorKind === "no_docs"
+                ? "empty"
+                : errorKind
+                  ? "failed"
+                  : "done",
+          answer,
+        }
+      : card,
   );
 }
 
-function withSubResult(turn: AskTurn, question: string, answer: string): AskTurn {
+function withSubResult(
+  turn: AskTurn,
+  question: string,
+  answer: string,
+  errorKind: string | null = null,
+): AskTurn {
   if (!turn.deep || !question) return turn;
   if (!turn.deep.cards.some((card) => card.question === question)) return turn;
-  return { ...turn, deep: { ...turn.deep, cards: flipCard(turn.deep.cards, question, answer) } };
+  return {
+    ...turn,
+    deep: { ...turn.deep, cards: flipCard(turn.deep.cards, question, answer, errorKind) },
+  };
 }
 
 /** Fold one SSE node update into the turn. Mirrors the legacy applyUpdate order: stage pills first,
@@ -216,18 +256,31 @@ function withSubResult(turn: AskTurn, question: string, answer: string): AskTurn
 export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
   if (event.node === "_meta") return { ...turn, turnId: event.turn_id ?? turn.turnId };
   if (event.node === "end") {
+    const cancelled = event.status === "cancelled" || event.graph?.status === "cancelled";
+    const failed = !cancelled && (
+      ["stalled", "deadline", "failed", "error"].includes(event.status ?? "") ||
+      event.graph?.status === "failed" ||
+      event.error !== null && event.error !== undefined ||
+      turn.error !== null
+    );
+    const graphStatus = cancelled ? "cancelled" : failed ? "failed" : "done";
     return {
       ...turn,
-      graph: normalizeGraph(event.graph, {
-        ...turn.graph,
+      graph: {
+        ...normalizeGraph(event.graph, { ...turn.graph, active_node: null, status: graphStatus }),
         active_node: null,
-        status: event.status === "stalled" || event.status === "deadline" ? "failed" : "done",
-      }),
+        status: graphStatus,
+      },
       streaming: false,
-      stages: stageMark(turn.stages, "verify", "done"),
+      stages: failed || cancelled ? turn.stages : stageMark(turn.stages, "verify", "done"),
       followups: (turn.deep?.cards ?? []).map((card) => card.question),
       durationMs: event.duration_ms ?? turn.durationMs,
       usage: event.usage?.total ?? turn.usage,
+      stalled: turn.stalled || event.status === "stalled" || event.status === "deadline",
+      error:
+        turn.error ??
+        event.error ??
+        (failed ? `YCS Ask ${event.status === "complete" ? "workflow failed" : event.status ?? "failed"}.` : null),
     };
   }
   if (event.node === "error") {
@@ -271,6 +324,15 @@ export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
   if (event.retrieval_sources) {
     next = { ...next, graph: { ...next.graph, retrieval_sources: [...event.retrieval_sources] } };
   }
+  if (event.retrieval_statuses) {
+    next = {
+      ...next,
+      graph: {
+        ...next.graph,
+        retrieval_statuses: { ...event.retrieval_statuses },
+      },
+    };
+  }
   if (event.documents != null && event.document_count != null) {
     next = { ...next, stages: stageMark(next.stages, "retrieve", "done") };
   }
@@ -300,13 +362,14 @@ export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
   }
   if (event.sub_results?.length) {
     for (const result of event.sub_results) {
-      next = withSubResult(next, result.sub_question, result.answer);
+      next = withSubResult(next, result.sub_question, result.answer, result.error_kind);
     }
   } else if (event.latest_sub_question) {
     next = withSubResult(
       next,
       event.latest_sub_question,
       event.latest_sub_answer ?? event.latest_sub_answer_preview ?? "",
+      event.latest_sub_error_kind,
     );
   }
   if (event.node === "synthesize" && next.deep) {
@@ -512,7 +575,16 @@ export function turnFromHistory(row: HistoryRow): AskTurn {
           planText: deep?.research_plan ?? "",
           cards: (deep?.sub_questions ?? []).map((sq) => ({
             question: sq.question,
-            status: sq.status === "done" ? ("done" as const) : ("queued" as const),
+            status:
+              sq.status === "deadline" || sq.error_kind === "deadline"
+                ? "deadline"
+                : sq.status === "empty" || sq.error_kind === "no_docs"
+                  ? "empty"
+                  : sq.status === "failed" || Boolean(sq.error_kind)
+                    ? "failed"
+                    : sq.status === "done"
+                      ? "done"
+                      : "queued",
             answer: sq.answer ?? sq.answer_preview ?? "",
           })),
         }
@@ -522,6 +594,7 @@ export function turnFromHistory(row: HistoryRow): AskTurn {
       active_node: null,
       visited_nodes: [],
       retrieval_sources: [],
+      retrieval_statuses: {},
       status: row.answer ? "done" : isTurnInProgress(ts, row.answer) ? "running" : "idle",
     }),
     answer: row.answer,

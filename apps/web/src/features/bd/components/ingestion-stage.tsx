@@ -65,8 +65,7 @@ export function IngestionStage({ view = "pipeline" }: { view?: BookViewId }) {
           >
             <p className="font-medium text-foreground">No book open.</p>
             <p className="mt-1">
-              Upload a PDF or EPUB, or open one from the library. Extracted pages and sections appear here as
-              the book is read.
+              Upload a PDF, or open one from the library. Extracted pages appear here as the book is read.
             </p>
           </section>
         )}

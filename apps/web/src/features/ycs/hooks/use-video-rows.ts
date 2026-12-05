@@ -22,6 +22,7 @@ export type VideoRow = {
   videoId: string;
   title: string;
   channel: string | null;
+  metadataError?: string | null;
   cells: Record<PipelinePrefix, StoreStatus>;
   anyRunning: boolean;
   allDone: boolean;
@@ -36,11 +37,13 @@ export function useVideoRows({
   items,
   snapshots,
   noTranscriptIds,
+  metadataErrors = {},
 }: {
   videoIds: ReadonlyArray<string>;
   items: ReadonlyArray<VideoMeta>;
   snapshots: Record<PipelinePrefix, PhaseSnapshot>;
   noTranscriptIds: ReadonlySet<string>;
+  metadataErrors?: Readonly<Record<string, string>>;
 }): VideoRow[] {
   const metaById = new Map(items.filter((v) => v.id).map((v) => [v.id, v]));
   const ids = videoIds.length ? videoIds : items.map((v) => v.id).filter(Boolean);
@@ -58,6 +61,7 @@ export function useVideoRows({
       videoId,
       title: meta?.title || videoId,
       channel: meta?.channel ?? null,
+      metadataError: metadataErrors[videoId] ?? null,
       cells,
       anyRunning: values.includes("running"),
       anyFailed: values.includes("failed"),
