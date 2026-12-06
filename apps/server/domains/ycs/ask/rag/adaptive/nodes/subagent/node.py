@@ -273,6 +273,127 @@ async def run_subagent(
     }
 
 
+@traced("rag.subagent_evidence")
+async def retrieve_subquestion_evidence(
+    payload: dict,
+    retriever,
+) -> dict:
+    """Retrieve citeable transcript passages for one Deep sub-question.
+
+    Deep synthesis needs focused evidence from each planned question, not a
+    separate full answer-generation and verification graph for every question.
+    Keeping this path retrieval-only avoids multiplying grader/generator calls
+    by the number of planned questions while preserving video citations.
+    """
+    sub_q = str(payload.get("sub_question") or "").strip()
+    parent_q = str(payload.get("parent_question") or "").strip()
+    channel_ids = payload.get("channel_ids") or None
+    route = str(payload.get("route") or "search")
+
+    def result_item(
+        *,
+        answer: str,
+        citations: list[dict] | None = None,
+        sources: list[str] | None = None,
+        error_kind: str = "",
+    ) -> dict:
+        return {
+            "sub_question": sub_q,
+            "answer": answer,
+            "citations": citations or [],
+            # Retrieval produces evidence, not a verified answer. The
+            # synthesizer labels the evidence state separately.
+            "grounded": False,
+            "retrieval_sources": sources or [],
+            "error_kind": error_kind,
+        }
+
+    try:
+        domains.settings.llm_counter.service.set_node(node = "subagent_retrieve")
+        documents, _ = await asyncio.wait_for(
+            retriever.retrieve_detailed(
+                sub_q,
+                channel_ids,
+                extra_queries=(
+                    [parent_q]
+                    if parent_q and parent_q.casefold() != sub_q.casefold()
+                    else []
+                ),
+            ),
+            timeout = params.DEEP_EVIDENCE_RETRIEVE_TIMEOUT_S,
+        )
+    except asyncio.TimeoutError:
+        logger.warning(
+            f"[ycs:subagent] evidence retrieval timed out for "
+            f"sub_q={sub_q[:80]!r} after "
+            f"{int(params.DEEP_EVIDENCE_RETRIEVE_TIMEOUT_S)}s"
+        )
+        item = result_item(
+            answer=(
+                "_(this sub-question's transcript search timed out; "
+                "no evidence was available for synthesis.)_"
+            ),
+            error_kind="timeout",
+        )
+    except Exception as error:  # noqa: BLE001 — keep sibling questions usable.
+        logger.warning(
+            f"[ycs:subagent] evidence retrieval failed for "
+            f"sub_q={sub_q[:80]!r}: {type(error).__name__}: {error}"
+        )
+        item = result_item(
+            answer=(
+                "_(this sub-question's transcript search failed; "
+                "no evidence was available for synthesis.)_"
+            ),
+            error_kind="hard_error",
+        )
+    else:
+        documents = documents or []
+        citation_result = await domains.ycs.ask.rag.standard.nodes.cite.node.format_citations(
+            {"documents": documents}
+        )
+        citations = (citation_result.get("citations") or [])[
+            :params.DEEP_EVIDENCE_MAX_CITATIONS
+        ]
+        sources = sorted({
+            str((getattr(document, "metadata", None) or {}).get("source", "unknown"))
+            for document in documents
+        })
+        domains.ycs.ask.observability.service.record_retrieved_docs(
+            route = route,
+            mode = "deep",
+            count = len(documents),
+        )
+        evidence = [
+            "- "
+            + str(citation.get("snippet") or "").replace("\n", " ").strip()
+            + f" [Video: {citation.get('title') or citation.get('video_id')}]"
+            for citation in citations
+            if citation.get("snippet")
+        ]
+        if evidence:
+            item = result_item(
+                answer="\n".join(evidence),
+                citations=citations,
+                sources=sources,
+            )
+        else:
+            item = result_item(
+                answer=(
+                    "_(this sub-question found no citeable transcript "
+                    "evidence in the selected videos.)_"
+                ),
+                sources=sources,
+                error_kind="no_docs",
+            )
+
+    domains.ycs.ask.observability.service.record_subquestion(
+        route = route,
+        outcome = item["error_kind"] or "success",
+    )
+    return {"sub_results": [item]}
+
+
 async def run_subagents_bounded(
     sub_questions:   list[str],
     *,

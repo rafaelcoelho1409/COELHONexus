@@ -51,7 +51,7 @@ def query_agent(model = None):
         model = model,
         tools = query_tools,
         context_schema = tools.query.entities.QuerySession,
-        system_prompt = prompts.query.prompts.SYSTEM_PROMPT,
+        system_prompt = prompts.query.prompts.get_system_prompt(),
         middleware = [
             middlewares.middleware.ToolAllowlistMiddleware(allowed_tools),
             ModelCallLimitMiddleware(

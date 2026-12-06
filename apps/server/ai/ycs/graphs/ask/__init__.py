@@ -1,4 +1,4 @@
-"""LangGraph workflows for YCS Ask."""
+"""Book Distiller question-answering workflows."""
 
 from . import adaptive
 

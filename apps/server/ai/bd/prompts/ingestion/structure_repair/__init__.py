@@ -1,5 +1,5 @@
 """Versioned prompts for structure repair."""
-from . import prompts
 
+from . import prompts
 
 __all__ = ["prompts"]

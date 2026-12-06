@@ -9,6 +9,7 @@ from . import params, patterns
 import asyncio
 import json
 from typing import Any, TypeVar
+from urllib.parse import urlsplit
 
 from json_repair import loads as json_repair_loads
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
@@ -236,6 +237,44 @@ def format_web_search_results(raw: Any) -> str:
         if block:
             parts.append(block)
     return "\n\n---\n\n".join(parts)
+
+
+def format_web_search_citations(raw: Any) -> list[dict[str, str]]:
+    """Project safe, linkable external results into the YCS source-card shape."""
+    citations: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+    for item in extract_result_items(raw)[:params.MAX_RESULTS]:
+        title = str(item.get("title") or item.get("name") or "").strip()
+        url = str(item.get("url") or item.get("link") or "").strip()
+        try:
+            parsed_url = urlsplit(url)
+        except ValueError:
+            continue
+        if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
+            continue
+        if url in seen_urls:
+            continue
+        seen_urls.add(url)
+        excerpts = item.get("excerpts")
+        if isinstance(excerpts, list):
+            snippet = " ".join(str(excerpt) for excerpt in excerpts if excerpt)
+        else:
+            snippet = str(
+                item.get("excerpt") or item.get("snippet")
+                or item.get("content") or item.get("text") or excerpts or ""
+            )
+        snippet = " ".join(snippet.split())[:params.EXCERPT_CHAR_CAP]
+        if not title and not snippet:
+            continue
+        citations.append({
+            "title": title or parsed_url.netloc,
+            "url": url,
+            "video_id": "",
+            "channel": "",
+            "snippet": snippet,
+            "source": "web_search",
+        })
+    return citations
 
 
 def result_to_graph_updates(result: dict[str, Any]) -> list[dict[str, dict[str, Any]]]:

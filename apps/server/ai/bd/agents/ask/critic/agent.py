@@ -48,7 +48,7 @@ def critic(model = None):
         model = model,
         tools = [],
         system_prompt = (
-            f"{prompts.ask.critic.prompts.SYSTEM_PROMPT}\n\n"
+            f"{prompts.ask.critic.prompts.get_system_prompt()}\n\n"
             f"Operational skill:\n{skills.service.prompt_for('ask_critic')}"
         ),
         middleware = [

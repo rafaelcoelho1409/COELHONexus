@@ -15,23 +15,30 @@ def retrieval_index_graph(checkpointer: Any | None = None):
         states.ProcessedBookIndexState,
         context_schema = entities.ProcessedBookIndexDependencies,
     )
-    workflow.add_node(
+    def add_node(name, action):
+        workflow.add_node(
+            name,
+            domains.settings.observability.service.trace_bd_node(
+                "ingestion", "rag_indexing", name, action,
+            ),
+        )
+    add_node(
         "pin_sources",
         nodes.ingestion.rag_indexing.main.pin_sources.node.pin_sources,
     )
-    workflow.add_node(
+    add_node(
         "elasticsearch",
         nodes.ingestion.rag_indexing.main.elasticsearch.node.index_pages,
     )
-    workflow.add_node(
+    add_node(
         "qdrant",
         nodes.ingestion.rag_indexing.main.qdrant.node.index_pages,
     )
-    workflow.add_node(
+    add_node(
         "neo4j",
         nodes.ingestion.rag_indexing.main.neo4j.node.index_book_graph,
     )
-    workflow.add_node(
+    add_node(
         "publish_retrieval_index",
         nodes.ingestion.rag_indexing.main.publish_retrieval_index.node.publish_retrieval_index,
     )

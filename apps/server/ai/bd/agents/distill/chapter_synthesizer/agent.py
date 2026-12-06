@@ -51,7 +51,7 @@ def chapter_synthesizer(model = None):
         raise FileNotFoundError("the chapter synthesizer skill has no readable SKILL.md")
 
     system_prompt = (
-        f"{prompts.distill.chapter_synthesizer.prompts.SYSTEM_PROMPT}"
+        f"{prompts.distill.chapter_synthesizer.prompts.get_system_prompt()}"
         f"\n\nChapter synthesis skill:\n{skill_content}"
     )
     schema = domains.bd.distill.ai.schemas.ChapterGuideOutput

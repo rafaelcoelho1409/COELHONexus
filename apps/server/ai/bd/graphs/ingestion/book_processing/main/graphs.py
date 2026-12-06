@@ -1,5 +1,6 @@
 """Compile the root Book Distiller ingestion workflow."""
 from __future__ import annotations
+import domains
 from .. import entities, states, subgraphs
 from ..... import nodes
 
@@ -14,16 +15,23 @@ def ingestion_graph(checkpointer: Any | None = None):
         states.IngestionRunState,
         context_schema = entities.IngestionDependencies,
     )
-    workflow.add_node("audit_batch", nodes.ingestion.book_processing.main.audit_batch.node.audit_pages)
-    workflow.add_node(
+    def add_node(name, action):
+        workflow.add_node(
+            name,
+            domains.settings.observability.service.trace_bd_node(
+                "ingestion", "book_processing", name, action,
+            ),
+        )
+    add_node("audit_batch", nodes.ingestion.book_processing.main.audit_batch.node.audit_pages)
+    add_node(
         "normalize_metadata",
         nodes.ingestion.book_processing.main.normalize_metadata.node.normalize_metadata,
     )
-    workflow.add_node("enrich_visuals", nodes.ingestion.book_processing.main.enrich_visuals.node.enrich_visuals)
+    add_node("enrich_visuals", nodes.ingestion.book_processing.main.enrich_visuals.node.enrich_visuals)
     # Subgraph
-    workflow.add_node("content_repair", subgraphs.content_repair.graphs.content_repair_graph())
+    add_node("content_repair", subgraphs.content_repair.graphs.content_repair_graph())
     # Subgraph
-    workflow.add_node("book_finalization", subgraphs.book_finalization.graphs.book_finalization_graph())
+    add_node("book_finalization", subgraphs.book_finalization.graphs.book_finalization_graph())
 
     workflow.add_edge(START, "audit_batch")
     workflow.add_edge("audit_batch", "content_repair")

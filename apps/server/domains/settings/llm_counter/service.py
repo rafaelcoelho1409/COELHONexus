@@ -298,18 +298,25 @@ class LLMCounterCallback(AsyncCallbackHandler):
     """Counts every LLM call made through the LLM it is attached to (`llm.with_config(callbacks=[LLMCounterCallback()])`)
     on the current attribution, without needing the call's return value — graph extraction callbacks observe usage directly.
     `with_structured_output` goes through the same hooks (it only wraps the inner Runnable). A fresh instance per
-    `.with_config(...)`; `_pending` holds the span / timer of each in-flight call, keyed by LangChain's `run_id`."""
+    `.with_config(...)`; `_pending` holds the optional span / timer of each in-flight call, keyed by LangChain's `run_id`.
+    Set `emit_otel_span=False` when a Langfuse callback already owns the generation span; Valkey counters and metrics
+    are still recorded."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, emit_otel_span: bool = True) -> None:
         super().__init__()
+        self.emit_otel_span = emit_otel_span
         self._pending: dict[Any, tuple[object | None, float, str]] = {}
 
     async def on_llm_start(self, serialized: dict, prompts: list, *, run_id: Any, **kwargs: Any) -> None:
-        """Opens the span / timer of this call, closed in `on_llm_end` or `on_llm_error`. The request model is read off
+        """Opens the optional span and timer, closed in `on_llm_end` or `on_llm_error`. The request model is read off
         the endpoint singleton, as the chat adapter does before its own response arrives."""
         try:
             model = domains.settings.chat.service.ENDPOINT.model
-            span = domains.settings.observability.service.start_chat_span(model = model)
+            span = (
+                domains.settings.observability.service.start_chat_span(model=model)
+                if self.emit_otel_span
+                else None
+            )
             self._pending[run_id] = (span, time.monotonic(), model)
         except Exception as e:
             logger.warning(f"[llm-counter] on_llm_start failed: {type(e).__name__}: {e}")

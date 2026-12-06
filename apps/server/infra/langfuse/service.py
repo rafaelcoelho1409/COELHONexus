@@ -25,6 +25,7 @@ import infra
 from . import domain, keys, params
 
 import contextlib
+import inspect
 import logging
 import threading
 from typing import Any, Iterator, Literal, Mapping
@@ -34,6 +35,124 @@ from langfuse.langchain import CallbackHandler
 
 
 logger = logging.getLogger(__name__)
+
+
+_SAFE_TRACE_STRING_KEYS = frozenset(
+    {
+        "backend",
+        "class_name",
+        "feature",
+        "langfuse.observation.prompt.name",
+        "langfuse.observation.skills_available",
+        "model",
+        "model_name",
+        "namespace",
+        "operation",
+        "role",
+        "status",
+        "tool_name",
+        "type",
+    }
+)
+_SENSITIVE_TRACE_KEYS = frozenset(
+    {
+        "answer",
+        "arguments",
+        "completion",
+        "completions",
+        "content",
+        "input",
+        "inputs",
+        "messages",
+        "output",
+        "outputs",
+        "prompt",
+        "prompts",
+        "query",
+        "question",
+        "result",
+        "text",
+        "tool_input",
+        "tool_output",
+        "transcript",
+    }
+)
+_SENSITIVE_OTEL_KEYS = frozenset(
+    {
+        "exception.message",
+        "exception.stacktrace",
+        "gen_ai.completion",
+        "gen_ai.prompt",
+        "input.value",
+        "llm.input_messages",
+        "llm.output_messages",
+        "langfuse.observation.input",
+        "langfuse.observation.output",
+        "langfuse.observation.status_message",
+        "langfuse.trace.input",
+        "langfuse.trace.output",
+        "output.value",
+        "status.message",
+    }
+)
+
+
+def _mask_trace_data(*, data: Any, **_: Any) -> Any:
+    """Remove user/source text from Langfuse SDK observations.
+
+    The checked-in demo uses Langfuse for trace structure, model/usage
+    attributes, and prompt/skill versions. The application already keeps
+    content out of its own OTel spans, so SDK-created LangChain observations
+    use the same metadata-only policy here.
+    """
+
+    def mask(value: Any, key: str | None = None) -> Any:
+        normalized = key.lower().replace("-", "_") if isinstance(key, str) else None
+        if normalized in _SENSITIVE_TRACE_KEYS:
+            return "[redacted]"
+        if isinstance(value, Mapping):
+            return {str(child_key): mask(child, str(child_key)) for child_key, child in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [mask(child) for child in value]
+        if isinstance(value, str):
+            return value if normalized in _SAFE_TRACE_STRING_KEYS else "[redacted]"
+        if value is None or type(value) in (int, float, bool):
+            return value
+        if hasattr(value, "model_dump"):
+            try:
+                return mask(value.model_dump(mode="json"), key)
+            except Exception:
+                return "[redacted]"
+        return "[redacted]"
+
+    return mask(data)
+
+
+def _mask_otel_spans(*, params: Any) -> Any:
+    """Drop prompt, response, and exception text from SDK-exported OTel spans."""
+    try:
+        from langfuse.types import MaskOtelSpansResult, OtelSpanPatch
+
+        patches = {}
+        for identifier, span in params.spans.items():
+            delete = tuple(
+                name
+                for name in span.attributes
+                if name in _SENSITIVE_OTEL_KEYS
+                or name in {"input", "output", "prompt", "completion"}
+                or name.startswith((
+                    "gen_ai.input.",
+                    "gen_ai.output.",
+                    "gen_ai.prompt.",
+                    "gen_ai.completion.",
+                ))
+            )
+            if delete:
+                patches[identifier] = OtelSpanPatch(delete_attributes=delete)
+        return MaskOtelSpansResult(span_patches=patches)
+    except Exception as error:  # noqa: BLE001 — malformed SDK batches must not break app traces.
+        logger.debug("[langfuse] OTel span masking skipped: %s", type(error).__name__)
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -58,9 +177,14 @@ def _resolve_host() -> str | None:
     return None
 
 
+def _has_project_credentials() -> bool:
+    """Ignore placeholder keys from the checked-in local demo environment."""
+    return params.PUBLIC_KEY.startswith("pk-lf-") and params.SECRET_KEY.startswith("sk-lf-")
+
+
 def is_available() -> bool:
-    """True iff host + both credentials are present (does not import the SDK)."""
-    return bool(_resolve_host() and params.PUBLIC_KEY and params.SECRET_KEY)
+    """True iff host + real-looking project keys are present (no SDK import)."""
+    return bool(_resolve_host() and _has_project_credentials())
 
 
 def get_client():
@@ -81,15 +205,33 @@ def get_client():
         host = _resolve_host()
         pk = params.PUBLIC_KEY
         sk = params.SECRET_KEY
-        if not (host and pk and sk):
+        valid_credentials = _has_project_credentials()
+        if not (host and valid_credentials):
             logger.info(
-                "[langfuse] SDK init skipped — host/public_key/secret_key not "
-                "all set (host=%s pk_set=%s sk_set=%s)",
-                bool(host), bool(pk), bool(sk),
+                "[langfuse] SDK init skipped — valid host/project keys required "
+                "(host=%s valid_project_keys=%s)",
+                bool(host), valid_credentials,
             )
             return None
         try:
-            _client = Langfuse(public_key=pk, secret_key=sk, host=host)
+            # This application already owns the global OTel provider and sends
+            # filtered spans through `add_exporter`. Keep the SDK client's
+            # callback processor isolated so it cannot export those same
+            # generation spans a second time.
+            from opentelemetry.sdk.trace import TracerProvider
+
+            client_options = {
+                "public_key": pk,
+                "secret_key": sk,
+                "base_url": host,
+                "mask": _mask_trace_data,
+                "tracer_provider": TracerProvider(),
+            }
+            if "mask_otel_spans" in inspect.signature(Langfuse).parameters:
+                client_options["mask_otel_spans"] = _mask_otel_spans
+            _client = Langfuse(
+                **client_options,
+            )
             logger.info(f"[langfuse] SDK client initialized → {host}")
             return _client
         except Exception as e:
@@ -125,7 +267,7 @@ def session(
     channel_id, digest_id, framework, arm_name, tenant).
 
     Stamps BOTH plain (`session_id`) and LangFuse-recognized
-    (`langfuse.session.id`) attribute names — LangFuse v3 only promotes
+    (`langfuse.session.id`) attribute names — LangFuse only promotes
     a trace's session field when the dotted form is present, so the
     plain form alone won't group traces in the UI.
     """
@@ -168,6 +310,10 @@ def record_score(
     observation_id: str | None = None,
 ) -> None:
     """Attach a score to the active trace (or to `trace_id` if provided)."""
+    if trace_id is None and observation_id is None:
+        trace_id = infra.opentelemetry.service.current_trace_id()
+        if trace_id == "0" * 32:
+            trace_id = None
     client = get_client()
     if client is None:
         return
@@ -182,21 +328,7 @@ def record_score(
                 kwargs["observation_id"] = observation_id
             client.create_score(**kwargs)
         else:
-            kwargs = {"name": name, "value": value}
-            if comment is not None:
-                kwargs["comment"] = comment
-            scorer = (
-                getattr(client, "score_current_trace", None)
-                or getattr(client, "score_current_observation", None)
-                or getattr(client, "score", None)
-            )
-            if scorer is None:
-                logger.debug(
-                    "[langfuse] no score_current_* method on client "
-                    "— score dropped"
-                )
-                return
-            scorer(**kwargs)
+            logger.debug("[langfuse] score dropped — no active OTel trace id")
     except Exception as e:
         logger.debug(
             f"[langfuse] record_score({name!r}={value!r}) failed: "
@@ -333,7 +465,7 @@ def set_current_span_langfuse_observation_metadata(
 # ---------------------------------------------------------------------------
 # Callbacks — LangChain CallbackHandler with fail-soft defaults.
 #
-# The v3 SDK's `CallbackHandler` takes no session_id/user_id/tags kwargs
+# The SDK's `CallbackHandler` takes no session_id/user_id/tags kwargs
 # (that's a v2-era signature — confirmed dead via `inspect.signature`:
 # real ctor is `(*, public_key=None, update_trace=False, trace_context=None)`).
 # It creates spans via the ambient OTel context instead, so session/user
@@ -357,7 +489,9 @@ def build_langchain_callback():
     if not is_available():
         return None
     try:
-        return CallbackHandler()
+        if get_client() is None:
+            return None
+        return CallbackHandler(public_key=params.PUBLIC_KEY)
     except Exception as e:
         logger.warning(
             f"[langfuse] CallbackHandler init failed: {type(e).__name__}: {e}"
@@ -366,13 +500,13 @@ def build_langchain_callback():
 
 
 # ---------------------------------------------------------------------------
-# Trace export — OTLP/HTTP to LangFuse v3 `/api/public/otel`, behind the span
+# Trace export — OTLP/HTTP to LangFuse `/api/public/otel`, behind the span
 # gate (`domain.should_keep_span`). This module owns the endpoint, credentials
 # and gate policy; the exporter mechanics live in `infra.opentelemetry`.
 # ---------------------------------------------------------------------------
 
 def add_exporter(tracer_provider) -> bool:
-    """HTTP OTLP → LangFuse v3 /api/public/otel. Skipped silently when
+    """HTTP OTLP → Langfuse /api/public/otel. Skipped silently when
     endpoint OR public/secret keys absent."""
     endpoint = params.OTLP_ENDPOINT
     if not endpoint:
@@ -383,10 +517,10 @@ def add_exporter(tracer_provider) -> bool:
         return False
     pk = params.PUBLIC_KEY
     sk = params.SECRET_KEY
-    if not (pk and sk):
+    if not _has_project_credentials():
         logger.warning(
-            "[otel] LANGFUSE_OTLP_ENDPOINT set but LANGFUSE_PUBLIC_KEY / "
-            "LANGFUSE_SECRET_KEY missing — skipping LangFuse exporter"
+            "[otel] LANGFUSE_OTLP_ENDPOINT set but valid LANGFUSE_PUBLIC_KEY / "
+            "LANGFUSE_SECRET_KEY are missing — skipping LangFuse exporter"
         )
         return False
     try:
@@ -395,7 +529,10 @@ def add_exporter(tracer_provider) -> bool:
         infra.opentelemetry.service.add_filtered_http_exporter(
             tracer_provider,
             endpoint = traces_endpoint,
-            headers  = {"Authorization": f"Basic {basic}"},
+            headers  = {
+                "Authorization": f"Basic {basic}",
+                "x-langfuse-ingestion-version": "4",
+            },
             timeout_s = params.OTLP_TIMEOUT_S,
             keep = domain.should_keep_span,
         )

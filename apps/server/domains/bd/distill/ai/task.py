@@ -58,6 +58,7 @@ def run_distill(self, book_id: str, run_id: str) -> dict:
                 "run_id": run_id,
                 "status": result.get("status", "done"),
                 "report_key": result.get("report_key"),
+                "structural_quality": result.get("structural_quality"),
             }
         except Exception as error:
             logger.exception("[bd-distill-task] run failed for %s", run_id)
@@ -73,6 +74,14 @@ def run_distill(self, book_id: str, run_id: str) -> dict:
             finally:
                 await domains.settings.chat.service.close_shared_http_client()
 
+    @infra.langfuse.bd.trace_run(
+        "distill",
+        book_id=book_id,
+        run_id=run_id,
+        session_id=run_id,
+        metadata={"workflow": "book_distillation"},
+        input_data={"run_id": run_id},
+    )
     async def execute_with_lease() -> dict:
         owner = f"{self.request.id or run_id}:{uuid.uuid4().hex}"
         lease_key = domains.bd.distill.ai.keys.execution_lock_key(book_id, run_id)

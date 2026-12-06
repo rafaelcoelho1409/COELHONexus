@@ -48,7 +48,7 @@ def qdrant_retriever(model = None):
         model = model,
         tools = [retrieval_tool],
         context_schema = tools.retrieval.entities.RetrievalSession,
-        system_prompt = prompts.ask.qdrant_retriever.prompts.SYSTEM_PROMPT,
+        system_prompt = prompts.ask.qdrant_retriever.prompts.get_system_prompt(),
         middleware = [
             middlewares.middleware.ToolAllowlistMiddleware(allowed_tools),
             ModelCallLimitMiddleware(

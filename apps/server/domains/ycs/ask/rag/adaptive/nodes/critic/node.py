@@ -20,9 +20,35 @@ async def critic(state: state.AdaptiveRAGState, llm) -> dict:
     """LLM-as-critic over the synthesis. Returns
     (confidence_score, grounded) for the response envelope."""
     parts: list[str] = []
-    for sr in state.get("sub_results", []):
+    sub_results = [] if state.get("queries") is not None else (state.get("sub_results") or [])
+    for sr in sub_results:
         parts.append(f"Q: {sr['sub_question']}\nA: {sr['answer']}")
+    for document in (state.get("documents") or [])[
+        :params.CRITIC_MAX_EVIDENCE_DOCUMENTS
+    ]:
+        metadata = getattr(document, "metadata", None) or {}
+        title = str(metadata.get("title") or "Untitled video").strip()
+        channel = str(metadata.get("channel") or "").strip()
+        source = f"[Video: {title}]"
+        if channel:
+            source += f" [Channel: {channel}]"
+        excerpt = (getattr(document, "page_content", "") or "").strip()
+        if excerpt:
+            parts.append(
+                f"{source}\n{excerpt[:params.CRITIC_MAX_EVIDENCE_CHARS]}"
+            )
     sub_results_text = "\n---\n".join(parts)
+
+    generation = str(state.get("generation") or "")
+    generation_errors = (
+        "Synthesis error:",
+        "Synthesis didn't complete",
+        "Error generating answer:",
+    )
+    if not generation or generation.startswith(generation_errors):
+        return {"confidence_score": 0.0, "grounded": False}
+    if not parts:
+        return {"confidence_score": 0.0, "grounded": False}
 
     # default `method="json_schema"` — see
     # `standard/nodes/hallucination/node.py` for the rationale.
@@ -35,7 +61,7 @@ async def critic(state: state.AdaptiveRAGState, llm) -> dict:
             chain,
             {
                 "question":     state["question"],
-                "synthesis":    state.get("generation", ""),
+                "synthesis":    generation,
                 "sub_results":  sub_results_text,
             },
             operation    = "critic",

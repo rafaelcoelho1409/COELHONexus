@@ -8,6 +8,8 @@ from __future__ import annotations
 import operator
 from typing import Annotated, TypedDict
 
+from langchain_core.documents import Document
+
 
 class AdaptiveRAGState(TypedDict):
     """State for the Adaptive RAG parent graph."""
@@ -23,6 +25,10 @@ class AdaptiveRAGState(TypedDict):
     retrieval_sources:  list[str]
     retry_count:        int               # Preserved for response compat
     search_query:       str               # Preserved for response compat
+    queries:            list[str]
+    documents:          list[Document]
+    pre_grade_documents: list[Document]
+    route:              str
     # Conversation memory — previous Q&A pairs for follow-up context
     conversation_history: list[dict]
     # Scope filter — auto-detected from question or manual override

@@ -9,24 +9,18 @@ Produces a real `generation` from:
     are the closest matches the corpus has — the strict grader
     rejected them as not directly relevant, but they remain useful
     as topical hints.
-  - WEB SEARCH (2026-09-16): a best-effort external lookup via
+  - WEB SEARCH: an external lookup via
     `domains.ycs.ask.rag.service.search_web` (Parallel's free keyless
-    MCP endpoint) when the corpus has nothing — closes genuine corpus
-    gaps (topics never covered by any indexed video) instead of
-    relying on stale/absent parametric knowledge alone. Deliberately
-    scoped to ONLY this node, not the main retrieval fan-out — see
-    that module's docstring for the full rationale. Best-effort: an
-    empty/failed search degrades silently, never blocks the answer.
+    MCP endpoint) for explicit online requests or when transcript
+    retrieval has no usable evidence. Best-effort for corpus-gap
+    fallback; explicit external requests fail closed when no citable
+    results are available.
   - CONVERSATION HISTORY: prior chat turns (for meta-questions and
     follow-ups).
   - LLM PARAMETRIC KNOWLEDGE: only for widely-known facts.
 
-Plus surfaces the soft-evidence videos as "related videos" citations
-in the right-rail so the user can click through. Citations are
-deduped by `video_id` (mirrors `cite/node.py`'s policy). Web results
-are NOT added as citations (no stable per-user-session URL contract
-the rail's click-through UX expects) — they're prose context only,
-explicitly framed as external in the prompt's output rules."""
+Plus surfaces soft-evidence videos and validated external results in
+the source rail. Citations are deduped by video ID or source URL."""
 from __future__ import annotations
 import domains
 from domains.ycs.ask.observability.service import traced
@@ -117,38 +111,71 @@ async def fallback_answer(state: state.YouTubeRAGState, llm) -> dict:
     soft_evidence_docs = state.get("pre_grade_documents") or []
     soft_evidence_text = _format_soft_evidence(soft_evidence_docs)
     related_citations  = _related_citations(soft_evidence_docs)
-    # Best-effort, short-timeout, never raises — see `search_web`'s
-    # own docstring. Runs BEFORE the generation call below (adds to
-    # this already-worst-case-latency path), so it stays capped at
-    # `web_search._SEARCH_TIMEOUT_S` (15s) independent of the
-    # generation call's own 60s budget.
-    web_context_text = _format_web_context(
-        await service.search_web(
+    external_route = state.get("route") == "external_search"
+    search_result = (
+        {
+            "status": state.get("external_search_status") or "failed",
+            "context": state.get("external_search_context") or "",
+            "citations": state.get("external_search_citations") or [],
+        }
+        if external_route
+        else await service.search_web_detailed(
             state["question"], session_id = state.get("thread_id"),
-        ),
+        )
     )
+    web_context_text = _format_web_context(search_result.get("context", ""))
+    external_citations = list(search_result.get("citations") or [])
+    result_metadata = {
+        "external_search_status": search_result.get("status", "empty"),
+        "external_search_citations": external_citations,
+    }
 
-    chain = service.resolve_prompt(prompts.FALLBACK_PROMPT, "ycs.rag.fallback_answer") | llm
+    if external_route and search_result.get("status") != "ok":
+        message = (
+            "The online search could not be completed, so I can't verify a current answer. "
+            "Please retry, or ask about the indexed videos instead."
+            if search_result.get("status") == "failed"
+            else "The online search returned no citable sources for this question, so I can't verify an answer."
+        )
+        return {
+            "generation": message,
+            "citations": [],
+            "grounded": False,
+            **result_metadata,
+        }
+
+    prompt = (
+        prompts.EXTERNAL_SEARCH_PROMPT
+        if external_route
+        else prompts.FALLBACK_PROMPT
+    )
+    prompt_name = (
+        "ycs.rag.external_search" if external_route else "ycs.rag.fallback_answer"
+    )
+    chain = service.resolve_prompt(prompt, prompt_name) | llm
+    prompt_values = {
+        "question": state["question"],
+        "web_context": web_context_text,
+        "history": domain.history_to_messages(
+            state.get("conversation_history"),
+        ),
+    }
+    if not external_route:
+        prompt_values["soft_evidence"] = soft_evidence_text
     try:
         domains.settings.llm_counter.service.set_node(node = "fallback_answer")
         response = await service.resilient_ainvoke(
             chain,
-            {
-                "question":      state["question"],
-                "soft_evidence": soft_evidence_text,
-                "web_context":   web_context_text,
-                "history":       domain.history_to_messages(
-                    state.get("conversation_history"),
-                ),
-            },
+            prompt_values,
             operation    = "fallback_answer",
             timeout_s    = params.FALLBACK_TIMEOUT_S,
             max_attempts = 2,
         )
         return {
             "generation": domain.strip_think_tags(response.content),
-            "citations":  related_citations,
+            "citations":  external_citations if external_route else related_citations,
             "grounded":   False,
+            **result_metadata,
         }
     except asyncio.TimeoutError:
         return {
@@ -158,8 +185,9 @@ async def fallback_answer(state: state.YouTubeRAGState, llm) -> dict:
                 "transcripts, and the fallback answer did not respond within "
                 f"{int(params.FALLBACK_TIMEOUT_S)}s. Please retry."
             ),
-            "citations": related_citations,
+            "citations": external_citations if external_route else related_citations,
             "grounded":  False,
+            **result_metadata,
         }
     except Exception as e:
         return {
@@ -168,6 +196,7 @@ async def fallback_answer(state: state.YouTubeRAGState, llm) -> dict:
                 "transcripts, and the fallback answer failed: "
                 f"`{type(e).__name__}: {e}`. Please retry."
             ),
-            "citations": related_citations,
+            "citations": external_citations if external_route else related_citations,
             "grounded":  False,
+            **result_metadata,
         }

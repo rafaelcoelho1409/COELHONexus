@@ -16,6 +16,11 @@ SECRET_KEY    = os.environ.get("LANGFUSE_SECRET_KEY", "")   # project secret key
 # Prompt-template cache TTL (prompt label deployments change rarely;
 # 60s bounds staleness without re-fetching per call).
 PROMPT_CACHE_TTL_S = 60
+BD_PROMPT_LABEL = os.environ.get("LANGFUSE_BD_PROMPT_LABEL", "production")
+BD_SKILL_LABEL = os.environ.get("LANGFUSE_BD_SKILL_LABEL", "production")
+YCS_PROMPT_LABEL = os.environ.get("LANGFUSE_YCS_PROMPT_LABEL", "production")
+YCS_SKILL_LABEL = os.environ.get("LANGFUSE_YCS_SKILL_LABEL", "production")
+SKILL_CACHE_TTL_S = 60
 
 # OTLP/HTTP export timeout to LangFuse (`LANGFUSE_OTLP_TIMEOUT` overrides). 10s timed out under heavy LLM volume;
 # rich batches are slow to ingest.

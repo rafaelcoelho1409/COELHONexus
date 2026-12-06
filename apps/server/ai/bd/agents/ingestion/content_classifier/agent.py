@@ -45,7 +45,7 @@ def content_classifier(model = None):
     agent = create_deep_agent(
         model = model,
         tools = [],
-        system_prompt = prompts.ingestion.content_classifier.prompts.SYSTEM_PROMPT,
+        system_prompt = prompts.ingestion.content_classifier.prompts.get_system_prompt(),
         middleware = [
             middlewares.middleware.ToolAllowlistMiddleware(
                 frozenset({agents.schemas.ContentPageAssessment.__name__}),

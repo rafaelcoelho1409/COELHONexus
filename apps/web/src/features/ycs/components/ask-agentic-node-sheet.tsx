@@ -1,8 +1,8 @@
 "use client";
 
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import type { AskTurn } from "../ask";
 import type { AskAgenticNode, AskAgenticNodeStatus } from "./ask-agentic-types";
+import { AskSources } from "./ask-sources";
 import { SideSheet } from "./side-sheet";
 import { StatusBadge } from "./status-badge";
 
@@ -24,15 +24,16 @@ const NODE_LABELS: Readonly<Record<string, string>> = {
   classify_query: "Prepare and route question",
   direct_answer: "Direct answer",
   retrieve: "Retrieve transcript evidence",
+  web_search: "Search online sources",
   grade_documents: "Grade transcript evidence",
   rewrite_query: "Refine the retrieval query",
   generate: "Generate a grounded answer",
   check_hallucination: "Verify transcript support",
-  fallback_answer: "Answer with limited evidence",
+  fallback_answer: "Answer from available evidence",
   corroborate: "Corroborate an uncertain answer",
-  format_citations: "Format video citations",
+  format_citations: "Format source citations",
   run_standard: "Standard video RAG",
-  plan_research: "Plan research",
+  plan_research: "Plan mode-specific search",
   run_subagents: "Research sub-questions",
   run_subagent: "Research sub-questions",
   synthesize: "Synthesize findings",
@@ -58,7 +59,8 @@ function latestActivity(node: AskAgenticNode, turn: AskTurn | null): string {
   if (node.status === "skipped") return "This route was not selected for the current turn.";
   if (node.status === "queued") return "Waiting for this node to run.";
   if (node.status === "failed") return "The current turn failed in this node or its route.";
-  if (node.status === "cancelled") return "The turn was cancelled while this node was the latest active step.";
+  if (node.status === "cancelled")
+    return "The turn was cancelled while this node was the latest active step.";
   if (node.status === "active") return "This node is processing the current question.";
   return "This node completed in the current turn.";
 }
@@ -94,6 +96,8 @@ export function AskAgenticNodeSheet({
   const state = STATUS[node.status];
   const route = turn?.graph.route || turn?.mode || "Not chosen";
   const visited = visitedNodes(turn);
+  const deep = turn?.deep;
+  const plannedQueries = deep?.queries ?? [];
   const retrievalSources = (turn?.graph.retrieval_sources ?? []).map(
     (source) => RETRIEVAL_SOURCE_LABELS[source] ?? source,
   );
@@ -103,151 +107,142 @@ export function AskAgenticNodeSheet({
     <SideSheet
       key={node.id}
       title={node.label}
-      subtitle={<StatusBadge tone={state.tone} label={state.label} />}
+      subtitle={`LangGraph node · ${node.id}`}
       closeLabel="Close Ask node details"
       onClose={onClose}
     >
-      <Tabs defaultValue="overview" className="w-full">
-        <TabsList aria-label={`${node.label} details`}>
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="resources">Resources</TabsTrigger>
-          <TabsTrigger value="activity">Activity</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="overview" className="flex flex-col gap-3 pt-4">
-          <section aria-label="Node purpose" className="rounded-sm border border-border bg-card p-3">
-            <h3 className="text-sm font-medium">What this node does</h3>
-            <p className="mt-2 mb-0 text-sm text-muted-foreground">{node.description}</p>
-          </section>
-          <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <div className="rounded-sm border border-border px-3 py-2">
-              <dt className="text-xs text-muted-foreground">LangGraph node</dt>
-              <dd className="mt-1 break-words font-mono text-xs">{node.id}</dd>
-            </div>
-            <div className="rounded-sm border border-border px-3 py-2">
-              <dt className="text-xs text-muted-foreground">Selected route</dt>
-              <dd className="mt-1 break-words text-sm">{route}</dd>
-            </div>
-          </dl>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <ResourceSection label="Reads" entries={node.architecture.reads} />
-            <ResourceSection label="Writes" entries={node.architecture.writes} />
+      <div className="flex flex-col gap-4">
+        <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+          <StatusBadge tone={state.tone} label={state.label} />
+          <span className="font-mono">LangGraph node · {node.id}</span>
+        </span>
+        <section>
+          <h3 className="text-sm font-medium">What this step does</h3>
+          <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{node.description}</p>
+          <p className="mt-2 break-words text-xs text-muted-foreground">Selected route: {route}</p>
+        </section>
+        <section className="grid gap-4 border-t border-border pt-4 sm:grid-cols-2">
+          <ResourceSection label="Reads" entries={node.architecture.reads} />
+          <ResourceSection label="Writes" entries={node.architecture.writes} />
+        </section>
+        <section>
+          <h3 className="text-sm font-medium">Agent resources</h3>
+          <div className="mt-2 flex flex-col gap-2">
+            <ResourceSection label="Agents" entries={node.resources.agents} />
+            <ResourceSection label="Skills" entries={node.resources.skills} />
+            <ResourceSection label="Tools" entries={node.resources.tools} />
           </div>
-          <section aria-label="Model work" className="rounded-sm border border-border bg-card p-3">
-            <h3 className="text-sm font-medium">Model work</h3>
-            <p className="mt-2 mb-0 text-sm text-muted-foreground">{node.architecture.modelWork}</p>
+          <div className="mt-3">
+            <h4 className="text-xs font-medium text-muted-foreground">Model work</h4>
+            <p className="mt-1 text-xs leading-relaxed">{node.architecture.modelWork}</p>
+          </div>
+        </section>
+        <section aria-label="Latest node activity" className="border-t border-border pt-4">
+          <h3 className="text-sm font-medium">Latest update</h3>
+          <p className="mt-1 break-words text-sm leading-relaxed text-muted-foreground">
+            {latestActivity(node, turn)}
+          </p>
+        </section>
+        <section aria-label="Execution trace" className="border-t border-border pt-4">
+          <h3 className="text-sm font-medium">Nodes visited</h3>
+          {visited.length > 0 ? (
+            <ol className="mt-2 flex list-decimal flex-col gap-1.5 pl-5 text-sm text-muted-foreground">
+              {visited.map(({ id, label }) => (
+                <li key={id}>{label}</li>
+              ))}
+            </ol>
+          ) : (
+            <p className="mt-1 text-sm text-muted-foreground">No nodes have run for this turn yet.</p>
+          )}
+        </section>
+        {retrievalSources.length > 0 && node.id === "retrieve" ? (
+          <section aria-label="Retrieval sources" className="border-t border-border pt-4">
+            <h3 className="text-sm font-medium">Retrieval sources</h3>
+            <ul className="mt-2 flex list-none flex-col gap-1.5 p-0">
+              {retrievalSources.map((source) => (
+                <li key={source} className="text-sm text-muted-foreground">
+                  {source}
+                </li>
+              ))}
+            </ul>
           </section>
-          <section aria-label="Latest node activity" className="rounded-sm border border-border bg-card p-3">
-            <h3 className="text-sm font-medium">Latest update</h3>
-            <p className="mt-2 mb-0 break-words text-sm text-muted-foreground">
-              {latestActivity(node, turn)}
+        ) : null}
+        {retrievalStatuses.length > 0 && node.id === "retrieve" ? (
+          <section aria-label="Retrieval store outcomes" className="border-t border-border pt-4">
+            <h3 className="text-sm font-medium">Retrieval store outcomes</h3>
+            <ul className="mt-2 flex list-none flex-col gap-2 p-0">
+              {retrievalStatuses.map(([store, status]) => {
+                const label =
+                  store === "es"
+                    ? "Elasticsearch"
+                    : store === "qdrant"
+                      ? "Qdrant hybrid"
+                      : store === "neo4j"
+                        ? "Neo4j"
+                        : store;
+                const outcome =
+                  status === "ok"
+                    ? { tone: "done" as const, label: "Results found" }
+                    : status === "empty"
+                      ? { tone: "partial" as const, label: "No matches" }
+                      : status === "failed"
+                        ? { tone: "failed" as const, label: "Failed" }
+                        : status === "skipped"
+                          ? { tone: "na" as const, label: "Skipped" }
+                          : { tone: "na" as const, label: status };
+                return (
+                  <li key={store} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <span>{label}</span>
+                    <StatusBadge tone={outcome.tone} label={outcome.label} />
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ) : null}
+        {node.id === "web_search" && turn?.graph.retrieval_statuses.web_search ? (
+          <section aria-label="External search outcome" className="border-t border-border pt-4">
+            <h3 className="text-sm font-medium">External search outcome</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {turn.graph.retrieval_statuses.web_search === "ok"
+                ? "Citable sources were found."
+                : turn.graph.retrieval_statuses.web_search === "empty"
+                  ? "No citable sources were found."
+                  : turn.graph.retrieval_statuses.web_search === "failed"
+                    ? "The search could not be completed."
+                    : turn.graph.retrieval_statuses.web_search}
             </p>
           </section>
-        </TabsContent>
-
-        <TabsContent value="resources" className="flex flex-col gap-3 pt-4">
-          <ResourceSection label="Agents" entries={node.resources.agents} />
-          <ResourceSection label="Skills" entries={node.resources.skills} />
-          <ResourceSection label="Tools" entries={node.resources.tools} />
-        </TabsContent>
-
-        <TabsContent value="activity" className="flex flex-col gap-3 pt-4">
-          <section aria-label="Execution trace" className="rounded-sm border border-border bg-card p-3">
-            <h3 className="text-sm font-medium">Nodes visited</h3>
-            {visited.length > 0 ? (
-              <ol className="mt-2 mb-0 flex list-none flex-col gap-1.5 p-0">
-                {visited.map(({ id, label }, index) => (
-                  <li key={id} className="text-sm text-muted-foreground">
-                    {index + 1}. {label}
+        ) : null}
+        {node.id === "plan_research" && deep && (deep.planText || plannedQueries.length > 0) ? (
+          <section aria-label="Search plan" className="border-t border-border pt-4">
+            <h3 className="text-sm font-medium">Search plan</h3>
+            {deep.planText ? (
+              <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">{deep.planText}</p>
+            ) : null}
+            {plannedQueries.length ? (
+              <ol className="mt-3 flex list-decimal flex-col gap-3 pl-5">
+                {plannedQueries.map((query) => (
+                  <li key={query} className="break-words pl-1 text-sm">
+                    {query}
                   </li>
                 ))}
               </ol>
-            ) : (
-              <p className="mt-2 mb-0 text-sm text-muted-foreground">No nodes have run for this turn yet.</p>
-            )}
+            ) : null}
           </section>
-          {retrievalSources.length > 0 && ["retrieve", "run_subagents"].includes(node.id) ? (
-            <section aria-label="Retrieval sources" className="rounded-sm border border-border bg-card p-3">
-              <h3 className="text-sm font-medium">Retrieval sources</h3>
-              <ul className="mt-2 mb-0 flex list-none flex-col gap-1.5 p-0">
-                {retrievalSources.map((source) => (
-                  <li key={source} className="text-sm text-muted-foreground">
-                    {source}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-          {retrievalStatuses.length > 0 && node.id === "retrieve" ? (
-            <section aria-label="Retrieval store outcomes" className="rounded-sm border border-border bg-card p-3">
-              <h3 className="text-sm font-medium">Retrieval store outcomes</h3>
-              <ul className="mt-2 mb-0 flex list-none flex-col gap-2 p-0">
-                {retrievalStatuses.map(([store, status]) => {
-                  const label =
-                    store === "es" ? "Elasticsearch" :
-                    store === "qdrant" ? "Qdrant hybrid" :
-                    store === "neo4j" ? "Neo4j" : store;
-                  const outcome =
-                    status === "ok" ? { tone: "done" as const, label: "Results found" } :
-                    status === "empty" ? { tone: "partial" as const, label: "No matches" } :
-                    status === "failed" ? { tone: "failed" as const, label: "Failed" } :
-                    status === "skipped" ? { tone: "na" as const, label: "Skipped" } :
-                    { tone: "na" as const, label: status };
-                  return (
-                    <li key={store} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                      <span>{label}</span>
-                      <StatusBadge tone={outcome.tone} label={outcome.label} />
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ) : null}
-          {node.id === "run_subagents" && (turn?.deep?.cards.length ?? 0) > 0 ? (
-            <section
-              aria-label="Research sub-questions"
-              className="rounded-sm border border-border bg-card p-3"
-            >
-              <h3 className="text-sm font-medium">Research sub-questions</h3>
-              <ol className="mt-2 mb-0 flex list-none flex-col gap-2 p-0">
-                {turn?.deep?.cards.map((card) => (
-                  <li key={card.question} className="border-l-2 border-border pl-2.5">
-                    <p className="m-0 text-sm">{card.question}</p>
-                    <StatusBadge
-                      className="mt-1"
-                      tone={
-                        card.status === "done"
-                          ? "done"
-                          : card.status === "failed"
-                            ? "failed"
-                            : card.status === "deadline"
-                              ? "partial"
-                              : card.status === "empty"
-                                ? "partial"
-                              : "queued"
-                      }
-                      label={
-                        card.status === "done"
-                          ? "Done"
-                          : card.status === "failed"
-                            ? "Failed"
-                            : card.status === "deadline"
-                              ? "Timed out"
-                              : card.status === "empty"
-                                ? "No evidence"
-                              : "Queued"
-                      }
-                    />
-                    {card.answer ? (
-                      <p className="mt-1 mb-0 text-xs text-muted-foreground">{card.answer}</p>
-                    ) : null}
-                  </li>
-                ))}
-              </ol>
-            </section>
-          ) : null}
-        </TabsContent>
-      </Tabs>
+        ) : null}
+        {node.id === "format_citations" ? (
+          <section aria-label="Sources attached to this answer" className="border-t border-border pt-4">
+            <h3 className="mb-2 text-sm font-medium">Sources attached to this answer</h3>
+            <AskSources citations={turn?.citations ?? []} highlight={null} heading="Answer sources" />
+          </section>
+        ) : null}
+        {turn?.error ? (
+          <p role="alert" className="rounded-sm border border-destructive p-3 text-sm text-destructive-text">
+            {turn.error}
+          </p>
+        ) : null}
+      </div>
     </SideSheet>
   );
 }

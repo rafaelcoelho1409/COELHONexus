@@ -20,6 +20,11 @@ class YouTubeRAGState(TypedDict):
     citations:          list[dict]        # Formatted citations with video title + URL
     retrieval_sources:  list[str]         # Which retrievers found documents
     retrieval_statuses: NotRequired[dict[str, str]]  # Latest health of each retrieval arm
+    route: NotRequired[str]
+    thread_id: NotRequired[str]
+    external_search_status: NotRequired[str]
+    external_search_context: NotRequired[str]
+    external_search_citations: NotRequired[list[dict]]
     # Prior Q+A pairs (oldest-first). Threaded down from `AdaptiveRAGState`
     # by `run_standard` so the `generate` node sees the multi-turn context
     # — sub-agents (DEEP fan-out) receive [] because their sub-question is

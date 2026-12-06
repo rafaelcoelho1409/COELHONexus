@@ -15,7 +15,7 @@ from langchain_openai import ChatOpenAI
 
 import domains
 
-from ... import middlewares, prompts, tools
+from ... import middlewares, prompts, skills, tools
 from . import config, params
 
 
@@ -53,7 +53,14 @@ def query_agent(model = None):
         model = model,
         tools = query_tools,
         context_schema = tools.query.entities.QuerySession,
-        system_prompt = prompts.query.prompts.SYSTEM_PROMPT,
+        system_prompt = (
+            prompts.service.get_system_prompt(
+                "ycs.query",
+                prompts.query.prompts.SYSTEM_PROMPT,
+            )
+            + "\n\nOperational skill:\n"
+            + skills.service.prompt_for("query_safety")
+        ),
         middleware = [
             middlewares.middleware.ToolAllowlistMiddleware(allowed_tools),
             ModelCallLimitMiddleware(

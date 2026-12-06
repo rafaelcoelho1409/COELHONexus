@@ -29,6 +29,14 @@ def index_processed_book(self, book_id: str, agentic_run_id: str) -> dict:
     """Build the full-text, vector, and graph indexes from one published page revision."""
     logger.info("[bd-retrieval-index] book_id=%s agentic_run_id=%s", book_id, agentic_run_id)
 
+    @infra.langfuse.bd.trace_run(
+        "ingestion",
+        book_id=book_id,
+        run_id=agentic_run_id,
+        session_id=agentic_run_id,
+        metadata={"workflow": "rag_indexing"},
+        input_data={"workflow": "rag_indexing"},
+    )
     async def execute() -> dict:
         storage = infra.rustfs.service.get_storage()
         owner = f"{self.request.id or agentic_run_id}:{uuid.uuid4().hex}"

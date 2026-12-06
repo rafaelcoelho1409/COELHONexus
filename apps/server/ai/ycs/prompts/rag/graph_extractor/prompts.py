@@ -6,19 +6,23 @@ from pathlib import Path
 from langchain_core.prompts import ChatPromptTemplate
 
 SYSTEM_PROMPT = (Path(__file__).parent / "SYSTEM.md").read_text(encoding = "utf-8").strip()
-SCHEMA_DISCOVERY_PROMPT = ChatPromptTemplate.from_messages([
-    (
-        "system",
+SCHEMA_DISCOVERY_SYSTEM_PROMPT = (
+    Path(__file__).parent / "schema_discovery" / "SYSTEM.md"
+).read_text(encoding="utf-8").strip()
+
+
+def schema_discovery_prompt() -> ChatPromptTemplate:
+    """Build the schema discovery chain with an optional managed system prompt."""
+    from ... import service
+
+    system_prompt = service.get_system_prompt(
+        "ycs.rag.graph_extractor.schema_discovery",
+        SCHEMA_DISCOVERY_SYSTEM_PROMPT,
+    )
+    return ChatPromptTemplate.from_messages([
+        ("system", system_prompt),
         (
-            "You are a knowledge graph schema designer. Analyze the sample "
-            "transcripts and suggest the most useful entity types and "
-            "relationship types for building a knowledge graph. Focus on "
-            "types that enable multi-hop reasoning and cross-document "
-            "connections. Return 5-8 node types and 6-10 relationship types."
+            "human",
+            "Sample transcripts:\n\n{samples}\n\nSuggest the best schema:",
         ),
-    ),
-    (
-        "human",
-        "Sample transcripts:\n\n{samples}\n\nSuggest the best schema:",
-    ),
-])
+    ])

@@ -1,13 +1,16 @@
 """Generate, validate, and repair read-only BD retrieval queries."""
+
 from __future__ import annotations
 
 import json
 import logging
+import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
 import ai
 import domains
+import infra
 
 from .. import source
 
@@ -23,10 +26,10 @@ async def generate_query_stream(
 ) -> AsyncIterator[dict[str, str]]:
     try:
         async for event in _generate_query_events(
-            backend = backend,
-            user_prompt = user_prompt,
-            previous = previous,
-            usage_id = usage_id,
+            backend=backend,
+            user_prompt=user_prompt,
+            previous=previous,
+            usage_id=usage_id,
         ):
             if event["event"] == "result":
                 result = event["data"]
@@ -38,15 +41,26 @@ async def generate_query_stream(
                     "error": result["validation_error"],
                 }
                 if usage_id:
-                    done["usage"] = await domains.settings.llm_counter.service.read_counters("bd", usage_id)
+                    done[
+                        "usage"
+                    ] = await domains.settings.llm_counter.service.read_counters(
+                        "bd", usage_id
+                    )
                 yield {"data": json.dumps(done)}
             else:
                 yield {"data": json.dumps(event)}
     except Exception as error:  # noqa: BLE001 - LLM/provider errors are sent to the SSE client.
-        logger.warning(f"[bd:query:ai] generation failed: {type(error).__name__}: {error}")
-        failure: dict[str, Any] = {"event": "error", "error": f"{type(error).__name__}: {error}"}
+        logger.warning(
+            f"[bd:query:ai] generation failed: {type(error).__name__}: {error}"
+        )
+        failure: dict[str, Any] = {
+            "event": "error",
+            "error": f"{type(error).__name__}: {error}",
+        }
         if usage_id:
-            failure["usage"] = await domains.settings.llm_counter.service.read_counters("bd", usage_id)
+            failure["usage"] = await domains.settings.llm_counter.service.read_counters(
+                "bd", usage_id
+            )
         yield {"data": json.dumps(failure)}
 
 
@@ -58,15 +72,25 @@ async def draft_query(
 ) -> dict[str, Any]:
     """Draft and validate one query using the same flow as the HTTP workbench."""
     async for event in _generate_query_events(
-        backend = backend,
-        user_prompt = user_prompt,
-        previous = previous,
+        backend=backend,
+        user_prompt=user_prompt,
+        previous=previous,
     ):
         if event["event"] == "result":
             return event["data"]
     raise RuntimeError("The BD Query drafter returned no result")
 
 
+@infra.langfuse.bd.trace_run(
+    "query",
+    run_id=lambda args, kwargs: kwargs.get("usage_id") or uuid.uuid4().hex,
+    session_id=lambda args, kwargs: kwargs.get("usage_id"),
+    metadata=lambda args, kwargs: {"backend": kwargs.get("backend")},
+    input_data=lambda args, kwargs: {
+        "prompt_chars": len(kwargs.get("user_prompt") or ""),
+        "previous_chars": len(kwargs.get("previous") or ""),
+    },
+)
 async def _generate_query_events(
     *,
     backend: str,
@@ -76,13 +100,13 @@ async def _generate_query_events(
 ) -> AsyncIterator[dict[str, Any]]:
     if backend not in source.params.BACKENDS:
         raise ValueError(f"Unsupported backend: {backend}.")
-    session = ai.bd.tools.query.entities.QuerySession(backend = backend)
+    session = ai.bd.tools.query.entities.QuerySession(backend=backend)
     response = await ai.bd.agents.query.drafting.service.generate_query(
-        backend = backend,
-        user_prompt = user_prompt,
-        previous = previous,
-        session = session,
-        usage_id = usage_id,
+        backend=backend,
+        user_prompt=user_prompt,
+        previous=previous,
+        session=session,
+        usage_id=usage_id,
     )
     schema = session.schema
     if schema is None:
@@ -94,29 +118,35 @@ async def _generate_query_events(
     candidate = _response_text(backend, response)
     validation = _session_validation(session, candidate)
     if validation is None:
-        validation = await source.service.validate_query(backend, candidate, schema = schema)
+        validation = await source.service.validate_query(
+            backend, candidate, schema=schema
+        )
     valid, error = validation
     attempts = 1
     if not valid:
         yield {"event": "repair"}
-        session = ai.bd.tools.query.entities.QuerySession(backend = backend)
+        session = ai.bd.tools.query.entities.QuerySession(backend=backend)
         response = await ai.bd.agents.query.drafting.service.generate_query(
-            backend = backend,
-            user_prompt = user_prompt,
-            previous = candidate or previous,
-            session = session,
-            repair_error = error,
-            usage_id = usage_id,
+            backend=backend,
+            user_prompt=user_prompt,
+            previous=candidate or previous,
+            session=session,
+            repair_error=error,
+            usage_id=usage_id,
         )
         schema = session.schema
         if schema is None:
             schema = await source.service.query_schema(backend)
         schema_fingerprint = source.domain.schema_fingerprint(schema)
-        model_name = (getattr(response, "response_metadata", None) or {}).get("model_name") or model_name
+        model_name = (getattr(response, "response_metadata", None) or {}).get(
+            "model_name"
+        ) or model_name
         candidate = _response_text(backend, response)
         validation = _session_validation(session, candidate)
         if validation is None:
-            validation = await source.service.validate_query(backend, candidate, schema = schema)
+            validation = await source.service.validate_query(
+                backend, candidate, schema=schema
+            )
         valid, error = validation
         attempts = 2
     yield {
@@ -138,9 +168,8 @@ def _session_validation(
     candidate: str,
 ) -> tuple[bool, str | None] | None:
     """Reuse tool validation only when the returned query exactly matches it."""
-    if (
-        session.validated_query == candidate
-        and isinstance(session.validation_valid, bool)
+    if session.validated_query == candidate and isinstance(
+        session.validation_valid, bool
     ):
         return session.validation_valid, session.validation_error
     return None

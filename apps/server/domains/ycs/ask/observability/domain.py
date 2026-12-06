@@ -11,11 +11,10 @@ def langfuse_ycs_input(
     thread_id: str,
 ) -> dict:
     return {
-        "question": question,
+        "question_chars": len(question),
         "route": route,
         "force_mode": force_mode or "",
-        "channel_ids": list(channel_ids or []),
-        "thread_id": thread_id,
+        "channel_count": len(channel_ids or []),
     }
 
 
@@ -32,7 +31,7 @@ def langfuse_ycs_output(
 ) -> dict:
     output = {
         "status": status,
-        "answer": answer[:4000],
+        "answer_chars": len(answer),
         "mode": mode or "",
         "grounded": bool(grounded),
         "citation_count": len(citations or []),
@@ -42,5 +41,5 @@ def langfuse_ycs_output(
     if confidence_score is not None:
         output["confidence_score"] = confidence_score
     if error:
-        output["error"] = error
+        output["has_error"] = True
     return output

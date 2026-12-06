@@ -51,7 +51,7 @@ def visual_artifact_builder(model = None):
         raise FileNotFoundError("the visual artifact builder skill has no readable SKILL.md")
 
     system_prompt = (
-        f"{prompts.distill.visual_artifact_builder.prompts.SYSTEM_PROMPT}"
+        f"{prompts.distill.visual_artifact_builder.prompts.get_system_prompt()}"
         f"\n\nVisual artifact builder skill:\n{skill_content}"
     )
     schema = domains.bd.distill.ai.schemas.VisualArtifactOutput

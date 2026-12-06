@@ -56,6 +56,7 @@
 !ai/bd/skills/ingestion/**/*.md
 !ai/bd/skills/distill/**/*.md
 !ai/bd/skills/ask/**/*.md
+!ai/ycs/skills/**/*.md
 !ai/**/prompts/**/SYSTEM.md
 !entrypoints/mcp/components/bd/prompts/**/*.md
 !entrypoints/mcp/components/ycs/prompts/**/*.md

@@ -46,7 +46,7 @@ def learning_extractor(model = None):
     agent = create_deep_agent(
         model = model,
         tools = [],
-        system_prompt = prompts.distill.learning_extractor.prompts.SYSTEM_PROMPT,
+        system_prompt = prompts.distill.learning_extractor.prompts.get_system_prompt(),
         middleware = [
             middlewares.middleware.ToolAllowlistMiddleware(frozenset({"read_file"})),
             ModelCallLimitMiddleware(

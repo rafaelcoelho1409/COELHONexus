@@ -27,20 +27,27 @@ def distill_graph(checkpointer: Any | None = None):
         context_schema = entities.DistillDependencies,
     )
     provider_retry_policy = service.provider_retry_policy()
+    def add_node(name, action):
+        workflow.add_node(
+            name,
+            domains.settings.observability.service.trace_bd_node(
+                "distill", "book_distillation", name, action,
+            ),
+        )
 
     # Subgraph
-    workflow.add_node("unit_extraction", subgraphs.unit_extraction.graphs.unit_extraction_graph())
+    add_node("unit_extraction", subgraphs.unit_extraction.graphs.unit_extraction_graph())
     # Subgraph
-    workflow.add_node("chapter_guides", subgraphs.chapter_guides.graphs.chapter_guides_graph())
-    workflow.add_node(
+    add_node("chapter_guides", subgraphs.chapter_guides.graphs.chapter_guides_graph())
+    add_node(
         domains.bd.distill.ai.params.PARALLEL_DISPATCH_NODE,
         nodes.distill.book_distillation.main.dispatch_parallel_stages.node.prepare_parallel_stages,
     )
     # Subgraph
-    workflow.add_node("book_retrieval", subgraphs.book_retrieval.graphs.book_retrieval_graph())
+    add_node("book_retrieval", subgraphs.book_retrieval.graphs.book_retrieval_graph())
     # Subgraph
-    workflow.add_node("book_report", subgraphs.book_report.graphs.book_report_graph())
-    workflow.add_node(
+    add_node("book_report", subgraphs.book_report.graphs.book_report_graph())
+    add_node(
         "publish_report",
         nodes.distill.book_distillation.main.publish_report.node.publish_report,
     )

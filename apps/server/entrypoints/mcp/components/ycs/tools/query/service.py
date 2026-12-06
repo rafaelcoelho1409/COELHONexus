@@ -15,10 +15,11 @@ def _fingerprint(schema_data: dict[str, Any]) -> str:
 
 
 def _max_limit(backend: str) -> int:
+    source = domains.ycs.query.source.params
     return {
-        "elasticsearch": params.ES_MAX_SIZE,
-        "qdrant": params.QDRANT_MAX_LIMIT,
-        "neo4j": params.NEO4J_MAX_LIMIT,
+        "elasticsearch": source.ES_MAX_SIZE,
+        "qdrant": source.QDRANT_MAX_LIMIT,
+        "neo4j": source.NEO4J_MAX_LIMIT,
     }[backend]
 
 
@@ -104,41 +105,6 @@ async def read_schema(backend: str) -> schemas.QuerySchemaSnapshot:
     )
 
 
-def _result_limit_error(backend: str, query_text: str) -> str | None:
-    source = domains.ycs.query.source
-    maximum = _max_limit(backend)
-    try:
-        if backend == source.params.BACKEND_ES:
-            parsed = source.domain.parse_es_body(query_text)
-            requested = int(parsed.body["size"])
-            raw_offset = parsed.body.get("from", 0)
-            if isinstance(raw_offset, bool) or not isinstance(raw_offset, int):
-                return "Elasticsearch `from` must be an integer."
-            offset = raw_offset
-            if offset < 0:
-                return "Elasticsearch `from` must be zero or greater."
-            if offset > 10_000:
-                return "Elasticsearch `from` offset exceeds the YCS MCP maximum of 10000."
-        elif backend == source.params.BACKEND_QDRANT:
-            parsed = source.domain.parse_qdrant_body(query_text)
-            if parsed.op == "count":
-                return None
-            requested = int(parsed.body["limit"])
-        else:
-            stripped = source.domain.patterns.CYPHER_STRING.sub("", query_text)
-            stripped = source.domain.patterns.CYPHER_LINE_COMMENT.sub("", stripped)
-            stripped = source.domain.patterns.CYPHER_BLOCK_COMMENT.sub("", stripped)
-            limits = source.domain.patterns.CYPHER_LIMIT_VALUE.findall(stripped)
-            if not limits:
-                return "Neo4j queries must include an explicit numeric LIMIT."
-            requested = max(int(value) for value in limits)
-    except Exception:
-        return None  # The source validator supplies the syntax/safety error.
-    if requested > maximum:
-        return f"Requested result limit {requested} exceeds the YCS MCP maximum of {maximum}."
-    return None
-
-
 def _as_count(value: Any) -> int:
     try:
         return max(0, int(value or 0))
@@ -151,9 +117,6 @@ async def _validate(backend: str, query_text: str) -> tuple[bool, str | None, st
     cached_schema = await query.service.query_schema(backend, request=None)
     schema = {key: value for key, value in cached_schema.items() if key != "cached_at"}
     valid, error = await query.service.validate_query(backend, query_text, schema=schema)
-    if valid:
-        error = _result_limit_error(backend, query_text)
-        valid = error is None
     return valid, error, _fingerprint(schema)
 
 
@@ -200,7 +163,7 @@ async def draft_query(
     candidate = str(draft.get("final") or "")[:params.MAX_QUERY_CHARS]
     valid, error = bool(draft.get("ok")), draft.get("error")
     if valid:
-        error = _result_limit_error(backend, candidate)
+        error = query.service.result_limit_error(backend, candidate)
         valid = error is None
     return schemas.QueryDraft(
         backend=backend,
@@ -230,13 +193,6 @@ async def run_query(backend: str, query_text: str) -> schemas.QueryRunResult:
     query_text = query_text.strip()
     if not query_text or len(query_text) > params.MAX_QUERY_CHARS:
         raise ValueError(f"query must contain between 1 and {params.MAX_QUERY_CHARS} characters")
-    valid, error, _fingerprint_value = await _validate(backend, query_text)
-    if not valid:
-        return schemas.QueryRunResult(
-            backend=backend,
-            ok=False,
-            error=(str(error or "Query validation failed")[:500]),
-        )
     response = await domains.ycs.query.source.service.run_raw_query(
         backend,
         app="ycs",

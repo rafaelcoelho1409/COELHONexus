@@ -47,7 +47,7 @@ def finding_verifier(model = None):
     agent = create_deep_agent(
         model = model,
         tools = [],
-        system_prompt = prompts.ingestion.finding_verifier.prompts.SYSTEM_PROMPT,
+        system_prompt = prompts.ingestion.finding_verifier.prompts.get_system_prompt(),
         middleware = [
             middlewares.middleware.ToolAllowlistMiddleware(frozenset()), 
             ModelCallLimitMiddleware(

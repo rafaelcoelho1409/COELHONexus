@@ -48,7 +48,7 @@ def planner(model = None):
         model = model,
         tools = [],
         system_prompt = (
-            f"{prompts.ask.planner.prompts.SYSTEM_PROMPT}\n\n"
+            f"{prompts.ask.planner.prompts.get_system_prompt()}\n\n"
             f"Operational skill:\n{skills.service.prompt_for('ask_planner')}"
         ),
         middleware = [

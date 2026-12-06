@@ -51,7 +51,7 @@ def research_analyst(model = None):
         model = model,
         tools = agent_tools,
         context_schema = tools.web_search.entities.SearchSession,
-        system_prompt = prompts.distill.research_analyst.prompts.SYSTEM_PROMPT,
+        system_prompt = prompts.distill.research_analyst.prompts.get_system_prompt(),
         middleware = [
             middlewares.middleware.ToolAllowlistMiddleware(
                 frozenset({*allowed_tools, schema.__name__}),

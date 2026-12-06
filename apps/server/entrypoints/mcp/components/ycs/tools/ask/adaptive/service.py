@@ -143,42 +143,43 @@ async def ask(
                 infra.langfuse.keys.TRACE_NAME: "ycs.ask.mcp",
                 "ycs.route": "search",
                 "ycs.thread_id": run_id,
-                "ycs.question": normalized_question[:200],
+                "ycs.question_chars": len(normalized_question),
                 "ycs.force_mode": mode or "",
                 "ycs.channel_count": len(normalized_channels),
                 infra.langfuse.keys.OBS_META_WORKFLOW: "ycs_ask",
             },
         ):
-            try:
-                result = await asyncio.wait_for(
-                    graph.ainvoke(initial_state, config=config),
-                    timeout=timeout_s,
-                )
-            except asyncio.TimeoutError:
-                deadline_hit = True
-                fallback = await asyncio.wait_for(
-                    domains.ycs.ask.rag.standard.nodes.fallback_answer.node.fallback_answer(
-                        {
-                            "question": normalized_question,
-                            "conversation_history": [],
-                            "pre_grade_documents": [],
-                            "documents": [],
-                        },
-                        llm,
-                    ),
-                    timeout=70.0,
-                )
-                result = {
-                    "generation": fallback.get("generation", ""),
-                    "mode": mode or "standard",
-                    "citations": fallback.get("citations", []),
-                    "grounded": False,
-                    "retrieval_sources": [],
-                    "retry_count": 0,
-                    "search_query": normalized_question,
-                    "sub_questions": normalized_sub_questions,
-                    "confidence_score": 0.0,
-                }
+            with domains.settings.observability.service.langfuse_asset_scope("ycs"):
+                try:
+                    result = await asyncio.wait_for(
+                        graph.ainvoke(initial_state, config=config),
+                        timeout=timeout_s,
+                    )
+                except asyncio.TimeoutError:
+                    deadline_hit = True
+                    fallback = await asyncio.wait_for(
+                        domains.ycs.ask.rag.standard.nodes.fallback_answer.node.fallback_answer(
+                            {
+                                "question": normalized_question,
+                                "conversation_history": [],
+                                "pre_grade_documents": [],
+                                "documents": [],
+                            },
+                            llm,
+                        ),
+                        timeout=70.0,
+                    )
+                    result = {
+                        "generation": fallback.get("generation", ""),
+                        "mode": mode or "standard",
+                        "citations": fallback.get("citations", []),
+                        "grounded": False,
+                        "retrieval_sources": [],
+                        "retry_count": 0,
+                        "search_query": normalized_question,
+                        "sub_questions": normalized_sub_questions,
+                        "confidence_score": 0.0,
+                    }
         if not isinstance(result, dict):
             raise TypeError("the adaptive YCS Ask graph returned an invalid result")
         try:

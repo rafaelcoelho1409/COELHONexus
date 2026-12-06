@@ -1,6 +1,7 @@
 """HTTP orchestration for book-scoped Ask endpoints and streaming turns."""
 from __future__ import annotations
-import domains, infra
+import domains
+import infra
 from . import schemas
 
 import asyncio
@@ -525,15 +526,19 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
     config = {
         "configurable": {"thread_id": payload.thread_id},
         "recursion_limit": ai.bd.graphs.ask.adaptive.params.RECURSION_LIMIT,
-        "callbacks": [
-            callback
-            for callback in (infra.langfuse.service.build_langchain_callback(),)
-            if callback is not None
-        ],
     }
 
-    async def _produce() -> None:
+    @infra.langfuse.bd.trace_run(
+        "ask",
+        book_id=payload.book_id,
+        run_id=str(turn_id),
+        session_id=payload.thread_id,
+        metadata={"mode": payload.force_mode or "auto", "channel": "http"},
+        input_data={"question_chars": len(payload.question)},
+    )
+    async def _produce() -> dict:
         final_state: dict = {}
+        run_summary: dict = {"status": "running"}
 
         async def _heartbeat() -> None:
             while True:
@@ -621,6 +626,12 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
             answer = str(final_state.get("generation", ""))
             if not answer.strip():
                 raise RuntimeError("BD Ask graph completed without generating an answer")
+            run_summary = {
+                "status": "done",
+                "confidence_score": final_state.get("confidence_score"),
+                "verification_status": final_state.get("verification_status"),
+                "citations": final_state.get("citations"),
+            }
             for stage in thinking["stages"].values():
                 stage.update(status="done", action="")
             thinking["graph"].update(active_node=None, active_nodes=[], status="done")
@@ -659,6 +670,7 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
         except asyncio.CancelledError:
             raise
         except Exception as error:
+            run_summary = {"status": "failed"}
             logger.exception("[bd:ask] graph execution failed")
             failure = (
                 f"Error generating answer: {type(error).__name__}: {str(error)[:240]}"
@@ -709,6 +721,7 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
                 logger.exception("[bd:ask] could not clear active-turn lease")
             _ACTIVE_TASKS.pop(turn_id, None)
             await queue.put(("done", None))
+        return run_summary
 
     task = asyncio.create_task(_produce(), name=f"bd-ask-{turn_id}")
     _ACTIVE_TASKS[turn_id] = task

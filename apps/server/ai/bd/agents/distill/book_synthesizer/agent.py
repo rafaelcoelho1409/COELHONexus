@@ -50,7 +50,7 @@ def book_synthesizer(model = None) -> entities.BookSynthesizer:
     if not isinstance(skill_content, str) or not skill_content.strip():
         raise FileNotFoundError("the book synthesizer skill has no readable SKILL.md")
     system_prompt = (
-        f"{prompts.distill.book_synthesizer.prompts.SYSTEM_PROMPT}"
+        f"{prompts.distill.book_synthesizer.prompts.get_system_prompt()}"
         f"\n\nWhole-book synthesis skill:\n{skill_content}"
     )
     schema = domains.bd.distill.ai.schemas.BookSynthesisOutput

@@ -51,7 +51,7 @@ def structure_repair(model = None):
     agent = create_deep_agent(
         model = model,
         tools = repair_tools,
-        system_prompt = prompts.ingestion.structure_repair.prompts.SYSTEM_PROMPT,
+        system_prompt = prompts.ingestion.structure_repair.prompts.get_system_prompt(),
         context_schema = domains.bd.ingestion.ai.entities.SpecialistContext,
         middleware = [
             middlewares.middleware.ToolAllowlistMiddleware(frozenset({"read_file", *(tool.name for tool in repair_tools)}),), 

@@ -23,9 +23,10 @@ function SourceCard({
   const [open, setOpen] = useState(false);
   const url = citationUrl(citation);
   const thumb = citationThumb(citation);
-  const title = citation.title || "Untitled video";
+  const isVideo = Boolean(citation.video_id);
+  const title = citation.title || (isVideo ? "Untitled video" : "Untitled source");
   const snippet = citation.snippet.slice(0, SNIPPET_CAP);
-  const arm = armLabel(citation.source);
+  const arm = isVideo ? armLabel(citation.source) : "web";
   return (
     <li
       id={`ask-source-${number}`}
@@ -45,7 +46,9 @@ function SourceCard({
           >
             {title}
             <ExternalLink aria-hidden className="ml-1 inline size-3 align-baseline" />
-            <span className="sr-only"> (opens YouTube in a new tab)</span>
+            <span className="sr-only">
+              {isVideo ? " (opens video in a new tab)" : " (opens source in a new tab)"}
+            </span>
           </a>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
             {citation.channel ? <span className="min-w-0 break-words">{citation.channel}</span> : null}

@@ -46,7 +46,7 @@ def page_auditor(model = None):
     agent = create_deep_agent(
         model = model,
         tools = [],
-        system_prompt = prompts.ingestion.page_auditor.prompts.SYSTEM_PROMPT,
+        system_prompt = prompts.ingestion.page_auditor.prompts.get_system_prompt(),
         middleware = [
             middlewares.middleware.ToolAllowlistMiddleware(frozenset({"read_file"})), 
             ModelCallLimitMiddleware(

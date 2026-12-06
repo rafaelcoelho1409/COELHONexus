@@ -1,4 +1,5 @@
 """System prompts for Book Distiller ingestion agents."""
+
 from __future__ import annotations
 
 from . import (

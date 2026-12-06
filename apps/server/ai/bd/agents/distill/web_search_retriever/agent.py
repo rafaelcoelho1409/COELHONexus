@@ -50,7 +50,7 @@ def web_search_retriever(model = None):
         model = model,
         tools = [search_tool],
         context_schema = tools.web_search.entities.SearchSession,
-        system_prompt = prompts.distill.web_search_retriever.prompts.SYSTEM_PROMPT,
+        system_prompt = prompts.distill.web_search_retriever.prompts.get_system_prompt(),
         middleware = [
             middlewares.middleware.ToolAllowlistMiddleware(allowed_tools),
             ModelCallLimitMiddleware(

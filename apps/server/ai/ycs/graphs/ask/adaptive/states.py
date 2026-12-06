@@ -1,4 +1,4 @@
-"""Typed state owned by the YCS adaptive Agentic RAG graph."""
+"""Transient state for one YCS adaptive Ask run."""
 from __future__ import annotations
 
 import operator
@@ -10,20 +10,39 @@ from langchain_core.documents import Document
 class AdaptiveAskState(TypedDict, total = False):
     question: str
     thread_id: str
+    turn_id: str
     route: str
     contextualized: bool
     intent: str
     mode: str
     force_mode: str
     generation: str
+    generation_claims: list[dict]
+    generation_error_type: str
+    generation_abstention_reason: str
+    generation_recovery_attempted: bool
     documents: list[Document]
+    document_count: int
     pre_grade_documents: list[Document]
     citations: list[dict]
+    evidence_ids: list[str]
     grounded: bool
+    confidence_score: float
+    verification_status: str
+    verification_reasoning: str
+    verification_error_type: str
+    grading_error_type: str
+    grading_diagnostics: dict
+    grading_reasoning: str
+    retrieval_coverage: str
+    retrieval_sufficient: bool
+    retrieval_followup_queries: list[str]
     retrieval_sources: list[str]
     retrieval_statuses: dict[str, str]
     retry_count: int
     search_query: str
+    queries: list[str]
+    retrieval_queries: list[str]
     conversation_history: list[dict]
     channel_ids: list[str]
     skipped_arms: list[str]
@@ -31,4 +50,7 @@ class AdaptiveAskState(TypedDict, total = False):
     sub_questions: list[str]
     sub_results: Annotated[list[dict], operator.add]
     research_plan: str
-    confidence_score: float
+    external_search_status: str
+    external_search_query: str
+    external_search_context: str
+    external_search_citations: list[dict]

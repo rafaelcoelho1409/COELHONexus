@@ -1,4 +1,5 @@
 """Versioned prompts for Book Distiller learning-guide roles."""
+
 from __future__ import annotations
 
 from . import (

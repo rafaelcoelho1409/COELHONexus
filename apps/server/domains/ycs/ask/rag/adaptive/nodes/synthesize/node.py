@@ -1,9 +1,4 @@
-"""ycs/ask/rag/adaptive/nodes/synthesize — DEEP-path SYNTHESIZE node.
-
-Merges sub-agent results into a unified analytical report. Citations
-from all sub-results are deduped by `video_id`; retrieval sources are
-union'd.
-"""
+"""YCS Deep-mode synthesis over planned, relevance-graded transcript evidence."""
 from __future__ import annotations
 import domains
 from domains.ycs.ask.observability.service import traced
@@ -16,9 +11,11 @@ import asyncio
 
 @traced("rag.synthesize")
 async def synthesize(state: state.AdaptiveRAGState, llm) -> dict:
-    """Merge sub-results into one report + deduped citations."""
+    """Synthesize the planned transcript facets into one grounded answer."""
     parts: list[str] = []
-    for i, sr in enumerate(state.get("sub_results", []), 1):
+    planned_graph = state.get("queries") is not None
+    sub_results = [] if planned_graph else (state.get("sub_results") or [])
+    for i, sr in enumerate(sub_results, 1):
         err = sr.get("error_kind") or ""
         if err:
             ans = f"[FAILED — {err}] {sr.get('answer') or '(no answer)'}"
@@ -26,19 +23,46 @@ async def synthesize(state: state.AdaptiveRAGState, llm) -> dict:
             ans = sr.get("answer", "")
         parts.append(
             f"### Sub-question {i}: {sr['sub_question']}\n"
-            f"**Answer:** {ans}\n"
-            f"**Grounded:** {sr['grounded']}\n"
+            f"**Transcript evidence:** {ans}\n"
+            f"**Evidence retrieved:** {bool(sr.get('citations'))}\n"
             f"**Sources:** {', '.join(sr.get('retrieval_sources', []))}"
         )
-    n_sub = len(state.get("sub_results", []))
-    n_fail = sum(1 for sr in state.get("sub_results", []) if sr.get("error_kind"))
+    n_sub = len(sub_results)
+    n_fail = sum(1 for sr in sub_results if sr.get("error_kind"))
     if n_fail:
         parts.append(
             f"\n_\u26a0 {n_fail}/{n_sub} sub-questions failed — flag "
             f"the gap(s) explicitly in the synthesis; don't paper over "
             f"them. The critic reads this too._"
         )
-    sub_results_text = "\n\n".join(parts)
+    if planned_graph or not sub_results:
+        planned_questions = state.get("sub_questions") or []
+        if planned_questions:
+            parts.append(
+                "Planned research facets:\n"
+                + "\n".join(f"- {question}" for question in planned_questions)
+            )
+        parts.append(
+            "The passages below were retrieved across the planned facets and "
+            "kept by the transcript evidence grader. Treat them as pooled "
+            "evidence; do not assign a passage to a facet unless its content "
+            "supports that reading."
+        )
+        for document in (state.get("documents") or [])[
+            :params.SYNTHESIS_MAX_EVIDENCE_DOCUMENTS
+        ]:
+            metadata = getattr(document, "metadata", None) or {}
+            title = str(metadata.get("title") or "Untitled video").strip()
+            channel = str(metadata.get("channel") or "").strip()
+            source = f"[Video: {title}]"
+            if channel:
+                source += f" [Channel: {channel}]"
+            excerpt = (getattr(document, "page_content", "") or "").strip()
+            if excerpt:
+                parts.append(
+                    f"{source}\n{excerpt[:params.SYNTHESIS_MAX_EVIDENCE_CHARS]}"
+                )
+    sub_results_text = "\n\n".join(parts) or "No graded transcript passages were available."
 
     chain = service.resolve_prompt(prompts.SYNTHESIZE_PROMPT, "ycs.rag.synthesize") | llm
     try:
@@ -68,8 +92,8 @@ async def synthesize(state: state.AdaptiveRAGState, llm) -> dict:
 
     seen_videos: set[str] = set()
     merged_citations: list[dict] = []
-    all_sources: set[str] = set()
-    for sr in state.get("sub_results", []):
+    all_sources: set[str] = set(state.get("retrieval_sources") or [])
+    for sr in sub_results:
         for cit in sr.get("citations", []):
             vid = cit.get("video_id", "")
             if vid and vid not in seen_videos:

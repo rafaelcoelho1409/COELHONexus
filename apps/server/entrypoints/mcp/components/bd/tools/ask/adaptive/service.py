@@ -78,18 +78,24 @@ async def ask(
     config = {
         "configurable": {"thread_id": counter_run_id},
         "recursion_limit": ai.bd.graphs.ask.adaptive.params.RECURSION_LIMIT,
-        "callbacks": [
-            callback
-            for callback in (infra.langfuse.service.build_langchain_callback(),)
-            if callback is not None
-        ],
     }
     try:
-        result = await runtime.graph.ainvoke(
-            initial_state,
-            context=runtime.context,
-            config=config,
+        @infra.langfuse.bd.trace_run(
+            "ask",
+            book_id=book_id,
+            run_id=counter_run_id,
+            session_id=counter_run_id,
+            metadata={"mode": mode or "auto", "channel": "mcp"},
+            input_data={"question_chars": len(normalized_question)},
         )
+        async def invoke_graph() -> dict:
+            return await runtime.graph.ainvoke(
+                initial_state,
+                context=runtime.context,
+                config=config,
+            )
+
+        result = await invoke_graph()
         if not isinstance(result, dict):
             raise TypeError("the adaptive Ask graph returned an invalid result")
         source_statuses = result.get("retrieval_source_status") or {}

@@ -46,7 +46,7 @@ def metadata_normalizer(model = None):
     agent = create_deep_agent(
         model = model,
         tools = [],
-        system_prompt = prompts.ingestion.metadata_normalizer.prompts.SYSTEM_PROMPT,
+        system_prompt = prompts.ingestion.metadata_normalizer.prompts.get_system_prompt(),
         middleware = [
             middlewares.middleware.ToolAllowlistMiddleware(frozenset({"read_file"}))],
         response_format = schemas.BookMetadataProposal,

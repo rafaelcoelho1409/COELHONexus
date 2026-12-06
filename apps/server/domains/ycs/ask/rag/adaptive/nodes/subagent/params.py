@@ -7,7 +7,7 @@ rephrase retry's own LLM budget)."""
 from __future__ import annotations
 
 
-# 10 min ceiling on a single sub-agent's STANDARD pipeline run.
+# Legacy full-RAG path: 10 min ceiling on one sub-agent's STANDARD pipeline run.
 # Worst-case happy-path is ~13 min (recursion_limit=12 × per-node
 # wall-time after our other timeouts), but in sequential mode
 # (`SUBAGENT_CONCURRENCY=1`) one stuck sub-agent blocks every other
@@ -25,3 +25,10 @@ SUBAGENT_RUNTIME_TIMEOUT_S = 10 * 60.0
 # rather skip the retry and report `no_docs` on the first attempt's
 # placeholder than wait minutes for a question rewriter.
 REPHRASE_TIMEOUT_S = 30.0
+
+# Deep mode collects evidence for each planned question and synthesizes once.
+# Bound each retrieval and the whole fan-out so a slow retrieval arm cannot
+# leave every question card pending for the old 10-minute full-RAG budget.
+DEEP_EVIDENCE_RETRIEVE_TIMEOUT_S = 90.0
+DEEP_EVIDENCE_FANOUT_DEADLINE_S = 120.0
+DEEP_EVIDENCE_MAX_CITATIONS = 4

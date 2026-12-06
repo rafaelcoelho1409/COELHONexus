@@ -23,16 +23,14 @@ exactly as today, only now transient blips get retried first instead
 of surfacing immediately. Non-transient errors (validation, auth,
 rate_limit, parse) raise on the first attempt with zero extra waiting.
 
-`search_web` connects to Parallel's remote, KEYLESS MCP endpoint
+`search_web` connects to Parallel's remote, keyless MCP endpoint
 (https://search.parallel.ai/mcp) via LangChain's first-party MCP adapter —
 deliberately NOT the official `langchain-parallel` pip package, which
-hard-requires a paid `PARALLEL_API_KEY` (verified via /sota-search:
-docs.langchain.com's integration page shows no keyless path). Used
-ONLY by `standard/nodes/fallback_answer` — the CRAG graceful-
-degradation branch that already fires when retrieve → grade → rewrite
-exhausts retries with zero corpus evidence surviving the strict
-grader. Every call is short-timeout, best-effort, and degrades to "no
-web context" on ANY failure."""
+hard-requires a paid `PARALLEL_API_KEY`. Used by the explicit external-
+search route and as the CRAG graceful-degradation fallback when transcript
+retrieval exhausts retries without usable evidence. Fallback calls are
+short-timeout and best-effort; explicit external requests report an honest
+failure when no citable results are available."""
 from __future__ import annotations
 import domains, infra
 from . import domain, params
@@ -97,32 +95,41 @@ def resolve_prompt(template: ChatPromptTemplate, name: str) -> ChatPromptTemplat
     """System-message override layer for LangChain RAG chains.
 
     Multi-message templates (history placeholders, human messages) can't be
-    wholesale-swapped, so only the `system` message is replaceable: when a
-    template is published under `name`/`production`, the chain runs with the
-    managed system message and unchanged structure. Otherwise (or on any
-    failure) the static template is returned untouched — zero behavior
-    change until someone publishes.
+    wholesale-swapped, so only the `system` message is replaceable. A prompt
+    published under `name` and `LANGFUSE_YCS_PROMPT_LABEL` keeps the existing
+    message structure while supplying the managed system text. Its version is
+    also propagated to the model observation metadata. Missing prompts fall
+    back to the checked-in template.
 
     Usage (in a node): `chain = service.resolve_prompt(prompts.X, "ycs.rag.x") | llm`
     """
+    resolved = template
     try:
-        override = infra.langfuse.prompts.get_prompt(name, label = "production")
+        override = infra.langfuse.prompts.get_prompt(
+            name,
+            label=infra.langfuse.params.YCS_PROMPT_LABEL,
+        )
     except Exception:
-        return template
-    if not override:
-        return template
-    try:
-        msgs = []
-        replaced = False
-        for m in template.messages:
-            if not replaced and isinstance(m, SystemMessagePromptTemplate):
-                msgs.append(SystemMessagePromptTemplate.from_template(override))
-                replaced = True
-            else:
-                msgs.append(m)
-        return ChatPromptTemplate.from_messages(msgs) if replaced else template
-    except Exception:
-        return template
+        override = None
+    if override:
+        try:
+            msgs = []
+            replaced = False
+            for m in template.messages:
+                if not replaced and isinstance(m, SystemMessagePromptTemplate):
+                    msgs.append(SystemMessagePromptTemplate.from_template(override))
+                    replaced = True
+                else:
+                    msgs.append(m)
+            if replaced:
+                resolved = ChatPromptTemplate.from_messages(msgs)
+        except Exception:
+            resolved = template
+
+    metadata = domains.settings.observability.service.langfuse_generation_attributes()
+    if metadata:
+        resolved = resolved.with_config(config={"metadata": metadata})
+    return resolved
 
 
 async def resilient_ainvoke(
@@ -349,11 +356,10 @@ async def _get_search_tool() -> Any | None:
     return _tool
 
 
-async def search_web(question: str, session_id: str | None = None) -> str:
-    """Best-effort web search for `fallback_answer`'s `{web_context}`
-    slot. Returns `""` on ANY failure (missing dependency, network,
-    rate limit, timeout, unrecognized response shape) — the caller
-    must treat empty as "no web context available", never raise.
+async def search_web_detailed(
+    question: str, session_id: str | None = None,
+) -> dict[str, Any]:
+    """Return normalized web context, source cards, and an explicit outcome.
 
     `session_id` — live-verified against the real tool schema: the
     endpoint asks for "a stable identifier... reused on every call...
@@ -362,11 +368,11 @@ async def search_web(question: str, session_id: str | None = None) -> str:
     of a fresh anonymous bucket per call (`None` still works — the
     caller/tool falls back on its own default bucketing)."""
     if not question or not question.strip():
-        return ""
+        return {"status": "empty", "context": "", "citations": []}
     try:
         tool = await _get_search_tool()
         if tool is None:
-            return ""
+            return {"status": "failed", "context": "", "citations": []}
         args: dict[str, Any] = {
             # ONE query, not the "3-6 words, 2-3 queries" ideal the
             # tool description recommends — this is a best-effort
@@ -380,10 +386,22 @@ async def search_web(question: str, session_id: str | None = None) -> str:
         raw = await asyncio.wait_for(
             tool.ainvoke(args), timeout = params.SEARCH_TIMEOUT_S,
         )
-        return domain.format_web_search_results(raw)
+        context = domain.format_web_search_results(raw)
+        citations = domain.format_web_search_citations(raw)
+        return {
+            "status": "ok" if context and citations else "empty",
+            "context": context,
+            "citations": citations,
+        }
     except Exception as e:
         logger.warning(
             f"[ycs:web_search] search failed for {question[:80]!r}: "
             f"{type(e).__name__}: {e}"
         )
-        return ""
+        return {"status": "failed", "context": "", "citations": []}
+
+
+async def search_web(question: str, session_id: str | None = None) -> str:
+    """Backward-compatible text-only web-search helper for existing callers."""
+    result = await search_web_detailed(question, session_id)
+    return str(result.get("context") or "")

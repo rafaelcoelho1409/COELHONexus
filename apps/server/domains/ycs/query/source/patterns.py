@@ -18,7 +18,7 @@ CYPHER_STRING = re.compile(
 CYPHER_LINE_COMMENT = re.compile(r"//[^\n]*")
 CYPHER_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", flags = re.DOTALL)
 CYPHER_IDENTIFIER = re.compile(r"[a-z_][a-z0-9_]*")
-CYPHER_LIMIT_VALUE = re.compile(r"\blimit\s+(\d+)\b")
+CYPHER_LIMIT_VALUE = re.compile(r"\blimit\s+(\d+)\b", flags = re.IGNORECASE)
 CYPHER_FENCE = re.compile(
     r"```(?:cypher|cql)?\s*\n?(.*?)```",
     flags = re.DOTALL | re.IGNORECASE,

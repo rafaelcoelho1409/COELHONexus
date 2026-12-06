@@ -665,9 +665,10 @@ class SmartRetriever:
     Strategy (2026-09-15: 3-way parallel — was Qdrant+Neo4j with ES as
     sequential fallback):
       1. Fan out Qdrant + Neo4j + ES full-text in ONE `asyncio.gather`
-      2. Merge surviving results (deduped via `domain.dedupe_documents`)
-      3. FlashRank cross-encoder reranks
-      4. All arms empty/failed → return [] (caller's responsibility to rewrite)
+      2. Weighted RRF fuses the three backend rankings per query
+      3. A second RRF gives each query variant one vote
+      4. FlashRank cross-encoder reranks
+      5. All arms empty/failed → return [] (caller's responsibility to rewrite)
 
     Rationale: ES is millisecond-scale local full-text — running it inline
     costs max(arms) latency, not the sum, and keyword recall complements
@@ -695,7 +696,7 @@ class SmartRetriever:
         extra_queries: list[str] | None = None,
     ) -> list[Document]:
         with domains.ycs.ask.observability.service.ycs_retriever_fanout_span(top_k = self.top_k):
-            docs, _ = await self._retrieve_inner(
+            docs, _, _ = await self._retrieve_inner(
                 query, channel_ids, extra_queries, frozenset(),
             )
             return docs
@@ -711,54 +712,77 @@ class SmartRetriever:
         (exception — provider-side), "skipped" (breaker). Neo4j reports
         its own "extraction_failed" distinctly (see its `retrieve`)."""
         with domains.ycs.ask.observability.service.ycs_retriever_fanout_span(top_k = self.top_k):
+            documents, arm_status, _ = await self._retrieve_inner(
+                query, channel_ids, extra_queries, skip_arms or frozenset(),
+            )
+            return documents, arm_status
+
+    async def retrieve_detailed_by_query(
+        self, query: str, channel_ids: list[str] | None = None,
+        extra_queries: list[str] | None = None,
+        skip_arms: frozenset[str] | None = None,
+    ) -> tuple[list[Document], dict[str, str], dict[str, list[Document]]]:
+        """Return the fused overall ranking and each planned query's ranking.
+
+        The per-query view is used by Deep-mode progress cards. It is derived
+        from the same parallel Elasticsearch, Qdrant, and Neo4j calls and RRF
+        pass as the final ranking, so progress reporting adds no retrieval run.
+        """
+        with domains.ycs.ask.observability.service.ycs_retriever_fanout_span(top_k = self.top_k):
             return await self._retrieve_inner(
                 query, channel_ids, extra_queries, skip_arms or frozenset(),
             )
 
     @staticmethod
     def _arm_group(task_name: str) -> str:
-        """Collapse per-variant task keys (qdrant_alt1, es_alt1) back to
+        """Collapse per-variant task keys (qdrant_alt1, es_alt1, neo4j_alt1) back to
         their arm for breaker bookkeeping."""
         if task_name.startswith("qdrant"):
             return "qdrant"
         if task_name.startswith("es"):
             return "es"
+        if task_name.startswith("neo4j"):
+            return "neo4j"
         return task_name
 
     async def _retrieve_inner(
         self, query: str, channel_ids: list[str] | None = None,
         extra_queries: list[str] | None = None,
         skip_arms: frozenset[str] = frozenset(),
-    ) -> tuple[list[Document], dict[str, str]]:
+    ) -> tuple[list[Document], dict[str, str], dict[str, list[Document]]]:
         # Fan out ALL THREE arms (Qdrant + Neo4j + ES) in parallel —
         # ES latency hides inside max(arms), and keyword hits complement
         # vector + graph recall on exact-match questions.
         #
         # 2026-09-15 dual-query (SemEval-2026 winner pattern — multiple
-        # cheap rewrites fused, NOT HyDE pseudo-documents which
-        # underperform vanilla dense): when the caller passes distinct
-        # extra queries (e.g. original question + contextualize's
-        # standalone rewrite), the CHEAP arms (Qdrant + ES) run each
+        # query facets fused, NOT HyDE pseudo-documents): when the caller
+        # passes distinct extra queries, all three source arms run each
         # query variant in the same gather — zero extra serial latency.
-        # Neo4j stays single-query on the primary: its retrieval spends
-        # an LLM call per query, and doubling that per retrieve is real
-        # money/latency for unproven gain on the graph arm.
+        # Every source receives each planned query, matching BD Ask's
+        # query-by-source retrieval matrix. The per-query fusion below gives
+        # each planned facet one vote in the outer RRF pass.
         queries = [query]
         for extra in extra_queries or []:
             cleaned = (extra or "").strip()
             if cleaned and cleaned.lower() not in {q.lower() for q in queries}:
                 queries.append(cleaned)
         tasks: dict[str, Awaitable] = {}
+        task_context: dict[str, tuple[str, str]] = {}
         if self.qdrant_retriever and "qdrant" not in skip_arms:
             for i, q in enumerate(queries):
                 key = "qdrant" if i == 0 else f"qdrant_alt{i}"
                 tasks[key] = self.qdrant_retriever.retrieve(q, channel_ids)
+                task_context[key] = ("qdrant", q)
         if self.neo4j_retriever and "neo4j" not in skip_arms:
-            tasks["neo4j"] = self.neo4j_retriever.retrieve(query, channel_ids)
+            for i, q in enumerate(queries):
+                key = "neo4j" if i == 0 else f"neo4j_alt{i}"
+                tasks[key] = self.neo4j_retriever.retrieve(q, channel_ids)
+                task_context[key] = ("neo4j", q)
         if "es" not in skip_arms:
             for i, q in enumerate(queries):
                 key = "es" if i == 0 else f"es_alt{i}"
                 tasks[key] = self.es_retriever.retrieve(q, channel_ids)
+                task_context[key] = ("elasticsearch", q)
 
         # 2026-09-15 per-request arm breaker: a FAILED arm (provider
         # error, not clean-empty) is skipped on later rounds of the same
@@ -769,13 +793,14 @@ class SmartRetriever:
         arm_docs: dict[str, int] = {}
         arm_failures: set[str] = set()
         arm_status: dict[str, str] = {a: "skipped" for a in skip_arms}
+        ranked_by_query: dict[str, dict[str, list[Document]]] = {}
         if tasks:
             results = await asyncio.gather(
                 *tasks.values(), return_exceptions = True,
             )
-            all_docs: list[Document] = []
             for name, result in zip(tasks.keys(), results):
                 group = self._arm_group(name)
+                source, task_query = task_context[name]
                 if isinstance(result, Exception):
                     logger.warning(
                         f"[ycs:smart] {name} failed: "
@@ -792,13 +817,15 @@ class SmartRetriever:
                         f"[ycs:smart] {name} returned {len(docs)} "
                         f"documents ({neo_status})"
                     )
-                    all_docs.extend(docs)
+                    if docs:
+                        ranked_by_query.setdefault(task_query, {})[source] = docs
                     continue
                 logger.info(
                     f"[ycs:smart] {name} returned {len(result)} documents"
                 )
                 arm_docs[group] = arm_docs.get(group, 0) + len(result)
-                all_docs.extend(result)
+                if result:
+                    ranked_by_query.setdefault(task_query, {})[source] = result
             for group in {self._arm_group(name) for name in tasks}:
                 if arm_docs.get(group, 0) > 0:
                     arm_status[group] = "ok"
@@ -809,12 +836,49 @@ class SmartRetriever:
             # Qdrant is the load-bearing arm — its status is reported
             # like the others, but the caller (retrieve node) never adds
             # it to `skip_arms`.
-            if all_docs:
-                deduped = domain.dedupe_documents(all_docs)
-                return self._rerank(query, deduped), arm_status
+            if ranked_by_query:
+                candidate_count = sum(
+                    len(documents)
+                    for source_lists in ranked_by_query.values()
+                    for documents in source_lists.values()
+                )
+                candidate_limit = min(params.RRF_MAX_DOCUMENTS, candidate_count)
+                query_rankings: list[list[Document]] = []
+                documents_by_query: dict[str, list[Document]] = {}
+                for task_query in queries:
+                    source_lists = ranked_by_query.get(task_query, {})
+                    ranked_lists = [
+                        source_lists[source]
+                        for source in params.RRF_SOURCE_ORDER
+                        if source_lists.get(source)
+                    ]
+                    weights = [
+                        params.RRF_SOURCE_WEIGHTS[source]
+                        for source in params.RRF_SOURCE_ORDER
+                        if source_lists.get(source)
+                    ]
+                    query_documents = domain.fuse_document_rankings(
+                        ranked_lists,
+                        list_weights = weights,
+                        rank_constant = params.RRF_RANK_CONSTANT,
+                        limit = candidate_limit,
+                    )
+                    query_rankings.append(query_documents)
+                    if query_documents:
+                        documents_by_query[task_query] = query_documents[:self.top_k]
+
+                # Give each query variant one vote, as BD Ask does for its
+                # planned facets, regardless of how many backend calls ran.
+                fused = domain.fuse_document_rankings(
+                    query_rankings,
+                    rank_constant = params.RRF_RANK_CONSTANT,
+                    limit = candidate_limit,
+                )
+                if fused:
+                    return self._rerank(query, fused), arm_status, documents_by_query
 
         # Every arm empty or failed — caller rewrites and retries.
-        return [], arm_status
+        return [], arm_status, {}
 
     def _rerank(
         self, query: str, documents: list[Document],

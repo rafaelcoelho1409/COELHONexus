@@ -25,7 +25,7 @@ TTL-bounded so live updates show up within `ttl_s` seconds. Substitution
 happens per call (variables can change per invocation).
 """
 from __future__ import annotations
-from . import params, service
+from . import context, params, service
 
 import logging
 import time
@@ -47,7 +47,7 @@ _MISS = object()
 def get_prompt(
     name: str,
     *,
-    label:     str = "production",
+    label:     str = params.BD_PROMPT_LABEL,
     variables: dict | None = None,
     fallback:  str | None = None,
     ttl_s:     int = params.PROMPT_CACHE_TTL_S,
@@ -58,6 +58,7 @@ def get_prompt(
     rendering path."""
     client = service.get_client()
     if client is None:
+        context.set_prompt_reference(None)
         return fallback
 
     cache_key = f"{name}::{label}"
@@ -69,6 +70,7 @@ def get_prompt(
             prompt = cached[1]
 
     if prompt is _MISS:
+        context.set_prompt_reference(None)
         return fallback
 
     if prompt is None:
@@ -81,15 +83,21 @@ def get_prompt(
             )
             with _cache_lock:
                 _cache[cache_key] = (now + ttl_s, _MISS)
+            context.set_prompt_reference(None)
             return fallback
         with _cache_lock:
             _cache[cache_key] = (now + ttl_s, prompt)
 
     try:
+        context.set_prompt_reference({
+            "name": getattr(prompt, "name", name),
+            "version": getattr(prompt, "version", None),
+        })
         if variables:
             return prompt.compile(**variables)
         return getattr(prompt, "prompt", None) or fallback
     except Exception as e:
+        context.set_prompt_reference(None)
         logger.debug(
             f"[langfuse] compile({name!r}) failed: {type(e).__name__}: {e}"
         )
@@ -97,7 +105,7 @@ def get_prompt(
 
 
 def ensure_prompts(
-    mapping: dict[str, str], *, label: str = "production",
+    mapping: dict[str, str], *, label: str = params.BD_PROMPT_LABEL,
 ) -> dict[str, str]:
     """Idempotent bootstrap for a feature's LangFuse-managed prompts —
     same "create if missing" role as `bootstrap_neo4j()`'s `IF NOT

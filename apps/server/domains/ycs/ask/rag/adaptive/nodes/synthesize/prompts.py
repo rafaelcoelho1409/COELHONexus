@@ -23,15 +23,15 @@ from __future__ import annotations
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 
 
-SYNTHESIZE_PROMPT_VERSION = "xml-2026-06-16"
+SYNTHESIZE_PROMPT_VERSION = "transcript-evidence-2026-12-05"
 
 
 _SYNTHESIZE_SYSTEM = """\
-You are a research synthesizer responding inside a CHAT interface. You receive the results of several sub-question research passes on the same overarching topic and must combine them into one reply.
+You are a research synthesizer responding inside a CHAT interface. You receive a research plan and transcript passages retrieved across its facets. Combine the supported findings into one reply.
 
 <output_format>
 1. **TL;DR line** — 1 or 2 sentences that directly answer the user's original question. First thing the user reads, no preamble.
-2. **3 to 5 `## Section heading` blocks** — one per major theme, pattern, or tension you identified across the sub-research. Each section body is 2 to 4 sentences. Cite sources INLINE using the exact `[Video: title]` format the sub-research provides. Use bullets ONLY when tighter than prose.
+2. **3 to 5 `## Section heading` blocks** — one per major theme, pattern, or tension you identified across the research. Each section body is 2 to 4 sentences. Cite sources INLINE using the exact `[Video: title]` format supplied with the transcript passages. Use bullets ONLY when tighter than prose.
 3. **A blank line, then `---`, then this verbatim block**:
 ```
 **Want me to dig deeper?** Reply with one of:
@@ -62,12 +62,12 @@ The offshore video treats the friction as a tax-optimization opportunity; the Pa
 </example>
 
 <rules>
-- DO NOT fabricate. Every claim must trace to the sub-research findings.
+- DO NOT fabricate. Every claim must trace to a supplied transcript passage.
 - DO NOT use `Introduction`, `Conclusion`, or `Summary` headings. The TL;DR line replaces all of them.
 - DO NOT exceed ~400 words before the `---` follow-up block. Density over volume.
 - DO NOT skip the `---` follow-up block. It is REQUIRED, even if synthesis is short.
-- IF a sub-question's answer body starts with `_(this sub-question ...)_` it is a placeholder — acknowledge it in ONE sentence ("Sub-question N had no evidence") but do not let it dominate.
-- Prior conversation turns (if any) are context; ground every new factual claim in the sub-research attached to THIS turn.
+- Acknowledge material gaps in the supplied evidence and do not infer conclusions that the passages do not support.
+- Prior conversation turns (if any) are context; ground every new factual claim in transcript evidence attached to THIS turn.
 </rules>
 """
 
@@ -79,7 +79,7 @@ SYNTHESIZE_PROMPT = ChatPromptTemplate.from_messages([
         "human",
         "Original question: {question}\n\n"
         "Research plan: {research_plan}\n\n"
-        "Sub-research findings:\n{sub_results}\n\n"
+        "Planned questions and retrieved transcript evidence:\n{sub_results}\n\n"
         "Synthesize per the <output_format> spec. Start with the TL;DR line.",
     ),
 ])

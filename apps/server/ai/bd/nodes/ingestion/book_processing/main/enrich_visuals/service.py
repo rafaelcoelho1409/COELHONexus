@@ -2,7 +2,7 @@
 from __future__ import annotations
 import domains
 from . import domain, keys, patterns
-from ...... import agents, graphs
+from ...... import agents, graphs, skills
 
 import asyncio
 import base64
@@ -457,10 +457,13 @@ async def _call_extractor(
                     ns = "bd", run_id = run_id, node_id = "visual_extractor",
                 ):
                     response = await extractor.ainvoke(
-                        {"messages": [HumanMessage(content = [
-                            {"type": "text", "text": text},
-                            {"type": "image_url", "image_url": {"url": image_url, "detail": "high"}},
-                        ])]},
+                        {
+                            "messages": [HumanMessage(content = [
+                                {"type": "text", "text": text},
+                                {"type": "image_url", "image_url": {"url": image_url, "detail": "high"}},
+                            ])],
+                            "files": skills.service.files_for("visual_extractor"),
+                        },
                         config = {"callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()]},
                     )
                 result = _validated_visual_response(response)

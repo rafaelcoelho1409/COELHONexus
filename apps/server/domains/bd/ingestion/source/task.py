@@ -23,7 +23,18 @@ def run_extraction(self, book_id: str, run_id: str, refresh: bool = False) -> di
     """Extract the pages of `book_id` into its active run's `raw/` prefix."""
     logger.info(f"[task] run_extraction book_id={book_id} run_id={run_id} refresh={refresh}")
     try:
-        return asyncio.run(runtime.dispatch.service.run(book_id, run_id, refresh))
+        @infra.langfuse.bd.trace_run(
+            "extraction",
+            book_id=book_id,
+            run_id=run_id,
+            session_id=run_id,
+            metadata={"refresh": refresh},
+            input_data={"refresh": refresh},
+        )
+        async def execute() -> dict:
+            return await runtime.dispatch.service.run(book_id, run_id, refresh)
+
+        return asyncio.run(execute())
     except Exception as e:  # the task's result carries the failure; the worker must not crash on it
         logger.exception("[task] run_extraction failed")
         return runtime.dispatch.domain.result(

@@ -48,7 +48,7 @@ def grader(model = None):
         model = model,
         tools = [],
         system_prompt = (
-            f"{prompts.ask.grader.prompts.SYSTEM_PROMPT}\n\n"
+            f"{prompts.ask.grader.prompts.get_system_prompt()}\n\n"
             f"Operational skill:\n{skills.service.prompt_for('ask_grader')}"
         ),
         middleware = [

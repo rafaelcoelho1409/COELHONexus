@@ -22,7 +22,7 @@ async def direct_answer(
     }
     messages = [
         SystemMessage(
-            content = prompts.ask.conversation.prompts.SYSTEM_PROMPT),
+            content = prompts.ask.conversation.prompts.get_system_prompt()),
         HumanMessage(
             content = json.dumps(
                 payload, 

@@ -18,15 +18,18 @@ credentials are absent, callers get a graceful no-op + a debug log line,
 never an exception. The pipeline must never break because LangFuse is down.
 """
 from __future__ import annotations
-from . import domain, evals, keys, params, patterns, prompts, service
+from . import bd, context, domain, evals, keys, params, patterns, prompts, service, skills
 
 
 __all__ = [
     "domain",
+    "bd",
+    "context",
     "evals",
     "keys",
     "params",
     "patterns",
     "prompts",
     "service",
+    "skills",
 ]

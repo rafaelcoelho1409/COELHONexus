@@ -8,7 +8,7 @@ from typing import Any
 from langchain_core.documents import Document
 from langchain_neo4j.graphs.graph_document import GraphDocument, Node, Relationship
 
-import ai
+import ai, domains
 from ai.ycs.agents.rag.graph_extractor import agent, service as graph_extraction
 
 from .. import source
@@ -92,16 +92,25 @@ async def _process(
     additional_instructions: str = "",
 ) -> Any:
     """Run Docling Graph and adapt its projection for YCS validation."""
-    instructions = "\n\n".join(filter(None, (
-        ai.ycs.prompts.rag.graph_extractor.prompts.SYSTEM_PROMPT,
-        additional_instructions.strip(),
-    )))
-    return await graph_extraction.aextract_text(
-        document.page_content or "",
-        runtime.model,
-        instructions=instructions,
-        source_name="ycs-transcript.md",
-    )
+    with domains.settings.observability.service.langfuse_asset_scope("ycs"):
+        instructions = "\n\n".join(filter(None, (
+            ai.ycs.prompts.service.get_system_prompt(
+                "ycs.rag.graph_extractor",
+                ai.ycs.prompts.rag.graph_extractor.prompts.SYSTEM_PROMPT,
+            ),
+            additional_instructions.strip(),
+        )))
+        model = runtime.model.with_config(
+            config={
+                "metadata": domains.settings.observability.service.langfuse_generation_attributes(),
+            },
+        )
+        return await graph_extraction.aextract_text(
+            document.page_content or "",
+            model,
+            instructions=instructions,
+            source_name="ycs-transcript.md",
+        )
 
 
 def _validated_graph_document(

@@ -1,5 +1,6 @@
 """Compile the root adaptive Ask workflow from its direct nodes."""
 from __future__ import annotations
+import domains
 from .. import entities, states, subgraphs
 from ..... import nodes
 
@@ -12,40 +13,47 @@ def adaptive_ask_graph():
         states.AdaptiveAskState,
         context_schema = entities.AskContext,
     )
-    workflow.add_node(
+    def add_node(name, action):
+        workflow.add_node(
+            name,
+            domains.settings.observability.service.trace_bd_node(
+                "ask", "adaptive", name, action,
+            ),
+        )
+    add_node(
         "plan_research",
         nodes.ask.adaptive.main.plan_research.node.plan_research,
     )
-    workflow.add_node(
+    add_node(
         "direct_answer",
         nodes.ask.adaptive.main.direct_answer.node.direct_answer,
     )
     # Subgraph
-    workflow.add_node(
+    add_node(
         "retrieve_evidence",
         subgraphs.book_retrieval.graphs.book_retrieval_graph(),
     )
-    workflow.add_node(
+    add_node(
         "grade_documents",
         nodes.ask.adaptive.main.grade_documents.node.grade_evidence,
     )
-    workflow.add_node(
+    add_node(
         "rewrite_query",
         nodes.ask.adaptive.main.rewrite_query.node.rewrite_queries,
     )
-    workflow.add_node(
+    add_node(
         "generate",
         nodes.ask.adaptive.main.answer_generation.node.generate_answer,
     )
-    workflow.add_node(
+    add_node(
         "synthesize",
         nodes.ask.adaptive.main.answer_generation.node.generate_answer,
     )
-    workflow.add_node(
+    add_node(
         "critic",
         nodes.ask.adaptive.main.critic.node.verify_answer,
     )
-    workflow.add_node(
+    add_node(
         "format_citations",
         nodes.ask.adaptive.main.format_citations.node.format_citations,
     )

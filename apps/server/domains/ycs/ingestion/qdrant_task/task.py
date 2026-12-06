@@ -11,6 +11,24 @@ from typing import Any
 logger = infra.celery.service.get_task_logger(__name__)
 
 
+def _trace_result(result: dict[str, Any]) -> dict[str, Any]:
+    """Keep ingestion trace output to bounded counts and status fields."""
+    fields = (
+        "total_transcripts",
+        "total_chunks",
+        "points_upserted",
+        "videos_unchanged",
+    )
+    summary = {
+        key: value
+        for key in fields
+        if type(value := result.get(key)) in (int, float, bool)
+    }
+    if result.get("error"):
+        summary["has_error"] = True
+    return summary
+
+
 @infra.celery.service.app.task(
     bind = True,
     name = "domains.ycs.qdrant_task.task.ingest_to_qdrant",
@@ -59,7 +77,6 @@ def ingest_to_qdrant(
             ):
                 infra.langfuse.service.set_current_span_langfuse_io(input_data = {
                     "kind": "qdrant",
-                    "video_ids_preview": list(video_ids or [])[:10],
                     "video_count": len(video_ids or []),
                     "chunk_size": chunk_size,
                     "chunk_overlap": chunk_overlap,
@@ -95,14 +112,14 @@ def ingest_to_qdrant(
                             "status": "failed",
                             "kind": "qdrant",
                             "task_id": self.request.id or "",
-                            "error": f"{type(e).__name__}: {e}",
+                            "error_type": type(e).__name__,
                         })
                         raise
                     infra.langfuse.service.set_current_span_langfuse_io(output_data = {
                         "status": "done",
                         "kind": "qdrant",
                         "task_id": self.request.id or "",
-                        "result": result,
+                        **_trace_result(result),
                     })
                     return result
                 finally:

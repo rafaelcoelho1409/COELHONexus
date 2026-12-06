@@ -28,6 +28,14 @@ def run_ingestion_ai(self, book_id: str, extraction_run_id: str, agentic_run_id:
         f"agentic_run_id={agentic_run_id}"
     )
 
+    @infra.langfuse.bd.trace_run(
+        "ingestion",
+        book_id=book_id,
+        run_id=agentic_run_id,
+        session_id=agentic_run_id,
+        metadata={"extraction_run_id": extraction_run_id, "workflow": "book_processing"},
+        input_data={"extraction_run_id": extraction_run_id},
+    )
     async def execute() -> dict:
         owner = f"{self.request.id or agentic_run_id}:{uuid.uuid4().hex}"
         async with infra.valkey.service.client() as redis:

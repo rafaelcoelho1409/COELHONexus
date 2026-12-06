@@ -39,15 +39,32 @@ async def generate_query(
         if usage_id
         else contextlib.nullcontext()
     )
-    callbacks = [counter.LLMCounterCallback()] if usage_id else None
+    langfuse_callback = domains.settings.observability.service.build_langfuse_callback()
+    callbacks = [
+        callback
+        for callback in (
+            langfuse_callback,
+            counter.LLMCounterCallback(emit_otel_span=langfuse_callback is None)
+            if usage_id
+            else None,
+        )
+        if callback is not None
+    ]
     with usage_context:
-        result = await agent.query_agent().ainvoke({
+        query_agent = agent.query_agent()
+        generation_attributes = (
+            domains.settings.observability.service.langfuse_generation_attributes()
+        )
+        result = await query_agent.ainvoke({
             "messages": [{
                 "role": "user",
                 "content": json.dumps(details, ensure_ascii = False, default = str),
             }],
             "files": {},
-        }, config = {"callbacks": callbacks} if callbacks else None, context = session)
+        }, config={
+            "callbacks": callbacks,
+            "metadata": generation_attributes,
+        } if callbacks or generation_attributes else None, context=session)
     messages = result.get("messages") if isinstance(result, dict) else None
     if isinstance(messages, list):
         for message in reversed(messages):

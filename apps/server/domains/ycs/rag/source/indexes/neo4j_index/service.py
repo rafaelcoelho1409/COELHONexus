@@ -1117,7 +1117,7 @@ async def discover_schema(
     samples = "\n\n---\n\n".join(
         sample_transcripts[:params.SCHEMA_DISCOVERY_SAMPLE_COUNT]
     )
-    chain = prompts.SCHEMA_DISCOVERY_PROMPT | llm.with_structured_output(
+    chain = prompts.schema_discovery_prompt() | llm.with_structured_output(
         schemas.SchemaDiscovery, method = "function_calling",
     )
     result = await chain.ainvoke(

@@ -10,10 +10,15 @@ export type AskStageStatus = "queued" | "active" | "done";
 type AskStageView = { status: AskStageStatus; action: string };
 type AskDeepCard = {
   question: string;
-  status: "queued" | "done" | "failed" | "deadline" | "empty";
+  status: "queued" | "done" | "failed" | "deadline" | "empty" | "cancelled";
   answer: string;
 };
-export type AskDeep = { banner: string | null; planText: string; cards: AskDeepCard[] };
+export type AskDeep = {
+  banner: string | null;
+  planText: string;
+  queries?: string[];
+  cards: AskDeepCard[];
+};
 export type UsageTotal = { calls: number; tokens_in: number; tokens_out: number };
 export type AskGraphState = {
   route: string;
@@ -162,6 +167,7 @@ function withAction(
 /* Keys match the exact node names emitted by the LangGraph backend. STAGE_MAP routes a node to its
  * stage pill; STAGE_ORDER (via STAGE_INDEX) advances prior pills to done when a later one activates. */
 const STAGE_MAP: Partial<Record<string, AskStageId>> = {
+  prepare: "retrieve",
   contextualize: "retrieve",
   classify_query: "retrieve",
   direct_answer: "generate",
@@ -178,23 +184,26 @@ const STAGE_MAP: Partial<Record<string, AskStageId>> = {
   check_hallucination: "verify",
   corroborate: "verify",
   rewrite_query: "retrieve",
+  web_search: "retrieve",
   format_citations: "verify",
 };
 
 const NODE_ACTION_TEXT: Partial<Record<string, string>> = {
+  prepare: "Preparing question and route",
   contextualize: "Resolving prior context",
   classify_query: "Classifying intent",
   retrieve: "Searching transcripts",
   rewrite_query: "Refining query",
   grade_documents: "Grading documents",
-  plan_research: "Planning sub-questions",
+  plan_research: "Planning transcript searches",
+  web_search: "Searching online sources",
   run_subagents: "Researching sub-questions",
   run_subagent: "Researching sub-question",
   direct_answer: "Composing answer",
   run_standard: "Running standard pipeline",
   fallback_answer: "Preparing a fallback answer",
   generate: "Writing answer",
-  synthesize: "Synthesizing findings",
+  synthesize: "Synthesizing transcript evidence",
   check_hallucination: "Verifying grounding",
   corroborate: "Checking external support",
   format_citations: "Formatting citations",
@@ -202,15 +211,15 @@ const NODE_ACTION_TEXT: Partial<Record<string, string>> = {
 };
 
 function deepPlanBanner(count: number): string {
-  return `Research plan — ${count} sub-question${count === 1 ? "" : "s"}`;
+  return `Search plan — ${count} additional facet${count === 1 ? "" : "s"}`;
 }
 
 function deepConfidenceBanner(confidence: number): string {
   return `Critic confidence ${(confidence * 100).toFixed(0)}%`;
 }
 
-function deepSynthBanner(count: number): string {
-  return `Synthesizing — merging ${count} sub-answer${count === 1 ? "" : "s"}…`;
+function deepSynthBanner(): string {
+  return "Synthesizing transcript evidence…";
 }
 
 function flipCard(
@@ -224,13 +233,15 @@ function flipCard(
       ? {
           ...card,
           status:
-            errorKind === "deadline"
-              ? "deadline"
-              : errorKind === "no_docs"
-                ? "empty"
-                : errorKind
-                  ? "failed"
-                  : "done",
+            errorKind === "cancelled"
+              ? "cancelled"
+              : errorKind === "deadline"
+                ? "deadline"
+                : errorKind === "no_docs"
+                  ? "empty"
+                  : errorKind
+                    ? "failed"
+                    : "done",
           answer,
         }
       : card,
@@ -257,12 +268,12 @@ export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
   if (event.node === "_meta") return { ...turn, turnId: event.turn_id ?? turn.turnId };
   if (event.node === "end") {
     const cancelled = event.status === "cancelled" || event.graph?.status === "cancelled";
-    const failed = !cancelled && (
-      ["stalled", "deadline", "failed", "error"].includes(event.status ?? "") ||
-      event.graph?.status === "failed" ||
-      event.error !== null && event.error !== undefined ||
-      turn.error !== null
-    );
+    const failed =
+      !cancelled &&
+      (["stalled", "deadline", "failed", "error"].includes(event.status ?? "") ||
+        event.graph?.status === "failed" ||
+        (event.error !== null && event.error !== undefined) ||
+        turn.error !== null);
     const graphStatus = cancelled ? "cancelled" : failed ? "failed" : "done";
     return {
       ...turn,
@@ -273,14 +284,18 @@ export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
       },
       streaming: false,
       stages: failed || cancelled ? turn.stages : stageMark(turn.stages, "verify", "done"),
-      followups: (turn.deep?.cards ?? []).map((card) => card.question),
+      followups: turn.deep?.cards.length
+        ? turn.deep.cards.map((card) => card.question)
+        : (turn.deep?.queries ?? []),
       durationMs: event.duration_ms ?? turn.durationMs,
       usage: event.usage?.total ?? turn.usage,
       stalled: turn.stalled || event.status === "stalled" || event.status === "deadline",
       error:
         turn.error ??
         event.error ??
-        (failed ? `YCS Ask ${event.status === "complete" ? "workflow failed" : event.status ?? "failed"}.` : null),
+        (failed
+          ? `YCS Ask ${event.status === "complete" ? "workflow failed" : (event.status ?? "failed")}.`
+          : null),
     };
   }
   if (event.node === "error") {
@@ -356,7 +371,28 @@ export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
       deep: {
         banner: deepPlanBanner(event.sub_questions.length),
         planText: event.research_plan ?? "",
-        cards: event.sub_questions.map((question) => ({ question, status: "queued", answer: "" })),
+        queries: [...event.sub_questions],
+        cards: [],
+      },
+    };
+  }
+  if (
+    (event.node === "run_subagents" ||
+      event.node === "run_subagent" ||
+      Boolean(event.sub_results?.length) ||
+      Boolean(event.latest_sub_question)) &&
+    next.deep &&
+    next.deep.cards.length === 0
+  ) {
+    next = {
+      ...next,
+      deep: {
+        ...next.deep,
+        cards: (next.deep.queries ?? []).map((question) => ({
+          question,
+          status: "queued",
+          answer: "",
+        })),
       },
     };
   }
@@ -373,7 +409,7 @@ export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
     );
   }
   if (event.node === "synthesize" && next.deep) {
-    next = { ...next, deep: { ...next.deep, banner: deepSynthBanner(next.deep.cards.length) } };
+    next = { ...next, deep: { ...next.deep, banner: deepSynthBanner() } };
   }
   return next;
 }
@@ -426,6 +462,7 @@ const ARM_LABEL: Record<string, string> = {
   qdrant_hybrid: "vector",
   neo4j_graph: "graph",
   elasticsearch: "full-text",
+  web_search: "web",
 };
 
 export function armLabel(source: string | null | undefined): string {
@@ -433,7 +470,7 @@ export function armLabel(source: string | null | undefined): string {
   return ARM_LABEL[source] ?? source;
 }
 
-/** `[Video: title]` → `⟦CITE-N⟧`, title-aware with a substring fallback because LLMs sometimes
+/** `[Video: title]` / `[Source: title]` → `⟦CITE-N⟧`, title-aware with a substring fallback because LLMs sometimes
  * paraphrase. The Unicode brackets have no markdown semantics, so they pass a markdown renderer
  * verbatim — unlike the old `__CITE_N__` placeholder, which CommonMark rewrote into bold. */
 function citeTokens(text: string, citations: readonly AskCitation[]): string {
@@ -443,7 +480,7 @@ function citeTokens(text: string, citations: readonly AskCitation[]): string {
     const title = c.title.trim().toLowerCase();
     if (title) index.set(title, i + 1);
   });
-  return text.replace(/\[Video:\s*([^\]]+?)\]/gi, (match, raw: string) => {
+  return text.replace(/\[(?:Video|Source):\s*([^\]]+?)\]/gi, (match, raw: string) => {
     const key = raw.trim().toLowerCase();
     let n = index.get(key);
     if (!n) {
@@ -562,6 +599,14 @@ export function turnFromHistory(row: HistoryRow): AskTurn {
   const ts = row.thinking_state;
   const deep = ts?.deep ?? null;
   const hasDeep = Boolean(deep?.sub_questions.length);
+  const graph = normalizeGraph(ts?.graph, {
+    route: hasDeep ? "deep" : row.mode,
+    active_node: null,
+    visited_nodes: [],
+    retrieval_sources: [],
+    retrieval_statuses: {},
+    status: row.answer ? "done" : isTurnInProgress(ts, row.answer) ? "running" : "idle",
+  });
   return {
     question: row.question,
     mode: row.mode,
@@ -573,30 +618,39 @@ export function turnFromHistory(row: HistoryRow): AskTurn {
               ? deepConfidenceBanner(deep.confidence_score)
               : deepPlanBanner(deep?.sub_questions.length ?? 0),
           planText: deep?.research_plan ?? "",
-          cards: (deep?.sub_questions ?? []).map((sq) => ({
-            question: sq.question,
-            status:
-              sq.status === "deadline" || sq.error_kind === "deadline"
-                ? "deadline"
-                : sq.status === "empty" || sq.error_kind === "no_docs"
-                  ? "empty"
-                  : sq.status === "failed" || Boolean(sq.error_kind)
-                    ? "failed"
-                    : sq.status === "done"
-                      ? "done"
-                      : "queued",
-            answer: sq.answer ?? sq.answer_preview ?? "",
-          })),
+          queries: (deep?.sub_questions ?? []).map((sq) => sq.question),
+          cards: (deep?.sub_questions ?? []).map((sq) => {
+            const missingTerminalResult =
+              sq.status === "queued" &&
+              graph.status !== "running" &&
+              graph.status !== "idle";
+            const status =
+              sq.status === "cancelled" || sq.error_kind === "cancelled" ||
+              (missingTerminalResult && graph.status === "cancelled")
+                ? "cancelled"
+                : sq.status === "deadline" || sq.error_kind === "deadline"
+                  ? "deadline"
+                  : sq.status === "empty" || sq.error_kind === "no_docs"
+                    ? "empty"
+                    : sq.status === "failed" || Boolean(sq.error_kind) || missingTerminalResult
+                      ? "failed"
+                      : sq.status === "done"
+                        ? "done"
+                        : "queued";
+            return {
+              question: sq.question,
+              status,
+              answer:
+                sq.answer ??
+                sq.answer_preview ??
+                (missingTerminalResult
+                  ? "No per-question retrieval result was recorded for this completed run."
+                  : ""),
+            };
+          }),
         }
       : null,
-    graph: normalizeGraph(ts?.graph, {
-      route: hasDeep ? "deep" : row.mode ? "standard" : "",
-      active_node: null,
-      visited_nodes: [],
-      retrieval_sources: [],
-      retrieval_statuses: {},
-      status: row.answer ? "done" : isTurnInProgress(ts, row.answer) ? "running" : "idle",
-    }),
+    graph,
     answer: row.answer,
     citations: ts?.citations ?? [],
     usage: ts?.usage?.total ?? null,

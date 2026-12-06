@@ -12,9 +12,10 @@ from typing import Any
 from fastapi import Request
 
 import infra
+import domains
 
 from ... import ask
-from . import indexes, keys, params
+from . import domain, indexes, keys, params
 
 logger = logging.getLogger(__name__)
 _LOCAL_SCHEMA_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
@@ -39,7 +40,8 @@ def query_span(operation: str, *, backend: str, app: str):
             infra.langfuse.keys.OBS_META_WORKFLOW: "ycs_query",
         },
     ):
-        yield
+        with domains.settings.observability.service.langfuse_asset_scope("ycs"):
+            yield
 
 
 def namespaces() -> dict[str, Any]:
@@ -106,29 +108,27 @@ async def run_raw_query(
     body_text: str,
     request: Request | None = None,
 ) -> dict[str, Any]:
-    """Run one policy-checked, read-only query against the selected store."""
-    if backend == params.BACKEND_ES:
-        with query_span("es.raw", backend = backend, app = app):
-            return await indexes.elasticsearch_index.service.run_raw_query(
-                app = app,
-                body_text = body_text,
-                request = request,
+    """Validate against the current schema, then run one bounded read-only query."""
+    operations = {
+        params.BACKEND_ES: ("es.raw", indexes.elasticsearch_index.service.run_raw_query),
+        params.BACKEND_QDRANT: ("qdrant.raw", indexes.qdrant_index.service.run_raw_query),
+        params.BACKEND_NEO4J: ("neo4j.raw", indexes.neo4j_index.service.run_raw_query),
+    }
+    target = operations.get(backend)
+    if target is None:
+        raise ValueError(f"Unsupported YCS query backend: {backend}.")
+
+    operation, runner = target
+    with query_span(operation, backend = backend, app = app):
+        schema = await query_schema(backend, request = request)
+        valid, error = await validate_query(backend, body_text, schema = schema)
+        if not valid:
+            return domain.raw_disallowed_response(
+                backend,
+                app,
+                error or "Query failed YCS schema validation.",
             )
-    if backend == params.BACKEND_QDRANT:
-        with query_span("qdrant.raw", backend = backend, app = app):
-            return await indexes.qdrant_index.service.run_raw_query(
-                app = app,
-                body_text = body_text,
-                request = request,
-            )
-    if backend == params.BACKEND_NEO4J:
-        with query_span("neo4j.raw", backend = backend, app = app):
-            return await indexes.neo4j_index.service.run_raw_query(
-                app = app,
-                body_text = body_text,
-                request = request,
-            )
-    raise ValueError(f"Unsupported YCS query backend: {backend}.")
+        return await runner(app = app, body_text = body_text, request = request)
 
 
 async def query_schema(
@@ -165,8 +165,55 @@ async def validate_query(
     if validator is None:
         return False, f"Unsupported YCS query backend: {backend}."
     if backend == params.BACKEND_QDRANT:
-        return await validator(body_text, schema = schema)
-    return await validator(body_text)
+        valid, error = await validator(body_text, schema = schema)
+    else:
+        valid, error = await validator(body_text)
+    if not valid:
+        return valid, error
+    error = result_limit_error(backend, body_text)
+    return error is None, error
+
+
+def result_limit_error(backend: str, query_text: str) -> str | None:
+    """Enforce the same result and offset caps for HTTP, MCP, and drafts."""
+    maximum = {
+        params.BACKEND_ES: params.ES_MAX_SIZE,
+        params.BACKEND_QDRANT: params.QDRANT_MAX_LIMIT,
+        params.BACKEND_NEO4J: params.NEO4J_MAX_LIMIT,
+    }.get(backend)
+    if maximum is None:
+        return f"Unsupported YCS query backend: {backend}."
+
+    try:
+        if backend == params.BACKEND_ES:
+            parsed = domain.parse_es_body(query_text)
+            requested = int(parsed.body["size"])
+            raw_offset = parsed.body.get("from", 0)
+            if isinstance(raw_offset, bool) or not isinstance(raw_offset, int):
+                return "Elasticsearch `from` must be an integer."
+            if raw_offset < 0:
+                return "Elasticsearch `from` must be zero or greater."
+            if raw_offset > params.MAX_ES_OFFSET:
+                return f"Elasticsearch `from` offset exceeds the YCS maximum of {params.MAX_ES_OFFSET}."
+        elif backend == params.BACKEND_QDRANT:
+            parsed = domain.parse_qdrant_body(query_text)
+            if parsed.op == "count":
+                return None
+            requested = int(parsed.body["limit"])
+        else:
+            stripped = domain.patterns.CYPHER_STRING.sub("", query_text)
+            stripped = domain.patterns.CYPHER_LINE_COMMENT.sub("", stripped)
+            stripped = domain.patterns.CYPHER_BLOCK_COMMENT.sub("", stripped)
+            limits = domain.patterns.CYPHER_LIMIT_VALUE.findall(stripped)
+            if not limits:
+                return "Neo4j queries must include an explicit numeric LIMIT."
+            requested = max(int(value) for value in limits)
+    except Exception:
+        return None  # The backend validator supplies syntax and safety errors.
+
+    if requested > maximum:
+        return f"Requested result limit {requested} exceeds the YCS maximum of {maximum}."
+    return None
 
 
 async def _schema_cached(

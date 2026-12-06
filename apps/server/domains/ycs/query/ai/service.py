@@ -10,6 +10,7 @@ from fastapi import Request
 
 import ai
 import domains
+import infra
 
 from .. import source
 
@@ -27,6 +28,11 @@ async def generate_query_stream(
     """Stream a schema-aware query draft and at most one validated repair."""
     yield {"data": json.dumps({"event": "start", "phase": "generate"})}
     with source.service.query_span("ai.generate", backend = backend, app = "ycs"):
+        infra.langfuse.service.set_current_span_langfuse_io(input_data={
+            "backend": backend,
+            "prompt_chars": len(user_prompt),
+            "previous_query_chars": len(previous),
+        })
         try:
             async for event in _generate_query_events(
                 backend = backend,
@@ -37,6 +43,13 @@ async def generate_query_stream(
             ):
                 if event["event"] == "result":
                     result = event["data"]
+                    infra.langfuse.service.set_current_span_langfuse_io(output_data={
+                        "status": "done" if result["valid"] else "invalid",
+                        "backend": backend,
+                        "valid": bool(result["valid"]),
+                        "attempts": int(result["attempts"]),
+                        "query_chars": len(result["query"]),
+                    })
                     yield {"data": json.dumps({"event": "chunk", "data": result["query"]})}
                     done: dict[str, Any] = {
                         "event": "done",
@@ -52,6 +65,11 @@ async def generate_query_stream(
                     yield {"data": json.dumps(event)}
         except Exception as error:  # noqa: BLE001 - provider and store errors are reported to the SSE client.
             logger.warning(f"[ycs:query:ai] generation failed: {type(error).__name__}: {error}")
+            infra.langfuse.service.set_current_span_langfuse_io(output_data={
+                "status": "error",
+                "backend": backend,
+                "error_type": type(error).__name__,
+            })
             failure: dict[str, Any] = {"event": "error", "error": f"{type(error).__name__}: {error}"}
             if usage_id:
                 failure["usage"] = await domains.settings.llm_counter.service.read_counters("ycs", usage_id)
@@ -113,6 +131,16 @@ async def _generate_query_events(
             validation = await source.service.validate_query(backend, candidate, schema = schema)
         valid, error = validation
 
+    infra.langfuse.service.record_score(
+        "ycs.query.valid",
+        float(valid),
+        comment=f"backend={backend}; attempts={attempts}",
+    )
+    infra.langfuse.service.record_score(
+        "ycs.query.repair_attempted",
+        float(attempts > 1),
+        comment=f"backend={backend}",
+    )
     yield {
         "event": "result",
         "data": {

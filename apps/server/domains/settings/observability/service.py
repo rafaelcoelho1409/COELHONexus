@@ -15,8 +15,77 @@ the `with` block:
             record_chat_response(span, model=resp.model, usage=resp.usage)
 """
 from __future__ import annotations
+from contextlib import contextmanager
+from collections.abc import Iterator
 import infra
 from . import keys
+
+
+def _langfuse_asset_label(app: str, asset: str) -> str:
+    labels = {
+        ("bd", "prompt"): infra.langfuse.params.BD_PROMPT_LABEL,
+        ("bd", "skill"): infra.langfuse.params.BD_SKILL_LABEL,
+        ("ycs", "prompt"): infra.langfuse.params.YCS_PROMPT_LABEL,
+        ("ycs", "skill"): infra.langfuse.params.YCS_SKILL_LABEL,
+    }
+    try:
+        return labels[(app, asset)]
+    except KeyError as error:
+        raise ValueError(f"Unsupported Langfuse asset scope: {app}/{asset}") from error
+
+
+def get_langfuse_prompt(
+    name: str,
+    *,
+    app: str,
+    variables: dict | None = None,
+    fallback: str | None = None,
+) -> str | None:
+    """Resolve a managed prompt through the infrastructure adapter."""
+    return infra.langfuse.prompts.get_prompt(
+        name,
+        label=_langfuse_asset_label(app, "prompt"),
+        variables=variables,
+        fallback=fallback,
+    )
+
+
+def get_langfuse_skill_files(
+    name: str,
+    *,
+    app: str,
+) -> tuple[dict[str, str], int] | None:
+    """Resolve a managed skill through the infrastructure adapter."""
+    return infra.langfuse.skills.get_skill_files(
+        name,
+        label=_langfuse_asset_label(app, "skill"),
+    )
+
+
+def build_langfuse_callback():
+    """Build the LangChain callback when Langfuse is configured."""
+    return infra.langfuse.service.build_langchain_callback()
+
+
+def langfuse_generation_attributes() -> dict[str, str | int]:
+    """Return the active managed asset fields for model observations."""
+    return infra.langfuse.context.generation_attributes()
+
+
+@contextmanager
+def langfuse_asset_scope(app: str) -> Iterator[None]:
+    """Isolate managed assets and promote their versions to the active trace."""
+    with infra.langfuse.context.asset_scope():
+        try:
+            yield
+        finally:
+            metadata = infra.langfuse.context.loaded_asset_metadata(app)
+            infra.langfuse.service.set_current_span_langfuse_trace_metadata(metadata)
+
+
+def trace_bd_node(feature: str, stage: str, node_name: str, node):
+    """Wrap a BD graph node through the infrastructure tracing adapter."""
+    return infra.langfuse.bd.trace_node(feature, stage, node_name, node)
 
 
 # ---------------------------------------------------------------------------
@@ -32,6 +101,7 @@ def _chat_span_attrs(model: str, temperature: float | None, max_tokens: int | No
         keys.GEN_AI_REQUEST_MAX_TOKENS:       max_tokens,
         infra.langfuse.keys.OBSERVATION_TYPE: infra.langfuse.keys.OBSERVATION_TYPE_GENERATION,
         infra.langfuse.keys.KEEP:             True,
+        **infra.langfuse.context.generation_attributes(),
     }
 
 
@@ -107,9 +177,8 @@ def end_chat_span(span: object | None, *, error: BaseException | None = None) ->
     try:
         if error is not None:
             span.set_attribute("error.type", type(error).__name__)
-            span.record_exception(error)
             span.set_status(infra.opentelemetry.service.Status(
-                infra.opentelemetry.service.StatusCode.ERROR, str(error),
+                infra.opentelemetry.service.StatusCode.ERROR, type(error).__name__,
             ))
         span.end()
     except Exception:

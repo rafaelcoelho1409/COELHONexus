@@ -16,6 +16,27 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 
+def _trace_result(result: dict[str, Any]) -> dict[str, Any]:
+    """Keep ingestion trace output to bounded counts and status fields."""
+    fields = (
+        "videos_processed",
+        "documents_processed",
+        "nodes_created",
+        "relationships_created",
+        "entities_merged",
+        "videos_completed",
+        "videos_failed",
+    )
+    summary = {
+        key: value
+        for key in fields
+        if type(value := result.get(key)) in (int, float, bool)
+    }
+    if result.get("error") or result.get("last_batch_error"):
+        summary["has_error"] = True
+    return summary
+
+
 async def ingest_async(
     video_ids:       list[str] | None,
     batch_size:      int,
@@ -43,7 +64,6 @@ async def ingest_async(
         ):
             infra.langfuse.service.set_current_span_langfuse_io(input_data = {
                 "kind": "neo4j",
-                "video_ids_preview": list(video_ids or [])[:10],
                 "video_count": len(video_ids or []),
                 "batch_size": batch_size,
                 "task_id": task_id or "",
@@ -72,7 +92,7 @@ async def ingest_async(
                     "status": "failed",
                     "kind": "neo4j",
                     "task_id": task_id or "",
-                    "error": f"{type(e).__name__}: {e}",
+                    "error_type": type(e).__name__,
                 })
                 raise
             finally:
@@ -85,7 +105,7 @@ async def ingest_async(
                 "status": "done" if not result.get("error") else "failed",
                 "kind": "neo4j",
                 "task_id": task_id or "",
-                "result": result,
+                **_trace_result(result),
             })
             return result
 

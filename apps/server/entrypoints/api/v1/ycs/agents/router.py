@@ -218,7 +218,7 @@ async def rag_search(
                     infra.langfuse.keys.TRACE_NAME: "ycs.ask.run",
                     "ycs.route":         "search",
                     "ycs.thread_id":     _sess_id,
-                    "ycs.question":      payload.question[:200],
+                    "ycs.question_chars": len(payload.question),
                     "ycs.force_mode":    payload.force_mode or "",
                     "ycs.channel_count": len(payload.channel_ids or []),
                     infra.langfuse.keys.OBS_META_WORKFLOW: "ycs_ask",
@@ -248,33 +248,34 @@ async def rag_search(
                         (payload.force_mode or "").lower(),
                         params.ASK_DEADLINE_DEFAULT_S,
                     )
-                    try:
-                        result = await asyncio.wait_for(
-                            graph.ainvoke(initial_state, config = config),
-                            timeout = _deadline,
-                        )
-                    except asyncio.TimeoutError:
-                        # Global deadline hit — one bounded fallback pass
-                        # instead of grinding until the client disconnects.
-                        _fb = await domains.ycs.ask.rag.standard.nodes.fallback_answer.node.fallback_answer(
-                            {
-                                "question":             payload.question,
-                                "conversation_history": history,
-                                "pre_grade_documents":  [],
-                                "documents":            [],
-                            },
-                            request.app.state.llm,
-                        )
-                        result = {
-                            "generation":        _fb.get("generation", ""),
-                            "mode":              payload.force_mode or "standard",
-                            "citations":         _fb.get("citations", []),
-                            "grounded":          False,
-                            "retrieval_sources": [],
-                            "retry_count":       0,
-                            "search_query":      payload.question,
-                            "_deadline_hit":     True,
-                        }
+                    with domains.settings.observability.service.langfuse_asset_scope("ycs"):
+                        try:
+                            result = await asyncio.wait_for(
+                                graph.ainvoke(initial_state, config = config),
+                                timeout = _deadline,
+                            )
+                        except asyncio.TimeoutError:
+                            # Global deadline hit — one bounded fallback pass
+                            # instead of grinding until the client disconnects.
+                            _fb = await domains.ycs.ask.rag.standard.nodes.fallback_answer.node.fallback_answer(
+                                {
+                                    "question":             payload.question,
+                                    "conversation_history": history,
+                                    "pre_grade_documents":  [],
+                                    "documents":            [],
+                                },
+                                request.app.state.llm,
+                            )
+                            result = {
+                                "generation":        _fb.get("generation", ""),
+                                "mode":              payload.force_mode or "standard",
+                                "citations":         _fb.get("citations", []),
+                                "grounded":          False,
+                                "retrieval_sources": [],
+                                "retry_count":       0,
+                                "search_query":      payload.question,
+                                "_deadline_hit":     True,
+                            }
                 except Exception as e:
                     infra.langfuse.service.set_current_span_langfuse_io(output_data = domains.ycs.ask.observability.domain.langfuse_ycs_output(
                         status = "error",
@@ -516,6 +517,7 @@ async def rag_search_stream(
         "retrieve":            ("retrieve", "Searching transcripts"),
         "rewrite_query":       ("retrieve", "Refining query"),
         "plan_research":       ("retrieve", "Planning sub-questions"),
+        "web_search":          ("retrieve", "Searching online sources"),
         "run_subagents":       ("retrieve", "Researching sub-questions"),
         "run_subagent":        ("retrieve", "Researching sub-question"),
         "grade_documents":     ("grade",    "Grading documents"),
@@ -545,6 +547,8 @@ async def rag_search_stream(
             graph["visited_nodes"].append(node_name)
         if update.get("intent") == "conversation":
             graph["route"] = "conversation"
+        elif update.get("intent") == "external_search" or update.get("route") == "external_search":
+            graph["route"] = "external_search"
         elif update.get("intent") == "corpus":
             graph["route"] = "deep" if update.get("mode") == "deep" else "standard"
         elif update.get("mode"):
@@ -558,7 +562,7 @@ async def rag_search_stream(
             "fallback_answer",
             "corroborate",
             "format_citations",
-        }:
+        } and graph.get("route") != "external_search":
             graph["route"] = "standard"
         sa = _NODE_STAGE_ACTION.get(node_name)
         if sa:
@@ -579,6 +583,9 @@ async def rag_search_stream(
             graph["retrieval_sources"] = list(update.get("retrieval_sources") or [])
         if update.get("retrieval_statuses") is not None:
             graph["retrieval_statuses"] = dict(update.get("retrieval_statuses") or {})
+        if update.get("external_search_status") is not None:
+            retrieval_statuses = graph.setdefault("retrieval_statuses", {})
+            retrieval_statuses["web_search"] = str(update["external_search_status"])
         if update.get("sub_questions"):
             deep = state.get("deep")
             if not isinstance(deep, dict):
@@ -635,7 +642,9 @@ async def rag_search_stream(
                 )
                 settled = sum(
                     1 for sq in deep["sub_questions"]
-                    if sq.get("status") in {"done", "failed", "deadline", "empty"}
+                    if sq.get("status") in {
+                        "done", "failed", "deadline", "empty", "cancelled",
+                    }
                 )
                 total = len(deep["sub_questions"])
                 rs["status"] = "active"
@@ -657,6 +666,24 @@ async def rag_search_stream(
             cur["action"] = ""
         graph = state.setdefault("graph", {})
         graph.update(active_node = None, status = graph_status)
+        deep = state.get("deep")
+        if isinstance(deep, dict) and isinstance(deep.get("sub_questions"), list):
+            for sub_question in deep["sub_questions"]:
+                if not isinstance(sub_question, dict) or sub_question.get("status") != "queued":
+                    continue
+                was_cancelled = graph_status == "cancelled"
+                status = "cancelled" if was_cancelled else "failed"
+                message = (
+                    "The run was cancelled before this question received a retrieval result."
+                    if was_cancelled
+                    else "The run ended before this question received a retrieval result."
+                )
+                sub_question.update(
+                    status=status,
+                    error_kind="cancelled" if was_cancelled else "missing_result",
+                    answer=message,
+                    answer_preview=message[:200],
+                )
         return state
 
     def _stamp_duration(state: dict, t_start: float) -> int:
@@ -720,7 +747,7 @@ async def rag_search_stream(
                 infra.langfuse.keys.TRACE_NAME: "ycs.ask.stream.run",
                 "ycs.route":         "search_stream",
                 "ycs.thread_id":     _sess_id,
-                "ycs.question":      payload.question[:200],
+                "ycs.question_chars": len(payload.question),
                 "ycs.force_mode":    payload.force_mode or "",
                 "ycs.channel_count": len(effective_channel_ids or []),
                 infra.langfuse.keys.OBS_META_WORKFLOW: "ycs_ask",
@@ -779,6 +806,27 @@ async def rag_search_stream(
         cancelled = False
         stalled   = False
         deadline_hit = False
+        producer_task: asyncio.Task | None = None
+        producer_cleanup_started = False
+
+        async def _stop_graph_producer() -> None:
+            nonlocal producer_cleanup_started
+            task = producer_task
+            if producer_cleanup_started or task is None:
+                return
+            if not task.done():
+                task.cancel()
+            try:
+                await asyncio.wait_for(
+                    asyncio.gather(task, return_exceptions = True),
+                    timeout = 5.0,
+                )
+            except asyncio.TimeoutError:
+                logger.warning(
+                    f"[ycs:stream] graph producer cleanup timed out "
+                    f"on turn_id={turn_id}"
+                )
+            producer_cleanup_started = True
         # 2026-09-15 stream-side global deadline (parity with sync
         # `/search`'s per-mode table): the silence watchdog below only
         # catches a hung producer — a grinding producer (events flowing,
@@ -813,9 +861,6 @@ async def rag_search_stream(
             # Producer/consumer split: wait_for on the queue, not on __anext__ directly —
             # wait_for cancels the inner coroutine on timeout, which closes the async generator early.
             event_queue: asyncio.Queue = asyncio.Queue(maxsize=1)
-            producer_tasks: list[asyncio.Task] = []
-            saw_graph_event = False
-            using_invoke_fallback = False
 
             async def _producer_stream():
                 try:
@@ -824,7 +869,7 @@ async def rag_search_stream(
                         session_id = _sess_id,
                         user_id    = _user_id,
                         channel_id = _user_id,
-                    ):
+                    ), domains.settings.observability.service.langfuse_asset_scope("ycs"):
                         # 2026-09-16: ["updates","custom"] — "updates" carries
                         # the per-node patches as before; "custom" carries
                         # per-sub-question live finishes from
@@ -858,31 +903,7 @@ async def rag_search_stream(
                     except Exception:
                         pass
 
-            async def _producer_invoke_fallback():
-                try:
-                    with infra.langfuse.service.session(
-                        "ycs",
-                        session_id = _sess_id,
-                        user_id    = _user_id,
-                        channel_id = _user_id,
-                    ):
-                        result = await graph.ainvoke(
-                            initial_state,
-                            config = config,
-                        )
-                    for ev in domains.ycs.ask.rag.domain.result_to_graph_updates(result):
-                        await event_queue.put(("event", ev))
-                    await event_queue.put(("done", None))
-                except asyncio.CancelledError:
-                    raise
-                except Exception as e:
-                    try:
-                        await event_queue.put(("error", e))
-                    except Exception:
-                        pass
-
             producer_task = asyncio.create_task(_producer_stream())
-            producer_tasks.append(producer_task)
             try:
                 while True:
                     if await service.is_turn_cancelled(turn_id, cancel_client):
@@ -900,8 +921,6 @@ async def rag_search_stream(
                             f"turn_id={turn_id} — finalizing with partial "
                             f"content instead of grinding."
                         )
-                        for task in producer_tasks:
-                            task.cancel()
                         deadline_hit = True
                         break
                     try:
@@ -939,38 +958,8 @@ async def rag_search_stream(
                                     f"[ycs:stream] heartbeat persist "
                                     f"failed: {type(e).__name__}: {e}"
                                 )
-                        if (
-                            not saw_graph_event
-                            and not using_invoke_fallback
-                            and heartbeats_since_event
-                            >= params.ASTREAM_BOOTSTRAP_FALLBACK_TICKS
-                        ):
-                            using_invoke_fallback = True
-                            logger.warning(
-                                "[ycs:stream] no LangGraph stream event "
-                                f"after {int(params.ASTREAM_BOOTSTRAP_FALLBACK_S)}s "
-                                f"on turn_id={turn_id}; cancelling "
-                                "`astream()` producer and falling back "
-                                "to `ainvoke()`"
-                            )
-                            producer_task.cancel()
-                            try:
-                                await asyncio.wait_for(
-                                    producer_task, timeout = 5.0,
-                                )
-                            except (asyncio.CancelledError, asyncio.TimeoutError):
-                                pass
-                            except Exception as e:
-                                logger.warning(
-                                    "[ycs:stream] bootstrap fallback "
-                                    f"cancel wait failed: "
-                                    f"{type(e).__name__}: {e}"
-                                )
-                            producer_task = asyncio.create_task(
-                                _producer_invoke_fallback(),
-                            )
-                            producer_tasks.append(producer_task)
-                        # SSE comment frame keeps TCP alive during silent DEEP sub-agent runs (5-10+ min).
+                        # SSE comment frame keeps the connection alive while
+                        # a slow graph node is still working; do not restart it.
                         yield f": heartbeat {hb_seq}\n\n"
                         continue
                     if kind == "done":
@@ -978,6 +967,24 @@ async def rag_search_stream(
                     if kind == "error":
                         raise queue_payload  # propagate to outer except
                     if kind == "custom":
+                        if (
+                            isinstance(queue_payload, dict)
+                            and queue_payload.get("kind") == "node"
+                        ):
+                            # Keep the graph's active-node indicator live while
+                            # a long generation or critic call is in progress.
+                            if queue_payload.get("status") != "running":
+                                continue
+                            node_name = queue_payload.get("node")
+                            if not isinstance(node_name, str) or not node_name:
+                                continue
+                            thinking_state = _thinking_apply(
+                                thinking_state, node_name, {},
+                            )
+                            progress_update = domain.serialize_update(node_name, {})
+                            progress_update["graph"] = thinking_state.get("graph")
+                            yield f"data: {json.dumps(progress_update)}\n\n"
+                            continue
                         # 2026-09-16: live per-finish from
                         # `run_subagents_bounded`'s stream writer —
                         # normalize to the same {"run_subagent":
@@ -995,7 +1002,6 @@ async def rag_search_stream(
                         kind = "event"
                     # kind == "event"
                     event = queue_payload
-                    saw_graph_event = True
                     heartbeats_since_event = 0
                     for node_name, update in event.items():
                         if not isinstance(update, dict):
@@ -1041,6 +1047,8 @@ async def rag_search_stream(
                                     f"[ycs:stream] incremental persist "
                                     f"failed: {type(e).__name__}: {e}"
                                 )
+                if cancelled or deadline_hit or stalled:
+                    await _stop_graph_producer()
                 if cancelled:
                     logger.info(
                         f"[ycs:stream] cancelled mid-flight turn_id={turn_id}"
@@ -1331,13 +1339,7 @@ async def rag_search_stream(
                         + "\n\n"
                     )
             finally:
-                for task in producer_tasks:
-                    task.cancel()
-                for task in producer_tasks:
-                    try:
-                        await task
-                    except BaseException:
-                        pass
+                await _stop_graph_producer()
         except asyncio.CancelledError:
             # await re-raises immediately in CancelledError context — detached task lets PG write complete after generator returns.
             logger.info(
@@ -1447,6 +1449,7 @@ async def rag_search_stream(
                 + "\n\n"
             )
         finally:
+            await _stop_graph_producer()
             try:
                 _span_cm.__exit__(None, None, None)
             except Exception:

@@ -20,7 +20,7 @@ TRACE_META_PREFIX = "langfuse.trace.metadata."
 OBS_META_PREFIX   = "langfuse.observation.metadata."
 
 # Session grouping — mirrored into OTel baggage by `service.session`.
-# LangFuse v3 only promotes the dotted forms, hence both are stamped.
+# LangFuse only promotes the dotted forms, hence both are stamped.
 SESSION_ID = "langfuse.session.id"
 USER_ID    = "langfuse.user.id"
 
@@ -46,6 +46,9 @@ OBS_META_STAGE     = OBS_META_PREFIX + "stage"
 OBSERVATION_TYPE            = "langfuse.observation.type"
 OBSERVATION_TYPE_GENERATION = "generation"
 OBSERVATION_TYPE_EMBEDDING  = "embedding"
+OBSERVATION_PROMPT_NAME     = "langfuse.observation.prompt.name"
+OBSERVATION_PROMPT_VERSION  = "langfuse.observation.prompt.version"
+OBSERVATION_SKILLS_AVAILABLE = "langfuse.observation.skills_available"
 
 # Span-gate tables (`domain.should_keep_span`). Celery task root spans for
 # these domains become the trace root in LangFuse and give the trace its name.

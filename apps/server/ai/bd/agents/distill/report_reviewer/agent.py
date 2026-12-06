@@ -50,7 +50,7 @@ def report_reviewer(model = None) -> entities.ReportReviewer:
     if not isinstance(skill_content, str) or not skill_content.strip():
         raise FileNotFoundError("the report reviewer skill has no readable SKILL.md")
     system_prompt = (
-        f"{prompts.distill.report_reviewer.prompts.SYSTEM_PROMPT}"
+        f"{prompts.distill.report_reviewer.prompts.get_system_prompt()}"
         f"\n\nEditorial review skill:\n{skill_content}"
     )
     schema = domains.bd.distill.ai.schemas.ReportReviewOutput

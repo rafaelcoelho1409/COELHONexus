@@ -126,7 +126,7 @@ async def _synthesize_book_batch_with_llm(
     source_guides: list[dict[str, Any]],
 ) -> domains.bd.distill.ai.schemas.BookSynthesis:
     """Use the whole-book DeepAgent with bounded retries for its structured contract."""
-    system_prompt = prompts.distill.book_synthesizer.prompts.SYSTEM_PROMPT
+    system_prompt = prompts.distill.book_synthesizer.prompts.get_system_prompt()
     user_request = prompt.removeprefix(system_prompt).strip()
     attempts = domains.bd.distill.ai.params.BOOK_AGENT_RESPONSE_ATTEMPTS
     allowed_ids = set(allowed_citation_ids)
@@ -405,7 +405,7 @@ async def synthesize_book(
                 raise ValueError("whole-book synthesis batch has no cited summary evidence")
             synthesis_scope = "whole_book" if len(batches) == 1 else "partial_book_batch"
             prompt = (
-                prompts.distill.book_synthesizer.prompts.SYSTEM_PROMPT
+                prompts.distill.book_synthesizer.prompts.get_system_prompt()
                 + "\n\nSynthesize the provided section guides. Every central thesis, takeaway, connection, and limitation must cite supplied learning-unit IDs. Use only IDs in available_learning_unit_ids; the list is intentionally compact and representative. Never use section labels, page numbers, or other identifiers as citations.\n"
                 + json.dumps({
                     "scope": synthesis_scope,

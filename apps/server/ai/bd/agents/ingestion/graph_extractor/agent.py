@@ -16,6 +16,6 @@ def graph_extractor(model: Any, *, timeout_s: float = 180.0) -> service.GraphExt
     )
     return service.GraphExtractionAgent(
         model = configured_model,
-        instructions = prompts.ingestion.graph_extractor.prompts.SYSTEM_PROMPT,
+        instructions = prompts.ingestion.graph_extractor.prompts.get_system_prompt(),
         timeout_s = timeout_s,
     )

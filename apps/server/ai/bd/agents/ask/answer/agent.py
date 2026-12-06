@@ -48,7 +48,7 @@ def answerer(model = None):
         model = model,
         tools = [],
         system_prompt = (
-            f"{prompts.ask.answer.prompts.SYSTEM_PROMPT}\n\n"
+            f"{prompts.ask.answer.prompts.get_system_prompt()}\n\n"
             f"Operational skill:\n{skills.service.prompt_for('ask_answerer')}"
         ),
         middleware = [

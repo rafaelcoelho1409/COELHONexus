@@ -51,7 +51,7 @@ def decision_brief_writer(model = None):
         raise FileNotFoundError("the decision-brief writer skill has no readable SKILL.md")
 
     system_prompt = (
-        f"{prompts.distill.decision_brief_writer.prompts.SYSTEM_PROMPT}"
+        f"{prompts.distill.decision_brief_writer.prompts.get_system_prompt()}"
         f"\n\nDecision brief writer skill:\n{skill_content}"
     )
     schema = domains.bd.distill.ai.schemas.DecisionBriefOutput

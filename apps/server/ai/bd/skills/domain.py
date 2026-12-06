@@ -10,3 +10,8 @@ def folder_for(agent_name: str) -> str:
 
 def source_for(agent_name: str) -> str:
     return f"{params.VIRTUAL_ROOT}/{folder_for(agent_name)}/"
+
+
+def langfuse_name_for(agent_name: str) -> str:
+    """Stable Langfuse name for the checked-in skill role."""
+    return "bd-" + folder_for(agent_name).replace("/", "-")

@@ -37,11 +37,12 @@ function Steps({ stages }: { stages: AskTurn["stages"] }): JSX.Element {
 }
 
 function DeepPlan({ deep }: { deep: AskDeep }): JSX.Element {
-  const completed = deep.cards.filter((card) => card.status === "done").length;
+  const withEvidence = deep.cards.filter((card) => card.status === "done").length;
   const failed = deep.cards.filter((card) => card.status === "failed").length;
   const deadlines = deep.cards.filter((card) => card.status === "deadline").length;
   const empty = deep.cards.filter((card) => card.status === "empty").length;
-  const settled = completed + failed + deadlines + empty;
+  const cancelled = deep.cards.filter((card) => card.status === "cancelled").length;
+  const settled = withEvidence + failed + deadlines + empty + cancelled;
   const progress = deep.cards.length === 0 ? 0 : Math.round((settled / deep.cards.length) * 100);
 
   return (
@@ -55,7 +56,7 @@ function DeepPlan({ deep }: { deep: AskDeep }): JSX.Element {
           <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
             <span>Research progress</span>
             <span className="tabular-nums">
-              {completed} succeeded · {failed + deadlines + empty} incomplete · {deep.cards.length - settled} pending
+              {withEvidence} found evidence · {failed + deadlines + empty} incomplete · {cancelled} cancelled · {deep.cards.length - settled} pending
             </span>
           </div>
           <div
@@ -83,18 +84,22 @@ function DeepPlan({ deep }: { deep: AskDeep }): JSX.Element {
                               ? "partial"
                               : card.status === "empty"
                                 ? "partial"
-                              : "queued"
+                                : card.status === "cancelled"
+                                  ? "cancelled"
+                                  : "queued"
                       }
                       label={
                         card.status === "done"
-                          ? "Done"
+                          ? "Evidence found"
                           : card.status === "failed"
                             ? "Failed"
                             : card.status === "deadline"
                               ? "Timed out"
                               : card.status === "empty"
                                 ? "No evidence"
-                              : "Waiting"
+                                : card.status === "cancelled"
+                                  ? "Cancelled"
+                                  : "Waiting"
                       }
                     />
                     <span className="min-w-0 flex-1 break-words">{card.question}</span>
