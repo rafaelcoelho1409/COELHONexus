@@ -258,7 +258,16 @@ async def fuse_evidence(state: dict[str, Any]) -> dict[str, Any]:
             if query_evidence is not None
             else str(prior_result.get("evidence_preview") or "")
         ) or "No indexed evidence was returned."
-        sub_results.append({"sub_question": query, "evidence_preview": evidence_preview})
+        retrieval_sources = [
+            source
+            for source in params.SOURCE_ORDER
+            if ranked_by_query.get(query, {}).get(source)
+        ]
+        sub_results.append({
+            "sub_question": query,
+            "evidence_preview": evidence_preview,
+            "retrieval_sources": retrieval_sources,
+        })
 
     cumulative_source_status = dict(state.get("retrieval_source_status") or {})
     cumulative_source_status.update(source_status_by_query)

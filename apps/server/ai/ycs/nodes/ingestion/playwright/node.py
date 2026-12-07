@@ -1,6 +1,5 @@
 """Fetch metadata and transcripts without writing either to Elasticsearch."""
 from __future__ import annotations
-
 import domains
 from .... import graphs
 

@@ -10,7 +10,14 @@ import { useId, useState } from "react";
 
 import { Markdown } from "@/shared/markdown";
 
-import { type AskDeep, type AskStageId, type AskStageStatus, type AskTurn, thinkingLabel } from "../ask";
+import {
+  armLabel,
+  type AskDeep,
+  type AskStageId,
+  type AskStageStatus,
+  type AskTurn,
+  thinkingLabel,
+} from "../ask";
 import { ASK_STAGES } from "../params";
 import { type BadgeTone, StatusBadge } from "./status-badge";
 
@@ -48,7 +55,7 @@ function Steps({ stages }: { stages: AskTurn["stages"] }): JSX.Element {
   );
 }
 
-function DeepPlan({ deep }: { deep: AskDeep }): JSX.Element {
+function DeepPlan({ deep, streaming }: { deep: AskDeep; streaming: boolean }): JSX.Element {
   const completed = deep.cards.filter((card) => card.status === "done").length;
   const total = deep.cards.length;
   const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
@@ -87,20 +94,56 @@ function DeepPlan({ deep }: { deep: AskDeep }): JSX.Element {
                   <summary className="flex min-h-9 cursor-pointer items-center gap-3 px-3 py-1.5 text-sm">
                     <StatusBadge
                       tone={card.status === "done" ? "done" : "queued"}
-                      label={card.status === "done" ? "Searched" : "Waiting"}
+                      label={
+                        card.status === "done"
+                          ? card.answer
+                            ? "Answered"
+                            : "Evidence found"
+                          : "Waiting"
+                      }
                     />
                     <span className="min-w-0 flex-1 break-words">{card.question}</span>
                   </summary>
-                  {card.evidencePreview ? (
+                  {card.answer ? (
                     <div className="border-t border-border px-3 py-2 text-sm">
-                      <p className="mb-1 text-xs font-medium text-muted-foreground">Retrieved evidence</p>
-                      <Markdown text={card.evidencePreview} />
+                      <p className="mb-1 text-xs font-medium text-muted-foreground">
+                        Sub-question answer
+                      </p>
+                      <Markdown text={card.answer} />
                     </div>
-                  ) : (
+                  ) : card.status === "done" ? (
                     <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
-                      No evidence preview yet.
+                      {streaming
+                        ? "The retrieved passages are ready; the sub-answer is being composed."
+                        : "No separate sub-answer was saved for this turn."}
                     </p>
-                  )}
+                  ) : null}
+                  <details className="border-t border-border">
+                    <summary className="flex min-h-9 cursor-pointer items-center gap-2 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground">
+                      <span>Retrieved evidence</span>
+                      {card.retrievalSources.length ? (
+                        <span className="flex flex-wrap gap-1">
+                          {card.retrievalSources.map((source) => (
+                            <span
+                              key={source}
+                              className="rounded-sm border border-border px-1.5 py-0.5"
+                            >
+                              {armLabel(source)}
+                            </span>
+                          ))}
+                        </span>
+                      ) : null}
+                    </summary>
+                    <div className="px-3 py-2 text-sm">
+                      {card.evidencePreview ? (
+                        <Markdown text={card.evidencePreview} />
+                      ) : (
+                        <p className="text-xs text-muted-foreground">
+                          No passage preview was recorded for this sub-question.
+                        </p>
+                      )}
+                    </div>
+                  </details>
                 </details>
               </li>
             ))}
@@ -133,7 +176,7 @@ export function AskThinking({ turn }: { turn: AskTurn }): JSX.Element {
       </button>
       <div id={panelId} hidden={!open} className="border-t border-border px-3 py-3">
         <Steps stages={turn.stages} />
-        {turn.deep ? <DeepPlan deep={turn.deep} /> : null}
+        {turn.deep ? <DeepPlan deep={turn.deep} streaming={turn.streaming} /> : null}
       </div>
     </div>
   );

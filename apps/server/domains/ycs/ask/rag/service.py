@@ -71,7 +71,10 @@ async def capture_llm_usage(response: object, *, duration_s: float | None = None
     histogram point) so this stays a additive, non-breaking change for
     any other caller of this function."""
     try:
-        usage = domains.settings.llm_counter.domain.extract_usage(response)
+        usage_response = response
+        if isinstance(response, dict) and response.get("raw") is not None:
+            usage_response = response["raw"]
+        usage = domains.settings.llm_counter.domain.extract_usage(usage_response)
         model = usage.model or "unknown"
         if duration_s is not None:
             domains.settings.observability.service.record_gen_ai_call(
@@ -101,7 +104,7 @@ def resolve_prompt(template: ChatPromptTemplate, name: str) -> ChatPromptTemplat
     also propagated to the model observation metadata. Missing prompts fall
     back to the checked-in template.
 
-    Usage (in a node): `chain = service.resolve_prompt(prompts.X, "ycs.rag.x") | llm`
+    Usage (in a node): `chain = service.resolve_prompt(prompts.X, "ycs.ask.rag.x") | llm`
     """
     resolved = template
     try:

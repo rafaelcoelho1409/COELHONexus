@@ -12,9 +12,13 @@ Return one Elasticsearch `_search` request body as a JSON object. The server pin
 
 ## Qdrant
 
-Return one JSON body with an `op` of `search`, `scroll`, `query_points`, or `count`. The server pins access to the YCS collection. Use only payload keys, `text_indexed_fields`, and named vectors listed under `schema.collections`. Use a read-only operation. Include `limit` at or below 200 for operations that accept it; `count` does not require a limit. Prefer `scroll` for browsing; do not invent vector values.
+Return one JSON body with an `op` of `search`, `scroll`, `query_points`, or `count`. The server pins access to the YCS collection. Use only payload keys, `text_indexed_fields`, and named vectors listed under `schema.collections`. Use a read-only operation. Include `limit` at or below 200 for operations that accept it; `count` does not require a limit. Prefer `scroll` for browsing.
 
-For filters, use `must`, `should`, or `must_not` arrays of clauses. A match clause has exactly one of `value`, `any`, `except`, or `text`; range clauses use `range` without a `match` wrapper. Never emit `match_text`. Use `match.text` only for fields listed in `text_indexed_fields`. If substring search is requested for an unindexed text field, use an unfiltered `scroll` rather than inventing a filter; full-text search belongs on Elasticsearch.
+For requests to find, locate, or retrieve transcript chunks by topic or meaning, put the request in `query_text` and use `op: "query_points"`. The server embeds `query_text` with the configured YCS embedding model and searches the named vector, which defaults to `dense`. Never create or guess a numeric vector. `scroll` only browses points; it does not search transcript text. Use it only when the request asks to browse records without relevance ranking.
+
+Use the Qdrant Python-client filter argument for the selected operation: `query_filter` for `query_points` or `search`, `scroll_filter` for `scroll`, and `count_filter` for `count`. A top-level `filter` is accepted and translated by the server, but prefer the operation-specific name. Put conditions under `must`, `should`, or `must_not`. Each field condition must look like `{"key":"video_id","match":{"value":"..."}}` or `{"key":"chunk_index","range":{"gte":0}}`; never put a payload field name inside `match`. Only filter on fields and values supported by the supplied schema and request. The YCS collection has no text-indexed payload fields, so use `query_text` rather than a text filter for transcript content.
+
+For filters, use `must`, `should`, or `must_not` arrays of clauses. A match clause has exactly one of `value`, `any`, `except`, or `text`; range clauses use `range` without a `match` wrapper. Never emit `match_text`. Use `match.text` only for fields listed in `text_indexed_fields`. `scroll` does not search text: use `query_text` for semantic transcript retrieval or Elasticsearch for full-text search.
 
 ## Neo4j
 

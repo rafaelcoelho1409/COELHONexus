@@ -16,7 +16,13 @@ import { ASK_FAILED_ANSWER_PREFIX, ASK_STAGES, THREAD_LABEL_MAX } from "./params
 export type AskStageId = "plan" | "retrieve" | "grade" | "generate" | "verify";
 export type AskStageStatus = "queued" | "active" | "done" | "failed" | "skipped";
 type AskStageView = { status: AskStageStatus; action: string };
-type AskDeepCard = { question: string; status: "queued" | "done"; evidencePreview: string };
+type AskDeepCard = {
+  question: string;
+  status: "queued" | "done";
+  answer: string;
+  evidencePreview: string;
+  retrievalSources: string[];
+};
 export type AskDeep = { banner: string | null; planText: string; cards: AskDeepCard[] };
 export type UsageTotal = { calls: number; tokens_in: number; tokens_out: number };
 export type AskGraphState = {
@@ -257,20 +263,69 @@ function deepSynthBanner(): string {
   return "Synthesizing the final answer from retrieved evidence…";
 }
 
-function flipCard(cards: AskDeepCard[], question: string, evidencePreview: string): AskDeepCard[] {
+function flipCard(
+  cards: AskDeepCard[],
+  question: string,
+  evidencePreview: string,
+  retrievalSources: string[],
+  answer = "",
+): AskDeepCard[] {
   return cards.map((card) =>
     card.question === question
-      ? { ...card, status: "done" as const, evidencePreview }
+      ? {
+          ...card,
+          status: "done" as const,
+          answer: answer || card.answer,
+          evidencePreview: evidencePreview || card.evidencePreview,
+          retrievalSources: retrievalSources.length ? retrievalSources : card.retrievalSources,
+        }
       : card,
   );
 }
 
-function withSubResult(turn: AskTurn, question: string, evidencePreview: string): AskTurn {
+function withSubResult(
+  turn: AskTurn,
+  question: string,
+  evidencePreview: string,
+  retrievalSources: string[] = [],
+  answer = "",
+): AskTurn {
   if (!turn.deep || !question) return turn;
   if (!turn.deep.cards.some((card) => card.question === question)) return turn;
   return {
     ...turn,
-    deep: { ...turn.deep, cards: flipCard(turn.deep.cards, question, evidencePreview) },
+    deep: {
+      ...turn.deep,
+      cards: flipCard(turn.deep.cards, question, evidencePreview, retrievalSources, answer),
+    },
+  };
+}
+
+function withSubAnswer(
+  turn: AskTurn,
+  question: string,
+  answer: string,
+  evidencePreview: string,
+  retrievalSources: string[],
+): AskTurn {
+  if (!turn.deep || !question) return turn;
+  return {
+    ...turn,
+    deep: {
+      ...turn.deep,
+      cards: turn.deep.cards.map((card) =>
+        card.question === question
+          ? {
+              ...card,
+              answer,
+              evidencePreview: evidencePreview || card.evidencePreview,
+              retrievalSources: retrievalSources.length
+                ? retrievalSources
+                : card.retrievalSources,
+            }
+          : card,
+      ),
+    },
   };
 }
 
@@ -379,7 +434,9 @@ export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
         cards: event.sub_questions.map((question) => ({
           question,
           status: "queued",
+          answer: "",
           evidencePreview: "",
+          retrievalSources: [],
         })),
       },
     };
@@ -389,7 +446,9 @@ export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
       next = withSubResult(
         next,
         result.sub_question,
-        result.evidence_preview ?? result.answer ?? "",
+        result.evidence_preview ?? "",
+        result.retrieval_sources,
+        result.answer ?? "",
       );
     }
   } else if (event.latest_sub_question) {
@@ -398,6 +457,17 @@ export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
       event.latest_sub_question,
       event.latest_sub_answer ?? event.latest_sub_answer_preview ?? "",
     );
+  }
+  if (event.sub_answers?.length) {
+    for (const result of event.sub_answers) {
+      next = withSubAnswer(
+        next,
+        result.sub_question,
+        result.answer,
+        result.evidence_preview,
+        result.retrieval_sources,
+      );
+    }
   }
   if (event.node === "synthesize" && next.deep) {
     next = { ...next, deep: { ...next.deep, banner: deepSynthBanner() } };
@@ -632,7 +702,9 @@ export function turnFromHistory(row: HistoryRow): AskTurn {
           cards: (deep?.sub_questions ?? []).map((sq) => ({
             question: sq.question,
             status: sq.status === "done" ? ("done" as const) : ("queued" as const),
-            evidencePreview: sq.evidence_preview ?? sq.answer ?? sq.answer_preview ?? "",
+            answer: sq.answer ?? sq.answer_preview ?? "",
+            evidencePreview: sq.evidence_preview ?? "",
+            retrievalSources: sq.retrieval_sources ?? [],
           })),
         }
       : null,

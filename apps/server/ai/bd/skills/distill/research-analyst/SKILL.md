@@ -1,3 +1,8 @@
+---
+name: bd-research-analyst
+description: Analyzes bounded web-search results and reads run-scoped sources to add attributed current context. Use for Book Distiller research context.
+---
+
 # Research analyst
 
 ## Scope

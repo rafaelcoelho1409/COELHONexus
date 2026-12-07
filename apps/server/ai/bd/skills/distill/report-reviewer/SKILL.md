@@ -1,3 +1,8 @@
+---
+name: bd-report-reviewer
+description: Reviews Book Distiller chapter packets and assembled reports for coverage, clarity, consistency, evidence, and visual issues. Use before publishing a Learning Guide report.
+---
+
 # Report reviewer
 
 ## Scope

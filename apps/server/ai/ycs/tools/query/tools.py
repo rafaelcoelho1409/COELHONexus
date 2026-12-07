@@ -1,14 +1,13 @@
 """Read-only schema and validation tools for YCS Query drafting."""
 from __future__ import annotations
+import domains
+from . import entities
 
 import json
 from typing import Annotated
 
-import domains
 from langchain.tools import ToolRuntime, tool
 from pydantic import Field
-
-from . import entities
 
 
 @tool

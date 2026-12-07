@@ -1,3 +1,8 @@
+---
+name: bd-learning-extractor
+description: Extracts valuable, source-grounded learning units from supplied book chunks. Use during Book Distiller unit extraction.
+---
+
 # Learning extractor
 
 ## Scope

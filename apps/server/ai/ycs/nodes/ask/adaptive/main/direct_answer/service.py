@@ -1,6 +1,5 @@
 """YCS conversation-only answer service."""
 from __future__ import annotations
-
 import domains
 
 

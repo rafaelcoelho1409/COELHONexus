@@ -1,0 +1,59 @@
+"""YCS-scoped Qdrant retrieval tool for the Ask specialist."""
+from __future__ import annotations
+from . import entities, params
+
+import json
+from typing import Annotated
+
+from langchain.tools import ToolRuntime, tool
+from pydantic import Field
+
+
+@tool
+async def retrieve_qdrant(
+    query: Annotated[str, Field(min_length = 1, max_length = 4_000)],
+    runtime: ToolRuntime[entities.RetrievalSession],
+) -> str:
+    """Search YCS transcripts with hybrid semantic retrieval and channel scope."""
+    session = runtime.context
+    clean_query = query.strip()
+    retrieval = await session.retriever.retrieve_source_detailed_by_query(
+        "qdrant",
+        clean_query,
+        session.channel_ids or None,
+        scope_query=(session.scope_query or "").strip() or clean_query,
+    )
+    documents_by_query = retrieval.get("documents_by_query") or {}
+    results = []
+    total_count = sum(len(documents or []) for documents in documents_by_query.values())
+    for matched_query, documents in documents_by_query.items():
+        for document in documents or []:
+            metadata = document.metadata if isinstance(document.metadata, dict) else {}
+            results.append({
+                "matched_query": matched_query,
+                "video_id": metadata.get("video_id", ""),
+                "parent_video_id": metadata.get("parent_video_id", ""),
+                "transcript_id": metadata.get("transcript_id", ""),
+                "title": metadata.get("title", ""),
+                "channel": metadata.get("channel", ""),
+                "channel_id": metadata.get("channel_id", ""),
+                "lang": metadata.get("lang", ""),
+                "upload_date": metadata.get("upload_date", ""),
+                "url": metadata.get("webpage_url", ""),
+                "chunk_index": metadata.get("chunk_index"),
+                "score": metadata.get("score"),
+                "source": metadata.get("source", "qdrant_hybrid"),
+                "text": str(document.page_content or "")[:params.MAX_PASSAGE_CHARS],
+            })
+            if len(results) >= params.MAX_RESULTS:
+                break
+        if len(results) >= params.MAX_RESULTS:
+            break
+    return json.dumps({
+        "source": "qdrant",
+        "query": clean_query,
+        "status": retrieval.get("status", "failed"),
+        "count": len(results),
+        "total_count": total_count,
+        "results": results,
+    }, ensure_ascii = False, default = str)

@@ -157,7 +157,7 @@ async def rag_search(
     history = await domains.ycs.ask.conversation.service.get_history(
         request.app.state.pg_url, payload.thread_id,
     )
-    graph = await service.build_graph_from_request(request)
+    graph, graph_context = await service.build_graph_from_request(request)
     initial_state = {
         "question":             payload.question,
         "thread_id":            payload.thread_id or domains.ycs.ask.conversation.params.DEFAULT_THREAD_ID,
@@ -251,7 +251,11 @@ async def rag_search(
                     with domains.settings.observability.service.langfuse_asset_scope("ycs"):
                         try:
                             result = await asyncio.wait_for(
-                                graph.ainvoke(initial_state, config = config),
+                                graph.ainvoke(
+                                    initial_state,
+                                    config=config,
+                                    context=graph_context,
+                                ),
                                 timeout = _deadline,
                             )
                         except asyncio.TimeoutError:
@@ -397,7 +401,7 @@ async def rag_search_stream(
             f"{locked_scope!r}; ignoring caller-supplied "
             f"channel_ids={payload.channel_ids!r}"
         )
-    graph = await service.build_graph_from_request(request)
+    graph, graph_context = await service.build_graph_from_request(request)
     initial_state = {
         "question":             payload.question,
         "thread_id":            payload.thread_id or domains.ycs.ask.conversation.params.DEFAULT_THREAD_ID,
@@ -515,6 +519,11 @@ async def rag_search_stream(
         "contextualize":       ("retrieve", "Resolving prior context"),
         "classify_query":      ("retrieve", "Classifying intent"),
         "retrieve":            ("retrieve", "Searching transcripts"),
+        "prepare_retrieval":   ("retrieve", "Preparing transcript searches"),
+        "elasticsearch":       ("retrieve", "Searching Elasticsearch"),
+        "qdrant":              ("retrieve", "Searching Qdrant"),
+        "neo4j":               ("retrieve", "Searching Neo4j"),
+        "fuse_evidence":       ("retrieve", "Combining transcript evidence"),
         "rewrite_query":       ("retrieve", "Refining query"),
         "plan_research":       ("retrieve", "Planning sub-questions"),
         "web_search":          ("retrieve", "Searching online sources"),
@@ -533,9 +542,12 @@ async def rag_search_stream(
     }
 
     def _thinking_apply(state: dict, node_name: str, update: dict) -> dict:
+        mode = str(update.get("mode", state.get("mode") or "standard")).casefold()
+        mode_route = mode if mode in {"fast", "standard", "deep"} else "standard"
         graph = state.setdefault("graph", {
             "route": "",
             "active_node": None,
+            "active_nodes": [],
             "visited_nodes": [],
             "retrieval_sources": [],
             "retrieval_statuses": {},
@@ -545,16 +557,26 @@ async def rag_search_stream(
         graph["status"] = "running"
         if node_name not in graph["visited_nodes"]:
             graph["visited_nodes"].append(node_name)
-        if update.get("intent") == "conversation":
+        if update.get("intent") == "conversation" or update.get("route") == "conversation":
             graph["route"] = "conversation"
         elif update.get("intent") == "external_search" or update.get("route") == "external_search":
             graph["route"] = "external_search"
+        elif update.get("route") in {"fast", "standard", "deep"}:
+            graph["route"] = update["route"]
         elif update.get("intent") == "corpus":
-            graph["route"] = "deep" if update.get("mode") == "deep" else "standard"
+            if graph.get("route") not in {"external_search", "conversation"}:
+                graph["route"] = mode_route
         elif update.get("mode"):
-            graph["route"] = "deep" if update["mode"] == "deep" else "standard"
+            if graph.get("route") not in {"external_search", "conversation"}:
+                graph["route"] = mode_route
         if node_name in {
             "retrieve",
+            "retrieve_evidence",
+            "prepare_retrieval",
+            "elasticsearch",
+            "qdrant",
+            "neo4j",
+            "fuse_evidence",
             "grade_documents",
             "rewrite_query",
             "generate",
@@ -562,8 +584,8 @@ async def rag_search_stream(
             "fallback_answer",
             "corroborate",
             "format_citations",
-        } and graph.get("route") != "external_search":
-            graph["route"] = "standard"
+        } and graph.get("route") not in {"external_search", "conversation"}:
+            graph["route"] = mode_route
         sa = _NODE_STAGE_ACTION.get(node_name)
         if sa:
             stage, action = sa
@@ -585,24 +607,45 @@ async def rag_search_stream(
             graph["retrieval_statuses"] = dict(update.get("retrieval_statuses") or {})
         if update.get("external_search_status") is not None:
             retrieval_statuses = graph.setdefault("retrieval_statuses", {})
-            retrieval_statuses["web_search"] = str(update["external_search_status"])
-        if update.get("sub_questions"):
-            deep = state.get("deep")
-            if not isinstance(deep, dict):
-                deep = {
-                    "research_plan": "",
-                    "sub_questions": [],
-                    "confidence_score": None,
-                }
-                state["deep"] = deep
-            deep["research_plan"] = (
-                update.get("research_plan")
-                or deep.get("research_plan", "")
+            raw_status = str(update["external_search_status"]).casefold()
+            normalized_status = (
+                "ok" if raw_status in {"ok", "complete", "completed", "success", "available"}
+                else "empty" if raw_status in {"empty", "no_results", "no_results_found"}
+                else "skipped" if raw_status in {"not_requested", "skipped"}
+                else "failed" if raw_status != "pending"
+                else "pending"
             )
-            deep["sub_questions"] = [
-                {"question": q, "status": "queued", "answer_preview": ""}
-                for q in update["sub_questions"]
-            ]
+            retrieval_statuses.setdefault("web_search", normalized_status)
+        if "sub_questions" in update:
+            mode = str(update.get("mode", state.get("mode", ""))).casefold()
+            sub_questions = update.get("sub_questions") or []
+            if mode == "deep" and sub_questions:
+                deep = state.get("deep")
+                if not isinstance(deep, dict):
+                    deep = {
+                        "research_plan": "",
+                        "sub_questions": [],
+                        "confidence_score": None,
+                    }
+                    state["deep"] = deep
+                deep["research_plan"] = (
+                    update.get("research_plan")
+                    or deep.get("research_plan", "")
+                )
+                deep["sub_questions"] = [
+                    {
+                        "question": question,
+                        "status": "queued",
+                        "answer_preview": "",
+                        "grounded": False,
+                        "result_kind": "answer",
+                        "citations": [],
+                        "retrieval_sources": [],
+                    }
+                    for question in sub_questions
+                ]
+            else:
+                state.pop("deep", None)
         if update.get("sub_results"):
             deep = state.get("deep")
             if isinstance(deep, dict) and isinstance(deep.get("sub_questions"), list):
@@ -634,6 +677,10 @@ async def rag_search_stream(
                             sq["answer"] = full_answer
                             sq["error_kind"] = error_kind
                             sq["answer_preview"] = full_answer[:200]
+                            sq["grounded"] = bool(latest.get("grounded", False))
+                            sq["result_kind"] = latest.get("result_kind") or "answer"
+                            sq["citations"] = latest.get("citations") or []
+                            sq["retrieval_sources"] = latest.get("retrieval_sources") or []
                             break
                 # Piggyback on every sub_results event to keep the retrieve label updated (N/M done).
                 stages = state.setdefault("stages", {})
@@ -665,7 +712,7 @@ async def rag_search_stream(
             cur["status"] = "done"
             cur["action"] = ""
         graph = state.setdefault("graph", {})
-        graph.update(active_node = None, status = graph_status)
+        graph.update(active_node = None, active_nodes = [], status = graph_status)
         deep = state.get("deep")
         if isinstance(deep, dict) and isinstance(deep.get("sub_questions"), list):
             for sub_question in deep["sub_questions"]:
@@ -797,7 +844,8 @@ async def rag_search_stream(
             "channel_ids": list(effective_channel_ids),
             "graph":       {
                 "route": "",
-                "active_node": "prepare",
+                "active_node": "plan_research",
+                "active_nodes": ["plan_research"],
                 "visited_nodes": [],
                 "retrieval_sources": [],
                 "status": "running",
@@ -880,6 +928,7 @@ async def rag_search_stream(
                         async for ev in graph.astream(
                             initial_state,
                             config      = config,
+                            context     = graph_context,
                             stream_mode = ["updates", "custom"],
                         ):
                             if (
@@ -971,9 +1020,10 @@ async def rag_search_stream(
                             isinstance(queue_payload, dict)
                             and queue_payload.get("kind") == "node"
                         ):
-                            # Keep the graph's active-node indicator live while
-                            # a long generation or critic call is in progress.
-                            if queue_payload.get("status") != "running":
+                            # Keep parallel retrieval branches live until each
+                            # branch emits its own completion event.
+                            node_status = queue_payload.get("status")
+                            if node_status not in {"running", "done", "failed"}:
                                 continue
                             node_name = queue_payload.get("node")
                             if not isinstance(node_name, str) or not node_name:
@@ -981,7 +1031,18 @@ async def rag_search_stream(
                             thinking_state = _thinking_apply(
                                 thinking_state, node_name, {},
                             )
+                            graph_state = thinking_state.setdefault("graph", {})
+                            active_nodes = list(graph_state.get("active_nodes") or [])
+                            if node_status == "running":
+                                if node_name not in active_nodes:
+                                    active_nodes.append(node_name)
+                                graph_state["active_node"] = node_name
+                            else:
+                                active_nodes = [item for item in active_nodes if item != node_name]
+                                graph_state["active_node"] = active_nodes[-1] if active_nodes else None
+                            graph_state["active_nodes"] = active_nodes
                             progress_update = domain.serialize_update(node_name, {})
+                            progress_update["node_status"] = node_status
                             progress_update["graph"] = thinking_state.get("graph")
                             yield f"data: {json.dumps(progress_update)}\n\n"
                             continue
@@ -1018,6 +1079,13 @@ async def rag_search_stream(
                         thinking_state = _thinking_apply(
                             thinking_state, node_name, update,
                         )
+                        graph_state = thinking_state.setdefault("graph", {})
+                        active_nodes = [
+                            item for item in (graph_state.get("active_nodes") or [])
+                            if item != node_name
+                        ]
+                        graph_state["active_nodes"] = active_nodes
+                        graph_state["active_node"] = active_nodes[-1] if active_nodes else None
                         serializable_update = domain.serialize_update(
                             node_name, update,
                         )

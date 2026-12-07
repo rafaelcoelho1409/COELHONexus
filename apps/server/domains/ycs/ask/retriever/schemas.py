@@ -6,12 +6,12 @@ from pydantic import BaseModel, Field
 
 
 class ExtractedEntities(BaseModel):
-    """Entity names identified in a user query (for graph retrieval)."""
+    """Concrete entity names identified in a query for graph retrieval."""
     entities: list[str] = Field(
         description = (
-            "Every entity name or meaningful term from the query "
-            "(people, organizations, channels, works, places, topics, "
-            "technologies, concepts, dates, numbers). When in doubt, "
-            "include it. Empty list only when the query names nothing at all."
+            "Up to 12 concise, concrete entity names from the query. Include people, "
+            "organizations, named places, works, channels, or specific named concepts. "
+            "Exclude generic words such as video, theme, topic, content, and transcript. "
+            "Use an empty list for broad questions with no concrete entities."
         ),
     )

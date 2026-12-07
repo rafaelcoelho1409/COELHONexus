@@ -2,10 +2,9 @@
 from __future__ import annotations
 import domains
 from . import config, params
-from .... import middlewares, prompts, tools
+from .... import middlewares, prompts, skills, tools
 
 from deepagents import (
-    FilesystemPermission,
     GeneralPurposeSubagentProfile,
     HarnessProfile,
     create_deep_agent,
@@ -50,22 +49,16 @@ def elasticsearch_retriever(model = None):
         context_schema = tools.retrieval.entities.RetrievalSession,
         system_prompt = prompts.ask.elasticsearch_retriever.prompts.get_system_prompt(),
         middleware = [
-            middlewares.middleware.ToolAllowlistMiddleware(allowed_tools),
+            middlewares.middleware.ToolAllowlistMiddleware(
+                allowed_tools | skills.params.ALLOWED_TOOL_NAMES,
+            ),
             ModelCallLimitMiddleware(
                 run_limit = params.MAX_MODEL_CALLS,
                 exit_behavior = "end",
             ),
         ],
-        permissions = [
-            FilesystemPermission(
-                operations = ["read"],
-                 paths = ["/**"],
-                 mode = "deny"),
-            FilesystemPermission(
-                operations = ["write"],
-                 paths = ["/**"],
-                 mode = "deny"),
-        ],
+        skills = [skills.domain.source_for("ask_elasticsearch_retriever")],
+        permissions = skills.service.permissions_for("ask_elasticsearch_retriever"),
         backend = StateBackend(),
         name = "bd_ask_elasticsearch_retriever",
     )

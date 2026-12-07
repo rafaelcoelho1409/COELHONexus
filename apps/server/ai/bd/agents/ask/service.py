@@ -362,6 +362,7 @@ async def invoke[Schema: BaseModel](
     payload: dict[str, Any],
     *,
     timeout_s: float | None = None,
+    skill_files: dict[str, dict[str, str]] | None = None,
 ) -> Schema:
     compact_payload = _compact_payload(payload)
     allowed_evidence_ids = tuple(
@@ -401,6 +402,8 @@ async def invoke[Schema: BaseModel](
                 agent_input = {
                     "messages": [{"role": "user", "content": user_text}]
                 }
+                if skill_files is not None:
+                    agent_input["files"] = skill_files
             async with deadline:
                 result = await attempt_agent.ainvoke(agent_input)
         except (ValidationError, StructuredOutputValidationError) as error:

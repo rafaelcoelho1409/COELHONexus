@@ -1,10 +1,10 @@
 """Runtime dependencies for the processed-book retrieval graph."""
 from __future__ import annotations
+from ... import entities
+
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
-
-from ...storage import ObjectStorage
 
 
 ProgressReporter = Callable[[str, str, dict[str, Any] | None], Awaitable[None]]
@@ -15,7 +15,7 @@ CancelCheck = Callable[[], Awaitable[bool]]
 class ProcessedBookIndexDependencies:
     """Services required by nodes that index an immutable processed-book revision."""
 
-    storage: ObjectStorage
+    storage: entities.ObjectStorage
     graph_extractor: Any
     progress_callback: ProgressReporter
     cancel_check: CancelCheck

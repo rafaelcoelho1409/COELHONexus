@@ -1,3 +1,8 @@
+---
+name: bd-ask-grader
+description: Selects Book Distiller evidence relevant to the original question and planned facets, assessing relevance and coverage separately. Use during BD Ask evidence grading.
+---
+
 # BD Ask evidence grader
 
 ## Scope

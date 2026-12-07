@@ -1,7 +1,7 @@
 """Invocation helpers for the BD Query DeepAgent."""
 from __future__ import annotations
 from . import agent
-from .... import tools
+from .... import skills, tools
 
 import contextlib
 import domains
@@ -45,7 +45,7 @@ async def generate_query(
                 "role": "user",
                 "content": json.dumps(details, ensure_ascii = False, default = str),
             }],
-            "files": {},
+            "files": skills.service.files_for("query_drafter"),
         }, config = {"callbacks": callbacks} if callbacks else None, context = session)
     messages = result.get("messages") if isinstance(result, dict) else None
     if isinstance(messages, list):

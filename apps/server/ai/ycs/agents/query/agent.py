@@ -1,8 +1,10 @@
 """DeepAgent construction for read-only YCS query drafting."""
 from __future__ import annotations
+import domains
+from . import config, params
+from ... import middlewares, prompts, skills, tools
 
 from deepagents import (
-    FilesystemPermission,
     GeneralPurposeSubagentProfile,
     HarnessProfile,
     create_deep_agent,
@@ -12,11 +14,6 @@ from deepagents.backends import StateBackend
 from deepagents.profiles.harness import harness_profiles
 from langchain.agents.middleware import ModelCallLimitMiddleware
 from langchain_openai import ChatOpenAI
-
-import domains
-
-from ... import middlewares, prompts, skills, tools
-from . import config, params
 
 
 def query_agent(model = None):
@@ -53,33 +50,21 @@ def query_agent(model = None):
         model = model,
         tools = query_tools,
         context_schema = tools.query.entities.QuerySession,
-        system_prompt = (
-            prompts.service.get_system_prompt(
-                "ycs.query",
-                prompts.query.prompts.SYSTEM_PROMPT,
-            )
-            + "\n\nOperational skill:\n"
-            + skills.service.prompt_for("query_safety")
+        system_prompt = prompts.service.get_system_prompt(
+            "ycs.query",
+            prompts.query.prompts.SYSTEM_PROMPT,
         ),
         middleware = [
-            middlewares.middleware.ToolAllowlistMiddleware(allowed_tools),
+            middlewares.middleware.ToolAllowlistMiddleware(
+                allowed_tools | skills.params.ALLOWED_TOOL_NAMES,
+            ),
             ModelCallLimitMiddleware(
                 run_limit = params.MAX_MODEL_CALLS,
                 exit_behavior = "end",
             ),
         ],
-        permissions = [
-            FilesystemPermission(
-                operations = ["read"],
-                paths = ["/**"],
-                mode = "deny",
-            ),
-            FilesystemPermission(
-                operations = ["write"],
-                paths = ["/**"],
-                mode = "deny",
-            ),
-        ],
+        skills = [skills.service.source_for("query_safety")],
+        permissions = skills.service.permissions_for("query_safety"),
         backend = StateBackend(),
         name = "ycs_query_agent",
     )

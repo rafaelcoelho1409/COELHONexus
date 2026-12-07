@@ -6,7 +6,6 @@ from ... import schemas
 from .... import middlewares, prompts, skills
 
 from deepagents import (
-    FilesystemPermission,
     GeneralPurposeSubagentProfile,
     HarnessProfile,
     create_deep_agent,
@@ -58,20 +57,7 @@ def visual_extractor(model = None):
             handle_errors = True,
         ),
         skills = [skills.domain.source_for("visual_extractor")],
-        permissions = [
-            FilesystemPermission(
-                operations = ["read"], 
-                paths = ["/skills/**"], 
-                mode = "allow"),
-            FilesystemPermission(
-                operations = ["read"], 
-                paths = ["/**"], 
-                mode = "deny"),
-            FilesystemPermission(
-                operations = ["write"], 
-                paths = ["/**"], 
-                mode = "deny"),
-        ],
+        permissions = skills.service.permissions_for("visual_extractor"),
         backend = StateBackend(),
         name = "bd_visual_extractor",
     )

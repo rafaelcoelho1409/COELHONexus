@@ -150,7 +150,7 @@ async def fallback_answer(state: state.YouTubeRAGState, llm) -> dict:
         else prompts.FALLBACK_PROMPT
     )
     prompt_name = (
-        "ycs.rag.external_search" if external_route else "ycs.rag.fallback_answer"
+        "ycs.ask.rag.external_search" if external_route else "ycs.ask.rag.fallback_answer"
     )
     chain = service.resolve_prompt(prompt, prompt_name) | llm
     prompt_values = {

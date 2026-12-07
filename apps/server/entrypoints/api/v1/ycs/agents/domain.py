@@ -48,7 +48,11 @@ def serialize_update(node_name: str, update: dict[str, Any]) -> dict[str, Any]:
             {
                 "sub_question": (item.get("sub_question", "") or ""),
                 "answer":       (item.get("answer", "") or ""),
+                "result_kind":  (item.get("result_kind", "answer") or "answer"),
                 "error_kind":   (item.get("error_kind", "") or ""),
+                "grounded":     bool(item.get("grounded", False)),
+                "citations":    item.get("citations", []) or [],
+                "retrieval_sources": item.get("retrieval_sources", []) or [],
             }
             for item in update["sub_results"]
             if isinstance(item, dict)

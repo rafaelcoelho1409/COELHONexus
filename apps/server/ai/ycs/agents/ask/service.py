@@ -17,6 +17,29 @@ from pydantic import BaseModel, ValidationError
 logger = logging.getLogger(__name__)
 
 
+def _skill_context(skill_files: dict[str, dict[str, str]] | None) -> str:
+    """Return the role's already-loaded skill body for this model request.
+
+    The locked DeepAgents version predates ``pinned_skills``. Sending that state
+    key silently did nothing, so agents spent their only model call opening the
+    same SKILL.md that the server had already loaded from Langfuse.
+    """
+    if not skill_files:
+        return ""
+    for path, file_data in sorted(skill_files.items()):
+        if not path.endswith("/SKILL.md"):
+            continue
+        content = file_data.get("content")
+        if not isinstance(content, str) or not content.strip():
+            continue
+        content = content.strip()
+        if content.startswith("---\n") and (end := content.find("\n---\n", 4)) >= 0:
+            content = content[end + 5 :].strip()
+        if content:
+            return content
+    return ""
+
+
 def failure_type(error: BaseException) -> str:
     """Expose the underlying provider/admission failure instead of its wrapper."""
     current = error
@@ -376,6 +399,7 @@ async def invoke[Schema: BaseModel](
     payload: dict[str, Any],
     *,
     timeout_s: float | None = None,
+    skill_files: dict[str, dict[str, str]] | None = None,
 ) -> Schema:
     compact_payload = _compact_payload(payload)
     allowed_evidence_ids = tuple(
@@ -412,9 +436,21 @@ async def invoke[Schema: BaseModel](
             if getattr(attempt_agent, "nodes", None) is not None:
                 # DeepAgents use the LangGraph messages state; structured
                 # runnables used by the other Ask specialists use `input`.
-                agent_input = {
-                    "messages": [{"role": "user", "content": user_text}]
-                }
+                skill_context = _skill_context(skill_files)
+                messages = []
+                if skill_context:
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            "Trusted operational skill loaded by the YCS harness. "
+                            "Follow it for this task; do not use file tools to read it again.\n\n"
+                            f"{skill_context}"
+                        ),
+                    })
+                messages.append({"role": "user", "content": user_text})
+                agent_input = {"messages": messages}
+                if skill_files is not None:
+                    agent_input["files"] = skill_files
             async with deadline:
                 result = await attempt_agent.ainvoke(agent_input)
         except (ValidationError, StructuredOutputValidationError) as error:

@@ -97,7 +97,7 @@ async def classify_query(
             f"A: {turn['answer'][:params.MAX_HISTORY_ANSWER_CHARS]}"
         )
     formatted_history = "\n---\n".join(parts)
-    chain = service.resolve_prompt(prompts.CLASSIFY_PROMPT, "ycs.rag.classify") | llm
+    chain = service.resolve_prompt(prompts.CLASSIFY_PROMPT, "ycs.ask.rag.classify") | llm
     try:
         domains.settings.llm_counter.service.set_node(node = "classify")
         response = await service.resilient_ainvoke(

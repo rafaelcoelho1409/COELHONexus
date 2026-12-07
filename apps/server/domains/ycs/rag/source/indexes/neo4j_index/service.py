@@ -26,7 +26,7 @@ from langchain_core.documents import Document
 from rapidfuzz import fuzz
 
 import infra
-from ai.ycs.prompts.rag.graph_extractor import prompts
+from ai.ycs.prompts.ingestion.graph_extractor import prompts
 
 from ...... import settings
 from ..... import ingestion
@@ -369,6 +369,7 @@ async def extract_and_store_graph(
             "video_id": vid,
             "title":    meta.get("title", ""),
             "channel":  meta.get("channel", ""),
+            "channel_id": meta.get("channel_id", ""),
             # Fingerprint — written onto the Document node via
             # include_source (`SET d += metadata`), read back by
             # the skip check above on re-runs.

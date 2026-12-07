@@ -320,8 +320,8 @@ export function LibraryPanel({ refreshTick }: { refreshTick: number }): JSX.Elem
         </p>
       ) : null}
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-md border border-border bg-card">
-        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-t-md border-b border-border bg-card px-3 py-1">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-border bg-card">
+        <div className="z-10 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-card px-3 py-1">
           <label className="flex min-h-9 cursor-pointer items-center gap-3 text-sm">
             <span className="flex size-9 items-center justify-center">
               <input
@@ -348,67 +348,74 @@ export function LibraryPanel({ refreshTick }: { refreshTick: number }): JSX.Elem
           </p>
         </div>
 
-        {rowsQuery.isPending ? (
-          <ul aria-label="Loading the library" aria-busy>
-            {SKELETON_KEYS.map((key) => (
-              <li
-                key={key}
-                aria-hidden
-                className="grid animate-status grid-cols-[auto_auto_minmax(0,1fr)] gap-x-3 border-b border-border px-3 py-2"
-              >
-                <span className="size-9" />
-                <span className="aspect-video w-24 rounded-sm bg-muted" />
-                <span className="flex flex-col gap-2 pt-1.5">
-                  <span className="h-4 w-3/5 rounded-sm bg-muted" />
-                  <span className="h-3 w-2/5 rounded-sm bg-muted" />
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : rowsQuery.isError ? (
-          <p role="alert" className="px-3 py-8 text-center text-sm text-destructive-text">
-            Could not load the library — {apiErrorMessage(rowsQuery.error)}
-          </p>
-        ) : rows.length === 0 ? (
-          <p className="px-3 py-8 text-center text-sm text-muted-foreground">
-            No videos match the current filters.
-          </p>
-        ) : (
-          <ul aria-label="Ingested videos" aria-busy={rowsQuery.isFetching}>
-            {rows.map((row) => (
-              <LibraryRow
-                key={row.video_id}
-                row={row}
-                checked={selected.has(row.video_id)}
-                deleting={deleteOne.isPending}
-                onToggle={(on, shift) => toggleRow(row.video_id, on, shift)}
-                onDelete={() => void handleDeleteOne(row.video_id)}
-              />
-            ))}
-          </ul>
-        )}
+        <div
+          role="region"
+          aria-label="Library videos"
+          tabIndex={0}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          {rowsQuery.isPending ? (
+            <ul aria-label="Loading the library" aria-busy>
+              {SKELETON_KEYS.map((key) => (
+                <li
+                  key={key}
+                  aria-hidden
+                  className="grid animate-status grid-cols-[auto_auto_minmax(0,1fr)] gap-x-3 border-b border-border px-3 py-2"
+                >
+                  <span className="size-9" />
+                  <span className="aspect-video w-24 rounded-sm bg-muted" />
+                  <span className="flex flex-col gap-2 pt-1.5">
+                    <span className="h-4 w-3/5 rounded-sm bg-muted" />
+                    <span className="h-3 w-2/5 rounded-sm bg-muted" />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : rowsQuery.isError ? (
+            <p role="alert" className="px-3 py-8 text-center text-sm text-destructive-text">
+              Could not load the library — {apiErrorMessage(rowsQuery.error)}
+            </p>
+          ) : rows.length === 0 ? (
+            <p className="px-3 py-8 text-center text-sm text-muted-foreground">
+              No videos match the current filters.
+            </p>
+          ) : (
+            <ul aria-label="Ingested videos" aria-busy={rowsQuery.isFetching}>
+              {rows.map((row) => (
+                <LibraryRow
+                  key={row.video_id}
+                  row={row}
+                  checked={selected.has(row.video_id)}
+                  deleting={deleteOne.isPending}
+                  onToggle={(on, shift) => toggleRow(row.video_id, on, shift)}
+                  onDelete={() => void handleDeleteOne(row.video_id)}
+                />
+              ))}
+            </ul>
+          )}
 
-        {total > LIBRARY_PAGE_SIZE ? (
-          <div className="flex items-center justify-between gap-3 rounded-b-md border-t border-border bg-card px-3 py-2 xl:sticky xl:bottom-0">
-            <ActionButton
-              type="button"
-              onClick={() => setOffset(Math.max(0, offset - LIBRARY_PAGE_SIZE))}
-              disabled={offset === 0}
-            >
-              Previous
-            </ActionButton>
-            <span className="tabular font-mono text-xs text-muted-foreground">
-              {rangeStart}–{rangeEnd} of {fmtInt(total)}
-            </span>
-            <ActionButton
-              type="button"
-              onClick={() => setOffset(offset + LIBRARY_PAGE_SIZE)}
-              disabled={rangeEnd >= total}
-            >
-              Next
-            </ActionButton>
-          </div>
-        ) : null}
+          {total > LIBRARY_PAGE_SIZE ? (
+            <div className="flex items-center justify-between gap-3 rounded-b-md border-t border-border bg-card px-3 py-2 xl:sticky xl:bottom-0">
+              <ActionButton
+                type="button"
+                onClick={() => setOffset(Math.max(0, offset - LIBRARY_PAGE_SIZE))}
+                disabled={offset === 0}
+              >
+                Previous
+              </ActionButton>
+              <span className="tabular font-mono text-xs text-muted-foreground">
+                {rangeStart}–{rangeEnd} of {fmtInt(total)}
+              </span>
+              <ActionButton
+                type="button"
+                onClick={() => setOffset(offset + LIBRARY_PAGE_SIZE)}
+                disabled={rangeEnd >= total}
+              >
+                Next
+              </ActionButton>
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {selected.size > 0 ? (

@@ -1,3 +1,8 @@
+---
+name: bd-ask-planner
+description: Plans bounded Book Distiller retrieval queries and classifies intent and effort for a selected book. Use when structuring a BD Ask research plan.
+---
+
 # BD Ask research planner
 
 ## Scope

@@ -1,4 +1,6 @@
 """Prompt resources for YCS Ingestion agents."""
 from __future__ import annotations
 
-__all__: list[str] = []
+from . import graph_extractor
+
+__all__ = ["graph_extractor"]

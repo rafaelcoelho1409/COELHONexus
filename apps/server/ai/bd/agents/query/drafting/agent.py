@@ -2,10 +2,9 @@
 from __future__ import annotations
 import domains
 from . import config, params
-from .... import middlewares, prompts, tools
+from .... import middlewares, prompts, skills, tools
 
 from deepagents import (
-    FilesystemPermission,
     GeneralPurposeSubagentProfile,
     HarnessProfile,
     create_deep_agent,
@@ -53,24 +52,16 @@ def query_agent(model = None):
         context_schema = tools.query.entities.QuerySession,
         system_prompt = prompts.query.prompts.get_system_prompt(),
         middleware = [
-            middlewares.middleware.ToolAllowlistMiddleware(allowed_tools),
+            middlewares.middleware.ToolAllowlistMiddleware(
+                allowed_tools | skills.params.ALLOWED_TOOL_NAMES,
+            ),
             ModelCallLimitMiddleware(
                 run_limit = params.MAX_MODEL_CALLS,
                 exit_behavior = "end",
             ),
         ],
-        permissions = [
-            FilesystemPermission(
-                operations = ["read"],
-                paths = ["/**"],
-                mode = "deny",
-            ),
-            FilesystemPermission(
-                operations = ["write"],
-                paths = ["/**"],
-                mode = "deny",
-            ),
-        ],
+        skills = [skills.domain.source_for("query_drafter")],
+        permissions = skills.service.permissions_for("query_drafter"),
         backend = StateBackend(),
         name = "bd_query_agent",
     )

@@ -1,12 +1,11 @@
 """Deterministic query, MCP argument, and external-source normalization rules."""
 from __future__ import annotations
+import domains
 
 import hashlib
 import json
 from typing import Any
 from urllib.parse import urlsplit
-
-import domains
 
 
 def search_arguments(tool: Any, query: str, session_id: str) -> dict[str, Any] | None:

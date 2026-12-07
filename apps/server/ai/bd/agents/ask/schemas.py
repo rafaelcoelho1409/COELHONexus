@@ -1,9 +1,8 @@
 """Validated model boundaries for the BD Ask agents."""
 from __future__ import annotations
+import domains
 
 from typing import Literal
-
-import domains
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -39,10 +38,29 @@ class EvidenceClaim(BaseModel):
     )
 
 
+class EvidenceFacetAnswer(BaseModel):
+    question: str = Field(min_length = 1, max_length = 500)
+    answer: str = Field(
+        min_length = 1,
+        max_length = 1200,
+        description = "A concise answer to this planned sub-question, or an evidence-based limitation.",
+    )
+    evidence_ids: list[str] = Field(
+        default_factory = list,
+        max_length = 6,
+        description = "Exact IDs of supplied records that directly support this sub-answer.",
+    )
+
+
 class EvidenceAnswer(BaseModel):
     claims: list[EvidenceClaim] = Field(
         max_length = 12,
         description = "Atomic answer sentences, each paired with its own supporting evidence IDs.",
+    )
+    sub_answers: list[EvidenceFacetAnswer] = Field(
+        default_factory = list,
+        max_length = 5,
+        description = "For Deep mode, one concise, evidence-grounded answer for each planned sub-question.",
     )
     abstention_reason: str = Field(
         max_length = 500,

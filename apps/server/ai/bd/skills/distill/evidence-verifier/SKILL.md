@@ -1,3 +1,8 @@
+---
+name: bd-evidence-verifier
+description: Checks proposed extracted lessons against their cited quotes and supplied source passages. Use to verify learning-unit evidence before persistence.
+---
+
 # Evidence verifier
 
 ## Scope

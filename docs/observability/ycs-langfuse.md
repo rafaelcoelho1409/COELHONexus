@@ -23,7 +23,7 @@ and aggregate analysis.
 ## Publish checked-in assets
 
 The checked-in YCS system prompts and Query safety skill are the local source of
-truth. The publisher also reads the twelve existing Ask RAG system templates
+truth. The publisher also reads the thirteen existing Ask RAG system templates
 from their prompt modules, so none need to be duplicated into a second folder.
 
 ```bash
@@ -40,4 +40,4 @@ Langfuse is unavailable or an asset is missing.
 
 The Query safety skill is published as `ycs-query-safety`. System prompt names
 are namespaced as `ycs.*`; Ask RAG prompts use names such as
-`ycs.rag.generate` and `ycs.rag.hallucination`.
+`ycs.ask.rag.generate` and `ycs.ask.rag.hallucination`.

@@ -1,11 +1,11 @@
 """Dependencies injected into a single Distill graph run."""
 from __future__ import annotations
+from ... import entities
+
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
-
-from ...storage import ObjectStorage
 
 
 ProgressReporter = Callable[[dict[str, Any]], Awaitable[None]]
@@ -28,7 +28,7 @@ class DistillDependencies:
     book_id: str
     run_id: str
     ingestion_ai_run_id: str
-    storage: ObjectStorage
+    storage: entities.ObjectStorage
     learning_extractor: Any
     evidence_verifier: Any
     chapter_synthesizer: Any

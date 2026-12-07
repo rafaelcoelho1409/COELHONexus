@@ -185,10 +185,13 @@ async def verify_source_patches(
             ns = "bd", run_id = run_id, node_id = "text_patch_verifier",
         ):
             # The Rotator receives text and the source image together and routes the multimodal request.
-            response = await verifier.ainvoke({"messages": [HumanMessage(content = [
-                {"type": "text", "text": request_text},
-                {"type": "image_url", "image_url": {"url": image_url, "detail": "high"}},
-            ])]}, config = {
+            response = await verifier.ainvoke({
+                "messages": [HumanMessage(content = [
+                    {"type": "text", "text": request_text},
+                    {"type": "image_url", "image_url": {"url": image_url, "detail": "high"}},
+                ])],
+                "files": skills.service.files_for("text_patch_verifier"),
+            }, config = {
                 "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
             })
         try:

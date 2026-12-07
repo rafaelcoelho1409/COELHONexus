@@ -1,6 +1,5 @@
 """LangGraph adapter for YCS deep-research synthesis."""
 from __future__ import annotations
-
 import domains
 
 

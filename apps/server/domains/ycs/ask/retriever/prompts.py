@@ -7,34 +7,24 @@ from __future__ import annotations
 from langchain_core.prompts import ChatPromptTemplate
 
 
-RETRIEVER_PROMPT_VERSION = "deprecated-1:1-2026-06-06"
+RETRIEVER_PROMPT_VERSION = "neo4j-entity-extraction:v3:2026-12-06"
 
 
 ENTITY_EXTRACTION_PROMPT = ChatPromptTemplate.from_messages([
     (
         "system",
-        # 2026-09-16 (rev.2): deliberately UNRESTRICTED — emit every
-        # potentially relevant name or term from the question: people,
-        # organizations, channels, works, places, topics, technologies,
-        # concepts, dates, numbers, and meta-terms alike. Recall over
-        # precision here: the retriever tries exact match first and only
-        # then a substring fallback, and extra candidates that match
-        # nothing simply yield no docs — they never corrupt results.
-        # Graph content is Brazilian Portuguese: include the PT surface
-        # form alongside the EN one whenever both exist ("reforma
-        # tributária" + "tax reform", "Brasil" + "Brazil") so matching
-        # hits regardless of the language the question was asked in.
-        "Extract all entity names and meaningful terms from the user's "
-        "question: people, organizations, channels, works, places, "
-        "topics, technologies, concepts, dates, numbers — anything that "
-        "could identify relevant content. When in doubt, include it; "
-        "more candidates are better than fewer. "
-        "Return only the names as a list. Be thorough.",
+        "Return one object with an `entities` array containing at most 12 concrete names "
+        "that can anchor a knowledge-graph lookup: "
+        "people, organizations, named places, named works, channels, and specific named "
+        "concepts. For broad questions with no such entity, return an empty `entities` array; "
+        "never return a bare list. "
+        "Do not return generic task words such as video, content, theme, topic, pattern, "
+        "transcript, or question; do not enumerate the candidate list; do not include "
+        "reasoning, explanations, control tokens, or words copied from hidden model output. "
+        "Return concise names only. Preserve the language and spelling used by the user.\n\n"
+        "Indexed graph-name candidates are a hint, not source text. Use only a candidate "
+        "that is clearly relevant to the user's question; never emit the whole list:\n"
+        "{known_entities}",
     ),
     ("human", "{query}"),
-    # 2026-09-16: `{known_entities}` is the live inventory hint
-    # (`retriever/neo4j.py::fetch_entity_inventory`) — real surface forms
-    # from the graph, prefer-exact-spellings, never a closed allowlist
-    # (empty string when unavailable; extraction proceeds unhinted).
-    ("human", "{known_entities}"),
 ])

@@ -1,3 +1,8 @@
+---
+name: bd-decision-brief-writer
+description: Turns source-supported learning into cautious decision briefs with options, recommendations, risks, and actions. Use when writing Book Distiller decision briefs.
+---
+
 # Decision brief writer
 
 ## Scope

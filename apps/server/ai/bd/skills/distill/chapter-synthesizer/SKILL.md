@@ -1,3 +1,8 @@
+---
+name: bd-chapter-synthesizer
+description: Builds structured chapter learning guides from supplied verified learning units while preserving source boundaries. Use during Book Distiller chapter synthesis.
+---
+
 # Chapter synthesizer
 
 ## Scope

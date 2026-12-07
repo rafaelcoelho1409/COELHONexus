@@ -287,6 +287,8 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
                     "status": "queued",
                     "answer": "",
                     "answer_preview": "",
+                    "evidence_preview": "",
+                    "retrieval_sources": [],
                 }
                 for question in update["sub_questions"]
             ],
@@ -295,17 +297,39 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
     if update.get("research_plan") and isinstance(thinking.get("deep"), dict):
         thinking["deep"]["research_plan"] = update["research_plan"]
     if update.get("sub_results") and isinstance(thinking.get("deep"), dict):
-        answers = {
-            item.get("sub_question"): item.get("evidence_preview", item.get("answer", ""))
+        results = {
+            item.get("sub_question"): item
             for item in update["sub_results"]
             if isinstance(item, dict)
         }
         for item in thinking["deep"].get("sub_questions", []):
-            if item["question"] in answers:
+            result = results.get(item["question"])
+            if result is not None:
                 item.update(
                     status="done",
-                    evidence_preview=answers[item["question"]],
+                    evidence_preview=result.get("evidence_preview") or "",
+                    retrieval_sources=result.get("retrieval_sources") or [],
                 )
+                if result.get("answer"):
+                    item["answer"] = result["answer"]
+                    item["answer_preview"] = result["answer"][:200]
+    if update.get("sub_answers") and isinstance(thinking.get("deep"), dict):
+        answers = {
+            item.get("sub_question"): item
+            for item in update["sub_answers"]
+            if isinstance(item, dict)
+        }
+        for item in thinking["deep"].get("sub_questions", []):
+            result = answers.get(item["question"])
+            if result is not None:
+                answer = result.get("answer", "")
+                if answer:
+                    item["answer"] = answer
+                    item["answer_preview"] = answer[:200]
+                if result.get("evidence_preview"):
+                    item["evidence_preview"] = result["evidence_preview"]
+                if result.get("retrieval_sources"):
+                    item["retrieval_sources"] = result["retrieval_sources"]
     if update.get("confidence_score") is not None and isinstance(
         thinking.get("deep"), dict
     ):
@@ -335,6 +359,7 @@ def _event(
         "sub_questions",
         "research_plan",
         "sub_results",
+        "sub_answers",
         "latest_sub_question",
         "latest_sub_answer",
         "latest_sub_answer_preview",

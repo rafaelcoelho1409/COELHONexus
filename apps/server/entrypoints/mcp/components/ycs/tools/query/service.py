@@ -34,7 +34,8 @@ def backend_catalog() -> schemas.QueryBackendCatalog:
         ),
         "qdrant": (
             "Qdrant read-operation JSON body",
-            "YCS transcript chunks in the configured hybrid dense/sparse collection",
+            "YCS transcript chunks in the configured dense-vector collection; "
+            "natural-language search text is embedded with the configured model",
             query.params.QDRANT_DEFAULT_LIMIT,
         ),
         "neo4j": (

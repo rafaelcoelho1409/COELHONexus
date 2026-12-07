@@ -1,7 +1,7 @@
 """Book-evidence answer generation for BD Ask."""
 from __future__ import annotations
 import domains
-from ...... import agents, graphs
+from ...... import agents, graphs, skills
 
 import logging
 
@@ -43,6 +43,80 @@ def _render_supported_claims(answer, documents: list[dict], claim_limit: int):
     return rendered_claims, generation_claims, evidence_ids
 
 
+def _sub_questions(state: dict) -> list[str]:
+    if str(state.get("mode") or "").casefold() != "deep":
+        return []
+    values = state.get("sub_questions") or []
+    return [str(value).strip() for value in values if str(value).strip()]
+
+
+def _unanswered_sub_answers(state: dict, message: str) -> list[dict[str, str]]:
+    return [
+        {"sub_question": question, "answer": message}
+        for question in _sub_questions(state)
+    ]
+
+
+def _render_sub_answers(
+    facets,
+    questions: list[str],
+    documents: list[dict],
+) -> list[dict[str, object]]:
+    """Keep per-facet answers only when they cite an ID from the supplied evidence."""
+    available_ids = {
+        str(item.get("id"))
+        for item in documents
+        if isinstance(item, dict) and item.get("id")
+    }
+    by_question = {
+        " ".join(facet.question.split()).casefold(): facet
+        for facet in facets
+    }
+    rendered = []
+    for question in questions:
+        facet = by_question.get(" ".join(question.split()).casefold())
+        supported_ids = {
+            str(evidence_id)
+            for evidence_id in (facet.evidence_ids if facet else [])
+            if str(evidence_id) in available_ids
+        }
+        answer = (facet.answer.strip() if facet else "") if supported_ids else (
+            "The retrieved passages did not establish a reliable answer to this sub-question."
+        )
+        supporting = [
+            item
+            for item in documents
+            if isinstance(item, dict) and str(item.get("id") or "") in supported_ids
+        ]
+        evidence_preview = "\n\n".join(
+            "**{}**\n{}".format(
+                (
+                    f"Page {item['citation']['page']} · "
+                    f"{item.get('source', 'book source')}"
+                    if (item.get("citation") or {}).get("page")
+                    else (item.get("citation") or {}).get("title")
+                    or item.get("source", "Book source")
+                ),
+                str(item.get("text") or "")[:300],
+            )
+            for item in supporting[:3]
+            if item.get("text")
+        )
+        sources = sorted({
+            str(source)
+            for item in supporting
+            for source in (item.get("matched_sources") or [item.get("source")])
+            if source
+        })
+        rendered.append({
+            "sub_question": question,
+            "answer": answer,
+            "evidence_preview": evidence_preview,
+            "retrieval_sources": sources,
+        })
+    return rendered
+
+
 async def generate_answer(
     state: dict,
     runtime: Runtime[graphs.ask.adaptive.entities.AskContext],
@@ -59,6 +133,10 @@ async def generate_answer(
             "evidence_ids": [],
             "generation_claims": [],
             "generation_recovery_attempted": False,
+            "sub_answers": _unanswered_sub_answers(
+                state,
+                "A grounded sub-answer could not be produced because evidence grading failed.",
+            ),
         }
     if state.get("retrieval_coverage") == "insufficient":
         if state.get("external_search_status") == "unavailable":
@@ -72,6 +150,10 @@ async def generate_answer(
                 "evidence_ids": [],
                 "generation_claims": [],
                 "generation_recovery_attempted": False,
+                "sub_answers": _unanswered_sub_answers(
+                    state,
+                    "A grounded sub-answer could not be produced because external search was unavailable.",
+                ),
             }
         return {
             "generation": (
@@ -82,13 +164,17 @@ async def generate_answer(
             "evidence_ids": [],
             "generation_claims": [],
             "generation_recovery_attempted": False,
+            "sub_answers": _unanswered_sub_answers(
+                state,
+                "The retrieved passages did not provide enough evidence to answer this sub-question.",
+            ),
         }
     documents = state.get("documents") or []
     payload = {
         "book_id": runtime.context.book_id,
         "question": state.get("question", ""),
         "mode": state.get("mode", "standard"),
-        "sub_questions": state.get("queries") or state.get("sub_questions", []),
+        "sub_questions": state.get("sub_questions") or state.get("queries") or [],
         "research_plan": state.get("research_plan", ""),
         "retrieval_coverage": state.get("retrieval_coverage", "unknown"),
         "grading_reasoning": state.get("grading_reasoning", ""),
@@ -106,6 +192,7 @@ async def generate_answer(
             runtime.context.answerer,
             agents.ask.schemas.EvidenceAnswer,
             payload,
+            skill_files = skills.service.files_for("ask_answerer"),
         )
     except Exception as error:  # noqa: BLE001 — return a safe state when generation is unavailable.
         logger.exception("BD Ask answer generation failed")
@@ -113,7 +200,12 @@ async def generate_answer(
             "generation": "",
             "evidence_ids": [],
             "generation_error_type": type(error).__name__,
+            "sub_answers": _unanswered_sub_answers(
+                state,
+                "A grounded sub-answer could not be generated for this turn.",
+            ),
         }
+    facet_answers = answer.sub_answers
     claim_limit = {"fast": 4, "standard": 7, "deep": 12}.get(
         str(state.get("mode", "standard")),
         7,
@@ -151,7 +243,10 @@ async def generate_answer(
                 runtime.context.answerer,
                 agents.ask.schemas.EvidenceAnswer,
                 recovery_payload,
+                skill_files = skills.service.files_for("ask_answerer"),
             )
+            if answer.sub_answers:
+                facet_answers = answer.sub_answers
             rendered_claims, generation_claims, evidence_ids = _render_supported_claims(
                 answer,
                 documents,
@@ -171,6 +266,11 @@ async def generate_answer(
             "evidence_ids": [],
             "generation_claims": [],
             "generation_recovery_attempted": recovery_attempted,
+            "sub_answers": _render_sub_answers(
+                facet_answers,
+                _sub_questions(state),
+                documents,
+            ),
         }
     return {
         "generation": "\n\n".join(rendered_claims),
@@ -178,4 +278,9 @@ async def generate_answer(
         "evidence_ids": evidence_ids,
         "generation_claims": generation_claims,
         "generation_recovery_attempted": recovery_attempted,
+        "sub_answers": _render_sub_answers(
+            facet_answers,
+            _sub_questions(state),
+            documents,
+        ),
     }

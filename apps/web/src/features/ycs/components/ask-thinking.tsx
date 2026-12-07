@@ -10,12 +10,33 @@ import { useId, useState } from "react";
 
 import { Markdown } from "@/shared/markdown";
 
-import { type AskDeep, type AskStageId, type AskStageStatus, type AskTurn, thinkingLabel } from "../ask";
+import {
+  armLabel,
+  type AskDeep,
+  type AskStageId,
+  type AskStageStatus,
+  type AskTurn,
+  thinkingLabel,
+} from "../ask";
 import { ASK_STAGES } from "../params";
 import { type BadgeTone, StatusBadge } from "./status-badge";
 
-const TONE: Record<AskStageStatus, BadgeTone> = { queued: "queued", active: "running", done: "done" };
-const WORD: Record<AskStageStatus, string> = { queued: "waiting", active: "running", done: "done" };
+const TONE: Record<AskStageStatus, BadgeTone> = {
+  queued: "queued",
+  active: "running",
+  done: "done",
+  failed: "failed",
+  skipped: "na",
+  cancelled: "cancelled",
+};
+const WORD: Record<AskStageStatus, string> = {
+  queued: "waiting",
+  active: "running",
+  done: "done",
+  failed: "failed",
+  skipped: "not used",
+  cancelled: "cancelled",
+};
 
 function Steps({ stages }: { stages: AskTurn["stages"] }): JSX.Element {
   return (
@@ -34,6 +55,11 @@ function Steps({ stages }: { stages: AskTurn["stages"] }): JSX.Element {
       })}
     </ol>
   );
+}
+
+function citationHref(url: string, videoId: string): string | null {
+  if (/^https?:\/\//i.test(url)) return url;
+  return videoId ? `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}` : null;
 }
 
 function DeepPlan({ deep }: { deep: AskDeep }): JSX.Element {
@@ -65,6 +91,7 @@ function DeepPlan({ deep }: { deep: AskDeep }): JSX.Element {
             aria-valuemin={0}
             aria-valuemax={deep.cards.length}
             aria-valuenow={settled}
+            aria-valuetext={`${settled} of ${deep.cards.length} research sub-questions settled`}
             className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted"
           >
             <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${progress}%` }} />
@@ -90,7 +117,9 @@ function DeepPlan({ deep }: { deep: AskDeep }): JSX.Element {
                       }
                       label={
                         card.status === "done"
-                          ? "Evidence found"
+                          ? card.resultKind === "evidence"
+                            ? "Evidence found"
+                            : "Answered"
                           : card.status === "failed"
                             ? "Failed"
                             : card.status === "deadline"
@@ -104,15 +133,107 @@ function DeepPlan({ deep }: { deep: AskDeep }): JSX.Element {
                     />
                     <span className="min-w-0 flex-1 break-words">{card.question}</span>
                   </summary>
-                  {card.answer ? (
+                  {card.resultKind === "answer" && card.answer ? (
                     <div className="border-t border-border px-3 py-2 text-sm">
+                      <div className="mb-1 flex flex-wrap items-center gap-2">
+                        <p className="text-xs font-medium text-muted-foreground">
+                          Sub-question answer
+                        </p>
+                        {!card.grounded && card.status === "done" ? (
+                          <span className="text-xs text-muted-foreground">
+                            Not independently verified
+                          </span>
+                        ) : null}
+                      </div>
+                      <Markdown text={card.answer} />
+                    </div>
+                  ) : card.resultKind === "evidence" && card.answer && !card.citations.length ? (
+                    <div className="border-t border-border px-3 py-2 text-sm">
+                      <p className="mb-1 text-xs font-medium text-muted-foreground">
+                        Retrieval result
+                      </p>
                       <Markdown text={card.answer} />
                     </div>
                   ) : (
-                    <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
-                      No answer yet.
-                    </p>
+                    null
                   )}
+                  <details className="border-t border-border">
+                    <summary className="flex min-h-9 cursor-pointer flex-wrap items-center gap-2 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground">
+                      <span>
+                        Retrieved evidence
+                        {card.citations.length ? ` (${card.citations.length})` : ""}
+                      </span>
+                      {card.retrievalSources.length ? (
+                        <span className="flex flex-wrap gap-1">
+                          {card.retrievalSources.map((source) => (
+                            <span
+                              key={source}
+                              className="rounded-sm border border-border px-1.5 py-0.5"
+                            >
+                              {armLabel(source)}
+                            </span>
+                          ))}
+                        </span>
+                      ) : null}
+                    </summary>
+                    <div className="flex flex-col gap-2 px-3 py-2 text-sm">
+                      {card.citations.length ? (
+                        card.citations.map((citation, index) => {
+                          const href = citationHref(citation.url, citation.video_id);
+                          const sources = citation.matched_sources.length
+                            ? citation.matched_sources
+                            : citation.source
+                              ? [citation.source]
+                              : card.retrievalSources;
+                          return (
+                            <article
+                              key={citation.video_id || citation.url || `${citation.title}-${index}`}
+                              className="rounded-sm border border-border px-2.5 py-2"
+                            >
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                {href ? (
+                                  <a
+                                    href={href}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="font-medium underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                                  >
+                                    {citation.title || "Untitled video"}
+                                  </a>
+                                ) : (
+                                  <span className="font-medium">
+                                    {citation.title || "Untitled video"}
+                                  </span>
+                                )}
+                                {citation.channel ? (
+                                  <span className="text-xs text-muted-foreground">
+                                    {citation.channel}
+                                  </span>
+                                ) : null}
+                                {sources.map((source) => (
+                                  <span
+                                    key={source}
+                                    className="rounded-sm border border-border px-1.5 py-0.5 text-xs text-muted-foreground"
+                                  >
+                                    {armLabel(source)}
+                                  </span>
+                                ))}
+                              </div>
+                              {citation.snippet ? (
+                                <div className="mt-1 text-muted-foreground">
+                                  <Markdown text={citation.snippet} />
+                                </div>
+                              ) : null}
+                            </article>
+                          );
+                        })
+                      ) : (
+                        <p className="text-xs text-muted-foreground">
+                          No source passages were recorded for this sub-question.
+                        </p>
+                      )}
+                    </div>
+                  </details>
                 </details>
               </li>
             ))}
@@ -135,7 +256,7 @@ export function AskThinking({ turn }: { turn: AskTurn }): JSX.Element {
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setChosen(!open)}
-        className="flex min-h-10 w-full cursor-pointer items-center gap-2 bg-background px-3 py-1.5 text-left text-sm text-muted-foreground hover:bg-background hover:text-foreground aria-expanded:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+        className="flex min-h-9 w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
       >
         <ChevronDown
           aria-hidden

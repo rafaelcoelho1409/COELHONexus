@@ -3,10 +3,9 @@ from __future__ import annotations
 import domains
 from . import config, params
 from ... import schemas
-from .... import middlewares, prompts
+from .... import middlewares, prompts, skills
 
 from deepagents import (
-    FilesystemPermission,
     GeneralPurposeSubagentProfile,
     HarnessProfile,
     create_deep_agent,
@@ -49,24 +48,14 @@ def finding_verifier(model = None):
         tools = [],
         system_prompt = prompts.ingestion.finding_verifier.prompts.get_system_prompt(),
         middleware = [
-            middlewares.middleware.ToolAllowlistMiddleware(frozenset()), 
+            middlewares.middleware.ToolAllowlistMiddleware(skills.params.ALLOWED_TOOL_NAMES),
             ModelCallLimitMiddleware(
                 run_limit = domains.bd.ingestion.ai.params.AGENT_MODEL_CALL_LIMIT,
                 exit_behavior = "end",
         )],
         response_format = schemas.FindingCheckBatch,
-        permissions = [
-            FilesystemPermission(
-                operations = ["read"],
-                paths = ["/**"],
-                mode = "deny",
-            ),
-            FilesystemPermission(
-                operations = ["write"],
-                paths = ["/**"],
-                mode = "deny",
-            ),
-        ],
+        skills = [skills.domain.source_for("finding_verifier")],
+        permissions = skills.service.permissions_for("finding_verifier"),
         backend = StateBackend(),
         name = "bd_finding_verifier",
     )

@@ -2,6 +2,7 @@
 from __future__ import annotations
 import domains
 from . import entities, params
+from .... import skills
 
 import asyncio
 import json
@@ -66,7 +67,10 @@ async def _review_packet(
                 stage = "distill",
             ):
                 return await domains.settings.chat.service.resilient_ainvoke(
-                    lambda: agent.ainvoke({"messages": messages}, config = {
+                    lambda: agent.ainvoke({
+                        "messages": messages,
+                        "files": skills.service.files_for("distill_report_reviewer"),
+                    }, config = {
                         "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
                     }),
                     attempts = params.PROVIDER_CALL_ATTEMPTS,

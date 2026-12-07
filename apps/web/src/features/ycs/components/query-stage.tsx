@@ -92,10 +92,12 @@ export function QueryStage(): JSX.Element {
     const currentGenerationId = ++generationId.current;
     setAiBackend(target);
     setGenerationUsage({ backend: target, usage: null });
+    const previous = drafts[target] === QUERY_SCAFFOLDS[target] ? "" : drafts[target];
+    if (!previous) setDraft(target, "");
     ai.start({
       backend: target,
       prompt: text,
-      previous: drafts[target],
+      previous,
       onText: (next) => setDraft(target, next),
       onUsage: (usage) => {
         if (generationId.current === currentGenerationId) {

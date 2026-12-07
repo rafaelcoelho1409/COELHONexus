@@ -13,3 +13,7 @@ AGENT_TIMEOUT_S = 810.0
 # observed queue delay and provider latency; deterministic planning remains
 # the fallback when the deadline expires.
 PLANNER_TIMEOUT_S = 90.0
+CRITIC_TIMEOUT_S = 60.0
+# Deep review has a larger claim set and was measured at just over 200s on a
+# recent run. Keep that mode bounded while leaving room for the observed case.
+DEEP_CRITIC_TIMEOUT_S = 240.0

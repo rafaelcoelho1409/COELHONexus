@@ -43,48 +43,40 @@ def book_synthesizer(model = None) -> entities.BookSynthesizer:
             general_purpose_subagent = GeneralPurposeSubagentProfile(enabled = False),
         ),
     )
-    skill_files = skills.service.files_for("distill_book_synthesizer")
-    skill_path = f"{skills.domain.source_for('distill_book_synthesizer')}SKILL.md"
-    skill_data = skill_files.get(skill_path)
-    skill_content = skill_data.get("content") if isinstance(skill_data, dict) else None
-    if not isinstance(skill_content, str) or not skill_content.strip():
-        raise FileNotFoundError("the book synthesizer skill has no readable SKILL.md")
-    system_prompt = (
-        f"{prompts.distill.book_synthesizer.prompts.get_system_prompt()}"
-        f"\n\nWhole-book synthesis skill:\n{skill_content}"
-    )
     schema = domains.bd.distill.ai.schemas.BookSynthesisOutput
     structured = create_deep_agent(
         model = model,
         tools = [],
-        system_prompt = system_prompt,
+        system_prompt = prompts.distill.book_synthesizer.prompts.get_system_prompt(),
         middleware = [
-            middlewares.middleware.ToolAllowlistMiddleware(frozenset({schema.__name__})),
+            middlewares.middleware.ToolAllowlistMiddleware(
+                frozenset({schema.__name__, *skills.params.ALLOWED_TOOL_NAMES}),
+            ),
             ModelCallLimitMiddleware(
                 run_limit = params.MAX_MODEL_CALLS,
                 exit_behavior = "end",
             ),
         ],
         response_format = ToolStrategy(schema = schema, handle_errors = True),
-        skills = [],
-        permissions = [],
+        skills = [skills.domain.source_for("distill_book_synthesizer")],
+        permissions = skills.service.permissions_for("distill_book_synthesizer"),
         backend = StateBackend(),
         name = "bd_book_synthesizer",
     )
     text_fallback = create_deep_agent(
         model = model,
         tools = [],
-        system_prompt = system_prompt,
+        system_prompt = prompts.distill.book_synthesizer.prompts.get_system_prompt(),
         middleware = [
-            middlewares.middleware.ToolAllowlistMiddleware(frozenset()),
+            middlewares.middleware.ToolAllowlistMiddleware(skills.params.ALLOWED_TOOL_NAMES),
             ModelCallLimitMiddleware(
                 run_limit = params.MAX_MODEL_CALLS,
                 exit_behavior = "end",
             ),
         ],
         response_format = None,
-        skills = [],
-        permissions = [],
+        skills = [skills.domain.source_for("distill_book_synthesizer")],
+        permissions = skills.service.permissions_for("distill_book_synthesizer"),
         backend = StateBackend(),
         name = "bd_book_synthesizer_json_fallback",
     )

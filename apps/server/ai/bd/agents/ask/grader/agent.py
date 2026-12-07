@@ -5,7 +5,6 @@ from . import config, params
 from .... import agents, middlewares, prompts, skills
 
 from deepagents import (
-    FilesystemPermission,
     GeneralPurposeSubagentProfile,
     HarnessProfile,
     create_deep_agent,
@@ -47,29 +46,19 @@ def grader(model = None):
     agent = create_deep_agent(
         model = model,
         tools = [],
-        system_prompt = (
-            f"{prompts.ask.grader.prompts.get_system_prompt()}\n\n"
-            f"Operational skill:\n{skills.service.prompt_for('ask_grader')}"
-        ),
+        system_prompt = prompts.ask.grader.prompts.get_system_prompt(),
         middleware = [
-            middlewares.middleware.ToolAllowlistMiddleware(frozenset({schema.__name__})),
+            middlewares.middleware.ToolAllowlistMiddleware(
+                frozenset({schema.__name__, *skills.params.ALLOWED_TOOL_NAMES}),
+            ),
             ModelCallLimitMiddleware(
                 run_limit = params.MAX_MODEL_CALLS,
                 exit_behavior = "end",
             ),
         ],
         response_format = ToolStrategy(schema = schema, handle_errors = False),
-        skills = [],
-        permissions = [
-            FilesystemPermission(
-                operations = ["read"],
-                paths = ["/**"],
-                mode = "deny"),
-            FilesystemPermission(
-                operations = ["write"],
-                paths = ["/**"],
-                mode = "deny"),
-        ],
+        skills = [skills.domain.source_for("ask_grader")],
+        permissions = skills.service.permissions_for("ask_grader"),
         backend = StateBackend(),
         name = "bd_ask_grader",
     )

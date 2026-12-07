@@ -1,12 +1,12 @@
 """Build and validate visual artifacts for saved chapter guides."""
 from __future__ import annotations
+import domains
+from ...... import agents, graphs, skills
+
 import hashlib
 import json
 import logging
 from typing import Any
-
-import domains
-from ...... import agents, graphs
 
 
 logger = logging.getLogger(__name__)
@@ -31,6 +31,7 @@ async def _build_visual_artifacts(
                         "role": "user",
                         "content": json.dumps(payload, ensure_ascii = False),
                     }],
+                    "files": skills.service.files_for("distill_visual_artifact_builder"),
                 }, config = {
                     "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
                 }),

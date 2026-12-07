@@ -151,7 +151,7 @@ FALLBACK_PROMPT = ChatPromptTemplate.from_messages([
 ])
 
 
-EXTERNAL_SEARCH_PROMPT_VERSION = "external-search-grounded-2026-12-06"
+EXTERNAL_SEARCH_PROMPT_VERSION = "external-search-locality-grounded-2026-12-06"
 
 
 EXTERNAL_SEARCH_PROMPT = ChatPromptTemplate.from_messages([
@@ -164,7 +164,14 @@ EXTERNAL_SEARCH_PROMPT = ChatPromptTemplate.from_messages([
         "answer, say that you could not verify it. Do not fill gaps with "
         "guesses or stale background knowledge. Cite each factual statement "
         "with the exact source title using `[Source: title]`. Keep the answer "
-        "concise and mention uncertainty or conflicting reports.",
+        "concise and mention uncertainty or conflicting reports. For "
+        "location-specific questions, verify that each result refers to the "
+        "requested location. If a weather result reports a nearby station or "
+        "different city, name that location and clearly state that it is not "
+        "a direct observation for the requested city. Use units customary "
+        "for the requested location (for Brazil, Celsius and km/h). If no "
+        "target-local result supports current conditions, say that exact "
+        "conditions for that location could not be verified.",
     ),
     MessagesPlaceholder("history"),
     (

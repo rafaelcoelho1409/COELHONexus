@@ -7,7 +7,8 @@ from typing import Any
 
 @dataclass(frozen = True, slots = True)
 class GraphExtractorRuntime:
-    """Model and run attribution shared by a task's transcript transforms."""
+    """Configured model, agent, and run attribution for transcript transforms."""
 
     model: Any
     run_id: str | None = None
+    extractor: Any | None = None

@@ -318,6 +318,18 @@ def parse_qdrant_body(text: str) -> entities.ParsedQdrantOperation:
             f"Qdrant op {operation!r} is not allowed. "
             f"Read-only ops: {', '.join(params.QDRANT_READ_OPERATIONS)}.",
         )
+    filter_argument = {
+        "search": "query_filter",
+        "query_points": "query_filter",
+        "scroll": "scroll_filter",
+        "count": "count_filter",
+    }.get(operation)
+    if "filter" in body and filter_argument in body:
+        raise errors.QueryNotAllowed(
+            f"Use either `filter` or `{filter_argument}`, not both.",
+        )
+    if "query_vector" in body and "query" in body:
+        raise errors.QueryNotAllowed("Use `query` or `query_vector`, not both.")
     if "query_text" in body:
         query_text = body["query_text"]
         if operation not in {"search", "query_points"}:
@@ -345,24 +357,39 @@ def parse_qdrant_body(text: str) -> entities.ParsedQdrantOperation:
     return entities.ParsedQdrantOperation(operation = operation, body = body)
 
 
-def translate_search_body(body: dict[str, Any]) -> dict[str, Any]:
-    """Translate legacy Qdrant `search` arguments to `query_points` arguments."""
+def translate_qdrant_body(body: dict[str, Any], operation: str) -> dict[str, Any]:
+    """Translate Query-page aliases to the installed Qdrant client kwargs."""
     translated = dict(body)
-    query_vector = translated.pop("query_vector", None)
-    query, using = query_vector, None
-    if isinstance(query_vector, dict) and "name" in query_vector and "vector" in query_vector:
-        using, query = query_vector["name"], query_vector["vector"]
-    elif (
-        isinstance(query_vector, list)
-        and len(query_vector) == 2
-        and isinstance(query_vector[0], str)
-        and isinstance(query_vector[1], list)
-    ):
-        using, query = query_vector
-    translated["query"] = query
-    if using is not None:
-        translated["using"] = using
+    filter_argument = {
+        "search": "query_filter",
+        "query_points": "query_filter",
+        "scroll": "scroll_filter",
+        "count": "count_filter",
+    }.get(operation)
+    if "filter" in translated and filter_argument:
+        translated[filter_argument] = translated.pop("filter")
+
+    if operation in {"search", "query_points"} and "query_vector" in translated:
+        query_vector = translated.pop("query_vector")
+        query, using = query_vector, None
+        if isinstance(query_vector, dict) and "name" in query_vector and "vector" in query_vector:
+            using, query = query_vector["name"], query_vector["vector"]
+        elif (
+            isinstance(query_vector, list)
+            and len(query_vector) == 2
+            and isinstance(query_vector[0], str)
+            and isinstance(query_vector[1], list)
+        ):
+            using, query = query_vector
+        translated["query"] = query
+        if using is not None:
+            translated["using"] = using
     return translated
+
+
+def translate_search_body(body: dict[str, Any]) -> dict[str, Any]:
+    """Compatibility wrapper for legacy search-body callers."""
+    return translate_qdrant_body(body, "search")
 
 
 def _neo4j_value(value: Any) -> Any:

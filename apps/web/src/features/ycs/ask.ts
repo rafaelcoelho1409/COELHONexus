@@ -6,12 +6,16 @@ import type { AskCitation, AskEvent, AskThinkingState, HistoryRow, ThreadSummary
 import { ASK_FAILED_ANSWER_PREFIX, ASK_STAGES, THREAD_LABEL_MAX } from "./params";
 
 export type AskStageId = "retrieve" | "grade" | "generate" | "verify";
-export type AskStageStatus = "queued" | "active" | "done";
+export type AskStageStatus = "queued" | "active" | "done" | "failed" | "skipped" | "cancelled";
 type AskStageView = { status: AskStageStatus; action: string };
 type AskDeepCard = {
   question: string;
   status: "queued" | "done" | "failed" | "deadline" | "empty" | "cancelled";
   answer: string;
+  grounded: boolean;
+  resultKind: "answer" | "evidence";
+  citations: AskCitation[];
+  retrievalSources: string[];
 };
 export type AskDeep = {
   banner: string | null;
@@ -23,6 +27,7 @@ export type UsageTotal = { calls: number; tokens_in: number; tokens_out: number 
 export type AskGraphState = {
   route: string;
   active_node: string | null;
+  active_nodes: string[];
   visited_nodes: string[];
   retrieval_sources: string[];
   retrieval_statuses: Record<string, string>;
@@ -34,6 +39,7 @@ function normalizeGraph(
     | {
         route?: string;
         active_node?: string | null;
+        active_nodes?: string[];
         visited_nodes?: string[];
         retrieval_sources?: string[];
         retrieval_statuses?: Record<string, string>;
@@ -46,6 +52,7 @@ function normalizeGraph(
   return {
     route: value?.route ?? fallback.route,
     active_node: value?.active_node === undefined ? fallback.active_node : value.active_node,
+    active_nodes: value?.active_nodes ?? fallback.active_nodes,
     visited_nodes: value?.visited_nodes ?? fallback.visited_nodes,
     retrieval_sources: value?.retrieval_sources ?? fallback.retrieval_sources,
     retrieval_statuses: value?.retrieval_statuses ?? fallback.retrieval_statuses,
@@ -95,6 +102,17 @@ const STAGE_INDEX: Record<AskStageId, number> = (() => {
 const QUEUED: AskStageView = { status: "queued", action: "" };
 const ACTIVE: AskStageView = { status: "active", action: "" };
 const DONE: AskStageView = { status: "done", action: "" };
+const FAILED: AskStageView = { status: "failed", action: "" };
+const SKIPPED: AskStageView = { status: "skipped", action: "" };
+const CANCELLED: AskStageView = { status: "cancelled", action: "" };
+type StageMarkState = Exclude<AskStageStatus, "queued">;
+const STAGE_VIEW: Record<StageMarkState, AskStageView> = {
+  active: ACTIVE,
+  done: DONE,
+  failed: FAILED,
+  skipped: SKIPPED,
+  cancelled: CANCELLED,
+};
 
 function freshStages(): Record<AskStageId, AskStageView> {
   const stages = {} as Record<AskStageId, AskStageView>;
@@ -113,7 +131,8 @@ export function newLiveTurn(question: string, channelIds: string[] | null = null
     deep: null,
     graph: {
       route: "",
-      active_node: "prepare",
+      active_node: "plan_research",
+      active_nodes: ["plan_research"],
       visited_nodes: [],
       retrieval_sources: [],
       retrieval_statuses: {},
@@ -135,20 +154,68 @@ export function newLiveTurn(question: string, channelIds: string[] | null = null
   };
 }
 
-/** `active` promotes every earlier stage to `done`; later ones stay `queued` (the legacy markStage). */
+/** `active` promotes earlier non-terminal stages to `done`; later ones stay queued. */
 function stageMark(
   stages: Record<AskStageId, AskStageView>,
   stage: AskStageId,
-  state: AskStageStatus,
+  state: StageMarkState,
 ): Record<AskStageId, AskStageView> {
   const idx = STAGE_INDEX[stage];
   const next = {} as Record<AskStageId, AskStageView>;
   for (const [id, view] of Object.entries(stages) as [AskStageId, AskStageView][]) {
-    if (state === "active" && STAGE_INDEX[id] < idx) next[id] = DONE;
-    else if (id === stage) next[id] = state === "active" ? ACTIVE : DONE;
-    else next[id] = view;
+    if (state === "active" && STAGE_INDEX[id] < idx) {
+      next[id] = ["failed", "skipped", "cancelled"].includes(view.status) ? view : DONE;
+    } else if (id === stage) {
+      next[id] = STAGE_VIEW[state];
+    } else next[id] = view;
   }
   return next;
+}
+
+function failActiveStage(
+  stages: Record<AskStageId, AskStageView>,
+): Record<AskStageId, AskStageView> {
+  const next = {} as Record<AskStageId, AskStageView>;
+  for (const [id, view] of Object.entries(stages) as [AskStageId, AskStageView][]) {
+    next[id] = view.status === "active" ? FAILED : { ...view, action: "" };
+  }
+  return next;
+}
+
+function cancelActiveStage(
+  stages: Record<AskStageId, AskStageView>,
+): Record<AskStageId, AskStageView> {
+  const next = {} as Record<AskStageId, AskStageView>;
+  for (const [id, view] of Object.entries(stages) as [AskStageId, AskStageView][]) {
+    next[id] = view.status === "active" ? CANCELLED : { ...view, action: "" };
+  }
+  return next;
+}
+
+function stagesForRoute(
+  stages: Record<AskStageId, AskStageView>,
+  route: string,
+): Record<AskStageId, AskStageView> {
+  if (route === "conversation") {
+    return { ...stages, retrieve: SKIPPED, grade: SKIPPED, verify: SKIPPED };
+  }
+  if (route === "external_search") {
+    return { ...stages, grade: SKIPPED, verify: SKIPPED };
+  }
+  return stages;
+}
+
+function completedStages(
+  stages: Record<AskStageId, AskStageView>,
+  route: string,
+): Record<AskStageId, AskStageView> {
+  if (route === "conversation") {
+    return stagesForRoute(stageMark(stages, "generate", "done"), route);
+  }
+  if (route === "external_search") {
+    return stagesForRoute(stageMark(stages, "generate", "done"), route);
+  }
+  return stageMark(stages, "verify", "done");
 }
 
 /** Drops the stale action labels of every other stage (only the active one keeps its live verb). */
@@ -174,6 +241,12 @@ const STAGE_MAP: Partial<Record<string, AskStageId>> = {
   run_standard: "generate",
   fallback_answer: "generate",
   plan_research: "retrieve",
+  retrieve_evidence: "retrieve",
+  prepare_retrieval: "retrieve",
+  elasticsearch: "retrieve",
+  qdrant: "retrieve",
+  neo4j: "retrieve",
+  fuse_evidence: "retrieve",
   run_subagents: "retrieve",
   run_subagent: "retrieve",
   synthesize: "generate",
@@ -193,6 +266,12 @@ const NODE_ACTION_TEXT: Partial<Record<string, string>> = {
   contextualize: "Resolving prior context",
   classify_query: "Classifying intent",
   retrieve: "Searching transcripts",
+  retrieve_evidence: "Retrieving transcript evidence",
+  prepare_retrieval: "Preparing transcript searches",
+  elasticsearch: "Searching Elasticsearch",
+  qdrant: "Searching Qdrant",
+  neo4j: "Searching Neo4j",
+  fuse_evidence: "Combining transcript evidence",
   rewrite_query: "Refining query",
   grade_documents: "Grading documents",
   plan_research: "Planning transcript searches",
@@ -227,6 +306,10 @@ function flipCard(
   question: string,
   answer: string,
   errorKind: string | null = null,
+  citations: AskCitation[] = [],
+  retrievalSources: string[] = [],
+  grounded?: boolean,
+  resultKind?: "answer" | "evidence",
 ): AskDeepCard[] {
   return cards.map((card) =>
     card.question === question
@@ -243,6 +326,10 @@ function flipCard(
                     ? "failed"
                     : "done",
           answer,
+          grounded: grounded ?? card.grounded,
+          resultKind: resultKind ?? card.resultKind,
+          citations: citations.length ? citations : card.citations,
+          retrievalSources: retrievalSources.length ? retrievalSources : card.retrievalSources,
         }
       : card,
   );
@@ -253,12 +340,28 @@ function withSubResult(
   question: string,
   answer: string,
   errorKind: string | null = null,
+  citations: AskCitation[] = [],
+  retrievalSources: string[] = [],
+  grounded?: boolean,
+  resultKind?: "answer" | "evidence",
 ): AskTurn {
   if (!turn.deep || !question) return turn;
   if (!turn.deep.cards.some((card) => card.question === question)) return turn;
   return {
     ...turn,
-    deep: { ...turn.deep, cards: flipCard(turn.deep.cards, question, answer, errorKind) },
+    deep: {
+      ...turn.deep,
+      cards: flipCard(
+        turn.deep.cards,
+        question,
+        answer,
+        errorKind,
+        citations,
+        retrievalSources,
+        grounded,
+        resultKind,
+      ),
+    },
   };
 }
 
@@ -274,16 +377,27 @@ export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
         event.graph?.status === "failed" ||
         (event.error !== null && event.error !== undefined) ||
         turn.error !== null);
-    const graphStatus = cancelled ? "cancelled" : failed ? "failed" : "done";
+    const graphStatus: AskGraphState["status"] = cancelled
+      ? "cancelled"
+      : failed
+        ? "failed"
+        : "done";
+    const graph = {
+      ...normalizeGraph(event.graph, { ...turn.graph, active_node: null, status: graphStatus }),
+      active_node: null,
+      active_nodes: [],
+      status: graphStatus,
+    };
+    const stages = failed
+      ? stagesForRoute(failActiveStage(turn.stages), graph.route)
+      : cancelled
+        ? stagesForRoute(cancelActiveStage(turn.stages), graph.route)
+        : completedStages(turn.stages, graph.route);
     return {
       ...turn,
-      graph: {
-        ...normalizeGraph(event.graph, { ...turn.graph, active_node: null, status: graphStatus }),
-        active_node: null,
-        status: graphStatus,
-      },
+      graph,
       streaming: false,
-      stages: failed || cancelled ? turn.stages : stageMark(turn.stages, "verify", "done"),
+      stages,
       followups: turn.deep?.cards.length
         ? turn.deep.cards.map((card) => card.question)
         : (turn.deep?.queries ?? []),
@@ -299,9 +413,21 @@ export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
     };
   }
   if (event.node === "error") {
+    const graph = {
+      ...normalizeGraph(event.graph, {
+        ...turn.graph,
+        active_node: null,
+        active_nodes: [],
+        status: "failed",
+      }),
+      active_node: null,
+      active_nodes: [],
+      status: "failed" as const,
+    };
     return {
       ...turn,
-      graph: normalizeGraph(event.graph, { ...turn.graph, active_node: null, status: "failed" }),
+      graph,
+      stages: stagesForRoute(failActiveStage(turn.stages), graph.route),
       streaming: false,
       error: event.error ?? "stream error",
     };
@@ -317,7 +443,10 @@ export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
           : event.mode
             ? "standard"
             : turn.graph.route,
-    active_node: event.node,
+    active_node:
+      event.node_status === "done" || event.node_status === "failed" ? null : event.node,
+    active_nodes:
+      event.node_status === "done" || event.node_status === "failed" ? [] : [event.node],
     visited_nodes: turn.graph.visited_nodes.includes(event.node)
       ? turn.graph.visited_nodes
       : [...turn.graph.visited_nodes, event.node],
@@ -326,15 +455,18 @@ export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
   let next = { ...turn, graph };
   const mapped = STAGE_MAP[event.node];
   if (mapped) {
-    next = {
-      ...next,
-      stages: withAction(
-        stageMark(next.stages, mapped, "active"),
-        mapped,
-        NODE_ACTION_TEXT[event.node] ?? "",
-      ),
-    };
+    if (event.node_status !== "done") {
+      next = {
+        ...next,
+        stages: withAction(
+          stageMark(next.stages, mapped, "active"),
+          mapped,
+          NODE_ACTION_TEXT[event.node] ?? "",
+        ),
+      };
+    }
   }
+  next = { ...next, stages: stagesForRoute(next.stages, graph.route) };
   if (event.mode) next = { ...next, mode: event.mode };
   if (event.retrieval_sources) {
     next = { ...next, graph: { ...next.graph, retrieval_sources: [...event.retrieval_sources] } };
@@ -392,13 +524,26 @@ export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
           question,
           status: "queued",
           answer: "",
+          grounded: false,
+          resultKind: "answer",
+          citations: [],
+          retrievalSources: [],
         })),
       },
     };
   }
   if (event.sub_results?.length) {
     for (const result of event.sub_results) {
-      next = withSubResult(next, result.sub_question, result.answer, result.error_kind);
+      next = withSubResult(
+        next,
+        result.sub_question,
+        result.answer,
+        result.error_kind,
+        result.citations,
+        result.retrieval_sources,
+        result.grounded,
+        result.result_kind ?? undefined,
+      );
     }
   } else if (event.latest_sub_question) {
     next = withSubResult(
@@ -459,7 +604,9 @@ function relTime(iso: string): string {
 
 /** Friendly labels for the retriever arms; falls back to the raw value for any new arm. */
 const ARM_LABEL: Record<string, string> = {
+  qdrant: "vector",
   qdrant_hybrid: "vector",
+  neo4j: "graph",
   neo4j_graph: "graph",
   elasticsearch: "full-text",
   web_search: "web",
@@ -589,7 +736,13 @@ function stagesFromThinking(state: AskThinkingState | null | undefined): Record<
         ? { status: "active", action: entry.action ?? "" }
         : entry?.status === "done"
           ? DONE
-          : QUEUED;
+          : entry?.status === "failed"
+            ? FAILED
+            : entry?.status === "skipped"
+              ? SKIPPED
+              : entry?.status === "cancelled"
+                ? CANCELLED
+                : QUEUED;
   }
   return stages;
 }
@@ -602,6 +755,7 @@ export function turnFromHistory(row: HistoryRow): AskTurn {
   const graph = normalizeGraph(ts?.graph, {
     route: hasDeep ? "deep" : row.mode,
     active_node: null,
+    active_nodes: [],
     visited_nodes: [],
     retrieval_sources: [],
     retrieval_statuses: {},
@@ -646,6 +800,12 @@ export function turnFromHistory(row: HistoryRow): AskTurn {
                 (missingTerminalResult
                   ? "No per-question retrieval result was recorded for this completed run."
                   : ""),
+              grounded: sq.grounded ?? false,
+              resultKind:
+                sq.result_kind ??
+                (sq.citations?.length && !sq.grounded ? "evidence" : "answer"),
+              citations: sq.citations ?? [],
+              retrievalSources: sq.retrieval_sources ?? [],
             };
           }),
         }

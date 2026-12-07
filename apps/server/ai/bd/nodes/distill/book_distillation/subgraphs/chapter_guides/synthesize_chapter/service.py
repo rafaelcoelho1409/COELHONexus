@@ -2,7 +2,7 @@
 from __future__ import annotations
 import domains
 from . import errors, keys
-from ....... import graphs
+from ....... import graphs, skills
 
 import asyncio
 import json
@@ -58,6 +58,7 @@ async def _synthesize_chapter_with_agent(
                         "role": "user",
                         "content": json.dumps(payload, ensure_ascii = False),
                     }],
+                    "files": skills.service.files_for("distill_chapter_synthesizer"),
                 }, config = {
                     "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
                 }),

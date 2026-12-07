@@ -29,7 +29,7 @@ async def generate(state: state.YouTubeRAGState, llm) -> dict:
         budget -= len(body)
     context = "\n\n---\n\n".join(context_parts)
 
-    chain = service.resolve_prompt(prompts.GENERATE_PROMPT, "ycs.rag.generate") | llm
+    chain = service.resolve_prompt(prompts.GENERATE_PROMPT, "ycs.ask.rag.generate") | llm
     try:
         domains.settings.llm_counter.service.set_node(node = "generate")
         response = await service.resilient_ainvoke(

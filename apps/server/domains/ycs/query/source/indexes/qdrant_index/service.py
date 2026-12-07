@@ -7,6 +7,7 @@ from typing import Any
 
 from fastapi import Request
 
+import domains
 import infra
 
 from ..... import ask
@@ -192,6 +193,33 @@ async def run_raw_query(
     op   = parsed.op
     body = dict(parsed.body)
     body.pop("op", None)
+    query_text = body.pop("query_text", None)
+    if query_text:
+        try:
+            vectors, _model = await domains.settings.embeddings.service.embed_texts_async(
+                [query_text],
+            )
+        except Exception as e:  # noqa: BLE001 - report embedding failures in the query result.
+            return _raw_envelope(
+                params.BACKEND_QDRANT, app, t0, ok = False,
+                error = (
+                    "Could not embed the Qdrant search text: "
+                    f"{type(e).__name__}: {str(e)[:200]}"
+                ),
+                notes = notes,
+            )
+        if not vectors or not vectors[0]:
+            return _raw_envelope(
+                params.BACKEND_QDRANT, app, t0, ok = False,
+                error = "The configured embedding model returned an empty search vector.",
+                notes = notes,
+            )
+        body["query_vector"] = {
+            "name": str(body.pop("using", None) or "dense"),
+            "vector": vectors[0],
+        }
+        op = "search"
+        notes.append("Natural-language search text embedded with the configured YCS model.")
     # Pin the collection — refuse a user-supplied override silently.
     if "collection_name" in body and body["collection_name"] != collection:
         notes.append(
@@ -213,16 +241,16 @@ async def run_raw_query(
                 # "query_points"`. Translate the legacy body shape and
                 # dispatch through `query_points()` instead, same as the
                 # explicit `query_points` branch below.
-                r = await client.query_points(**domain.translate_search_body(body))
+                r = await client.query_points(**domain.translate_qdrant_body(body, op))
                 results = getattr(r, "points", r)
             elif op == "scroll":
-                records, _ = await client.scroll(**body)
+                records, _ = await client.scroll(**domain.translate_qdrant_body(body, op))
                 results    = records
             elif op == "query_points":
-                r = await client.query_points(**body)
+                r = await client.query_points(**domain.translate_qdrant_body(body, op))
                 results = getattr(r, "points", r)
             elif op == "count":
-                n = await client.count(**body)
+                n = await client.count(**domain.translate_qdrant_body(body, op))
                 return _raw_envelope(
                     params.BACKEND_QDRANT, app, t0,
                     hits  = [{"summary": f"count={n.count}", "raw": {"count": n.count}}],
@@ -396,6 +424,7 @@ async def validate_query(
 
     available_keys = set(params.QDRANT_EXPECTED_PAYLOAD_KEYS)
     available_vectors: set[str] = set()
+    text_indexed_fields: set[str] = set()
     for collection in matching:
         payload_schema = collection.get("payload_schema")
         if isinstance(payload_schema, dict):
@@ -403,11 +432,37 @@ async def validate_query(
         vectors_config = collection.get("vectors_config")
         if isinstance(vectors_config, dict):
             available_vectors.update(str(key) for key in vectors_config)
-    filter_body = parsed.body.get("filter") or parsed.body.get("scroll_filter")
+        indexed_fields = collection.get("text_indexed_fields")
+        if isinstance(indexed_fields, list):
+            text_indexed_fields.update(str(key) for key in indexed_fields)
+    filter_body = next((
+        parsed.body[key]
+        for key in ("filter", "query_filter", "scroll_filter", "count_filter")
+        if key in parsed.body
+    ), None)
+    if filter_body is not None:
+        if not isinstance(filter_body, dict):
+            return False, "A Qdrant filter must be a JSON object."
+        try:
+            infra.qdrant.service.models.Filter(**filter_body)
+        except Exception as error:  # noqa: BLE001 - return client-model validation to the repair prompt.
+            return False, f"Invalid Qdrant filter: {str(error)[:240]}"
     unknown_keys = sorted(key for key in _filter_keys(filter_body) if key not in available_keys)
     if unknown_keys:
         return False, f"Unknown YCS Qdrant payload field(s): {', '.join(unknown_keys)}."
+    unindexed_text_keys = sorted(
+        key for key in _text_filter_keys(filter_body)
+        if key not in text_indexed_fields
+    )
+    if unindexed_text_keys:
+        return False, (
+            "Qdrant `match.text` requires a text-indexed field; use `query_text` "
+            "for transcript content. Unindexed field(s): "
+            f"{', '.join(unindexed_text_keys)}."
+        )
     vector_name = parsed.body.get("using")
+    if parsed.body.get("query_text"):
+        vector_name = vector_name or "dense"
     if vector_name and available_vectors and vector_name not in available_vectors:
         return False, f"The YCS Qdrant collection does not contain vector {vector_name!r}."
     return True, None
@@ -423,5 +478,23 @@ def _filter_keys(value: Any) -> set[str]:
         found: set[str] = set()
         for item in value:
             found.update(_filter_keys(item))
+        return found
+    return set()
+
+
+def _text_filter_keys(value: Any) -> set[str]:
+    if isinstance(value, dict):
+        found = set()
+        key = value.get("key")
+        match = value.get("match")
+        if isinstance(key, str) and isinstance(match, dict) and "text" in match:
+            found.add(key)
+        for item in value.values():
+            found.update(_text_filter_keys(item))
+        return found
+    if isinstance(value, list):
+        found: set[str] = set()
+        for item in value:
+            found.update(_text_filter_keys(item))
         return found
     return set()

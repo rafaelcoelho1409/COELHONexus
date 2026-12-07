@@ -64,7 +64,7 @@ async def synthesize(state: state.AdaptiveRAGState, llm) -> dict:
                 )
     sub_results_text = "\n\n".join(parts) or "No graded transcript passages were available."
 
-    chain = service.resolve_prompt(prompts.SYNTHESIZE_PROMPT, "ycs.rag.synthesize") | llm
+    chain = service.resolve_prompt(prompts.SYNTHESIZE_PROMPT, "ycs.ask.rag.synthesize") | llm
     try:
         domains.settings.llm_counter.service.set_node(node = "synthesize")
         response = await service.resilient_ainvoke(

@@ -21,6 +21,7 @@ class AdaptiveAskState(TypedDict, total = False):
     generation_error_type: str
     generation_abstention_reason: str
     generation_recovery_attempted: bool
+    generation_used_pre_grade_candidates: bool
     documents: list[Document]
     document_count: int
     pre_grade_documents: list[Document]
@@ -39,6 +40,11 @@ class AdaptiveAskState(TypedDict, total = False):
     retrieval_followup_queries: list[str]
     retrieval_sources: list[str]
     retrieval_statuses: dict[str, str]
+    elasticsearch_results: dict
+    qdrant_results: dict
+    neo4j_results: dict
+    web_search_result: dict
+    use_external_search: bool
     retry_count: int
     search_query: str
     queries: list[str]

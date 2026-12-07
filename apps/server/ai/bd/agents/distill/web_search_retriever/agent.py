@@ -2,7 +2,7 @@
 from __future__ import annotations
 import domains
 from . import config, params
-from .... import middlewares, prompts, tools
+from .... import middlewares, prompts, skills, tools
 
 from deepagents import (
     GeneralPurposeSubagentProfile,
@@ -52,15 +52,17 @@ def web_search_retriever(model = None):
         context_schema = tools.web_search.entities.SearchSession,
         system_prompt = prompts.distill.web_search_retriever.prompts.get_system_prompt(),
         middleware = [
-            middlewares.middleware.ToolAllowlistMiddleware(allowed_tools),
+            middlewares.middleware.ToolAllowlistMiddleware(
+                allowed_tools | skills.params.ALLOWED_TOOL_NAMES,
+            ),
             ModelCallLimitMiddleware(
                 run_limit = params.MAX_MODEL_CALLS,
                 exit_behavior = "end",
             ),
         ],
         response_format = ToolStrategy(schema = schema, handle_errors = False),
-        skills = [],
-        permissions = [],
+        skills = [skills.domain.source_for("distill_web_search_retriever")],
+        permissions = skills.service.permissions_for("distill_web_search_retriever"),
         backend = StateBackend(),
         name = "bd_distill_web_search_retriever",
     )

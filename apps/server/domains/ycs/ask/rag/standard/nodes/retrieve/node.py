@@ -61,6 +61,7 @@ async def retrieve(
     query = str(
         state.get("search_query") or planned_queries[0] or state["question"]
     )[:domains.ycs.ask.retriever.params.MAX_QUERY_CHARS]
+    scope_query = str(state.get("question") or query)
     # The planner's remaining facets are fused as query variants by the
     # SmartRetriever. Do not add an implicit original-question variant here:
     # Fast, Standard, and Deep have explicit one, two, and six-query caps.
@@ -82,16 +83,83 @@ async def retrieve(
                 await retriever.retrieve_detailed_by_query(
                     query, channel_ids, extra_queries = extra,
                     skip_arms = frozenset(skipped),
+                    scope_query = scope_query,
                 )
             )
         else:
             documents, arm_status = await retriever.retrieve_detailed(
                 query, channel_ids, extra_queries = extra,
                 skip_arms = frozenset(skipped),
+                scope_query = scope_query,
             )
     except Exception:
         documents, arm_status = [], {}
         retrieval_failed = True
+    return _finalize_retrieval(
+        state,
+        documents,
+        arm_status,
+        documents_by_query,
+        retrieval_failed = retrieval_failed,
+    )
+
+
+def fuse_sources(state: dict, retriever) -> dict:
+    """Fuse source-node results for the adaptive retrieval subgraph."""
+    planned_queries = (
+        state.get("retrieval_queries")
+        or state.get("queries")
+        or [state.get("question", "")]
+    )
+    query = str(
+        state.get("search_query") or planned_queries[0] or state.get("question") or ""
+    )[:domains.ycs.ask.retriever.params.MAX_QUERY_CHARS]
+    extra = [
+        str(item)[:domains.ycs.ask.retriever.params.MAX_QUERY_CHARS]
+        for item in planned_queries[1:]
+    ]
+    source_results = {
+        "elasticsearch": state.get("elasticsearch_results") or {},
+        "qdrant": state.get("qdrant_results") or {},
+        "neo4j": state.get("neo4j_results") or {},
+    }
+    documents, arm_status, documents_by_query = retriever.fuse_source_results(
+        query,
+        extra,
+        source_results,
+        scope_query = str(state.get("question") or query),
+    )
+    update = _finalize_retrieval(
+        state,
+        documents,
+        arm_status,
+        documents_by_query,
+    )
+    # Do not retain each source's full candidate matrix in the root
+    # checkpointer; only the fused/graded pool and Deep facet previews persist.
+    update.update(
+        elasticsearch_results = {},
+        qdrant_results = {},
+        neo4j_results = {},
+    )
+    return update
+
+
+def _finalize_retrieval(
+    state: dict,
+    documents: list[Document],
+    arm_status: dict[str, str],
+    documents_by_query: dict[str, list[Document]],
+    *,
+    retrieval_failed: bool = False,
+) -> dict:
+    planned_queries = (
+        state.get("retrieval_queries")
+        or state.get("queries")
+        or [state.get("question", "")]
+    )
+    skipped = set(state.get("skipped_arms") or [])
+    streaks = dict(state.get("arm_empty_streaks") or {})
     for arm, status in (arm_status or {}).items():
         if arm == "qdrant" or arm in skipped:
             continue
@@ -105,9 +173,30 @@ async def retrieve(
             streaks[arm] = streaks.get(arm, 0) + 1
         elif status == "ok":
             streaks.pop(arm, None)
-    sources = list({
-        doc.metadata.get("source", "unknown") for doc in documents
-    })
+    source_labels = {
+        "elasticsearch": "elasticsearch",
+        "qdrant": "qdrant_hybrid",
+        "qdrant_hybrid": "qdrant_hybrid",
+        "neo4j": "neo4j_graph",
+        "neo4j_graph": "neo4j_graph",
+    }
+    sources: set[str] = set()
+    for document in documents:
+        metadata = getattr(document, "metadata", None) or {}
+        matched_sources = metadata.get("matched_sources") or []
+        if not isinstance(matched_sources, (list, tuple, set)):
+            matched_sources = []
+        document_sources = [*matched_sources, metadata.get("source", "unknown")]
+        for source in document_sources:
+            normalized = str(source or "unknown").casefold()
+            if normalized.startswith("elasticsearch"):
+                normalized = "elasticsearch"
+            elif normalized.startswith("qdrant"):
+                normalized = "qdrant_hybrid"
+            elif normalized.startswith("neo4j"):
+                normalized = "neo4j_graph"
+            sources.add(source_labels.get(normalized, normalized))
+    ordered_sources = sorted(sources)
     retrieval_statuses = dict(state.get("retrieval_statuses") or {})
     for arm, status in (arm_status or {}).items():
         # A breaker skip is an action taken because of an earlier result;
@@ -115,6 +204,10 @@ async def retrieve(
         if status == "skipped" and retrieval_statuses.get(arm) not in (None, "skipped"):
             continue
         retrieval_statuses[arm] = status
+    web_result = state.get("web_search_result") or {}
+    web_status = str(web_result.get("status") or "")
+    if web_status:
+        retrieval_statuses["web_search"] = web_status
     domains.ycs.ask.observability.service.record_retrieved_docs(
         route = str(state.get("route") or "unknown"),
         mode = str(state.get("mode") or "standard"),
@@ -126,7 +219,7 @@ async def retrieve(
     update = {
         "documents":           documents,
         "pre_grade_documents": merged_pre_grade,
-        "retrieval_sources":   sources,
+        "retrieval_sources":   ordered_sources,
         "retrieval_statuses":  retrieval_statuses,
         "skipped_arms":        sorted(skipped),
         "arm_empty_streaks":   streaks,

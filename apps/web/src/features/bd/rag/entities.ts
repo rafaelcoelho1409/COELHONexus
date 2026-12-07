@@ -59,12 +59,21 @@ const askSubQuestionSchema = z.looseObject({
   answer: z.string().nullish().catch(null),
   answer_preview: z.string().nullish().catch(null),
   evidence_preview: z.string().nullish().catch(null),
+  retrieval_sources: z.array(z.string()).catch([]),
 });
 
 const subResultSchema = z.looseObject({
   sub_question: z.string().catch(""),
   answer: z.string().nullish().catch(null),
   evidence_preview: z.string().nullish().catch(null),
+  retrieval_sources: z.array(z.string()).catch([]),
+});
+
+const subAnswerSchema = z.looseObject({
+  sub_question: z.string().catch(""),
+  answer: z.string().catch(""),
+  evidence_preview: z.string().catch(""),
+  retrieval_sources: z.array(z.string()).catch([]),
 });
 
 const askGraphStateSchema = z.looseObject({
@@ -130,6 +139,7 @@ export const askEventSchema = z.looseObject({
   sub_questions: z.array(z.string()).nullish().catch(null),
   research_plan: z.string().nullish().catch(null),
   sub_results: z.array(subResultSchema).nullish().catch(null),
+  sub_answers: z.array(subAnswerSchema).nullish().catch(null),
   latest_sub_question: z.string().nullish().catch(null),
   latest_sub_answer: z.string().nullish().catch(null),
   latest_sub_answer_preview: z.string().nullish().catch(null),

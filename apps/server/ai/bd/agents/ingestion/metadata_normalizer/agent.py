@@ -6,7 +6,6 @@ from ... import schemas
 from .... import middlewares, prompts, skills
 
 from deepagents import (
-    FilesystemPermission,
     GeneralPurposeSubagentProfile,
     HarnessProfile,
     create_deep_agent,
@@ -50,23 +49,7 @@ def metadata_normalizer(model = None):
         middleware = [
             middlewares.middleware.ToolAllowlistMiddleware(frozenset({"read_file"}))],
         response_format = schemas.BookMetadataProposal,
-        permissions = [
-            FilesystemPermission(
-                operations = ["read"],
-                paths = ["/skills/**"],
-                mode = "allow",
-            ),
-            FilesystemPermission(
-                operations = ["read"],
-                paths = ["/**"],
-                mode = "deny",
-            ),
-            FilesystemPermission(
-                operations = ["write"],
-                paths = ["/**"],
-                mode = "deny",
-            ),
-        ],
+        permissions = skills.service.permissions_for("metadata_normalizer"),
         backend = StateBackend(),
         skills = [skills.domain.source_for("metadata_normalizer")],
         name = "bd_metadata_normalizer",

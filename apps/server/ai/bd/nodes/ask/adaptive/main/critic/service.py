@@ -3,7 +3,7 @@ from __future__ import annotations
 import domains
 from . import patterns
 from .. import format_citations
-from ...... import agents, graphs
+from ...... import agents, graphs, skills
 
 import logging
 import re
@@ -189,6 +189,7 @@ async def verify_answer(
                 "claims": claim_payload,
                 "evidence": documents,
             },
+            skill_files = skills.service.files_for("ask_critic"),
         )
     except Exception as error:  # noqa: BLE001 — verification failures must return the fail-closed answer state.
         logger.exception("BD Ask answer verification failed")

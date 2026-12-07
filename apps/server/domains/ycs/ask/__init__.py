@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from . import (
         cache,
         conversation,
+        evidence,
         grader,
         observability,
         rag,
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
 __all__ = [
     "cache",
     "conversation",
+    "evidence",
     "grader",
     "observability",
     "rag",

@@ -1,3 +1,8 @@
+---
+name: bd-visual-artifact-builder
+description: Builds accessible diagrams, tables, charts, maps, equations, code, and timelines from supplied cited learning units. Use when creating Book Distiller chapter visuals.
+---
+
 # Visual artifact builder
 
 ## Scope

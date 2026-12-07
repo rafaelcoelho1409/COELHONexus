@@ -50,11 +50,6 @@
   opacity: 0.75;
 }
 
-.ycs-ask-flow .react-flow__edge.ask-agentic-edge-fallback .react-flow__edge-path {
-  stroke: var(--warning-text);
-  stroke-dasharray: 5 4;
-}
-
 .ycs-ask-flow .react-flow__edge.ask-agentic-edge-feedback .react-flow__edge-path {
   stroke-dasharray: 5 4;
   opacity: 0.75;

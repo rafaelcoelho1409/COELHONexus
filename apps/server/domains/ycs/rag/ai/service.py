@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import replace
 from typing import Any
 
 from langchain_core.documents import Document
 from langchain_neo4j.graphs.graph_document import GraphDocument, Node, Relationship
 
 import ai, domains
-from ai.ycs.agents.rag.graph_extractor import agent, service as graph_extraction
+from ai.ycs.agents.ingestion.graph_extractor import agent, service as graph_extraction
 
 from .. import source
 from . import entities
@@ -23,9 +24,11 @@ def graph_extractor_runtime(
     run_id: str | None = None,
 ) -> entities.GraphExtractorRuntime:
     """Create the runtime state shared by one task's transcript extractions."""
+    extractor = agent.graph_extractor(model, run_id=run_id)
     return entities.GraphExtractorRuntime(
-        model=agent.graph_model(model, run_id=run_id),
+        model=extractor.model,
         run_id=run_id,
+        extractor=extractor,
     )
 
 
@@ -93,23 +96,31 @@ async def _process(
 ) -> Any:
     """Run Docling Graph and adapt its projection for YCS validation."""
     with domains.settings.observability.service.langfuse_asset_scope("ycs"):
-        instructions = "\n\n".join(filter(None, (
-            ai.ycs.prompts.service.get_system_prompt(
+        extractor = runtime.extractor
+        if extractor is None:
+            instructions = ai.ycs.prompts.service.get_system_prompt(
                 "ycs.rag.graph_extractor",
-                ai.ycs.prompts.rag.graph_extractor.prompts.SYSTEM_PROMPT,
-            ),
-            additional_instructions.strip(),
-        )))
-        model = runtime.model.with_config(
-            config={
-                "metadata": domains.settings.observability.service.langfuse_generation_attributes(),
-            },
-        )
-        return await graph_extraction.aextract_text(
+                ai.ycs.prompts.ingestion.graph_extractor.prompts.SYSTEM_PROMPT,
+            )
+            extractor = graph_extraction.GraphExtractionAgent(
+                model=runtime.model,
+                instructions=instructions,
+            )
+        model = extractor.model
+        with_config = getattr(model, "with_config", None)
+        if callable(with_config):
+            extractor = replace(
+                extractor,
+                model=with_config(
+                    config={
+                        "metadata": domains.settings.observability.service.langfuse_generation_attributes(),
+                    },
+                ),
+            )
+        return await extractor.aextract_text(
             document.page_content or "",
-            model,
-            instructions=instructions,
             source_name="ycs-transcript.md",
+            additional_instructions=additional_instructions,
         )
 
 

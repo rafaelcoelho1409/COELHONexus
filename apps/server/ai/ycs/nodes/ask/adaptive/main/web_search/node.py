@@ -1,6 +1,5 @@
 """Fetch external evidence for a planned YCS Ask web-search route."""
 from __future__ import annotations
-
 import domains
 
 

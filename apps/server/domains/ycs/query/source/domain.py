@@ -412,6 +412,34 @@ def parse_qdrant_body(text: str) -> entities.ParsedQdrantOp:
             f"Read-only ops: {', '.join(params.QDRANT_READ_OPS)}.",
         )
 
+    filter_argument = {
+        "search": "query_filter",
+        "query_points": "query_filter",
+        "scroll": "scroll_filter",
+        "count": "count_filter",
+    }.get(op)
+    if "filter" in body and filter_argument in body:
+        raise errors.QueryNotAllowed(
+            f"Use either `filter` or `{filter_argument}`, not both.",
+        )
+    if "query_vector" in body and "query" in body:
+        raise errors.QueryNotAllowed("Use `query` or `query_vector`, not both.")
+
+    if "query_text" in body:
+        query_text = body["query_text"]
+        if op not in {"search", "query_points"}:
+            raise errors.QueryNotAllowed(
+                "`query_text` is only supported by Qdrant search operations.",
+            )
+        if not isinstance(query_text, str) or not query_text.strip():
+            raise errors.QueryNotAllowed("`query_text` must contain natural-language search text.")
+        if len(query_text) > params.MAX_QDRANT_QUERY_TEXT_CHARS:
+            raise errors.QueryNotAllowed(
+                f"`query_text` exceeds {params.MAX_QDRANT_QUERY_TEXT_CHARS} characters.",
+            )
+        if "query_vector" in body or "query" in body:
+            raise errors.QueryNotAllowed("Use `query_text` or a vector query, not both.")
+
     # Validate `limit` for point-returning operations, and preserve the
     # default when the caller omits it.
     if op in ("search", "scroll", "query_points"):
@@ -476,29 +504,41 @@ def raw_disallowed_response(backend: str, app: str, msg: str) -> dict[str, Any]:
     }
 
 
-def translate_search_body(body: dict[str, Any]) -> dict[str, Any]:
-    """Legacy `search()` kwargs → `query_points()` kwargs.
+def translate_qdrant_body(body: dict[str, Any], operation: str) -> dict[str, Any]:
+    """Translate Query-page aliases to the installed Qdrant client kwargs.
 
-    `query_vector` (search's arg) becomes `query` (+ `using` when the
-    old body named a vector). Handles the three shapes a hand-typed or
-    AI-generated raw body might use for a named vector: a `{"name":
-    ..., "vector": ...}` dict (NamedVector's JSON shape), a `[name,
-    vector]` pair (the old Python-tuple convention, JSON-serialized as
-    a 2-element list), or a bare vector (unnamed collection)."""
+    The editor accepts REST-style `filter`, while the Python client names
+    that argument per operation. Legacy `query_vector` is translated to
+    `query` for search operations."""
     out = dict(body)
-    qv = out.pop("query_vector", None)
-    query, using = qv, None
-    if isinstance(qv, dict) and "name" in qv and "vector" in qv:
-        using, query = qv["name"], qv["vector"]
-    elif (
-        isinstance(qv, list) and len(qv) == 2
-        and isinstance(qv[0], str) and isinstance(qv[1], list)
-    ):
-        using, query = qv
-    out["query"] = query
-    if using is not None:
-        out["using"] = using
+    filter_argument = {
+        "search": "query_filter",
+        "query_points": "query_filter",
+        "scroll": "scroll_filter",
+        "count": "count_filter",
+    }.get(operation)
+    if "filter" in out and filter_argument:
+        out[filter_argument] = out.pop("filter")
+
+    if operation in {"search", "query_points"} and "query_vector" in out:
+        qv = out.pop("query_vector")
+        query, using = qv, None
+        if isinstance(qv, dict) and "name" in qv and "vector" in qv:
+            using, query = qv["name"], qv["vector"]
+        elif (
+            isinstance(qv, list) and len(qv) == 2
+            and isinstance(qv[0], str) and isinstance(qv[1], list)
+        ):
+            using, query = qv
+        out["query"] = query
+        if using is not None:
+            out["using"] = using
     return out
+
+
+def translate_search_body(body: dict[str, Any]) -> dict[str, Any]:
+    """Compatibility wrapper for legacy search-body callers."""
+    return translate_qdrant_body(body, "search")
 
 
 def _extract_balanced_json(s: str) -> str:

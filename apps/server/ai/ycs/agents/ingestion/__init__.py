@@ -1,3 +1,5 @@
-"""DeepAgents used by the YCS Ingestion graph."""
+"""Agents used by YCS ingestion workflows."""
 
-__all__: list[str] = []
+from . import graph_extractor
+
+__all__ = ["graph_extractor"]

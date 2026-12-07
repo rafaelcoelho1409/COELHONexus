@@ -9,7 +9,9 @@ def folder_for(agent_name: str) -> str:
 
 
 def source_for(agent_name: str) -> str:
-    return f"{params.VIRTUAL_ROOT}/{folder_for(agent_name)}/"
+    """Return the parent directory DeepAgents scans for role-specific skills."""
+    category = folder_for(agent_name).split("/", maxsplit=1)[0]
+    return f"{params.VIRTUAL_ROOT}/{category}/"
 
 
 def langfuse_name_for(agent_name: str) -> str:

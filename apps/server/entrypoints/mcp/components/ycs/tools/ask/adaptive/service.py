@@ -71,6 +71,7 @@ async def ask(
             domains.ycs.ask.retriever.service.Neo4jRetriever(
                 neo4j_graph=neo4j_graph,
                 llm=llm,
+                es_client=es,
             )
             if neo4j_graph is not None
             else None
@@ -82,12 +83,14 @@ async def ask(
         )
         grader = domains.ycs.ask.grader.service.DocumentGrader(llm)
         graph = ai.ycs.graphs.ask.adaptive.graphs.adaptive_rag_graph(
+            checkpointer=None,
+        )
+        graph_context = ai.ycs.graphs.ask.adaptive.entities.AskContext(
             retriever=retriever,
             grader=grader,
-            llm=llm,
-            checkpointer=None,
+            model=llm,
+            fast_model=llm_fast,
             neo4j_graph=neo4j_graph,
-            llm_fast=llm_fast,
         )
     except Exception as error:
         logger.exception("[ycs:mcp-ask] could not construct the adaptive Ask graph")
@@ -152,7 +155,11 @@ async def ask(
             with domains.settings.observability.service.langfuse_asset_scope("ycs"):
                 try:
                     result = await asyncio.wait_for(
-                        graph.ainvoke(initial_state, config=config),
+                        graph.ainvoke(
+                            initial_state,
+                            config=config,
+                            context=graph_context,
+                        ),
                         timeout=timeout_s,
                     )
                 except asyncio.TimeoutError:

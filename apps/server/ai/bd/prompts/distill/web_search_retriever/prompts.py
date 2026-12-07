@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from ai.bd.prompts import service as prompt_service
+from ... import service
 
 SYSTEM_PROMPT = (
     (Path(__file__).parent / "SYSTEM.md").read_text(encoding="utf-8").strip()
@@ -8,6 +8,6 @@ SYSTEM_PROMPT = (
 
 
 def get_system_prompt() -> str:
-    return prompt_service.get_system_prompt(
+    return service.get_system_prompt(
         "bd.distill.web_search_retriever", SYSTEM_PROMPT
     )

@@ -1,12 +1,10 @@
 """YCS transcript evidence critic adapter."""
 from __future__ import annotations
+import domains
+from ...... import agents, skills
 
 import logging
 import re
-
-import domains
-from ...... import agents
-from .. import evidence
 
 
 logger = logging.getLogger(__name__)
@@ -27,13 +25,42 @@ async def verify_fast_answer(state: dict, critic) -> dict:
 async def verify_structured_answer(state: dict, critic, *, mode: str) -> dict:
     """Verify every structured answer claim against its cited transcript passages."""
     domains.settings.llm_counter.service.set_node(node = "critic")
-    documents = list(state.get("documents") or [])
-    records = [evidence.evidence_record(item) for item in documents]
-    document_ids = {item["id"] for item in records}
     selected_ids = [str(item) for item in state.get("evidence_ids") or []]
+    documents = list(state.get("documents") or [])
+    if state.get("generation_used_pre_grade_candidates"):
+        documents = list(
+            state.get("pre_grade_documents") or state.get("documents") or []
+        )
+
+    documents_by_id = {}
+    for document in documents:
+        item_id = domains.ycs.ask.evidence.domain.evidence_id(document)
+        if item_id in selected_ids:
+            documents_by_id.setdefault(item_id, document)
+    documents = [
+        documents_by_id[item_id]
+        for item_id in dict.fromkeys(selected_ids)
+        if item_id in documents_by_id
+    ]
+    text_limit = domains.ycs.ask.rag.adaptive.params.CRITIC_MAX_EVIDENCE_CHARS
+    records = [
+        {
+            **record,
+            "text": str(record.get("text") or "")[:text_limit],
+        }
+        for record in (
+            domains.ycs.ask.evidence.domain.evidence_record(item)
+            for item in documents
+        )
+    ]
+    document_ids = {item["id"] for item in records}
     generation = str(state.get("generation") or "")
 
-    if state.get("generation_error_type") or state.get("grading_error_type"):
+    grading_unavailable_without_fallback = bool(
+        state.get("grading_error_type")
+        and not state.get("generation_used_pre_grade_candidates")
+    )
+    if state.get("generation_error_type") or grading_unavailable_without_fallback:
         return {
             "grounded": False,
             "confidence_score": 0.0,
@@ -128,6 +155,12 @@ async def verify_structured_answer(state: dict, critic, *, mode: str) -> dict:
                 "claims": claim_payload,
                 "evidence": records,
             },
+            timeout_s = (
+                agents.ask.params.DEEP_CRITIC_TIMEOUT_S
+                if mode == "deep"
+                else agents.ask.params.CRITIC_TIMEOUT_S
+            ),
+            skill_files = skills.service.files_for("ask_critic"),
         )
     except Exception as error:  # noqa: BLE001 — a failed critic must not approve claims.
         logger.exception("YCS Ask %s answer verification failed", mode.title())

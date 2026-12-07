@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import re
 import domains
-from ...... import agents, graphs
+from ...... import agents, graphs, skills
 
 from langgraph.runtime import Runtime
 
@@ -126,6 +126,7 @@ async def plan_research(
                 "candidate_sub_questions": state.get("supplied_sub_questions", [])[:max_sub_questions],
             },
             timeout_s = agents.ask.params.PLANNER_TIMEOUT_S,
+            skill_files = skills.service.files_for("ask_planner"),
         )
     except Exception as error:  # noqa: BLE001 — retain a usable retrieval route when planning fails.
         return _fallback_plan(state, error)

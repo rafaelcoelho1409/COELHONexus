@@ -340,6 +340,7 @@ const citationSchema = z.looseObject({
   channel: z.string().catch(""),
   snippet: z.string().catch(""),
   source: z.string().catch(""),
+  matched_sources: z.array(z.string()).catch([]),
 });
 export type AskCitation = z.infer<typeof citationSchema>;
 
@@ -350,6 +351,10 @@ const askSubQuestionSchema = z.looseObject({
   answer: z.string().nullish().catch(null),
   answer_preview: z.string().nullish().catch(null),
   error_kind: z.string().nullish().catch(null),
+  grounded: z.boolean().catch(false),
+  result_kind: z.enum(["answer", "evidence"]).nullish().catch(null),
+  citations: z.array(citationSchema).catch([]),
+  retrieval_sources: z.array(z.string()).catch([]),
 });
 
 /** A `sub_results` event item — different keys than the persisted card shape. */
@@ -357,11 +362,16 @@ const subResultSchema = z.looseObject({
   sub_question: z.string().catch(""),
   answer: z.string().catch(""),
   error_kind: z.string().catch(""),
+  grounded: z.boolean().catch(false),
+  result_kind: z.enum(["answer", "evidence"]).nullish().catch(null),
+  citations: z.array(citationSchema).catch([]),
+  retrieval_sources: z.array(z.string()).catch([]),
 });
 
 const askGraphStateSchema = z.looseObject({
   route: z.string().catch(""),
   active_node: z.string().nullish().catch(null),
+  active_nodes: z.array(z.string()).catch([]),
   visited_nodes: z.array(z.string()).catch([]),
   retrieval_sources: z.array(z.string()).catch([]),
   retrieval_statuses: z.record(z.string(), z.string()).catch({}),
@@ -409,6 +419,7 @@ export const historyResponseSchema = z.looseObject({
 /** One LangGraph node update of the `POST /agents/search/stream` SSE. */
 export const askEventSchema = z.looseObject({
   node: z.string().catch("unknown"),
+  node_status: z.enum(["running", "done", "failed"]).nullish().catch(null),
   turn_id: z.number().nullish().catch(null),
   mode: z.string().nullish().catch(null),
   intent: z.string().nullish().catch(null),

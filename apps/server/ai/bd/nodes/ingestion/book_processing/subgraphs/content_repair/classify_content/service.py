@@ -1,7 +1,7 @@
 """Classify source pages before repair and persist an append-only selection artifact."""
 from __future__ import annotations
 import domains
-from ....... import agents, graphs
+from ....... import agents, graphs, skills
 
 import asyncio
 import hashlib
@@ -339,7 +339,7 @@ async def classify_content(
                         response = await classifier.ainvoke({"messages": [{
                             "role": "user",
                             "content": json.dumps(payload, ensure_ascii = False),
-                        }]}, config = {
+                        }], "files": skills.service.files_for("content_classifier")}, config = {
                             "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
                         })
                     classifier_provider, classifier_model = _response_model_metadata(response)

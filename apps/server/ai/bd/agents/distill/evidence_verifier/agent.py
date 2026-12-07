@@ -5,7 +5,6 @@ from . import config, params
 from .... import middlewares, prompts, skills
 
 from deepagents import (
-    FilesystemPermission,
     GeneralPurposeSubagentProfile,
     HarnessProfile,
     create_deep_agent,
@@ -56,20 +55,7 @@ def evidence_verifier(model = None):
         ],
         response_format = domains.bd.distill.ai.schemas.EvidenceReview,
         skills = [skills.domain.source_for("distill_evidence_verifier")],
-        permissions = [
-            FilesystemPermission(
-                operations = ["read"], 
-                paths = ["/skills/**"], 
-                mode = "allow"),
-            FilesystemPermission(
-                operations = ["read"], 
-                paths = ["/**"], 
-                mode = "deny"),
-            FilesystemPermission(
-                operations = ["write"], 
-                paths = ["/**"], 
-                mode = "deny"),
-        ],
+        permissions = skills.service.permissions_for("distill_evidence_verifier"),
         backend = StateBackend(),
         name = "bd_evidence_verifier",
     )

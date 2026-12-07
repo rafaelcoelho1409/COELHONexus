@@ -21,6 +21,30 @@ from starlette.routing import Route
 logger = logging.getLogger(__name__)
 
 
+async def _seed_langfuse_assets_at_startup() -> None:
+    """Seed Langfuse asynchronously; a temporary outage must not block startup."""
+    for attempt, delay in enumerate((0, 3, 10), start=1):
+        if delay:
+            await asyncio.sleep(delay)
+        try:
+            seeded = await asyncio.to_thread(
+                infra.langfuse.bootstrap.seed_missing_assets
+            )
+        except Exception as error:  # noqa: BLE001 — telemetry must not block startup.
+            logger.warning(
+                "[lifespan] Langfuse asset sync attempt %s failed (%s).",
+                attempt,
+                type(error).__name__,
+            )
+            seeded = False
+        if seeded:
+            return
+    logger.warning(
+        "[lifespan] Langfuse asset seeding did not complete after 3 attempts; "
+        "checked-in prompts and skills remain active as local fallbacks."
+    )
+
+
 mcp = entrypoints.mcp.server.mcp
 
 mcp_app = mcp.http_app(
@@ -177,6 +201,7 @@ async def lifespan(app: FastAPI):
             domains.ycs.ask.retriever.service.Neo4jRetriever(
                 neo4j_graph=app.state.neo4j_graph,
                 llm=app.state.llm,
+                es_client=es,
             )
             if app.state.neo4j_graph is not None and app.state.llm is not None
             else None
@@ -206,7 +231,22 @@ async def lifespan(app: FastAPI):
             f"{type(e).__name__}: {e}. /agents/search will 5xx."
         )
 
+    # Seed missing checked-in BD/YCS prompts and skills without delaying readiness.
+    app.state.langfuse_asset_seed_task = asyncio.create_task(
+        _seed_langfuse_assets_at_startup(),
+        name="langfuse-asset-seed",
+    )
+
     yield
+
+    seed_task = getattr(app.state, "langfuse_asset_seed_task", None)
+    if seed_task is not None and not seed_task.done():
+        try:
+            await asyncio.wait_for(asyncio.shield(seed_task), timeout=2.0)
+        except asyncio.TimeoutError:
+            logger.info(
+                "[lifespan] Langfuse asset seeding is still running during shutdown."
+            )
 
     try:
         await infra.postgres.service.close_checkpointer()

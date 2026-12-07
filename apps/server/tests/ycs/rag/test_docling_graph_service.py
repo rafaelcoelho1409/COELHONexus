@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 
 from langchain_core.documents import Document
 
-from ai.ycs.agents.rag.graph_extractor.entities import GraphExtraction
+from ai.ycs.agents.ingestion.graph_extractor.entities import GraphExtraction
 from domains.ycs.rag.ai.entities import GraphExtractorRuntime
 from domains.ycs.rag.ai import service
 

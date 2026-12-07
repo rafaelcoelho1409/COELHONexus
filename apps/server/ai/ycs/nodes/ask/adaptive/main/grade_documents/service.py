@@ -1,14 +1,46 @@
 """YCS transcript evidence grading adapter."""
 from __future__ import annotations
+import domains
+from ...... import agents, skills
 
 import logging
 
-import domains
-from ...... import agents
-from .. import evidence
-
 
 logger = logging.getLogger(__name__)
+
+
+def _corpus_video_coverage(state: dict, documents: list) -> tuple[int, int]:
+    """Return indexed and evidence-represented video counts for corpus-wide asks."""
+    if not domains.ycs.ask.retriever.service.asks_for_corpus_wide_coverage(
+        str(state.get("question") or "")
+    ):
+        return 0, 0
+
+    graph_scope_video_count = 0
+    for document in [
+        *(state.get("documents") or []),
+        *(state.get("pre_grade_documents") or []),
+    ]:
+        metadata = getattr(document, "metadata", None)
+        if not isinstance(metadata, dict):
+            continue
+        try:
+            graph_scope_video_count = max(
+                graph_scope_video_count,
+                int(metadata.get("graph_scope_video_count") or 0),
+            )
+        except (TypeError, ValueError):
+            continue
+
+    represented_video_ids = {
+        str(
+            (getattr(document, "metadata", None) or {}).get("parent_video_id")
+            or (getattr(document, "metadata", None) or {}).get("video_id")
+            or ""
+        )
+        for document in documents
+    } - {""}
+    return graph_scope_video_count, len(represented_video_ids)
 
 
 def retry_available(state: dict, max_retries: int = 1) -> bool:
@@ -44,18 +76,22 @@ async def grade_structured_evidence(state: dict, grader, *, mode: str) -> dict:
     # pool so earlier useful evidence remains available to the grader/answerer.
     documents: list = []
     seen_ids: set[str] = set()
+    candidate_limit = 8 if mode == "fast" else 12
     for document in [
         *(state.get("documents") or []),
         *(state.get("pre_grade_documents") or []),
     ]:
-        item_id = evidence.evidence_id(document)
+        item_id = domains.ycs.ask.evidence.domain.evidence_id(document)
         if item_id in seen_ids:
             continue
         seen_ids.add(item_id)
         documents.append(document)
-        if len(documents) >= 12:
+        if len(documents) >= candidate_limit:
             break
-    records = [evidence.evidence_record(item) for item in documents]
+    records = [
+        domains.ycs.ask.evidence.domain.evidence_record(item)
+        for item in documents
+    ]
     domains.settings.llm_counter.service.set_node(node = "grade_documents")
     base = {
         "documents": [],
@@ -79,8 +115,9 @@ async def grade_structured_evidence(state: dict, grader, *, mode: str) -> dict:
         return base
 
     try:
-        grading_records = records if mode == "fast" else [
-            {**record, "text": str(record.get("text") or "")[:1200]}
+        text_limit = 800 if mode == "fast" else 1200
+        grading_records = [
+            {**record, "text": str(record.get("text") or "")[:text_limit]}
             for record in records
         ]
         assessment = await agents.ask.service.invoke(
@@ -93,6 +130,7 @@ async def grade_structured_evidence(state: dict, grader, *, mode: str) -> dict:
                 "research_plan": state.get("research_plan", ""),
                 "evidence": grading_records,
             },
+            skill_files = skills.service.files_for("ask_grader"),
         )
         docs_by_id = {item["id"]: doc for item, doc in zip(records, documents)}
         relevant_ids = list(dict.fromkeys(
@@ -102,6 +140,12 @@ async def grade_structured_evidence(state: dict, grader, *, mode: str) -> dict:
         ))
         relevant = [docs_by_id[item] for item in relevant_ids]
         coverage = assessment.coverage
+        indexed_video_count, represented_video_count = _corpus_video_coverage(
+            state, relevant,
+        )
+        missing_video_count = max(
+            0, indexed_video_count - represented_video_count,
+        )
         current_queries = {
             " ".join(str(query).split()).casefold()
             for query in [
@@ -117,6 +161,21 @@ async def grade_structured_evidence(state: dict, grader, *, mode: str) -> dict:
             and normalized.casefold() not in current_queries
         ))[:2]
         reasoning = str(assessment.reasoning or "")
+        if missing_video_count and coverage == "adequate":
+            # The grader's content-level judgment cannot call a corpus-wide
+            # request adequate if the final evidence omits indexed videos.
+            coverage = "partial"
+            reasoning = (
+                f"Evidence represents {represented_video_count} of "
+                f"{indexed_video_count} indexed videos; some remain unrepresented."
+            )
+        if missing_video_count and coverage in {"partial", "insufficient"} and not followups:
+            followups = [
+                (
+                    "Find additional transcript evidence from videos not yet represented for: "
+                    f"{state.get('question', '')}"
+                )[:1000]
+            ]
         result = {
             "documents": relevant,
             "document_count": len(relevant),
@@ -131,6 +190,9 @@ async def grade_structured_evidence(state: dict, grader, *, mode: str) -> dict:
                 "coverage": coverage,
                 "reasoning": reasoning[:600],
                 "followup_queries": followups,
+                "indexed_video_count": indexed_video_count,
+                "represented_video_count": represented_video_count,
+                "missing_video_count": missing_video_count,
                 "error_type": "",
             },
         }
@@ -155,14 +217,3 @@ async def grade_structured_evidence(state: dict, grader, *, mode: str) -> dict:
                 "retry_available": False,
             },
         }
-
-
-def after_grade(state: dict, config) -> str:
-    mode = str(state.get("mode") or "").casefold()
-    if mode == "fast":
-        return "generate"
-    if mode in {"standard", "deep"}:
-        if retry_available(state):
-            return "rewrite_query"
-        return "synthesize" if mode == "deep" else "generate"
-    return domains.ycs.ask.rag.standard.graph.decide_after_grading(state, config)

@@ -221,6 +221,8 @@ cp .env.example .env
 # edit .env — set one of NVIDIA_API_KEY / GROQ_API_KEY / CEREBRAS_API_KEY / etc.
 ```
 
+The server automatically creates any missing checked-in BD and YCS prompts and skills in the Langfuse instance provisioned by this project. The demo project keys in `.env.example` are initialized by the Langfuse infrastructure, so there is no extra upload command or UI setup. Existing Langfuse versions are preserved, including edits made in its UI. If Langfuse is temporarily unavailable, the server keeps using the checked-in local prompts and skills and retries during startup.
+
 **The secret is namespace-scoped, and the two deploy paths (step 4 below) use different namespaces — each needs its own copy.** Upload to whichever one(s) match the path you're actually using:
 
 | Deploy path | Namespace | Command |

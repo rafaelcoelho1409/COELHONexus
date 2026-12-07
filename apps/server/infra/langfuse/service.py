@@ -178,8 +178,10 @@ def _resolve_host() -> str | None:
 
 
 def _has_project_credentials() -> bool:
-    """Ignore placeholder keys from the checked-in local demo environment."""
-    return params.PUBLIC_KEY.startswith("pk-lf-") and params.SECRET_KEY.startswith("sk-lf-")
+    """Accept both generated Langfuse keys and keys seeded by local IaC."""
+    return params.PUBLIC_KEY.startswith(("pk-lf-", "lf_pk_")) and (
+        params.SECRET_KEY.startswith(("sk-lf-", "lf_sk_"))
+    )
 
 
 def is_available() -> bool:

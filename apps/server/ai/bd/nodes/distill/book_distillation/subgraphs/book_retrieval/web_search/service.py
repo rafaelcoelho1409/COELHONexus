@@ -2,7 +2,7 @@
 from __future__ import annotations
 import ai
 import domains
-from ....... import graphs
+from ....... import graphs, skills
 
 import asyncio
 import json
@@ -75,10 +75,13 @@ async def _invoke_search_agent(
         stage = "retrieval",
     ):
         return await dependencies.web_search_retriever.ainvoke(
-            {"messages": [{
-                "role": "user",
-                "content": json.dumps(request, ensure_ascii = False),
-            }]},
+            {
+                "messages": [{
+                    "role": "user",
+                    "content": json.dumps(request, ensure_ascii = False),
+                }],
+                "files": skills.service.files_for("distill_web_search_retriever"),
+            },
             config = {
                 "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
             },

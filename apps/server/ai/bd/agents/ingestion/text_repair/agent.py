@@ -6,7 +6,6 @@ from ... import schemas
 from .... import middlewares, prompts, skills, tools
 
 from deepagents import (
-    FilesystemPermission,
     GeneralPurposeSubagentProfile,
     HarnessProfile,
     create_deep_agent,
@@ -61,23 +60,7 @@ def text_repair(model = None):
                 exit_behavior = "end",
         )],
         response_format = schemas.PatchDraftBatch,
-        permissions = [
-            FilesystemPermission(
-                operations = ["read"],
-                paths = ["/skills/**"],
-                mode = "allow",
-            ),
-            FilesystemPermission(
-                operations = ["read"],
-                paths = ["/**"],
-                mode = "deny",
-            ),
-            FilesystemPermission(
-                operations = ["write"],
-                paths = ["/**"],
-                mode = "deny",
-            ),
-        ],
+        permissions = skills.service.permissions_for("text_repair"),
         backend = StateBackend(),
         skills = [skills.domain.source_for("text_repair")],
         name = "bd_text_repair",

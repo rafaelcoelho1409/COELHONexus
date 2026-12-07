@@ -170,7 +170,7 @@ async def _rephrase_subquestion(
     the no_docs retry and report the first attempt's placeholder."""
     if llm is None:
         return None
-    chain = service.resolve_prompt(prompts.REPHRASE_PROMPT, "ycs.rag.subagent") | llm
+    chain = service.resolve_prompt(prompts.REPHRASE_PROMPT, "ycs.ask.rag.subagent") | llm
     try:
         domains.settings.llm_counter.service.set_node(node = "subagent_rephrase")
         response = await asyncio.wait_for(
@@ -265,6 +265,7 @@ async def run_subagent(
         "sub_results": [{
             "sub_question":      sub_q,
             "answer":            answer_text,
+            "result_kind":       "answer",
             "citations":         result.get("citations", []),
             "grounded":          result.get("grounded", False),
             "retrieval_sources": result.get("retrieval_sources", []),
@@ -286,7 +287,7 @@ async def retrieve_subquestion_evidence(
     by the number of planned questions while preserving video citations.
     """
     sub_q = str(payload.get("sub_question") or "").strip()
-    parent_q = str(payload.get("parent_question") or "").strip()
+    parent_q = str(payload.get("parent_question") or sub_q).strip()
     channel_ids = payload.get("channel_ids") or None
     route = str(payload.get("route") or "search")
 
@@ -300,6 +301,7 @@ async def retrieve_subquestion_evidence(
         return {
             "sub_question": sub_q,
             "answer": answer,
+            "result_kind": "evidence",
             "citations": citations or [],
             # Retrieval produces evidence, not a verified answer. The
             # synthesizer labels the evidence state separately.
@@ -314,11 +316,7 @@ async def retrieve_subquestion_evidence(
             retriever.retrieve_detailed(
                 sub_q,
                 channel_ids,
-                extra_queries=(
-                    [parent_q]
-                    if parent_q and parent_q.casefold() != sub_q.casefold()
-                    else []
-                ),
+                scope_query = parent_q,
             ),
             timeout = params.DEEP_EVIDENCE_RETRIEVE_TIMEOUT_S,
         )
@@ -367,7 +365,12 @@ async def retrieve_subquestion_evidence(
         evidence = [
             "- "
             + str(citation.get("snippet") or "").replace("\n", " ").strip()
-            + f" [Video: {citation.get('title') or citation.get('video_id')}]"
+            + (
+                f" [Channel: {citation.get('channel')}; "
+                if citation.get("channel")
+                else ""
+            )
+            + f"Video: {citation.get('title') or citation.get('video_id')}]"
             for citation in citations
             if citation.get("snippet")
         ]

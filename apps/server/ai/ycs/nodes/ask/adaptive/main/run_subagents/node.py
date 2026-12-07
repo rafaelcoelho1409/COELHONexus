@@ -1,11 +1,10 @@
 """Bounded YCS sub-question fan-out adapter."""
 from __future__ import annotations
+import domains
 
 import asyncio
 import logging
 import os
-
-import domains
 
 
 logger = logging.getLogger(__name__)

@@ -2,10 +2,9 @@
 from __future__ import annotations
 import domains
 from . import params
-from .... import agents, middlewares, prompts
+from .... import agents, middlewares, prompts, skills
 
 from deepagents import (
-    FilesystemPermission,
     GeneralPurposeSubagentProfile,
     HarnessProfile,
     create_deep_agent,
@@ -44,18 +43,10 @@ def contents_reconciler(model = None):
         model = model,
         tools = [],
         system_prompt = prompts.ingestion.contents_reconciler.prompts.get_system_prompt(),
-        middleware = [middlewares.middleware.ToolAllowlistMiddleware(frozenset())],
+        middleware = [middlewares.middleware.ToolAllowlistMiddleware(skills.params.ALLOWED_TOOL_NAMES)],
         response_format = agents.schemas.ContentsReconciliationProposal,
-        permissions = [
-            FilesystemPermission(
-                operations = ["read"], 
-                paths = ["/**"], 
-                mode = "deny"),
-            FilesystemPermission(
-                operations = ["write"], 
-                paths = ["/**"], 
-                mode = "deny"),
-        ],
+        skills = [skills.domain.source_for("contents_reconciler")],
+        permissions = skills.service.permissions_for("contents_reconciler"),
         backend = StateBackend(),
         name = "bd_contents_reconciler",
     )

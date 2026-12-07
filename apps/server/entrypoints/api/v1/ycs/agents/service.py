@@ -76,18 +76,26 @@ async def clear_turn_cancelled(
 
 
 async def build_graph_from_request(request: Request):
-    """Build the adaptive RAG graph wired to `app.state.llm` (chat model, not BYOK override).
+    """Build the adaptive RAG graph and its request-scoped dependencies.
+
+    The graph topology is reusable; models and retrieval services are passed
+    through LangGraph's runtime context for each invocation. The chat model
+    comes from `app.state.llm` (not a BYOK override).
+
     BYOK exclusive-override was dropped — routing one user key through a shared
     fallback defeats explicit provider choice; graph calls use the configured endpoint path."""
     app = request.app
-    return ai.ycs.graphs.ask.adaptive.graphs.adaptive_rag_graph(
-        retriever    = app.state.smart_retriever,
-        grader       = app.state.grader,
-        llm          = app.state.llm,
-        checkpointer = None,
-        neo4j_graph  = app.state.neo4j_graph,
-        llm_fast     = getattr(app.state, "llm_fast", None),
+    context = ai.ycs.graphs.ask.adaptive.entities.AskContext(
+        retriever=app.state.smart_retriever,
+        grader=app.state.grader,
+        model=app.state.llm,
+        neo4j_graph=app.state.neo4j_graph,
+        fast_model=getattr(app.state, "llm_fast", None),
     )
+    graph = ai.ycs.graphs.ask.adaptive.graphs.adaptive_rag_graph(
+        checkpointer=None,
+    )
+    return graph, context
 
 
 def build_deprecated_llm_chain():

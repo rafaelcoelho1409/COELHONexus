@@ -1,7 +1,6 @@
 """Gather optional external research and persist its attributed context."""
 from __future__ import annotations
-import ai
-import domains
+import ai, domains
 from ....... import graphs, skills
 
 import json

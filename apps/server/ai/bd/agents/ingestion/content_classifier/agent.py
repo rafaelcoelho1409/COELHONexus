@@ -2,10 +2,9 @@
 from __future__ import annotations
 import domains
 from . import params
-from .... import agents, middlewares, prompts
+from .... import agents, middlewares, prompts, skills
 
 from deepagents import (
-    FilesystemPermission,
     GeneralPurposeSubagentProfile,
     HarnessProfile,
     create_deep_agent,
@@ -48,7 +47,7 @@ def content_classifier(model = None):
         system_prompt = prompts.ingestion.content_classifier.prompts.get_system_prompt(),
         middleware = [
             middlewares.middleware.ToolAllowlistMiddleware(
-                frozenset({agents.schemas.ContentPageAssessment.__name__}),
+                frozenset({agents.schemas.ContentPageAssessment.__name__, *skills.params.ALLOWED_TOOL_NAMES}),
             ),
             ModelCallLimitMiddleware(
                 run_limit = 2,
@@ -59,16 +58,8 @@ def content_classifier(model = None):
             schema = agents.schemas.ContentPageAssessment,
             handle_errors = True,
         ),
-        permissions = [
-            FilesystemPermission(
-                operations = ["read"],
-                paths = ["/**"],
-                mode = "deny"),
-            FilesystemPermission(
-                operations = ["write"],
-                paths = ["/**"],
-                mode = "deny"),
-        ],
+        skills = [skills.domain.source_for("content_classifier")],
+        permissions = skills.service.permissions_for("content_classifier"),
         backend = StateBackend(),
         name = "bd_content_page_classifier",
     )

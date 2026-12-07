@@ -1,9 +1,44 @@
 """Plan YCS transcript searches using the same mode budgets as BD Ask."""
 from __future__ import annotations
+import domains
+from . import params
 
 import re
 
-import domains
+
+def _unscoped_theme_request(question: str) -> bool:
+    """Recognize broad theme questions with no topical or analytical scope."""
+    if not domains.ycs.ask.retriever.service.asks_for_corpus_wide_coverage(question):
+        return False
+    normalized = re.sub(r"[^\w]+", " ", question.casefold(), flags=re.UNICODE)
+    terms = set(normalized.split())
+    return not terms - params.UNSCOPED_THEME_TERMS
+
+
+def _requested_scope_facets(candidates: list[str], question: str) -> list[str]:
+    """Drop Deep facets that require metadata or dimensions the user did not ask for."""
+    normalized_question = question.casefold()
+    asks_temporal = any(
+        term in normalized_question for term in params.TEMPORAL_REQUEST_TERMS
+    )
+    asks_audience = any(
+        term in normalized_question for term in params.AUDIENCE_FACET_TERMS
+    )
+    kept: list[str] = []
+    for candidate in candidates:
+        normalized_candidate = candidate.casefold()
+        has_unrequested_time_scope = any(
+            term in normalized_candidate for term in params.TEMPORAL_FACET_TERMS
+        )
+        has_unrequested_audience_scope = any(
+            term in normalized_candidate for term in params.AUDIENCE_FACET_TERMS
+        )
+        if not asks_temporal and has_unrequested_time_scope:
+            continue
+        if not asks_audience and has_unrequested_audience_scope:
+            continue
+        kept.append(candidate)
+    return kept
 
 
 def _requests_external_information(question: str) -> bool:
@@ -65,7 +100,11 @@ async def plan_research(state: dict, llm) -> dict:
     primary_query = str(state.get("search_query") or question).strip()
     intent = "conversation" if state.get("intent") == "conversation" else "corpus"
 
-    if _requests_external_information(question):
+    if (
+        state.get("intent") == "external_search"
+        or state.get("use_external_search") is True
+        or _requests_external_information(question)
+    ):
         search_query = primary_query or question
         return {
             "mode": mode,
@@ -123,6 +162,9 @@ async def plan_research(state: dict, llm) -> dict:
             for item in (state.get("sub_questions") or [])
             if str(item).strip().casefold() != primary_query.casefold()
         ]
+        candidates = _requested_scope_facets(candidates, question)
+        if _unscoped_theme_request(question):
+            candidates = list(params.CORPUS_THEME_FACETS)
         fallback_plan: dict = {}
         if not candidates:
             fallback_plan = (
@@ -139,7 +181,11 @@ async def plan_research(state: dict, llm) -> dict:
         )
         sub_questions = queries[1:]
         research_plan = str(
-            fallback_plan.get("research_plan")
+            (
+                "Compare recurring themes using transcript evidence across the indexed videos."
+                if _unscoped_theme_request(question)
+                else fallback_plan.get("research_plan")
+            )
             or f"Research {len(sub_questions)} transcript facets for the question."
         )
 

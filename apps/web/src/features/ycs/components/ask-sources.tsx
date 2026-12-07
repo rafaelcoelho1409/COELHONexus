@@ -26,7 +26,11 @@ function SourceCard({
   const isVideo = Boolean(citation.video_id);
   const title = citation.title || (isVideo ? "Untitled video" : "Untitled source");
   const snippet = citation.snippet.slice(0, SNIPPET_CAP);
-  const arm = isVideo ? armLabel(citation.source) : "web";
+  const arms = isVideo
+    ? [...new Set(citation.matched_sources.length ? citation.matched_sources : [citation.source])]
+        .map(armLabel)
+        .filter(Boolean)
+    : ["web"];
   return (
     <li
       id={`ask-source-${number}`}
@@ -52,7 +56,9 @@ function SourceCard({
           </a>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
             {citation.channel ? <span className="min-w-0 break-words">{citation.channel}</span> : null}
-            {arm ? <span className="rounded-sm border border-border px-1.5 py-px">{arm}</span> : null}
+            {arms.map((arm) => (
+              <span key={arm} className="rounded-sm border border-border px-1.5 py-px">{arm}</span>
+            ))}
           </p>
         </div>
         {/* The same link as the title, so it is hidden from assistive technology and is not a second tab stop. */}

@@ -19,25 +19,31 @@ const STATUS: Record<
 };
 
 const NODE_LABELS: Readonly<Record<string, string>> = {
-  prepare: "Prepare and route question",
-  contextualize: "Prepare and route question",
-  classify_query: "Prepare and route question",
-  direct_answer: "Direct answer",
-  retrieve: "Retrieve transcript evidence",
-  web_search: "Search online sources",
-  grade_documents: "Grade transcript evidence",
-  rewrite_query: "Refine the retrieval query",
-  generate: "Generate a grounded answer",
+  prepare: "Plan research",
+  contextualize: "Plan research",
+  classify_query: "Plan research",
+  direct_answer: "Answer directly",
+  retrieve: "Retrieve video evidence",
+  retrieve_evidence: "Retrieve video evidence",
+  prepare_retrieval: "Prepare retrieval",
+  elasticsearch: "Search full-text index",
+  qdrant: "Search vector index",
+  neo4j: "Search knowledge graph",
+  web_search: "Search configured sources",
+  fuse_evidence: "Fuse evidence",
+  grade_documents: "Grade evidence",
+  rewrite_query: "Rewrite the research plan",
+  generate: "Generate an answer",
   check_hallucination: "Verify transcript support",
-  fallback_answer: "Answer from available evidence",
+  fallback_answer: "Generate an answer",
   corroborate: "Corroborate an uncertain answer",
-  format_citations: "Format source citations",
+  format_citations: "Format citations",
   run_standard: "Standard video RAG",
-  plan_research: "Plan mode-specific search",
+  plan_research: "Plan research",
   run_subagents: "Research sub-questions",
   run_subagent: "Research sub-questions",
-  synthesize: "Synthesize findings",
-  critic: "Review answer support",
+  synthesize: "Synthesize research",
+  critic: "Critique the answer",
 };
 
 const RETRIEVAL_SOURCE_LABELS: Readonly<Record<string, string>> = {
@@ -102,6 +108,16 @@ export function AskAgenticNodeSheet({
     (source) => RETRIEVAL_SOURCE_LABELS[source] ?? source,
   );
   const retrievalStatuses = Object.entries(turn?.graph.retrieval_statuses ?? {});
+  const sourceStatusKey =
+    node.id === "elasticsearch"
+      ? "es"
+      : node.id === "qdrant" || node.id === "neo4j" || node.id === "web_search"
+        ? node.id
+        : null;
+  const visibleRetrievalStatuses =
+    sourceStatusKey === null || node.id === "retrieve_evidence" || node.id === "fuse_evidence"
+      ? retrievalStatuses
+      : retrievalStatuses.filter(([store]) => store === sourceStatusKey);
 
   return (
     <SideSheet
@@ -155,7 +171,7 @@ export function AskAgenticNodeSheet({
             <p className="mt-1 text-sm text-muted-foreground">No nodes have run for this turn yet.</p>
           )}
         </section>
-        {retrievalSources.length > 0 && node.id === "retrieve" ? (
+        {retrievalSources.length > 0 && (node.id === "retrieve_evidence" || node.id === "fuse_evidence") ? (
           <section aria-label="Retrieval sources" className="border-t border-border pt-4">
             <h3 className="text-sm font-medium">Retrieval sources</h3>
             <ul className="mt-2 flex list-none flex-col gap-1.5 p-0">
@@ -167,18 +183,24 @@ export function AskAgenticNodeSheet({
             </ul>
           </section>
         ) : null}
-        {retrievalStatuses.length > 0 && node.id === "retrieve" ? (
+        {visibleRetrievalStatuses.length > 0 && (
+          node.id === "retrieve_evidence" ||
+          node.id === "fuse_evidence" ||
+          sourceStatusKey !== null
+        ) ? (
           <section aria-label="Retrieval store outcomes" className="border-t border-border pt-4">
             <h3 className="text-sm font-medium">Retrieval store outcomes</h3>
             <ul className="mt-2 flex list-none flex-col gap-2 p-0">
-              {retrievalStatuses.map(([store, status]) => {
+              {visibleRetrievalStatuses.map(([store, status]) => {
                 const label =
                   store === "es"
                     ? "Elasticsearch"
                     : store === "qdrant"
-                      ? "Qdrant hybrid"
+                      ? "Qdrant"
                       : store === "neo4j"
                         ? "Neo4j"
+                        : store === "web_search"
+                          ? "Web Search"
                         : store;
                 const outcome =
                   status === "ok"
@@ -187,7 +209,7 @@ export function AskAgenticNodeSheet({
                       ? { tone: "partial" as const, label: "No matches" }
                       : status === "failed"
                         ? { tone: "failed" as const, label: "Failed" }
-                        : status === "skipped"
+                        : status === "skipped" || status === "not_requested"
                           ? { tone: "na" as const, label: "Skipped" }
                           : { tone: "na" as const, label: status };
                 return (

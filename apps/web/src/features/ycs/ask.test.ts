@@ -28,6 +28,7 @@ const cite = (title: string, extra: Partial<AskCitation> = {}): AskCitation => (
   snippet: "",
   source: "",
   ...extra,
+  matched_sources: extra.matched_sources ?? [],
 });
 
 const event = (partial: Partial<AskEvent> & { node: string }): AskEvent => partial as AskEvent;
@@ -206,7 +207,16 @@ describe("applyAskEvent", () => {
       turn,
       event({
         node: "run_subagent",
-        sub_results: [{ sub_question: "Part A?", answer: "A is 1", error_kind: "" }],
+        sub_results: [
+          {
+            sub_question: "Part A?",
+            answer: "A is 1",
+            error_kind: "",
+            grounded: false,
+            citations: [],
+            retrieval_sources: [],
+          },
+        ],
       }),
     );
     expect(turn.deep?.cards[0]).toMatchObject({ status: "done", answer: "A is 1" });

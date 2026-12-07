@@ -47,7 +47,10 @@ class EvidenceClaim(BaseModel):
 class EvidenceAnswer(BaseModel):
     claims: list[EvidenceClaim] = Field(
         max_length = 12,
-        description = "Atomic answer sentences, each paired with its own supporting evidence IDs.",
+        description = (
+            "Concise atomic claims supported by supplied records. Return supported partial claims even "
+            "when overall corpus coverage is incomplete; each claim must cite exact evidence IDs."
+        ),
     )
     abstention_reason: str = Field(
         max_length = 500,
@@ -60,7 +63,7 @@ class EvidenceAnswer(BaseModel):
 
 class EvidenceGrades(BaseModel):
     relevant_evidence_ids: list[str] = Field(
-        max_length = 20,
+        max_length = 12,
         description = "Exact IDs of records that materially help answer the original question or a required facet.",
     )
     coverage: Literal["adequate", "partial", "insufficient"] = Field(
@@ -71,7 +74,11 @@ class EvidenceGrades(BaseModel):
         ),
     )
     reasoning: str = Field(
-        description = "Concise explanation of the support, scope assessed, and remaining evidence gaps."
+        max_length = 240,
+        description = (
+            "One short sentence (240 characters max) about scope and the main evidence gap; "
+            "do not include hidden reasoning."
+        ),
     )
     followup_queries: list[str] = Field(
         default_factory = list,
@@ -82,6 +89,14 @@ class EvidenceGrades(BaseModel):
             "existing searches. Return an empty list when coverage is adequate."
         ),
     )
+
+    @field_validator("reasoning", mode = "before")
+    @classmethod
+    def bound_reasoning(cls, value: object) -> object:
+        """Truncate verbose provider output without losing the coverage decision."""
+        if isinstance(value, str) and len(value) > 240:
+            return f"{value[:237].rstrip()}..."
+        return value
 
 
 class EvidenceClaimReview(BaseModel):

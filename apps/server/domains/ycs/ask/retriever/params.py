@@ -10,6 +10,7 @@ QDRANT_DEFAULT_TOP_K = 10
 NEO4J_DEFAULT_TOP_K = 10
 SMART_DEFAULT_TOP_K = 10
 MAX_QUERY_CHARS = 1_000
+CORPUS_WIDE_CANDIDATE_MULTIPLIER = 3
 
 
 def _env_int(name: str, default: int, *, minimum: int = 0) -> int:
@@ -36,6 +37,8 @@ RRF_SOURCE_WEIGHTS = {
     for source in RRF_SOURCE_ORDER
 }
 RRF_MAX_DOCUMENTS = 500
+QUERY_DIVERSITY_DEPTH = 4
+RERANK_CANDIDATE_COUNT = _env_int("YCS_ASK_RERANK_CANDIDATE_COUNT", 30, minimum=1)
 
 # 2026-09-16: entity-inventory hint for the Neo4j extractor
 # (`retriever/neo4j.py::fetch_entity_inventory`). The inventory feeds the

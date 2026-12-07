@@ -1,12 +1,8 @@
 """Local-first prompt catalog and Langfuse-managed prompt resolution for BD."""
-
 from __future__ import annotations
-
-from pathlib import Path
-
 import domains
 
-PROMPT_ROOT = Path(__file__).parent
+from pathlib import Path
 
 
 def get_system_prompt(name: str, fallback: str) -> str:
@@ -24,6 +20,7 @@ def get_system_prompt(name: str, fallback: str) -> str:
 def local_prompt_catalog() -> dict[str, str]:
     """Return every checked-in BD SYSTEM.md under its stable Langfuse name."""
     catalog: dict[str, str] = {}
+    PROMPT_ROOT = Path(__file__).parent
     for path in sorted(PROMPT_ROOT.rglob("SYSTEM.md")):
         key = path.parent.relative_to(PROMPT_ROOT).as_posix().replace("/", ".")
         name = f"bd.{key}"

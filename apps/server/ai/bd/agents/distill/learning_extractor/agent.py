@@ -5,7 +5,6 @@ from . import config, params
 from .... import middlewares, prompts, skills
 
 from deepagents import (
-    FilesystemPermission,
     GeneralPurposeSubagentProfile,
     HarnessProfile,
     create_deep_agent,
@@ -56,20 +55,7 @@ def learning_extractor(model = None):
         ],
         response_format = domains.bd.distill.ai.schemas.LearningExtraction,
         skills = [skills.domain.source_for("distill_learning_extractor")],
-        permissions = [
-            FilesystemPermission(
-                operations = ["read"],
-                paths = ["/skills/**"],
-                mode = "allow"),
-            FilesystemPermission(
-                operations = ["read"],
-                paths = ["/**"],
-                mode = "deny"),
-            FilesystemPermission(
-                operations = ["write"],
-                paths = ["/**"],
-                mode = "deny"),
-        ],
+        permissions = skills.service.permissions_for("distill_learning_extractor"),
         backend = StateBackend(),
         name = "bd_learning_extractor",
     )

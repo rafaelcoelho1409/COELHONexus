@@ -5,7 +5,6 @@ from . import config, params
 from .... import agents, middlewares, prompts, skills
 
 from deepagents import (
-    FilesystemPermission,
     GeneralPurposeSubagentProfile,
     HarnessProfile,
     create_deep_agent,
@@ -47,29 +46,21 @@ def critic(model = None):
     agent = create_deep_agent(
         model = model,
         tools = [],
-        system_prompt = (
-            f"{prompts.ask.critic.prompts.get_system_prompt()}\n\n"
-            f"Operational skill:\n{skills.service.prompt_for('ask_critic')}"
-        ),
+        system_prompt = prompts.ask.critic.prompts.get_system_prompt(),
         middleware = [
-            middlewares.middleware.ToolAllowlistMiddleware(frozenset({schema.__name__})),
+            middlewares.middleware.ToolAllowlistMiddleware(
+                # The skill body is loaded by the server and included in the
+                # request. Keep the model's single call for structured output.
+                frozenset({schema.__name__}),
+            ),
             ModelCallLimitMiddleware(
                 run_limit = params.MAX_MODEL_CALLS,
                 exit_behavior = "end",
             ),
         ],
         response_format = ToolStrategy(schema = schema, handle_errors = False),
-        skills = [],
-        permissions = [
-            FilesystemPermission(
-                operations = ["read"],
-                paths = ["/**"],
-                mode = "deny"),
-            FilesystemPermission(
-                operations = ["write"],
-                paths = ["/**"],
-                mode = "deny"),
-        ],
+        skills = [skills.service.source_for("ask_critic")],
+        permissions = skills.service.permissions_for("ask_critic"),
         backend = StateBackend(),
         name = "ycs_ask_critic",
     )

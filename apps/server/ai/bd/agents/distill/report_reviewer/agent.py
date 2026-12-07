@@ -43,48 +43,40 @@ def report_reviewer(model = None) -> entities.ReportReviewer:
             general_purpose_subagent = GeneralPurposeSubagentProfile(enabled = False),
         ),
     )
-    skill_files = skills.service.files_for("distill_report_reviewer")
-    skill_path = f"{skills.domain.source_for('distill_report_reviewer')}SKILL.md"
-    skill_data = skill_files.get(skill_path)
-    skill_content = skill_data.get("content") if isinstance(skill_data, dict) else None
-    if not isinstance(skill_content, str) or not skill_content.strip():
-        raise FileNotFoundError("the report reviewer skill has no readable SKILL.md")
-    system_prompt = (
-        f"{prompts.distill.report_reviewer.prompts.get_system_prompt()}"
-        f"\n\nEditorial review skill:\n{skill_content}"
-    )
     schema = domains.bd.distill.ai.schemas.ReportReviewOutput
     structured = create_deep_agent(
         model = model,
         tools = [],
-        system_prompt = system_prompt,
+        system_prompt = prompts.distill.report_reviewer.prompts.get_system_prompt(),
         middleware = [
-            middlewares.middleware.ToolAllowlistMiddleware(frozenset({schema.__name__})),
+            middlewares.middleware.ToolAllowlistMiddleware(
+                frozenset({schema.__name__, *skills.params.ALLOWED_TOOL_NAMES}),
+            ),
             ModelCallLimitMiddleware(
                 run_limit = params.MAX_MODEL_CALLS,
                 exit_behavior = "end",
             ),
         ],
         response_format = ToolStrategy(schema = schema, handle_errors = True),
-        skills = [],
-        permissions = [],
+        skills = [skills.domain.source_for("distill_report_reviewer")],
+        permissions = skills.service.permissions_for("distill_report_reviewer"),
         backend = StateBackend(),
         name = "bd_report_reviewer",
     )
     text_fallback = create_deep_agent(
         model = model,
         tools = [],
-        system_prompt = system_prompt,
+        system_prompt = prompts.distill.report_reviewer.prompts.get_system_prompt(),
         middleware = [
-            middlewares.middleware.ToolAllowlistMiddleware(frozenset()),
+            middlewares.middleware.ToolAllowlistMiddleware(skills.params.ALLOWED_TOOL_NAMES),
             ModelCallLimitMiddleware(
                 run_limit = params.MAX_MODEL_CALLS,
                 exit_behavior = "end",
             ),
         ],
         response_format = None,
-        skills = [],
-        permissions = [],
+        skills = [skills.domain.source_for("distill_report_reviewer")],
+        permissions = skills.service.permissions_for("distill_report_reviewer"),
         backend = StateBackend(),
         name = "bd_report_reviewer_json_fallback",
     )

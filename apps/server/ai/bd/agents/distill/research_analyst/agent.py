@@ -5,7 +5,6 @@ from . import config, params
 from .... import middlewares, prompts, skills, tools
 
 from deepagents import (
-    FilesystemPermission,
     GeneralPurposeSubagentProfile,
     HarnessProfile,
     create_deep_agent,
@@ -63,20 +62,7 @@ def research_analyst(model = None):
         ],
         response_format = ToolStrategy(schema = schema, handle_errors = True),
         skills = [skills.domain.source_for("distill_research_analyst")],
-        permissions = [
-            FilesystemPermission(
-                operations = ["read"],
-                paths = ["/skills/**"], 
-                mode = "allow"),
-            FilesystemPermission(
-                operations = ["read"], 
-                paths = ["/**"], 
-                mode = "deny"),
-            FilesystemPermission(
-                operations = ["write"], 
-                paths = ["/**"], 
-                mode = "deny"),
-        ],
+        permissions = skills.service.permissions_for("distill_research_analyst"),
         backend = StateBackend(),
         name = "bd_research_analyst",
     )

@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import httpx
 
-from ai.ycs.agents.rag.graph_extractor import errors, schemas, service
+from ai.ycs.agents.ingestion.graph_extractor import errors, schemas, service
 
 
 class DoclingGraphServiceTests(unittest.TestCase):

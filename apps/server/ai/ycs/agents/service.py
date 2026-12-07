@@ -1,13 +1,12 @@
 """Structured-response recovery and invocation for YCS DeepAgents."""
 from __future__ import annotations
+import domains
 
 from collections.abc import Callable
 from json import JSONDecodeError, JSONDecoder
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
-
-import domains
 
 
 def _usage_response(message: Any) -> Any | None:

@@ -1,15 +1,13 @@
 """Invocation helpers for the YCS Query DeepAgent."""
 from __future__ import annotations
+import domains
+from . import agent
+from ... import skills, tools
 
 import contextlib
 import json
 
 from langchain_core.messages import AIMessage
-
-import domains
-
-from . import agent
-from ... import tools
 
 
 async def generate_query(
@@ -60,7 +58,7 @@ async def generate_query(
                 "role": "user",
                 "content": json.dumps(details, ensure_ascii = False, default = str),
             }],
-            "files": {},
+            "files": skills.service.files_for("query_safety"),
         }, config={
             "callbacks": callbacks,
             "metadata": generation_attributes,

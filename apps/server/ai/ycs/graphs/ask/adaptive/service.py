@@ -6,21 +6,6 @@ from typing import Any
 from . import main
 
 
-def adaptive_ask_graph(
-    retriever: Any,
-    grader: Any,
-    model: Any,
-    *,
-    checkpointer: Any | None = None,
-    neo4j_graph: Any | None = None,
-    fast_model: Any | None = None,
-):
-    """Compile the copied YCS Ask orchestration against YCS retrieval services."""
-    return main.graphs.adaptive_ask_graph(
-        retriever=retriever,
-        grader=grader,
-        model=model,
-        checkpointer=checkpointer,
-        neo4j_graph=neo4j_graph,
-        fast_model=fast_model,
-    )
+def adaptive_ask_graph(*, checkpointer: Any | None = None):
+    """Compile the YCS Ask topology; per-run dependencies arrive as context."""
+    return main.graphs.adaptive_ask_graph(checkpointer=checkpointer)

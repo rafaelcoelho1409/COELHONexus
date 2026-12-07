@@ -12,4 +12,3 @@ class AskContext:
     model: Any
     fast_model: Any | None = None
     neo4j_graph: Any | None = None
-    checkpointer: Any | None = None

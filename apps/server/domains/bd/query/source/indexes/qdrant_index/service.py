@@ -141,15 +141,15 @@ async def run_raw_query(body_text: str) -> dict[str, Any]:
         arguments = {**body, "collection_name": collection_name}
         try:
             if operation == "search":
-                result = await client.query_points(**domain.translate_search_body(arguments))
+                result = await client.query_points(**domain.translate_qdrant_body(arguments, operation))
                 points = getattr(result, "points", result)
             elif operation == "scroll":
-                points, _next_page = await client.scroll(**arguments)
+                points, _next_page = await client.scroll(**domain.translate_qdrant_body(arguments, operation))
             elif operation == "query_points":
-                result = await client.query_points(**arguments)
+                result = await client.query_points(**domain.translate_qdrant_body(arguments, operation))
                 points = getattr(result, "points", result)
             elif operation == "count":
-                result = await client.count(**arguments)
+                result = await client.count(**domain.translate_qdrant_body(arguments, operation))
                 count_total += int(getattr(result, "count", 0))
                 continue
             else:
@@ -368,19 +368,48 @@ async def validate_query(
 
     available_payload_keys = set(params.QDRANT_PAYLOAD_KEYS)
     available_vector_names: set[str] = set()
+    text_indexed_fields: set[str] = set()
     for collection in scoped_collections:
         payload_schema = collection.get("payload_schema")
         if isinstance(payload_schema, dict):
             available_payload_keys.update(str(key) for key in payload_schema)
+            text_indexed_fields.update(
+                str(key)
+                for key, value in payload_schema.items()
+                if isinstance(value, dict)
+                and str(value.get("data_type") or "").lower().startswith("text")
+            )
         vectors_config = collection.get("vectors_config")
         if isinstance(vectors_config, dict):
             available_vector_names.update(str(key) for key in vectors_config)
+    filter_body = next((
+        body[key]
+        for key in ("filter", "query_filter", "scroll_filter", "count_filter")
+        if key in body
+    ), None)
+    if filter_body is not None:
+        if not isinstance(filter_body, dict):
+            return False, "A Qdrant filter must be a JSON object."
+        try:
+            infra.qdrant.service.models.Filter(**filter_body)
+        except Exception as error:  # noqa: BLE001 - return client-model validation to the repair prompt.
+            return False, f"Invalid Qdrant filter: {str(error)[:240]}"
     unknown_filter_keys = sorted(
-        key for key in _qdrant_filter_keys(body.get("filter"))
+        key for key in _qdrant_filter_keys(filter_body)
         if key not in available_payload_keys
     )
     if unknown_filter_keys:
         return False, f"Unknown BD Qdrant payload field(s): {', '.join(unknown_filter_keys)}."
+    unindexed_text_keys = sorted(
+        key for key in _qdrant_text_filter_keys(filter_body)
+        if key not in text_indexed_fields
+    )
+    if unindexed_text_keys:
+        return False, (
+            "Qdrant `match.text` requires a text-indexed field; use `query_text` "
+            "for semantic search. Unindexed field(s): "
+            f"{', '.join(unindexed_text_keys)}."
+        )
 
     vector_name = body.get("using")
     if query_text:
@@ -400,5 +429,23 @@ def _qdrant_filter_keys(value: Any) -> set[str]:
         keys: set[str] = set()
         for item in value:
             keys.update(_qdrant_filter_keys(item))
+        return keys
+    return set()
+
+
+def _qdrant_text_filter_keys(value: Any) -> set[str]:
+    if isinstance(value, dict):
+        keys = set()
+        key = value.get("key")
+        match = value.get("match")
+        if isinstance(key, str) and isinstance(match, dict) and "text" in match:
+            keys.add(key)
+        for item in value.values():
+            keys.update(_qdrant_text_filter_keys(item))
+        return keys
+    if isinstance(value, list):
+        keys: set[str] = set()
+        for item in value:
+            keys.update(_qdrant_text_filter_keys(item))
         return keys
     return set()

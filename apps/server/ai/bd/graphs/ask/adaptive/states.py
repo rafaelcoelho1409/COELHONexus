@@ -55,3 +55,4 @@ class AdaptiveAskState(TypedDict, total = False):
     verification_reasoning: str
     verification_diagnostics: dict
     sub_results: list[dict]
+    sub_answers: list[dict]

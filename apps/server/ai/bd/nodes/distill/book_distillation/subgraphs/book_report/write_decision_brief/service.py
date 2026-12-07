@@ -1,7 +1,7 @@
 """Write a separate, source-cited decision brief from the whole-book synthesis."""
 from __future__ import annotations
 import domains
-from ....... import graphs
+from ....... import graphs, skills
 
 import json
 import logging
@@ -189,6 +189,7 @@ async def _write_decision_brief(
                         "role": "user",
                         "content": json.dumps(attempt_payload, ensure_ascii = False),
                     }],
+                    "files": skills.service.files_for("distill_decision_brief_writer"),
                 }, config = {
                     "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
                 }),

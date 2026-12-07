@@ -118,6 +118,15 @@ def ycs_retriever_fanout_span(*, top_k: int):
     )
 
 
+def ycs_retriever_source_span(*, source: str, top_k: int):
+    """Parent span for one source branch in the adaptive Ask retrieval graph."""
+    return infra.opentelemetry.service.client_span(
+        f"ycs.retriever.{source}",
+        {"ycs.top_k": top_k, "ycs.retrieval.source": source},
+        kind = infra.opentelemetry.service.SpanKind.INTERNAL,
+    )
+
+
 def reranker_span(*, model: str, doc_count: int, top_k: int):
     """Cross-encoder rerank — gen_ai.* semconv since this is an LM workload."""
     return infra.opentelemetry.service.client_span(

@@ -1,3 +1,8 @@
+---
+name: bd-book-synthesizer
+description: Connects completed chapter guides into concise whole-book synthesis using only supplied learning-unit IDs. Use when generating the Book Distiller whole-book report.
+---
+
 # Book synthesizer
 
 ## Scope

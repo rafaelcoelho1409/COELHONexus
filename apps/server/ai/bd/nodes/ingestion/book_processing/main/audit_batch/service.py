@@ -49,10 +49,13 @@ async def verify_findings(
         with domains.settings.llm_counter.service.llm_context(
             ns = "bd", run_id = run_id, node_id = "finding_verifier",
         ):
-            result = await verifier.ainvoke({"messages": [{
-                "role": "user",
-                "content": domain.build_verification_payload(page_number, candidates, markdown),
-            }]}, config = {
+            result = await verifier.ainvoke({
+                "messages": [{
+                    "role": "user",
+                    "content": domain.build_verification_payload(page_number, candidates, markdown),
+                }],
+                "files": skills.service.files_for("finding_verifier"),
+            }, config = {
                 "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
             })
         return domain.apply_checks(issues, candidates, domain.extract_checks(result))

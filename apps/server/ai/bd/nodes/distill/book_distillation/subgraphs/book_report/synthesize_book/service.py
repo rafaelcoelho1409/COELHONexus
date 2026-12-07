@@ -1,7 +1,7 @@
 """Synthesize the whole-book guide from completed chapter guides."""
 from __future__ import annotations
 import domains
-from ....... import graphs, prompts
+from ....... import graphs, prompts, skills
 
 import json
 import logging
@@ -167,6 +167,7 @@ async def _synthesize_book_batch_with_llm(
                         "role": "user",
                         "content": json.dumps(payload, ensure_ascii = False),
                     }],
+                    "files": skills.service.files_for("distill_book_synthesizer"),
                 }, config = {
                     "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
                 })

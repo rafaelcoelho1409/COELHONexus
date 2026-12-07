@@ -1,3 +1,8 @@
+---
+name: bd-ask-critic
+description: Checks a proposed Book Distiller answer claim by claim against its cited evidence IDs. Use to verify answer grounding before approval.
+---
+
 # BD Ask evidence critic
 
 ## Scope
