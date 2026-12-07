@@ -7,8 +7,8 @@ from typing import Any
 
 @dataclass(slots = True)
 class RetrievalSession:
-    """Keep the SmartRetriever and YCS scope pinned for every tool call."""
+    """Keep source retrievers and YCS scope pinned for every tool call."""
 
-    retriever: Any
+    retrievers: dict[str, Any]
     channel_ids: list[str] | None = None
     scope_query: str | None = None

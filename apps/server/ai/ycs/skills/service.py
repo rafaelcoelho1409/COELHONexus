@@ -113,6 +113,20 @@ def files_for(agent_name: str) -> dict[str, dict[str, str]]:
     return files
 
 
+def local_langfuse_catalog(file_input_type) -> dict[str, list]:
+    """Build the checked-in YCS skills for Langfuse publishing."""
+    catalog: dict[str, list] = {}
+    for role, name in sorted(keys.LANGFUSE_NAMES.items()):
+        path = keys.SKILL_PATHS[role]
+        if not path.is_file():
+            raise FileNotFoundError(f"YCS skill file not found: {path}")
+        content = path.read_text(encoding="utf-8")
+        if not content.strip():
+            raise ValueError(f"YCS skill file is empty: {path}")
+        catalog[name] = [file_input_type(path="SKILL.md", content=content)]
+    return catalog
+
+
 def permissions_for(agent_name: str) -> list[FilesystemPermission]:
     """Allow an agent to read only its own virtual skill files."""
     return [

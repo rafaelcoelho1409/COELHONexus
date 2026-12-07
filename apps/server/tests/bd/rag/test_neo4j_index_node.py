@@ -96,8 +96,8 @@ class Neo4jIndexNodeTests(unittest.IsolatedAsyncioTestCase):
             "agentic_run_id": "run-1",
             "processed_book_revision": 1,
         }
-        storage = domains.bd.rag.source.storage
-        neo4j_index = domains.bd.rag.source.indexes.neo4j_index
+        storage = domains.bd.ingestion.source.index_storage
+        neo4j_index = domains.bd.ingestion.source.indexes.neo4j_index
         delete_graph = AsyncMock()
         write_graph = AsyncMock(return_value = (0, 0))
 

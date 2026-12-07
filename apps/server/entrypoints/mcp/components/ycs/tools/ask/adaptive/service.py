@@ -1,16 +1,13 @@
 """One-shot YCS Ask invocation using the API's adaptive graph and retrievers."""
 from __future__ import annotations
+import ai, domains, infra
+from . import params, schemas
 
 import asyncio
 import logging
 import time
 import uuid
 
-import ai
-import domains
-import infra
-
-from . import params, schemas
 
 logger = logging.getLogger(__name__)
 
@@ -56,11 +53,11 @@ async def ask(
     try:
         es = infra.elasticsearch.service.get_es()
         qdrant = infra.qdrant.service.get_qdrant()
-        es_retriever = domains.ycs.ask.retriever.service.ElasticsearchRetriever(es)
-        qdrant_retriever = domains.ycs.ask.retriever.service.QdrantHybridRetriever(
+        es_retriever = domains.ycs.ask.ai.retriever.service.ElasticsearchRetriever(es)
+        qdrant_retriever = domains.ycs.ask.ai.retriever.service.QdrantHybridRetriever(
             qdrant=qdrant,
-            dense_embeddings=domains.ycs.ingestion.embeddings.service.create_dense_embeddings(),
-            sparse_embeddings=domains.ycs.ingestion.embeddings.service.create_sparse_embeddings(),
+            dense_embeddings=domains.ycs.ingestion.source.embeddings.service.create_dense_embeddings(),
+            sparse_embeddings=domains.ycs.ingestion.source.embeddings.service.create_sparse_embeddings(),
             es_client=es,
         )
         try:
@@ -68,7 +65,7 @@ async def ask(
         except Exception:
             neo4j_graph = None
         neo4j_retriever = (
-            domains.ycs.ask.retriever.service.Neo4jRetriever(
+            domains.ycs.ask.ai.retriever.service.Neo4jRetriever(
                 neo4j_graph=neo4j_graph,
                 llm=llm,
                 es_client=es,
@@ -76,18 +73,13 @@ async def ask(
             if neo4j_graph is not None
             else None
         )
-        retriever = domains.ycs.ask.retriever.service.SmartRetriever(
-            es_retriever=es_retriever,
-            qdrant_retriever=qdrant_retriever,
-            neo4j_retriever=neo4j_retriever,
-        )
-        grader = domains.ycs.ask.grader.service.DocumentGrader(llm)
-        graph = ai.ycs.graphs.ask.adaptive.graphs.adaptive_rag_graph(
-            checkpointer=None,
-        )
-        graph_context = ai.ycs.graphs.ask.adaptive.entities.AskContext(
-            retriever=retriever,
-            grader=grader,
+        retrievers = {
+            "elasticsearch": es_retriever,
+            "qdrant": qdrant_retriever,
+            "neo4j": neo4j_retriever,
+        }
+        runtime = domains.ycs.ask.ai.service.build_runtime(
+            retrievers=retrievers,
             model=llm,
             fast_model=llm_fast,
             neo4j_graph=neo4j_graph,
@@ -155,17 +147,17 @@ async def ask(
             with domains.settings.observability.service.langfuse_asset_scope("ycs"):
                 try:
                     result = await asyncio.wait_for(
-                        graph.ainvoke(
+                        runtime.graph.ainvoke(
                             initial_state,
                             config=config,
-                            context=graph_context,
+                            context=runtime.context,
                         ),
                         timeout=timeout_s,
                     )
                 except asyncio.TimeoutError:
                     deadline_hit = True
                     fallback = await asyncio.wait_for(
-                        domains.ycs.ask.rag.standard.nodes.fallback_answer.node.fallback_answer(
+                        ai.ycs.agents.ask.answer.fallback_answer.service.fallback_answer(
                             {
                                 "question": normalized_question,
                                 "conversation_history": [],
@@ -215,7 +207,7 @@ async def ask(
             duration_ms=int((time.monotonic() - started) * 1000),
             usage=usage,
         )
-        domains.ycs.ask.observability.service.record_ask_run(
+        domains.ycs.ask.ai.service.record_ask_run(
             route="search",
             mode=ask_result.mode,
             outcome="deadline" if deadline_hit else "done",
@@ -225,7 +217,7 @@ async def ask(
         )
         return ask_result
     except Exception:
-        domains.ycs.ask.observability.service.record_ask_run(
+        domains.ycs.ask.ai.service.record_ask_run(
             route="search",
             mode=mode or "unknown",
             outcome="error",

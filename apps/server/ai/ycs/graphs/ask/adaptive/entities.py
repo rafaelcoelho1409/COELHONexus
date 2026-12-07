@@ -7,8 +7,7 @@ from typing import Any
 
 @dataclass(frozen = True, slots = True)
 class AskContext:
-    retriever: Any
-    grader: Any
+    retrievers: dict[str, Any]
     model: Any
     fast_model: Any | None = None
     neo4j_graph: Any | None = None

@@ -1,7 +1,6 @@
 """Validation and rendering for BD Distill workflow and retrieval prompts."""
 from __future__ import annotations
 import domains
-import infra
 from . import prompts
 
 
@@ -11,11 +10,11 @@ def build_create_prompt(
     request: str,
     ingestion_ai_run_id: str | None = None,
 ) -> str:
-    if not infra.paths.domain.is_safe_segment(book_id):
+    if not domains.bd.distill.domain.is_safe_segment(book_id):
         raise ValueError("book_id must be a safe path segment")
     if not idempotency_key or len(idempotency_key) > 160:
         raise ValueError("idempotency_key must contain between 1 and 160 characters")
-    if ingestion_ai_run_id is not None and not infra.paths.domain.is_safe_segment(
+    if ingestion_ai_run_id is not None and not domains.bd.distill.domain.is_safe_segment(
         ingestion_ai_run_id,
     ):
         raise ValueError("ingestion_ai_run_id must be a safe path segment")
@@ -48,9 +47,9 @@ def build_create_prompt(
 
 
 def build_review_prompt(book_id: str, run_id: str, question: str) -> str:
-    if not infra.paths.domain.is_safe_segment(book_id):
+    if not domains.bd.distill.domain.is_safe_segment(book_id):
         raise ValueError("book_id must be a safe path segment")
-    if not infra.paths.domain.is_safe_segment(run_id):
+    if not domains.bd.distill.domain.is_safe_segment(run_id):
         raise ValueError("run_id must be a safe path segment")
     question = question.strip()
     if not question or len(question) > 1000:
@@ -83,9 +82,9 @@ def build_retrieval_prompt(
     """Render a source-specific prompt for one selected published book run."""
     if source not in {"elasticsearch", "qdrant", "neo4j", "web_search"}:
         raise ValueError("source must name a supported BD Distill retrieval source")
-    if not infra.paths.domain.is_safe_segment(book_id):
+    if not domains.bd.distill.domain.is_safe_segment(book_id):
         raise ValueError("book_id must be a safe path segment")
-    if not infra.paths.domain.is_safe_segment(run_id):
+    if not domains.bd.distill.domain.is_safe_segment(run_id):
         raise ValueError("run_id must be a safe path segment")
     request = request.strip()
     if not request or len(request) > 1000:

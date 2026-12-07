@@ -1,5 +1,6 @@
 """YCS transcript evidence critic adapter."""
 from __future__ import annotations
+import ai
 import domains
 from ...... import agents, skills
 
@@ -12,9 +13,12 @@ logger = logging.getLogger(__name__)
 
 async def verify_answer(state: dict, llm, structured_critic=None) -> dict:
     mode = str(state.get("mode") or "").casefold()
-    if mode in {"fast", "standard", "deep"} and structured_critic is not None:
-        return await verify_structured_answer(state, structured_critic, mode=mode)
-    return await domains.ycs.ask.rag.adaptive.nodes.critic.node.critic(state, llm)
+    critic = structured_critic or agents.ask.critic.agent.critic(llm)
+    return await verify_structured_answer(
+        state,
+        critic,
+        mode=mode if mode in {"fast", "standard", "deep"} else "standard",
+    )
 
 
 async def verify_fast_answer(state: dict, critic) -> dict:
@@ -34,7 +38,7 @@ async def verify_structured_answer(state: dict, critic, *, mode: str) -> dict:
 
     documents_by_id = {}
     for document in documents:
-        item_id = domains.ycs.ask.evidence.domain.evidence_id(document)
+        item_id = domains.ycs.ask.ai.evidence.domain.evidence_id(document)
         if item_id in selected_ids:
             documents_by_id.setdefault(item_id, document)
     documents = [
@@ -42,14 +46,14 @@ async def verify_structured_answer(state: dict, critic, *, mode: str) -> dict:
         for item_id in dict.fromkeys(selected_ids)
         if item_id in documents_by_id
     ]
-    text_limit = domains.ycs.ask.rag.adaptive.params.CRITIC_MAX_EVIDENCE_CHARS
+    text_limit = ai.ycs.nodes.ask.adaptive.main.critic.params.CRITIC_MAX_EVIDENCE_CHARS
     records = [
         {
             **record,
             "text": str(record.get("text") or "")[:text_limit],
         }
         for record in (
-            domains.ycs.ask.evidence.domain.evidence_record(item)
+            domains.ycs.ask.ai.evidence.domain.evidence_record(item)
             for item in documents
         )
     ]

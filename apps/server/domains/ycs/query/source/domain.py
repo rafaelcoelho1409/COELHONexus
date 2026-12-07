@@ -3,16 +3,15 @@
 Store calls and orchestration live in `source/indexes/` and `source/service.py`.
 These helpers define the YCS query contract and normalize store responses."""
 from __future__ import annotations
+import infra
+from . import entities, errors, params, patterns
+from ... import ingestion
+
 
 import hashlib
 import json
 from re import Match
 from typing import Any
-
-import infra
-
-from ... import ingestion
-from . import entities, errors, params, patterns
 
 
 def schema_fingerprint(schema: dict[str, Any]) -> str:
@@ -168,7 +167,7 @@ def project_neo4j_row(row: dict[str, Any], app: str) -> dict[str, Any]:
 #
 #   ES     → infra/elasticsearch/schemas.py  (METADATA_MAPPING,
 #                                               TRANSCRIPTIONS_MAPPING)
-#   Qdrant → domains.ycs.ingestion.domain     (build_payload — the
+#   Qdrant → domains.ycs.ingestion.source.indexes.qdrant_index.domain     (build_payload — the
 #                                               writer's payload shape)
 #   Neo4j  → domains/ycs/rag/source/indexes/neo4j_index/* + entity-merger Cypher
 #            (build_video_metadata_graph creates Video+Channel+BELONGS_TO;
@@ -203,7 +202,7 @@ def declared_qdrant_schema() -> dict[str, Any]:
     """YCS Qdrant collection — vectors are NAMED (`dense` + `sparse`)
     so the AI knows to use `("dense", vector)` tuples on raw search.
     Payload shape from `build_payload` (the writer in
-    `domains.ycs.ingestion.domain`).
+    `domains.ycs.ingestion.source.indexes.qdrant_index.domain`).
 
     `text_indexed_fields` is empty because the YCS ingestion bootstrap
     only creates KEYWORD indexes on `channel_id` + `video_id`. Without
@@ -213,7 +212,7 @@ def declared_qdrant_schema() -> dict[str, Any]:
     `match_text` / `match: {text: ...}` filters."""
     return {
         "collections": [{
-            "name":           ingestion.params.QDRANT_COLLECTION,
+            "name":           ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION,
             "points_count":   0,
             "vectors_config": {
                 "dense":  {"size": 2048, "distance": "Cosine"},

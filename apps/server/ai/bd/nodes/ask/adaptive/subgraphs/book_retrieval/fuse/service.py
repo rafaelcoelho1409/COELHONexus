@@ -83,10 +83,10 @@ async def fuse_evidence(state: dict[str, Any]) -> dict[str, Any]:
     for query, source_lists in ranked_by_query.items():
         lists = [source_lists[source] for source in params.SOURCE_ORDER if source_lists.get(source)]
         weights = [
-            domains.bd.rag.ai.retrieval.params.RRF_SOURCE_WEIGHTS[source]
+            domains.bd.ingestion.ai.retrieval_index.retrieval.params.RRF_SOURCE_WEIGHTS[source]
             for source in params.SOURCE_ORDER if source_lists.get(source)
         ]
-        current_query_documents[query] = domains.bd.rag.ai.retrieval.service.fuse_evidence(
+        current_query_documents[query] = domains.bd.ingestion.ai.retrieval_index.retrieval.service.fuse_evidence(
             lists,
             list_weights = weights,
             limit = candidate_limit,
@@ -98,7 +98,7 @@ async def fuse_evidence(state: dict[str, Any]) -> dict[str, Any]:
     book_ranked_lists = list(current_query_documents.values())
     if previous_book_evidence:
         book_ranked_lists.append(previous_book_evidence)
-    globally_ranked_book = domains.bd.rag.ai.retrieval.service.fuse_evidence(
+    globally_ranked_book = domains.bd.ingestion.ai.retrieval_index.retrieval.service.fuse_evidence(
         book_ranked_lists,
         limit = candidate_limit,
     )
@@ -195,7 +195,7 @@ async def fuse_evidence(state: dict[str, Any]) -> dict[str, Any]:
             try:
                 reranked_batch = await asyncio.wait_for(
                     asyncio.to_thread(
-                        domains.bd.rag.ai.retrieval.reranker.rerank_evidence,
+                        domains.bd.ingestion.ai.retrieval_index.retrieval.service.rerank_evidence,
                         query,
                         candidate_batch,
                         top_k = len(candidate_batch),
@@ -278,8 +278,8 @@ async def fuse_evidence(state: dict[str, Any]) -> dict[str, Any]:
     })
     fusion_diagnostics = {
         "algorithm": "facet_source_weighted_rrf_then_flashrank",
-        "rrf_k": domains.bd.rag.ai.retrieval.params.RRF_K,
-        "source_weights": domains.bd.rag.ai.retrieval.params.RRF_SOURCE_WEIGHTS,
+        "rrf_k": domains.bd.ingestion.ai.retrieval_index.retrieval.params.RRF_K,
+        "source_weights": domains.bd.ingestion.ai.retrieval_index.retrieval.params.RRF_SOURCE_WEIGHTS,
         "query_fusion_count": len(current_query_documents),
         "source_candidate_count": total_source_candidates,
         "book_candidate_count": len(globally_ranked_book),

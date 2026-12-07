@@ -1,8 +1,7 @@
 """Read-only context resources for YCS Ask."""
 from __future__ import annotations
 
-import infra
-import domains
+import infra, domains
 
 
 class AdaptiveAskResources:
@@ -26,7 +25,7 @@ class AdaptiveAskResources:
     async def channels(self) -> dict:
         """Return the most represented indexed channels, with stable IDs."""
         es = infra.elasticsearch.service.get_es()
-        with domains.ycs.ask.observability.service.es_search_span(
+        with infra.elasticsearch.service.operation_span(
             index=infra.elasticsearch.keys.INDEX_METADATA,
             top_k=0,
             operation="ask_channels",

@@ -1,6 +1,7 @@
 """YCS-scoped Qdrant retrieval tool for the Ask specialist."""
 from __future__ import annotations
 from . import entities, params
+import domains
 
 import json
 from typing import Annotated
@@ -17,11 +18,12 @@ async def retrieve_qdrant(
     """Search YCS transcripts with hybrid semantic retrieval and channel scope."""
     session = runtime.context
     clean_query = query.strip()
-    retrieval = await session.retriever.retrieve_source_detailed_by_query(
+    retrieval = await domains.ycs.ask.ai.retriever.service.retrieve_source_detailed_by_query(
+        session.retrievers,
         "qdrant",
         clean_query,
         session.channel_ids or None,
-        scope_query=(session.scope_query or "").strip() or clean_query,
+        scope_query = (session.scope_query or "").strip() or clean_query,
     )
     documents_by_query = retrieval.get("documents_by_query") or {}
     results = []

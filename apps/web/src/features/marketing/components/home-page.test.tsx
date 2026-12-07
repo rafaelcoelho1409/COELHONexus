@@ -64,7 +64,7 @@ describe("HomePage", () => {
   it("shows live figures from the API, not hard-coded ones", async () => {
     server.use(
       http.get(`${ORIGIN}/api/health`, () => HttpResponse.json({ status: "healthy" })),
-      http.get(`${ORIGIN}/api/v1/ycs/admin/videos`, () => HttpResponse.json({ items: [], total: 1204 })),
+      http.get(`${ORIGIN}/api/v1/ycs/source/videos`, () => HttpResponse.json({ items: [], total: 1204 })),
     );
     renderPage();
 
@@ -84,7 +84,7 @@ describe("HomePage", () => {
   it("does not trust a payload that has the wrong shape", async () => {
     server.use(
       http.get(`${ORIGIN}/api/health`, () => HttpResponse.json({ status: "degraded" })),
-      http.get(`${ORIGIN}/api/v1/ycs/admin/videos`, () => HttpResponse.json({ items: [] })),
+      http.get(`${ORIGIN}/api/v1/ycs/source/videos`, () => HttpResponse.json({ items: [] })),
     );
     renderPage();
 

@@ -28,7 +28,7 @@ export const videoSnippetSchema = z.looseObject({
 });
 export type VideoSnippet = z.infer<typeof videoSnippetSchema>;
 
-/** Envelope of `POST /content/search`. */
+/** Envelope of `POST /source/search`. */
 export const searchResponseSchema = z.looseObject({
   query: z.string().catch(""),
   total: z.number().catch(0),
@@ -165,7 +165,7 @@ const taskResultSchema = z.looseObject({
 });
 export type TaskResult = z.infer<typeof taskResultSchema>;
 
-/** Snapshot of one poll of `GET /admin/task/{task_id}` — the Celery-task shape the Source dispatches
+/** Snapshot of one poll of `GET /ingestion/task/{task_id}` — the Celery-task shape the Source dispatches
  * feed. `meta` carries the running counters; on SUCCESS `result` carries the outcome dict (the meta slot
  * then holds it too, mirroring the legacy console). */
 export const taskSnapshotSchema = z.looseObject({
@@ -176,7 +176,7 @@ export const taskSnapshotSchema = z.looseObject({
   error: z.string().nullish().catch(null),
 });
 
-/** What `GET /content/videos/pipeline/{extract_id}/state` returns — the dispatch's video-id ordering. */
+/** What `GET /ingestion/videos/pipeline/{extract_id}/state` returns — the dispatch's video-id ordering. */
 export const pipelineSavedStateSchema = z.looseObject({
   video_ids: z.array(z.string()).catch([]),
 });
@@ -257,7 +257,7 @@ const modelCountsSchema = z.object({
 });
 export type ModelCounts = z.infer<typeof modelCountsSchema>;
 
-/** `GET /admin/pipeline/{extract_id}/llm-counters` — the run's totals, and a per-video breakdown that itself breaks down
+/** `GET /ingestion/pipeline/{extract_id}/llm-counters` — the run's totals, and a per-video breakdown that itself breaks down
  * by model, named exactly as the LLM endpoint reported it (shown to the reader as runtime data; see the usage sheet). */
 export const llmCountersSchema = z.looseObject({
   total: z
@@ -319,7 +319,7 @@ export const channelsResponseSchema = z.looseObject({
   items: z.array(channelInfoSchema).catch([]),
 });
 
-/** `GET /agents/threads` — one row per saved conversation. */
+/** `GET /ask/threads` — one row per saved conversation. */
 const threadSummarySchema = z.looseObject({
   thread_id: z.string().catch(""),
   first_question: z.string().catch(""),
@@ -416,7 +416,7 @@ export const historyResponseSchema = z.looseObject({
   items: z.array(historyRowSchema).catch([]),
 });
 
-/** One LangGraph node update of the `POST /agents/search/stream` SSE. */
+/** One LangGraph node update of the `POST /ask/search/stream` SSE. */
 export const askEventSchema = z.looseObject({
   node: z.string().catch("unknown"),
   node_status: z.enum(["running", "done", "failed"]).nullish().catch(null),
@@ -506,7 +506,7 @@ export const queryAiEventSchema = z.looseObject({
 });
 export type QueryAiEvent = z.infer<typeof queryAiEventSchema>;
 
-/** `POST /agents/threads/{thread_id}/branch` — the forked thread's id + copied turn count. */
+/** `POST /ask/threads/{thread_id}/branch` — the forked thread's id + copied turn count. */
 export const branchResponseSchema = z.looseObject({
   new_thread_id: z.string().catch(""),
   copied: z.number().int().catch(0),

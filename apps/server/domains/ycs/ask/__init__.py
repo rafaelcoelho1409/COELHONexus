@@ -1,9 +1,5 @@
-"""YCS Ask and retrieval workflows, with shared telemetry helpers.
+"""AI workflows and source adapters for YCS Ask."""
 
-The feature package exposes its subdomains lazily so importing one YCS
-feature does not load unrelated integration stacks. ``observability`` is
-used by Ask, Query, and Ingestion call sites.
-"""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -11,27 +7,12 @@ import importlib
 
 
 if TYPE_CHECKING:
-    from . import (
-        cache,
-        conversation,
-        evidence,
-        grader,
-        observability,
-        rag,
-        reranker,
-        retriever,
-    )
+    from . import ai, source
 
 
 __all__ = [
-    "cache",
-    "conversation",
-    "evidence",
-    "grader",
-    "observability",
-    "rag",
-    "reranker",
-    "retriever",
+    "ai",
+    "source",
 ]
 
 

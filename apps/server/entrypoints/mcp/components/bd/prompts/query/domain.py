@@ -1,8 +1,7 @@
 """Validate and render BD Query workflow prompts."""
 from __future__ import annotations
-from . import prompts
-
 import domains
+from . import prompts
 
 
 def _validate_backend(backend: str) -> None:

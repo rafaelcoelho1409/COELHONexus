@@ -74,7 +74,7 @@ def run_distill(self, book_id: str, run_id: str) -> dict:
             finally:
                 await domains.settings.chat.service.close_shared_http_client()
 
-    @infra.langfuse.bd.trace_run(
+    @infra.langfuse.features.bd.trace_run(
         "distill",
         book_id=book_id,
         run_id=run_id,

@@ -43,7 +43,7 @@ POD_CMD = [
 PY_ASK = """
 import json, urllib.request, time
 body = json.dumps({'question': %r, 'thread_id': %r, 'force_mode': 'standard'}).encode()
-req = urllib.request.Request('http://localhost:8000/api/v1/ycs/agents/search', data=body, headers={'Content-Type': 'application/json'}, method='POST')
+req = urllib.request.Request('http://localhost:8000/api/v1/ycs/ask/search', data=body, headers={'Content-Type': 'application/json'}, method='POST')
 t = time.monotonic()
 try:
     with urllib.request.urlopen(req, timeout=590) as r:

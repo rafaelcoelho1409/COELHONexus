@@ -20,7 +20,6 @@ async def grade_evidence(
         structured_grader = agents.ask.grader.agent.grader()
         return await service.grade_evidence(
             state,
-            runtime.context.grader,
             structured_grader,
         )
 

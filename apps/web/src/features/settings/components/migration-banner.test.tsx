@@ -12,9 +12,9 @@ import { MIGRATION_POLL_MS, MIGRATION_RECHECK_MS } from "../params";
 import { MigrationBanner } from "./migration-banner";
 
 const ORIGIN = "http://nexus.test";
-const STATUS_URL = `${ORIGIN}/api/v1/ycs/content/embedding-migration/status`;
-const START_URL = `${ORIGIN}/api/v1/ycs/content/embedding-migration/start`;
-const TASK_URL = `${ORIGIN}/api/v1/ycs/admin/task/task-1`;
+const STATUS_URL = `${ORIGIN}/api/v1/ycs/ingestion/embedding-migration/status`;
+const START_URL = `${ORIGIN}/api/v1/ycs/ingestion/embedding-migration/start`;
+const TASK_URL = `${ORIGIN}/api/v1/ycs/ingestion/task/task-1`;
 
 const COLLECTION = "ycs-transcripts-2026-10";
 

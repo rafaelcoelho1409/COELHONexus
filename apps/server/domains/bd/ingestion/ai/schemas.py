@@ -1,5 +1,7 @@
 """Shared contracts and primitive types for Book Distiller AI ingestion."""
 from __future__ import annotations
+import domains
+from . import patterns
 
 from typing import Annotated, Literal
 
@@ -12,12 +14,10 @@ from pydantic import (
     model_validator,
 )
 
-import infra
-from . import patterns
 
 SafeSegment = Annotated[
     str,
-    StringConstraints(pattern=infra.paths.patterns.SAFE_SEGMENT_PATTERN),
+    StringConstraints(pattern=domains.bd.ingestion.patterns.SAFE_SEGMENT_PATTERN),
 ]
 Sha256Hex = Annotated[str, StringConstraints(pattern = patterns.SHA256_HEX_PATTERN)]
 NonEmptyText = Annotated[str, StringConstraints(strip_whitespace = True, min_length = 1)]

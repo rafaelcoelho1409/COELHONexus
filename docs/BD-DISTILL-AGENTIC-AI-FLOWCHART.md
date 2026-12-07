@@ -59,7 +59,7 @@ flowchart TB
   READY -->|"enqueue after Ingestion publication"| QUEUE
 
   subgraph LATER["Optional extensions"]
-    SETTINGS["Settings: connect and test<br/>COELHO Search MCP, Tavily, Exa, Jina"]
+    SETTINGS["Settings: connect and test<br/>private search MCP, Tavily, Exa, Jina"]
     EVAL["Evaluate source-only guides<br/>coverage, citations, learning outcomes"]
     RESEARCH["Dated web research<br/>keep external evidence distinct"]
     FUTURE["Future guide with a separate<br/>research section"]

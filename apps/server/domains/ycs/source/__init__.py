@@ -1,21 +1,15 @@
-"""YCS Source feature: YouTube discovery and metadata search.
-
-The feature package exposes its subdomains lazily so importing one YCS
-feature does not load unrelated integration stacks.
-"""
+"""YCS Source feature, split between AI workflows and source integrations."""
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
 import importlib
+from typing import TYPE_CHECKING
 
 
 if TYPE_CHECKING:
-    from . import content
+    from . import ai, source
 
 
-__all__ = [
-    "content",
-]
+__all__ = ["ai", "source"]
 
 
 def __getattr__(name: str):

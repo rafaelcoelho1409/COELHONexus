@@ -25,11 +25,11 @@ TTL-bounded so live updates show up within `ttl_s` seconds. Substitution
 happens per call (variables can change per invocation).
 """
 from __future__ import annotations
-from . import context, params, service
+from . import domain, params, service
 
+import functools
 import logging
 import time
-import functools
 from threading import Lock
 
 
@@ -58,7 +58,7 @@ def get_prompt(
     rendering path."""
     client = service.get_client()
     if client is None:
-        context.set_prompt_reference(None)
+        service.set_prompt_reference(None)
         return fallback
 
     cache_key = f"{name}::{label}"
@@ -70,7 +70,7 @@ def get_prompt(
             prompt = cached[1]
 
     if prompt is _MISS:
-        context.set_prompt_reference(None)
+        service.set_prompt_reference(None)
         return fallback
 
     if prompt is None:
@@ -83,13 +83,13 @@ def get_prompt(
             )
             with _cache_lock:
                 _cache[cache_key] = (now + ttl_s, _MISS)
-            context.set_prompt_reference(None)
+            service.set_prompt_reference(None)
             return fallback
         with _cache_lock:
             _cache[cache_key] = (now + ttl_s, prompt)
 
     try:
-        context.set_prompt_reference({
+        service.set_prompt_reference({
             "name": getattr(prompt, "name", name),
             "version": getattr(prompt, "version", None),
         })
@@ -97,11 +97,41 @@ def get_prompt(
             return prompt.compile(**variables)
         return getattr(prompt, "prompt", None) or fallback
     except Exception as e:
-        context.set_prompt_reference(None)
+        service.set_prompt_reference(None)
         logger.debug(
             f"[langfuse] compile({name!r}) failed: {type(e).__name__}: {e}"
         )
         return fallback
+
+
+def seed_missing_prompts(
+    client,
+    *,
+    label: str,
+    catalog: dict[str, str],
+    feature: str,
+) -> int:
+    """Create checked-in prompts that do not yet have the target label."""
+    changed = 0
+    for name, content in catalog.items():
+        try:
+            client.get_prompt(name, label=label)
+            continue
+        except Exception as error:
+            if not domain.is_not_found(error):
+                raise RuntimeError(
+                    f"Could not read Langfuse prompt {name}/{label} "
+                    f"({type(error).__name__})"
+                ) from error
+        client.create_prompt(
+            name=name,
+            prompt=content,
+            type="text",
+            labels=[label],
+            commit_message=f"Sync from checked-in COELHO Nexus {feature} prompt",
+        )
+        changed += 1
+    return changed
 
 
 def ensure_prompts(

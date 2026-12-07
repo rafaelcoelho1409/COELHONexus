@@ -1,17 +1,13 @@
 """One-shot BD Ask invocation shared with the HTTP adaptive graph."""
-
 from __future__ import annotations
+import ai, domains, infra
+from . import domain, params, schemas
+from ... import ingestion
 
 import logging
 import time
 import uuid
 
-import ai
-import domains
-import infra
-
-from ... import ingestion
-from . import domain, params, schemas
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +19,7 @@ async def ask(
     mode: schemas.AskMode | None = None,
     sub_questions: list[str] | None = None,
 ) -> schemas.AskResult:
-    if not infra.paths.domain.is_safe_segment(book_id):
+    if not domains.bd.ask.domain.is_safe_segment(book_id):
         raise ValueError("book_id must be a safe path segment")
     normalized_question = question.strip()
     if not normalized_question or len(normalized_question) > params.MAX_QUESTION_CHARS:
@@ -45,7 +41,7 @@ async def ask(
             blocking_timeout=30,
         ),
     ):
-        current_index = await domains.bd.rag.ai.runs.service.read_current_index(book_id)
+        current_index = await domains.bd.ingestion.ai.retrieval_index.runs.service.read_current_index(book_id)
     if current_index is None:
         raise FileNotFoundError(
             "This book has no completed Ingestion retrieval index to ask about"
@@ -80,7 +76,7 @@ async def ask(
         "recursion_limit": ai.bd.graphs.ask.adaptive.params.RECURSION_LIMIT,
     }
     try:
-        @infra.langfuse.bd.trace_run(
+        @infra.langfuse.features.bd.trace_run(
             "ask",
             book_id=book_id,
             run_id=counter_run_id,
@@ -138,7 +134,7 @@ async def ask(
 
 async def read_readiness(book_id: str) -> dict:
     """Read a consistent snapshot of extraction, Ingestion, and RAG index state."""
-    if not infra.paths.domain.is_safe_segment(book_id):
+    if not domains.bd.ask.domain.is_safe_segment(book_id):
         raise ValueError("book_id must be a safe path segment")
     async with (
         infra.valkey.service.client() as redis,
@@ -162,7 +158,7 @@ async def _read_readiness_locked(book_id: str) -> dict:
             storage=storage,
         )
     )
-    current = await domains.bd.rag.ai.runs.service.read_current_index(
+    current = await domains.bd.ingestion.ai.retrieval_index.runs.service.read_current_index(
         book_id, storage=storage
     )
 
@@ -179,7 +175,7 @@ async def _read_readiness_locked(book_id: str) -> dict:
             current
         ).model_dump(mode="json")
     if ingestion_manifest is not None:
-        index_manifest = await domains.bd.rag.ai.runs.service.read_index(
+        index_manifest = await domains.bd.ingestion.ai.retrieval_index.runs.service.read_index(
             book_id,
             ingestion_manifest["agentic_run_id"],
             storage=storage,

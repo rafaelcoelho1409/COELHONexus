@@ -22,12 +22,10 @@ export function useSearchConnections() {
     mutationFn: ({
       providerId,
       apiKey,
-      endpoint,
     }: {
       providerId: SearchProviderId;
       apiKey?: string;
-      endpoint?: string;
-    }) => saveSearchProvider(providerId, apiKey, endpoint),
+    }) => saveSearchProvider(providerId, apiKey),
     onSuccess: (settings) => queryClient.setQueryData(queryKey, settings),
   });
   const setDefault = useMutation({

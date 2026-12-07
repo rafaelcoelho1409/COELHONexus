@@ -1,12 +1,9 @@
 """Shared adaptive Ask graph construction and input contracts."""
-
 from __future__ import annotations
+import domains
+from . import entities
 
 from typing import Any
-
-import domains
-
-from . import entities
 
 
 def build_runtime(

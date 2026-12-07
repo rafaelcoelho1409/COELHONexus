@@ -161,8 +161,14 @@ def span(operation: str, **attrs):
     return infra.opentelemetry.service.db_span("neo4j", operation, **attrs)
 
 
+def query_span(*, operation: str, statement_summary: str | None = None):
+    """Neo4j query span; use a summary rather than raw statements or parameters."""
+    return span(operation, **{"db.statement": statement_summary})
+
+
 # Public surface for the rest of the code (the type re-exports are intentional).
 __all__ = [
     "AsyncDriver", "Neo4jGraph", "Node", "Path", "Relationship",
-    "close_neo4j", "get_driver", "get_graph", "new_graph", "session", "span", "verify_connectivity",
+    "close_neo4j", "get_driver", "get_graph", "new_graph", "query_span", "session", "span",
+    "verify_connectivity",
 ]

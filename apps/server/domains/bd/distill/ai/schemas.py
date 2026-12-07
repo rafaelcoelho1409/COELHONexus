@@ -1,7 +1,7 @@
 """Validated agent, manifest, source, and Learning Guide contracts."""
 from __future__ import annotations
+import domains
 from . import versions
-import infra
 
 import json
 import math
@@ -18,7 +18,7 @@ from pydantic import (
 )
 
 
-SafeSegment = Annotated[str, StringConstraints(pattern = infra.paths.patterns.SAFE_SEGMENT_PATTERN)]
+SafeSegment = Annotated[str, StringConstraints(pattern = domains.bd.distill.patterns.SAFE_SEGMENT_PATTERN)]
 FigureName = Annotated[str, StringConstraints(pattern = r"^[A-Za-z0-9_-]+\.png$")]
 Sha256Hex = Annotated[str, StringConstraints(pattern = r"^[0-9a-f]{64}$")]
 NonEmptyText = Annotated[str, StringConstraints(strip_whitespace = True, min_length = 1)]
@@ -560,7 +560,7 @@ class ResearchSource(BaseModel):
     model_config = ConfigDict(extra = "forbid")
 
     source_id: SafeSegment
-    provider_id: Literal["coelho_search", "parallel"]
+    provider_id: Literal["mcp", "parallel"]
     title: NonEmptyText = Field(max_length = 240)
     url: NonEmptyText = Field(max_length = 2048)
     snippet: NonEmptyText = Field(max_length = 1200)
@@ -572,6 +572,11 @@ class ResearchSource(BaseModel):
     full_text_sha256: Sha256Hex | None = None
     full_text_char_count: int | None = Field(default = None, ge = 1, le = 12000, strict = True)
     full_text_accessed_at: float | None = Field(default = None, gt = 0)
+
+    @field_validator("provider_id", mode = "before")
+    @classmethod
+    def _hide_private_provider_id(cls, value: Any) -> Any:
+        return "mcp" if value == "coelho_search" else value
 
     @field_validator("url")
     @classmethod
@@ -684,6 +689,11 @@ class ResearchContext(BaseModel):
     chapters_skipped_by_budget: int = Field(default = 0, ge = 0, strict = True)
     chapter_results: list[ResearchChapterResult] = Field(default_factory = list, max_length = 500)
     error_type: str | None = Field(default = None, max_length = 80)
+
+    @field_validator("provider_id", mode = "before")
+    @classmethod
+    def _hide_private_provider_id(cls, value: Any) -> Any:
+        return "mcp" if value == "coelho_search" else value
 
 
 class ResearchAnalysisOutput(BaseModel):

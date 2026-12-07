@@ -44,7 +44,7 @@ async function mockSearch(page: Page) {
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#444"/></svg>',
     }),
   );
-  await page.route("**/api/v1/ycs/content/search", (route) =>
+  await page.route("**/api/v1/ycs/source/search", (route) =>
     route.fulfill({
       json: {
         query: "hooks",

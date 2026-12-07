@@ -1,52 +1,19 @@
-"""YCS Ingestion feature: extraction, transcript processing, and indexing."""
+"""YCS ingestion feature, split between AI workflows and source services."""
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
 import importlib
-
-from . import domain, keys, params, service
+from typing import TYPE_CHECKING
 
 
 if TYPE_CHECKING:
-    from . import (
-        ai,
-        chunker,
-        embedding_migration,
-        embeddings,
-        es_index,
-        extract,
-        neo4j_task,
-        pipeline_task,
-        qdrant_task,
-        transcript,
-    )
+    from . import ai, source
 
 
-_LAZY_SUBDOMAINS = (
-    "ai",
-    "chunker",
-    "embedding_migration",
-    "embeddings",
-    "es_index",
-    "extract",
-    "neo4j_task",
-    "pipeline_task",
-    "qdrant_task",
-    "transcript",
-)
-
-
-__all__ = [
-    "domain",
-    "keys",
-    "params",
-    "service",
-    *_LAZY_SUBDOMAINS,
-]
+__all__ = ["ai", "source"]
 
 
 def __getattr__(name: str):
-    if name in _LAZY_SUBDOMAINS:
+    if name in __all__:
         module = importlib.import_module(f"{__name__}.{name}")
         globals()[name] = module
         return module

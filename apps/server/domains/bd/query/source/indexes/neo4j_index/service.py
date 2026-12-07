@@ -1,13 +1,12 @@
 """Read-only Neo4j query and schema operations for BD."""
 from __future__ import annotations
+import infra
+from ... import domain, params
 
 import logging
 import time
 from typing import Any
 
-import infra
-
-from ... import domain, params
 
 logger = logging.getLogger(__name__)
 

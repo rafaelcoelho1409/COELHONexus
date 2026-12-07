@@ -1,8 +1,9 @@
 """Distill workflow and retrieval orchestration at the MCP boundary."""
 from __future__ import annotations
-import ai, asyncio, domains, infra
+import ai, domains, infra
 from . import domain, params, schemas
 
+import asyncio
 import logging
 import time
 
@@ -79,7 +80,7 @@ async def search_store(
     run_id: str,
     query: str,
     *,
-    neo4j_intent: domains.bd.rag.source.retrieval.schemas.Neo4jQueryIntent | None = None,
+    neo4j_intent: domains.bd.ingestion.source.retrieval.schemas.Neo4jQueryIntent | None = None,
     page_from: int | None = None,
     page_to: int | None = None,
 ) -> schemas.RetrievalResult:
@@ -102,7 +103,7 @@ async def search_store(
             evidence = [], error_type = "InvalidPageRange",
         )
     try:
-        result = await domains.bd.rag.ai.retrieval.service.retrieve_source(
+        result = await domains.bd.ingestion.ai.retrieval_index.retrieval.service.retrieve_source(
             book_id,
             run_id,
             normalized_query,

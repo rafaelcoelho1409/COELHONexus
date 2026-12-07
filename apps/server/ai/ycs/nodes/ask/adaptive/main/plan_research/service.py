@@ -1,14 +1,24 @@
 """Plan YCS transcript searches using the same mode budgets as BD Ask."""
 from __future__ import annotations
+from ai.ycs.agents.service import capture_llm_usage, record_llm_failure
+from ai.ycs.prompts.service import resolve_prompt
+import ai
 import domains
-from . import params
+from . import params, prompts, schemas
+from .. import domain
 
+import asyncio
+import logging
 import re
+import time
+
+
+logger = logging.getLogger(__name__)
 
 
 def _unscoped_theme_request(question: str) -> bool:
     """Recognize broad theme questions with no topical or analytical scope."""
-    if not domains.ycs.ask.retriever.service.asks_for_corpus_wide_coverage(question):
+    if not domains.ycs.ask.ai.retriever.domain.asks_for_corpus_wide_coverage(question):
         return False
     normalized = re.sub(r"[^\w]+", " ", question.casefold(), flags=re.UNICODE)
     terms = set(normalized.split())
@@ -72,7 +82,7 @@ def _requests_external_information(question: str) -> bool:
 def _unique_queries(values: list[str], *, limit: int) -> list[str]:
     queries: list[str] = []
     seen: set[str] = set()
-    max_query_chars = domains.ycs.ask.retriever.params.MAX_QUERY_CHARS
+    max_query_chars = domains.ycs.ask.ai.retriever.params.MAX_QUERY_CHARS
     for value in values:
         query = str(value or "").strip()[:max_query_chars]
         key = query.casefold()
@@ -135,7 +145,7 @@ async def plan_research(state: dict, llm) -> dict:
     if not primary_query:
         primary_query = question
 
-    max_sub_questions = domains.ycs.ask.rag.adaptive.params.MAX_SUB_QUESTIONS
+    max_sub_questions = ai.ycs.nodes.ask.adaptive.main.params.MAX_SUB_QUESTIONS
     if mode == "fast":
         queries = _unique_queries([primary_query], limit=1)
         sub_questions: list[str] = []
@@ -146,7 +156,7 @@ async def plan_research(state: dict, llm) -> dict:
         )
         candidates = state.get("sub_questions") or []
         secondary = [
-            str(item)[:domains.ycs.ask.rag.adaptive.params.MAX_SUB_QUESTION_CHARS]
+            str(item)[:ai.ycs.nodes.ask.adaptive.main.params.MAX_SUB_QUESTION_CHARS]
             for item in candidates
             if str(item).strip().casefold() != primary_query.casefold()
         ] or [supporting_query]
@@ -158,7 +168,7 @@ async def plan_research(state: dict, llm) -> dict:
         research_plan = "Search the question and one supporting evidence facet."
     else:
         candidates = [
-            str(item)[:domains.ycs.ask.rag.adaptive.params.MAX_SUB_QUESTION_CHARS]
+            str(item)[:ai.ycs.nodes.ask.adaptive.main.params.MAX_SUB_QUESTION_CHARS]
             for item in (state.get("sub_questions") or [])
             if str(item).strip().casefold() != primary_query.casefold()
         ]
@@ -167,11 +177,9 @@ async def plan_research(state: dict, llm) -> dict:
             candidates = list(params.CORPUS_THEME_FACETS)
         fallback_plan: dict = {}
         if not candidates:
-            fallback_plan = (
-                await domains.ycs.ask.rag.adaptive.nodes.plan.node.plan_research(
-                    {**state, "question": question or primary_query},
-                    llm,
-                )
+            fallback_plan = await plan_fallback(
+                {**state, "question": question or primary_query},
+                llm,
             )
             candidates = list(fallback_plan.get("sub_questions") or [])
         sub_questions = _unique_queries(candidates, limit=max_sub_questions)
@@ -199,4 +207,71 @@ async def plan_research(state: dict, llm) -> dict:
         "sub_questions": sub_questions,
         "research_plan": research_plan,
         "retry_count": 0,
+    }
+
+
+async def plan_fallback(state: dict, llm) -> dict:
+    """Use the managed planner prompt when classification produced no facets."""
+    if state.get("sub_questions"):
+        count = len(state["sub_questions"])
+        return {
+            "research_plan": f"Investigating {count} aspects of: {state['question']}",
+        }
+
+    chain = resolve_prompt(
+        prompts.PLAN_FALLBACK_PROMPT,
+        "ycs.ask.rag.plan",
+    ) | llm
+    last_error: Exception | None = None
+    for attempt in range(1, params.PLAN_FALLBACK_ATTEMPTS + 1):
+        try:
+            domains.settings.llm_counter.service.set_node(node="plan")
+            started_at = time.monotonic()
+            try:
+                response = await asyncio.wait_for(
+                    chain.ainvoke({"question": state["question"]}),
+                    timeout=params.PLAN_FALLBACK_TIMEOUT_S,
+                )
+            except Exception as error:
+                record_llm_failure(
+                    error,
+                    duration_s=time.monotonic() - started_at,
+                )
+                raise
+            await capture_llm_usage(
+                response,
+                duration_s=time.monotonic() - started_at,
+            )
+            result = domain.parse_json_model_output(
+                response.content,
+                schemas.ResearchPlan,
+            )
+            if result.sub_questions:
+                return {
+                    "sub_questions": result.sub_questions,
+                    "research_plan": result.strategy,
+                }
+            last_error = ValueError("planner returned no sub_questions")
+        except Exception as error:
+            last_error = error
+        logger.info(
+            "[ycs:plan] fallback attempt %d/%d failed: %s: %s",
+            attempt,
+            params.PLAN_FALLBACK_ATTEMPTS,
+            type(last_error).__name__,
+            last_error,
+        )
+
+    logger.warning(
+        "[ycs:plan] fallback planner exhausted %d attempts",
+        params.PLAN_FALLBACK_ATTEMPTS,
+    )
+    question = str(state.get("question") or "")
+    return {
+        "sub_questions": [
+            f"What patterns emerge regarding: {question}",
+            f"What contradictions exist regarding: {question}",
+            f"What is frequently repeated about: {question}",
+        ],
+        "research_plan": "Fallback: generic pattern analysis",
     }

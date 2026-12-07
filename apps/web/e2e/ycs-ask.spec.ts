@@ -62,7 +62,7 @@ async function mockAsk(page: Page, history: unknown[] = []) {
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#444"/></svg>',
     }),
   );
-  await page.route("**/api/v1/ycs/admin/ingested-channels", (route) =>
+  await page.route("**/api/v1/ycs/source/ingested-channels", (route) =>
     route.fulfill({
       json: {
         items: [
@@ -72,8 +72,8 @@ async function mockAsk(page: Page, history: unknown[] = []) {
       },
     }),
   );
-  await page.route("**/api/v1/ycs/agents/history/*", (route) => route.fulfill({ json: { items: history } }));
-  await page.route("**/api/v1/ycs/agents/threads", (route) =>
+  await page.route("**/api/v1/ycs/ask/history/*", (route) => route.fulfill({ json: { items: history } }));
+  await page.route("**/api/v1/ycs/ask/threads", (route) =>
     route.fulfill({
       json: {
         items: [
@@ -87,7 +87,7 @@ async function mockAsk(page: Page, history: unknown[] = []) {
       },
     }),
   );
-  await page.route("**/api/v1/ycs/agents/search/stream", (route) =>
+  await page.route("**/api/v1/ycs/ask/search/stream", (route) =>
     route.fulfill({
       contentType: "text/event-stream",
       body: `${EVENTS.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")}\n\n`,
@@ -181,7 +181,7 @@ test.describe("YouTube Content Search · Ask", () => {
   test("a failed answer is an error band with Retry, and the status never says Done", async ({ page }) => {
     await mockAsk(page);
     let asked = 0;
-    await page.route("**/api/v1/ycs/agents/search/stream", (route) => {
+    await page.route("**/api/v1/ycs/ask/search/stream", (route) => {
       asked += 1;
       const events =
         asked === 1
@@ -291,7 +291,7 @@ test.describe("YouTube Content Search · Ask", () => {
     test(`has no WCAG 2.2 AA violations, on the page, with the scope panel and with the usage sheet open (${scheme})`, async ({
       page,
     }) => {
-      await page.route("**/api/v1/ycs/agents/usage/*", (route) =>
+      await page.route("**/api/v1/ycs/ask/usage/*", (route) =>
         route.fulfill({
           json: {
             total: { calls: 3, tokens_in: 4200, tokens_out: 900, reasoning_tokens: 0 },

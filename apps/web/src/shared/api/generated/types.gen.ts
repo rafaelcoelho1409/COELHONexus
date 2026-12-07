@@ -944,7 +944,7 @@ export type EndpointBody = {
  * Paginated video listing inside ONE channel or playlist. Frontend
  * uses this to render a master+row checkbox picker so the user can
  * submit a subset (or all) of the source's videos to the existing
- * `/content/videos/pipeline` chain. yt-dlp pagination via
+ * `/ingestion/videos/pipeline` chain. yt-dlp pagination via
  * `--playlist-items <offset+1>:<offset+limit>` is range-honest (walks
  * the playlist from the start internally; the limit just bounds the
  * JSON output). For massive channels (10k+ videos) batches of 100 are
@@ -2686,7 +2686,7 @@ export type ResearchSource = {
     /**
      * Provider Id
      */
-    provider_id: 'coelho_search' | 'parallel';
+    provider_id: 'mcp' | 'parallel';
     /**
      * Title
      */
@@ -3016,7 +3016,7 @@ export type SearchDefaultBody = {
     /**
      * Provider Id
      */
-    provider_id?: 'coelho_search' | 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi' | null;
+    provider_id?: 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi' | null;
 };
 
 /**
@@ -3027,10 +3027,6 @@ export type SearchProviderBody = {
      * Api Key
      */
     api_key?: string | null;
-    /**
-     * Endpoint
-     */
-    endpoint?: string | null;
 };
 
 /**
@@ -3040,7 +3036,7 @@ export type SearchProviderView = {
     /**
      * Provider Id
      */
-    provider_id: 'coelho_search' | 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi';
+    provider_id: 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi';
     /**
      * Name
      */
@@ -3187,7 +3183,7 @@ export type SearchRequest = {
 /**
  * SearchResponse
  *
- * Envelope for /content/search.
+ * Envelope for /source/search.
  */
 export type SearchResponse = {
     /**
@@ -3219,7 +3215,7 @@ export type SearchSettingsView = {
     /**
      * Default Provider
      */
-    default_provider: 'coelho_search' | 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi' | null;
+    default_provider: 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi' | null;
     /**
      * Providers
      */
@@ -3237,7 +3233,7 @@ export type SearchTestResult = {
     /**
      * Provider Id
      */
-    provider_id: 'coelho_search' | 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi';
+    provider_id: 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi';
     /**
      * Latency Ms
      */
@@ -5945,7 +5941,7 @@ export type PutSettingsSearchProviderIdData = {
         /**
          * Provider Id
          */
-        provider_id: 'coelho_search' | 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi';
+        provider_id: 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi';
     };
     query?: never;
     url: '/api/v1/settings/search/{provider_id}';
@@ -5975,7 +5971,7 @@ export type PostSettingsSearchProviderIdTestData = {
         /**
          * Provider Id
          */
-        provider_id: 'coelho_search' | 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi';
+        provider_id: 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi';
     };
     query?: never;
     url: '/api/v1/settings/search/{provider_id}/test';
@@ -5999,16 +5995,16 @@ export type PostSettingsSearchProviderIdTestResponses = {
 
 export type PostSettingsSearchProviderIdTestResponse = PostSettingsSearchProviderIdTestResponses[keyof PostSettingsSearchProviderIdTestResponses];
 
-export type GetYcsAdminIngestedChannelsData = {
+export type PostYcsAskEndpointPingData = {
     body?: never;
     path?: never;
     query?: never;
-    url: '/api/v1/ycs/admin/ingested-channels';
+    url: '/api/v1/ycs/ask/endpoint/ping';
 };
 
-export type GetYcsAdminIngestedChannelsResponses = {
+export type PostYcsAskEndpointPingResponses = {
     /**
-     * Response Get Ycs Admin Ingested Channels
+     * Response Post Ycs Agents Endpoint Ping
      *
      * Successful Response
      */
@@ -6017,18 +6013,27 @@ export type GetYcsAdminIngestedChannelsResponses = {
     };
 };
 
-export type GetYcsAdminIngestedChannelsResponse = GetYcsAdminIngestedChannelsResponses[keyof GetYcsAdminIngestedChannelsResponses];
+export type PostYcsAskEndpointPingResponse = PostYcsAskEndpointPingResponses[keyof PostYcsAskEndpointPingResponses];
 
-export type GetYcsAdminIngestedPlaylistsData = {
-    body?: never;
+export type PostYcsAskFeedbackData = {
+    body: AskFeedbackRequest;
     path?: never;
     query?: never;
-    url: '/api/v1/ycs/admin/ingested-playlists';
+    url: '/api/v1/ycs/ask/feedback';
 };
 
-export type GetYcsAdminIngestedPlaylistsResponses = {
+export type PostYcsAskFeedbackErrors = {
     /**
-     * Response Get Ycs Admin Ingested Playlists
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostYcsAskFeedbackError = PostYcsAskFeedbackErrors[keyof PostYcsAskFeedbackErrors];
+
+export type PostYcsAskFeedbackResponses = {
+    /**
+     * Response Post Ycs Agents Feedback
      *
      * Successful Response
      */
@@ -6037,9 +6042,456 @@ export type GetYcsAdminIngestedPlaylistsResponses = {
     };
 };
 
-export type GetYcsAdminIngestedPlaylistsResponse = GetYcsAdminIngestedPlaylistsResponses[keyof GetYcsAdminIngestedPlaylistsResponses];
+export type PostYcsAskFeedbackResponse = PostYcsAskFeedbackResponses[keyof PostYcsAskFeedbackResponses];
 
-export type GetYcsAdminPipelineExtractIdLlmCountersData = {
+export type GetYcsAskHistoryThreadIdData = {
+    body?: never;
+    path: {
+        /**
+         * Thread Id
+         */
+        thread_id: string;
+    };
+    query?: never;
+    url: '/api/v1/ycs/ask/history/{thread_id}';
+};
+
+export type GetYcsAskHistoryThreadIdErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetYcsAskHistoryThreadIdError = GetYcsAskHistoryThreadIdErrors[keyof GetYcsAskHistoryThreadIdErrors];
+
+export type GetYcsAskHistoryThreadIdResponses = {
+    /**
+     * Response Get Ycs Agents History Thread Id
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type GetYcsAskHistoryThreadIdResponse = GetYcsAskHistoryThreadIdResponses[keyof GetYcsAskHistoryThreadIdResponses];
+
+export type PostYcsAskSearchData = {
+    body: RagSearchRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/ycs/ask/search';
+};
+
+export type PostYcsAskSearchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostYcsAskSearchError = PostYcsAskSearchErrors[keyof PostYcsAskSearchErrors];
+
+export type PostYcsAskSearchResponses = {
+    /**
+     * Response Post Ycs Agents Search
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type PostYcsAskSearchResponse = PostYcsAskSearchResponses[keyof PostYcsAskSearchResponses];
+
+export type PostYcsAskSearchStreamData = {
+    body: RagSearchRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/ycs/ask/search/stream';
+};
+
+export type PostYcsAskSearchStreamErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostYcsAskSearchStreamError = PostYcsAskSearchStreamErrors[keyof PostYcsAskSearchStreamErrors];
+
+export type PostYcsAskSearchStreamResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
+export type GetYcsAskThreadsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/ycs/ask/threads';
+};
+
+export type GetYcsAskThreadsResponses = {
+    /**
+     * Response Get Ycs Agents Threads
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type GetYcsAskThreadsResponse = GetYcsAskThreadsResponses[keyof GetYcsAskThreadsResponses];
+
+export type DeleteYcsAskThreadsThreadIdData = {
+    body?: never;
+    path: {
+        /**
+         * Thread Id
+         */
+        thread_id: string;
+    };
+    query?: never;
+    url: '/api/v1/ycs/ask/threads/{thread_id}';
+};
+
+export type DeleteYcsAskThreadsThreadIdErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DeleteYcsAskThreadsThreadIdError = DeleteYcsAskThreadsThreadIdErrors[keyof DeleteYcsAskThreadsThreadIdErrors];
+
+export type DeleteYcsAskThreadsThreadIdResponses = {
+    /**
+     * Response Delete Ycs Agents Threads Thread Id
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type DeleteYcsAskThreadsThreadIdResponse = DeleteYcsAskThreadsThreadIdResponses[keyof DeleteYcsAskThreadsThreadIdResponses];
+
+export type PostYcsAskThreadsThreadIdBranchData = {
+    body?: never;
+    path: {
+        /**
+         * Thread Id
+         */
+        thread_id: string;
+    };
+    query?: never;
+    url: '/api/v1/ycs/ask/threads/{thread_id}/branch';
+};
+
+export type PostYcsAskThreadsThreadIdBranchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostYcsAskThreadsThreadIdBranchError = PostYcsAskThreadsThreadIdBranchErrors[keyof PostYcsAskThreadsThreadIdBranchErrors];
+
+export type PostYcsAskThreadsThreadIdBranchResponses = {
+    /**
+     * Response Post Ycs Agents Threads Thread Id Branch
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type PostYcsAskThreadsThreadIdBranchResponse = PostYcsAskThreadsThreadIdBranchResponses[keyof PostYcsAskThreadsThreadIdBranchResponses];
+
+export type PostYcsAskTurnsTurnIdCancelData = {
+    body?: never;
+    path: {
+        /**
+         * Turn Id
+         */
+        turn_id: number;
+    };
+    query?: never;
+    url: '/api/v1/ycs/ask/turns/{turn_id}/cancel';
+};
+
+export type PostYcsAskTurnsTurnIdCancelErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostYcsAskTurnsTurnIdCancelError = PostYcsAskTurnsTurnIdCancelErrors[keyof PostYcsAskTurnsTurnIdCancelErrors];
+
+export type PostYcsAskTurnsTurnIdCancelResponses = {
+    /**
+     * Response Post Ycs Agents Turns Turn Id Cancel
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type PostYcsAskTurnsTurnIdCancelResponse = PostYcsAskTurnsTurnIdCancelResponses[keyof PostYcsAskTurnsTurnIdCancelResponses];
+
+export type GetYcsAskUsageThreadIdData = {
+    body?: never;
+    path: {
+        /**
+         * Thread Id
+         */
+        thread_id: string;
+    };
+    query?: never;
+    url: '/api/v1/ycs/ask/usage/{thread_id}';
+};
+
+export type GetYcsAskUsageThreadIdErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetYcsAskUsageThreadIdError = GetYcsAskUsageThreadIdErrors[keyof GetYcsAskUsageThreadIdErrors];
+
+export type GetYcsAskUsageThreadIdResponses = {
+    /**
+     * Response Get Ycs Agents Usage Thread Id
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type GetYcsAskUsageThreadIdResponse = GetYcsAskUsageThreadIdResponses[keyof GetYcsAskUsageThreadIdResponses];
+
+export type PostYcsIngestionChannelData = {
+    body: ChannelRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/ycs/ingestion/channel';
+};
+
+export type PostYcsIngestionChannelErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostYcsIngestionChannelError = PostYcsIngestionChannelErrors[keyof PostYcsIngestionChannelErrors];
+
+export type PostYcsIngestionChannelResponses = {
+    /**
+     * Response Post Ycs Content Channel
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type PostYcsIngestionChannelResponse = PostYcsIngestionChannelResponses[keyof PostYcsIngestionChannelResponses];
+
+export type PostYcsIngestionChannelPipelineData = {
+    body: ChannelPipelineRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/ycs/ingestion/channel/pipeline';
+};
+
+export type PostYcsIngestionChannelPipelineErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostYcsIngestionChannelPipelineError = PostYcsIngestionChannelPipelineErrors[keyof PostYcsIngestionChannelPipelineErrors];
+
+export type PostYcsIngestionChannelPipelineResponses = {
+    /**
+     * Response Post Ycs Content Channel Pipeline
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type PostYcsIngestionChannelPipelineResponse = PostYcsIngestionChannelPipelineResponses[keyof PostYcsIngestionChannelPipelineResponses];
+
+export type PostYcsIngestionEmbeddingMigrationStartData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/ycs/ingestion/embedding-migration/start';
+};
+
+export type PostYcsIngestionEmbeddingMigrationStartResponses = {
+    /**
+     * Response Post Ycs Content Embedding Migration Start
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type PostYcsIngestionEmbeddingMigrationStartResponse = PostYcsIngestionEmbeddingMigrationStartResponses[keyof PostYcsIngestionEmbeddingMigrationStartResponses];
+
+export type GetYcsIngestionEmbeddingMigrationStatusData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/ycs/ingestion/embedding-migration/status';
+};
+
+export type GetYcsIngestionEmbeddingMigrationStatusResponses = {
+    /**
+     * Response Get Ycs Content Embedding Migration Status
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type GetYcsIngestionEmbeddingMigrationStatusResponse = GetYcsIngestionEmbeddingMigrationStatusResponses[keyof GetYcsIngestionEmbeddingMigrationStatusResponses];
+
+export type GetYcsIngestionGraphStatsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/ycs/ingestion/graph/stats';
+};
+
+export type GetYcsIngestionGraphStatsResponses = {
+    /**
+     * Response Get Ycs Agents Graph Stats
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type GetYcsIngestionGraphStatsResponse = GetYcsIngestionGraphStatsResponses[keyof GetYcsIngestionGraphStatsResponses];
+
+export type PostYcsIngestionIngestNeo4jData = {
+    body: GraphIngestRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/ycs/ingestion/ingest/neo4j';
+};
+
+export type PostYcsIngestionIngestNeo4jErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostYcsIngestionIngestNeo4jError = PostYcsIngestionIngestNeo4jErrors[keyof PostYcsIngestionIngestNeo4jErrors];
+
+export type PostYcsIngestionIngestNeo4jResponses = {
+    /**
+     * Response Post Ycs Agents Ingest Neo4J
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type PostYcsIngestionIngestNeo4jResponse = PostYcsIngestionIngestNeo4jResponses[keyof PostYcsIngestionIngestNeo4jResponses];
+
+export type PostYcsIngestionIngestQdrantData = {
+    body: IngestRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/ycs/ingestion/ingest/qdrant';
+};
+
+export type PostYcsIngestionIngestQdrantErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostYcsIngestionIngestQdrantError = PostYcsIngestionIngestQdrantErrors[keyof PostYcsIngestionIngestQdrantErrors];
+
+export type PostYcsIngestionIngestQdrantResponses = {
+    /**
+     * Response Post Ycs Agents Ingest Qdrant
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type PostYcsIngestionIngestQdrantResponse = PostYcsIngestionIngestQdrantResponses[keyof PostYcsIngestionIngestQdrantResponses];
+
+export type PostYcsIngestionPipelineData = {
+    body: PipelineRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/ycs/ingestion/pipeline';
+};
+
+export type PostYcsIngestionPipelineErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostYcsIngestionPipelineError = PostYcsIngestionPipelineErrors[keyof PostYcsIngestionPipelineErrors];
+
+export type PostYcsIngestionPipelineResponses = {
+    /**
+     * Response Post Ycs Agents Pipeline
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type PostYcsIngestionPipelineResponse = PostYcsIngestionPipelineResponses[keyof PostYcsIngestionPipelineResponses];
+
+export type GetYcsIngestionPipelineExtractIdLlmCountersData = {
     body?: never;
     path: {
         /**
@@ -6048,19 +6500,19 @@ export type GetYcsAdminPipelineExtractIdLlmCountersData = {
         extract_id: string;
     };
     query?: never;
-    url: '/api/v1/ycs/admin/pipeline/{extract_id}/llm-counters';
+    url: '/api/v1/ycs/ingestion/pipeline/{extract_id}/llm-counters';
 };
 
-export type GetYcsAdminPipelineExtractIdLlmCountersErrors = {
+export type GetYcsIngestionPipelineExtractIdLlmCountersErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type GetYcsAdminPipelineExtractIdLlmCountersError = GetYcsAdminPipelineExtractIdLlmCountersErrors[keyof GetYcsAdminPipelineExtractIdLlmCountersErrors];
+export type GetYcsIngestionPipelineExtractIdLlmCountersError = GetYcsIngestionPipelineExtractIdLlmCountersErrors[keyof GetYcsIngestionPipelineExtractIdLlmCountersErrors];
 
-export type GetYcsAdminPipelineExtractIdLlmCountersResponses = {
+export type GetYcsIngestionPipelineExtractIdLlmCountersResponses = {
     /**
      * Response Get Ycs Admin Pipeline Extract Id Llm Counters
      *
@@ -6071,9 +6523,9 @@ export type GetYcsAdminPipelineExtractIdLlmCountersResponses = {
     };
 };
 
-export type GetYcsAdminPipelineExtractIdLlmCountersResponse = GetYcsAdminPipelineExtractIdLlmCountersResponses[keyof GetYcsAdminPipelineExtractIdLlmCountersResponses];
+export type GetYcsIngestionPipelineExtractIdLlmCountersResponse = GetYcsIngestionPipelineExtractIdLlmCountersResponses[keyof GetYcsIngestionPipelineExtractIdLlmCountersResponses];
 
-export type GetYcsAdminPipelineExtractIdStreamPhaseData = {
+export type GetYcsIngestionPipelineExtractIdStreamPhaseData = {
     body?: never;
     path: {
         /**
@@ -6086,19 +6538,19 @@ export type GetYcsAdminPipelineExtractIdStreamPhaseData = {
         phase: string;
     };
     query?: never;
-    url: '/api/v1/ycs/admin/pipeline/{extract_id}/stream/{phase}';
+    url: '/api/v1/ycs/ingestion/pipeline/{extract_id}/stream/{phase}';
 };
 
-export type GetYcsAdminPipelineExtractIdStreamPhaseErrors = {
+export type GetYcsIngestionPipelineExtractIdStreamPhaseErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type GetYcsAdminPipelineExtractIdStreamPhaseError = GetYcsAdminPipelineExtractIdStreamPhaseErrors[keyof GetYcsAdminPipelineExtractIdStreamPhaseErrors];
+export type GetYcsIngestionPipelineExtractIdStreamPhaseError = GetYcsIngestionPipelineExtractIdStreamPhaseErrors[keyof GetYcsIngestionPipelineExtractIdStreamPhaseErrors];
 
-export type GetYcsAdminPipelineExtractIdStreamPhaseResponses = {
+export type GetYcsIngestionPipelineExtractIdStreamPhaseResponses = {
     /**
      * Response Get Ycs Admin Pipeline Extract Id Stream Phase
      *
@@ -6109,730 +6561,25 @@ export type GetYcsAdminPipelineExtractIdStreamPhaseResponses = {
     };
 };
 
-export type GetYcsAdminPipelineExtractIdStreamPhaseResponse = GetYcsAdminPipelineExtractIdStreamPhaseResponses[keyof GetYcsAdminPipelineExtractIdStreamPhaseResponses];
+export type GetYcsIngestionPipelineExtractIdStreamPhaseResponse = GetYcsIngestionPipelineExtractIdStreamPhaseResponses[keyof GetYcsIngestionPipelineExtractIdStreamPhaseResponses];
 
-export type GetYcsAdminTaskTaskIdData = {
-    body?: never;
-    path: {
-        /**
-         * Task Id
-         */
-        task_id: string;
-    };
-    query?: never;
-    url: '/api/v1/ycs/admin/task/{task_id}';
-};
-
-export type GetYcsAdminTaskTaskIdErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type GetYcsAdminTaskTaskIdError = GetYcsAdminTaskTaskIdErrors[keyof GetYcsAdminTaskTaskIdErrors];
-
-export type GetYcsAdminTaskTaskIdResponses = {
-    /**
-     * Response Get Ycs Admin Task Task Id
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: unknown;
-    };
-};
-
-export type GetYcsAdminTaskTaskIdResponse = GetYcsAdminTaskTaskIdResponses[keyof GetYcsAdminTaskTaskIdResponses];
-
-export type GetYcsAdminVideosData = {
-    body?: never;
-    path?: never;
-    query?: {
-        /**
-         * Q
-         */
-        q?: string | null;
-        /**
-         * Channel
-         */
-        channel?: string | null;
-        /**
-         * Status
-         */
-        status?: string | null;
-        /**
-         * Lang
-         */
-        lang?: string | null;
-        /**
-         * Limit
-         */
-        limit?: number;
-        /**
-         * Offset
-         */
-        offset?: number;
-    };
-    url: '/api/v1/ycs/admin/videos';
-};
-
-export type GetYcsAdminVideosErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type GetYcsAdminVideosError = GetYcsAdminVideosErrors[keyof GetYcsAdminVideosErrors];
-
-export type GetYcsAdminVideosResponses = {
-    /**
-     * Response Get Ycs Admin Videos
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: unknown;
-    };
-};
-
-export type GetYcsAdminVideosResponse = GetYcsAdminVideosResponses[keyof GetYcsAdminVideosResponses];
-
-export type PostYcsAdminVideosBulkDeleteData = {
-    body: BulkDeleteRequest;
-    path?: never;
-    query?: never;
-    url: '/api/v1/ycs/admin/videos/bulk-delete';
-};
-
-export type PostYcsAdminVideosBulkDeleteErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type PostYcsAdminVideosBulkDeleteError = PostYcsAdminVideosBulkDeleteErrors[keyof PostYcsAdminVideosBulkDeleteErrors];
-
-export type PostYcsAdminVideosBulkDeleteResponses = {
-    /**
-     * Response Post Ycs Admin Videos Bulk Delete
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: unknown;
-    };
-};
-
-export type PostYcsAdminVideosBulkDeleteResponse = PostYcsAdminVideosBulkDeleteResponses[keyof PostYcsAdminVideosBulkDeleteResponses];
-
-export type GetYcsAdminVideosFacetsData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/v1/ycs/admin/videos/facets';
-};
-
-export type GetYcsAdminVideosFacetsResponses = {
-    /**
-     * Response Get Ycs Admin Videos Facets
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: unknown;
-    };
-};
-
-export type GetYcsAdminVideosFacetsResponse = GetYcsAdminVideosFacetsResponses[keyof GetYcsAdminVideosFacetsResponses];
-
-export type DeleteYcsAdminVideosVideoIdData = {
-    body?: never;
-    path: {
-        /**
-         * Video Id
-         */
-        video_id: string;
-    };
-    query?: never;
-    url: '/api/v1/ycs/admin/videos/{video_id}';
-};
-
-export type DeleteYcsAdminVideosVideoIdErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type DeleteYcsAdminVideosVideoIdError = DeleteYcsAdminVideosVideoIdErrors[keyof DeleteYcsAdminVideosVideoIdErrors];
-
-export type DeleteYcsAdminVideosVideoIdResponses = {
-    /**
-     * Response Delete Ycs Admin Videos Video Id
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: unknown;
-    };
-};
-
-export type DeleteYcsAdminVideosVideoIdResponse = DeleteYcsAdminVideosVideoIdResponses[keyof DeleteYcsAdminVideosVideoIdResponses];
-
-export type PostYcsAgentsEndpointPingData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/v1/ycs/agents/endpoint/ping';
-};
-
-export type PostYcsAgentsEndpointPingResponses = {
-    /**
-     * Response Post Ycs Agents Endpoint Ping
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: unknown;
-    };
-};
-
-export type PostYcsAgentsEndpointPingResponse = PostYcsAgentsEndpointPingResponses[keyof PostYcsAgentsEndpointPingResponses];
-
-export type PostYcsAgentsFeedbackData = {
-    body: AskFeedbackRequest;
-    path?: never;
-    query?: never;
-    url: '/api/v1/ycs/agents/feedback';
-};
-
-export type PostYcsAgentsFeedbackErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type PostYcsAgentsFeedbackError = PostYcsAgentsFeedbackErrors[keyof PostYcsAgentsFeedbackErrors];
-
-export type PostYcsAgentsFeedbackResponses = {
-    /**
-     * Response Post Ycs Agents Feedback
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: unknown;
-    };
-};
-
-export type PostYcsAgentsFeedbackResponse = PostYcsAgentsFeedbackResponses[keyof PostYcsAgentsFeedbackResponses];
-
-export type GetYcsAgentsGraphStatsData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/v1/ycs/agents/graph/stats';
-};
-
-export type GetYcsAgentsGraphStatsResponses = {
-    /**
-     * Response Get Ycs Agents Graph Stats
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: unknown;
-    };
-};
-
-export type GetYcsAgentsGraphStatsResponse = GetYcsAgentsGraphStatsResponses[keyof GetYcsAgentsGraphStatsResponses];
-
-export type GetYcsAgentsHistoryThreadIdData = {
-    body?: never;
-    path: {
-        /**
-         * Thread Id
-         */
-        thread_id: string;
-    };
-    query?: never;
-    url: '/api/v1/ycs/agents/history/{thread_id}';
-};
-
-export type GetYcsAgentsHistoryThreadIdErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type GetYcsAgentsHistoryThreadIdError = GetYcsAgentsHistoryThreadIdErrors[keyof GetYcsAgentsHistoryThreadIdErrors];
-
-export type GetYcsAgentsHistoryThreadIdResponses = {
-    /**
-     * Response Get Ycs Agents History Thread Id
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: unknown;
-    };
-};
-
-export type GetYcsAgentsHistoryThreadIdResponse = GetYcsAgentsHistoryThreadIdResponses[keyof GetYcsAgentsHistoryThreadIdResponses];
-
-export type PostYcsAgentsIngestNeo4jData = {
-    body: GraphIngestRequest;
-    path?: never;
-    query?: never;
-    url: '/api/v1/ycs/agents/ingest/neo4j';
-};
-
-export type PostYcsAgentsIngestNeo4jErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type PostYcsAgentsIngestNeo4jError = PostYcsAgentsIngestNeo4jErrors[keyof PostYcsAgentsIngestNeo4jErrors];
-
-export type PostYcsAgentsIngestNeo4jResponses = {
-    /**
-     * Response Post Ycs Agents Ingest Neo4J
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: unknown;
-    };
-};
-
-export type PostYcsAgentsIngestNeo4jResponse = PostYcsAgentsIngestNeo4jResponses[keyof PostYcsAgentsIngestNeo4jResponses];
-
-export type PostYcsAgentsIngestQdrantData = {
-    body: IngestRequest;
-    path?: never;
-    query?: never;
-    url: '/api/v1/ycs/agents/ingest/qdrant';
-};
-
-export type PostYcsAgentsIngestQdrantErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type PostYcsAgentsIngestQdrantError = PostYcsAgentsIngestQdrantErrors[keyof PostYcsAgentsIngestQdrantErrors];
-
-export type PostYcsAgentsIngestQdrantResponses = {
-    /**
-     * Response Post Ycs Agents Ingest Qdrant
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: unknown;
-    };
-};
-
-export type PostYcsAgentsIngestQdrantResponse = PostYcsAgentsIngestQdrantResponses[keyof PostYcsAgentsIngestQdrantResponses];
-
-export type PostYcsAgentsPipelineData = {
-    body: PipelineRequest;
-    path?: never;
-    query?: never;
-    url: '/api/v1/ycs/agents/pipeline';
-};
-
-export type PostYcsAgentsPipelineErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type PostYcsAgentsPipelineError = PostYcsAgentsPipelineErrors[keyof PostYcsAgentsPipelineErrors];
-
-export type PostYcsAgentsPipelineResponses = {
-    /**
-     * Response Post Ycs Agents Pipeline
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: unknown;
-    };
-};
-
-export type PostYcsAgentsPipelineResponse = PostYcsAgentsPipelineResponses[keyof PostYcsAgentsPipelineResponses];
-
-export type PostYcsAgentsSearchData = {
-    body: RagSearchRequest;
-    path?: never;
-    query?: never;
-    url: '/api/v1/ycs/agents/search';
-};
-
-export type PostYcsAgentsSearchErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type PostYcsAgentsSearchError = PostYcsAgentsSearchErrors[keyof PostYcsAgentsSearchErrors];
-
-export type PostYcsAgentsSearchResponses = {
-    /**
-     * Response Post Ycs Agents Search
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: unknown;
-    };
-};
-
-export type PostYcsAgentsSearchResponse = PostYcsAgentsSearchResponses[keyof PostYcsAgentsSearchResponses];
-
-export type PostYcsAgentsSearchStreamData = {
-    body: RagSearchRequest;
-    path?: never;
-    query?: never;
-    url: '/api/v1/ycs/agents/search/stream';
-};
-
-export type PostYcsAgentsSearchStreamErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type PostYcsAgentsSearchStreamError = PostYcsAgentsSearchStreamErrors[keyof PostYcsAgentsSearchStreamErrors];
-
-export type PostYcsAgentsSearchStreamResponses = {
-    /**
-     * Successful Response
-     */
-    200: unknown;
-};
-
-export type GetYcsAgentsThreadsData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/v1/ycs/agents/threads';
-};
-
-export type GetYcsAgentsThreadsResponses = {
-    /**
-     * Response Get Ycs Agents Threads
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: unknown;
-    };
-};
-
-export type GetYcsAgentsThreadsResponse = GetYcsAgentsThreadsResponses[keyof GetYcsAgentsThreadsResponses];
-
-export type DeleteYcsAgentsThreadsThreadIdData = {
-    body?: never;
-    path: {
-        /**
-         * Thread Id
-         */
-        thread_id: string;
-    };
-    query?: never;
-    url: '/api/v1/ycs/agents/threads/{thread_id}';
-};
-
-export type DeleteYcsAgentsThreadsThreadIdErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type DeleteYcsAgentsThreadsThreadIdError = DeleteYcsAgentsThreadsThreadIdErrors[keyof DeleteYcsAgentsThreadsThreadIdErrors];
-
-export type DeleteYcsAgentsThreadsThreadIdResponses = {
-    /**
-     * Response Delete Ycs Agents Threads Thread Id
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: unknown;
-    };
-};
-
-export type DeleteYcsAgentsThreadsThreadIdResponse = DeleteYcsAgentsThreadsThreadIdResponses[keyof DeleteYcsAgentsThreadsThreadIdResponses];
-
-export type PostYcsAgentsThreadsThreadIdBranchData = {
-    body?: never;
-    path: {
-        /**
-         * Thread Id
-         */
-        thread_id: string;
-    };
-    query?: never;
-    url: '/api/v1/ycs/agents/threads/{thread_id}/branch';
-};
-
-export type PostYcsAgentsThreadsThreadIdBranchErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type PostYcsAgentsThreadsThreadIdBranchError = PostYcsAgentsThreadsThreadIdBranchErrors[keyof PostYcsAgentsThreadsThreadIdBranchErrors];
-
-export type PostYcsAgentsThreadsThreadIdBranchResponses = {
-    /**
-     * Response Post Ycs Agents Threads Thread Id Branch
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: unknown;
-    };
-};
-
-export type PostYcsAgentsThreadsThreadIdBranchResponse = PostYcsAgentsThreadsThreadIdBranchResponses[keyof PostYcsAgentsThreadsThreadIdBranchResponses];
-
-export type PostYcsAgentsTurnsTurnIdCancelData = {
-    body?: never;
-    path: {
-        /**
-         * Turn Id
-         */
-        turn_id: number;
-    };
-    query?: never;
-    url: '/api/v1/ycs/agents/turns/{turn_id}/cancel';
-};
-
-export type PostYcsAgentsTurnsTurnIdCancelErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type PostYcsAgentsTurnsTurnIdCancelError = PostYcsAgentsTurnsTurnIdCancelErrors[keyof PostYcsAgentsTurnsTurnIdCancelErrors];
-
-export type PostYcsAgentsTurnsTurnIdCancelResponses = {
-    /**
-     * Response Post Ycs Agents Turns Turn Id Cancel
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: unknown;
-    };
-};
-
-export type PostYcsAgentsTurnsTurnIdCancelResponse = PostYcsAgentsTurnsTurnIdCancelResponses[keyof PostYcsAgentsTurnsTurnIdCancelResponses];
-
-export type GetYcsAgentsUsageThreadIdData = {
-    body?: never;
-    path: {
-        /**
-         * Thread Id
-         */
-        thread_id: string;
-    };
-    query?: never;
-    url: '/api/v1/ycs/agents/usage/{thread_id}';
-};
-
-export type GetYcsAgentsUsageThreadIdErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type GetYcsAgentsUsageThreadIdError = GetYcsAgentsUsageThreadIdErrors[keyof GetYcsAgentsUsageThreadIdErrors];
-
-export type GetYcsAgentsUsageThreadIdResponses = {
-    /**
-     * Response Get Ycs Agents Usage Thread Id
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: unknown;
-    };
-};
-
-export type GetYcsAgentsUsageThreadIdResponse = GetYcsAgentsUsageThreadIdResponses[keyof GetYcsAgentsUsageThreadIdResponses];
-
-export type PostYcsContentChannelData = {
-    body: ChannelRequest;
-    path?: never;
-    query?: never;
-    url: '/api/v1/ycs/content/channel';
-};
-
-export type PostYcsContentChannelErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type PostYcsContentChannelError = PostYcsContentChannelErrors[keyof PostYcsContentChannelErrors];
-
-export type PostYcsContentChannelResponses = {
-    /**
-     * Response Post Ycs Content Channel
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: unknown;
-    };
-};
-
-export type PostYcsContentChannelResponse = PostYcsContentChannelResponses[keyof PostYcsContentChannelResponses];
-
-export type PostYcsContentChannelPipelineData = {
-    body: ChannelPipelineRequest;
-    path?: never;
-    query?: never;
-    url: '/api/v1/ycs/content/channel/pipeline';
-};
-
-export type PostYcsContentChannelPipelineErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type PostYcsContentChannelPipelineError = PostYcsContentChannelPipelineErrors[keyof PostYcsContentChannelPipelineErrors];
-
-export type PostYcsContentChannelPipelineResponses = {
-    /**
-     * Response Post Ycs Content Channel Pipeline
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: unknown;
-    };
-};
-
-export type PostYcsContentChannelPipelineResponse = PostYcsContentChannelPipelineResponses[keyof PostYcsContentChannelPipelineResponses];
-
-export type GetYcsContentChannelVideosData = {
-    body?: never;
-    path?: never;
-    query: {
-        /**
-         * Id
-         */
-        id: string;
-        /**
-         * Limit
-         */
-        limit?: number;
-        /**
-         * Offset
-         */
-        offset?: number;
-    };
-    url: '/api/v1/ycs/content/channel/videos';
-};
-
-export type GetYcsContentChannelVideosErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type GetYcsContentChannelVideosError = GetYcsContentChannelVideosErrors[keyof GetYcsContentChannelVideosErrors];
-
-export type GetYcsContentChannelVideosResponses = {
-    /**
-     * Successful Response
-     */
-    200: EnumerationResponse;
-};
-
-export type GetYcsContentChannelVideosResponse = GetYcsContentChannelVideosResponses[keyof GetYcsContentChannelVideosResponses];
-
-export type PostYcsContentEmbeddingMigrationStartData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/v1/ycs/content/embedding-migration/start';
-};
-
-export type PostYcsContentEmbeddingMigrationStartResponses = {
-    /**
-     * Response Post Ycs Content Embedding Migration Start
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: unknown;
-    };
-};
-
-export type PostYcsContentEmbeddingMigrationStartResponse = PostYcsContentEmbeddingMigrationStartResponses[keyof PostYcsContentEmbeddingMigrationStartResponses];
-
-export type GetYcsContentEmbeddingMigrationStatusData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/v1/ycs/content/embedding-migration/status';
-};
-
-export type GetYcsContentEmbeddingMigrationStatusResponses = {
-    /**
-     * Response Get Ycs Content Embedding Migration Status
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: unknown;
-    };
-};
-
-export type GetYcsContentEmbeddingMigrationStatusResponse = GetYcsContentEmbeddingMigrationStatusResponses[keyof GetYcsContentEmbeddingMigrationStatusResponses];
-
-export type PostYcsContentPlaylistData = {
+export type PostYcsIngestionPlaylistData = {
     body: PlaylistRequest;
     path?: never;
     query?: never;
-    url: '/api/v1/ycs/content/playlist';
+    url: '/api/v1/ycs/ingestion/playlist';
 };
 
-export type PostYcsContentPlaylistErrors = {
+export type PostYcsIngestionPlaylistErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type PostYcsContentPlaylistError = PostYcsContentPlaylistErrors[keyof PostYcsContentPlaylistErrors];
+export type PostYcsIngestionPlaylistError = PostYcsIngestionPlaylistErrors[keyof PostYcsIngestionPlaylistErrors];
 
-export type PostYcsContentPlaylistResponses = {
+export type PostYcsIngestionPlaylistResponses = {
     /**
      * Response Post Ycs Content Playlist
      *
@@ -6843,25 +6590,25 @@ export type PostYcsContentPlaylistResponses = {
     };
 };
 
-export type PostYcsContentPlaylistResponse = PostYcsContentPlaylistResponses[keyof PostYcsContentPlaylistResponses];
+export type PostYcsIngestionPlaylistResponse = PostYcsIngestionPlaylistResponses[keyof PostYcsIngestionPlaylistResponses];
 
-export type PostYcsContentPlaylistPipelineData = {
+export type PostYcsIngestionPlaylistPipelineData = {
     body: PlaylistPipelineRequest;
     path?: never;
     query?: never;
-    url: '/api/v1/ycs/content/playlist/pipeline';
+    url: '/api/v1/ycs/ingestion/playlist/pipeline';
 };
 
-export type PostYcsContentPlaylistPipelineErrors = {
+export type PostYcsIngestionPlaylistPipelineErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type PostYcsContentPlaylistPipelineError = PostYcsContentPlaylistPipelineErrors[keyof PostYcsContentPlaylistPipelineErrors];
+export type PostYcsIngestionPlaylistPipelineError = PostYcsIngestionPlaylistPipelineErrors[keyof PostYcsIngestionPlaylistPipelineErrors];
 
-export type PostYcsContentPlaylistPipelineResponses = {
+export type PostYcsIngestionPlaylistPipelineResponses = {
     /**
      * Response Post Ycs Content Playlist Pipeline
      *
@@ -6872,88 +6619,59 @@ export type PostYcsContentPlaylistPipelineResponses = {
     };
 };
 
-export type PostYcsContentPlaylistPipelineResponse = PostYcsContentPlaylistPipelineResponses[keyof PostYcsContentPlaylistPipelineResponses];
+export type PostYcsIngestionPlaylistPipelineResponse = PostYcsIngestionPlaylistPipelineResponses[keyof PostYcsIngestionPlaylistPipelineResponses];
 
-export type GetYcsContentPlaylistVideosData = {
+export type GetYcsIngestionTaskTaskIdData = {
     body?: never;
-    path?: never;
-    query: {
+    path: {
         /**
-         * Id
+         * Task Id
          */
-        id: string;
-        /**
-         * Limit
-         */
-        limit?: number;
-        /**
-         * Offset
-         */
-        offset?: number;
+        task_id: string;
     };
-    url: '/api/v1/ycs/content/playlist/videos';
-};
-
-export type GetYcsContentPlaylistVideosErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type GetYcsContentPlaylistVideosError = GetYcsContentPlaylistVideosErrors[keyof GetYcsContentPlaylistVideosErrors];
-
-export type GetYcsContentPlaylistVideosResponses = {
-    /**
-     * Successful Response
-     */
-    200: EnumerationResponse;
-};
-
-export type GetYcsContentPlaylistVideosResponse = GetYcsContentPlaylistVideosResponses[keyof GetYcsContentPlaylistVideosResponses];
-
-export type PostYcsContentSearchData = {
-    body: SearchRequest;
-    path?: never;
     query?: never;
-    url: '/api/v1/ycs/content/search';
+    url: '/api/v1/ycs/ingestion/task/{task_id}';
 };
 
-export type PostYcsContentSearchErrors = {
+export type GetYcsIngestionTaskTaskIdErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type PostYcsContentSearchError = PostYcsContentSearchErrors[keyof PostYcsContentSearchErrors];
+export type GetYcsIngestionTaskTaskIdError = GetYcsIngestionTaskTaskIdErrors[keyof GetYcsIngestionTaskTaskIdErrors];
 
-export type PostYcsContentSearchResponses = {
+export type GetYcsIngestionTaskTaskIdResponses = {
     /**
+     * Response Get Ycs Admin Task Task Id
+     *
      * Successful Response
      */
-    200: SearchResponse;
+    200: {
+        [key: string]: unknown;
+    };
 };
 
-export type PostYcsContentSearchResponse = PostYcsContentSearchResponses[keyof PostYcsContentSearchResponses];
+export type GetYcsIngestionTaskTaskIdResponse = GetYcsIngestionTaskTaskIdResponses[keyof GetYcsIngestionTaskTaskIdResponses];
 
-export type PostYcsContentVideosData = {
+export type PostYcsIngestionVideosData = {
     body: VideosRequest;
     path?: never;
     query?: never;
-    url: '/api/v1/ycs/content/videos';
+    url: '/api/v1/ycs/ingestion/videos';
 };
 
-export type PostYcsContentVideosErrors = {
+export type PostYcsIngestionVideosErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type PostYcsContentVideosError = PostYcsContentVideosErrors[keyof PostYcsContentVideosErrors];
+export type PostYcsIngestionVideosError = PostYcsIngestionVideosErrors[keyof PostYcsIngestionVideosErrors];
 
-export type PostYcsContentVideosResponses = {
+export type PostYcsIngestionVideosResponses = {
     /**
      * Response Post Ycs Content Videos
      *
@@ -6964,25 +6682,25 @@ export type PostYcsContentVideosResponses = {
     };
 };
 
-export type PostYcsContentVideosResponse = PostYcsContentVideosResponses[keyof PostYcsContentVideosResponses];
+export type PostYcsIngestionVideosResponse = PostYcsIngestionVideosResponses[keyof PostYcsIngestionVideosResponses];
 
-export type PostYcsContentVideosPipelineData = {
+export type PostYcsIngestionVideosPipelineData = {
     body: VideosRequest;
     path?: never;
     query?: never;
-    url: '/api/v1/ycs/content/videos/pipeline';
+    url: '/api/v1/ycs/ingestion/videos/pipeline';
 };
 
-export type PostYcsContentVideosPipelineErrors = {
+export type PostYcsIngestionVideosPipelineErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type PostYcsContentVideosPipelineError = PostYcsContentVideosPipelineErrors[keyof PostYcsContentVideosPipelineErrors];
+export type PostYcsIngestionVideosPipelineError = PostYcsIngestionVideosPipelineErrors[keyof PostYcsIngestionVideosPipelineErrors];
 
-export type PostYcsContentVideosPipelineResponses = {
+export type PostYcsIngestionVideosPipelineResponses = {
     /**
      * Response Post Ycs Content Videos Pipeline
      *
@@ -6993,9 +6711,9 @@ export type PostYcsContentVideosPipelineResponses = {
     };
 };
 
-export type PostYcsContentVideosPipelineResponse = PostYcsContentVideosPipelineResponses[keyof PostYcsContentVideosPipelineResponses];
+export type PostYcsIngestionVideosPipelineResponse = PostYcsIngestionVideosPipelineResponses[keyof PostYcsIngestionVideosPipelineResponses];
 
-export type PostYcsContentVideosPipelineExtractIdReplayNodeIdData = {
+export type PostYcsIngestionVideosPipelineExtractIdReplayNodeIdData = {
     body?: never;
     path: {
         /**
@@ -7008,19 +6726,19 @@ export type PostYcsContentVideosPipelineExtractIdReplayNodeIdData = {
         node_id: string;
     };
     query?: never;
-    url: '/api/v1/ycs/content/videos/pipeline/{extract_id}/replay/{node_id}';
+    url: '/api/v1/ycs/ingestion/videos/pipeline/{extract_id}/replay/{node_id}';
 };
 
-export type PostYcsContentVideosPipelineExtractIdReplayNodeIdErrors = {
+export type PostYcsIngestionVideosPipelineExtractIdReplayNodeIdErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type PostYcsContentVideosPipelineExtractIdReplayNodeIdError = PostYcsContentVideosPipelineExtractIdReplayNodeIdErrors[keyof PostYcsContentVideosPipelineExtractIdReplayNodeIdErrors];
+export type PostYcsIngestionVideosPipelineExtractIdReplayNodeIdError = PostYcsIngestionVideosPipelineExtractIdReplayNodeIdErrors[keyof PostYcsIngestionVideosPipelineExtractIdReplayNodeIdErrors];
 
-export type PostYcsContentVideosPipelineExtractIdReplayNodeIdResponses = {
+export type PostYcsIngestionVideosPipelineExtractIdReplayNodeIdResponses = {
     /**
      * Response Post Ycs Content Videos Pipeline Extract Id Replay Node Id
      *
@@ -7031,9 +6749,9 @@ export type PostYcsContentVideosPipelineExtractIdReplayNodeIdResponses = {
     };
 };
 
-export type PostYcsContentVideosPipelineExtractIdReplayNodeIdResponse = PostYcsContentVideosPipelineExtractIdReplayNodeIdResponses[keyof PostYcsContentVideosPipelineExtractIdReplayNodeIdResponses];
+export type PostYcsIngestionVideosPipelineExtractIdReplayNodeIdResponse = PostYcsIngestionVideosPipelineExtractIdReplayNodeIdResponses[keyof PostYcsIngestionVideosPipelineExtractIdReplayNodeIdResponses];
 
-export type PostYcsContentVideosPipelineExtractIdRerunData = {
+export type PostYcsIngestionVideosPipelineExtractIdRerunData = {
     body?: never;
     path: {
         /**
@@ -7042,19 +6760,19 @@ export type PostYcsContentVideosPipelineExtractIdRerunData = {
         extract_id: string;
     };
     query?: never;
-    url: '/api/v1/ycs/content/videos/pipeline/{extract_id}/rerun';
+    url: '/api/v1/ycs/ingestion/videos/pipeline/{extract_id}/rerun';
 };
 
-export type PostYcsContentVideosPipelineExtractIdRerunErrors = {
+export type PostYcsIngestionVideosPipelineExtractIdRerunErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type PostYcsContentVideosPipelineExtractIdRerunError = PostYcsContentVideosPipelineExtractIdRerunErrors[keyof PostYcsContentVideosPipelineExtractIdRerunErrors];
+export type PostYcsIngestionVideosPipelineExtractIdRerunError = PostYcsIngestionVideosPipelineExtractIdRerunErrors[keyof PostYcsIngestionVideosPipelineExtractIdRerunErrors];
 
-export type PostYcsContentVideosPipelineExtractIdRerunResponses = {
+export type PostYcsIngestionVideosPipelineExtractIdRerunResponses = {
     /**
      * Response Post Ycs Content Videos Pipeline Extract Id Rerun
      *
@@ -7065,9 +6783,9 @@ export type PostYcsContentVideosPipelineExtractIdRerunResponses = {
     };
 };
 
-export type PostYcsContentVideosPipelineExtractIdRerunResponse = PostYcsContentVideosPipelineExtractIdRerunResponses[keyof PostYcsContentVideosPipelineExtractIdRerunResponses];
+export type PostYcsIngestionVideosPipelineExtractIdRerunResponse = PostYcsIngestionVideosPipelineExtractIdRerunResponses[keyof PostYcsIngestionVideosPipelineExtractIdRerunResponses];
 
-export type GetYcsContentVideosPipelineExtractIdStateData = {
+export type GetYcsIngestionVideosPipelineExtractIdStateData = {
     body?: never;
     path: {
         /**
@@ -7076,19 +6794,19 @@ export type GetYcsContentVideosPipelineExtractIdStateData = {
         extract_id: string;
     };
     query?: never;
-    url: '/api/v1/ycs/content/videos/pipeline/{extract_id}/state';
+    url: '/api/v1/ycs/ingestion/videos/pipeline/{extract_id}/state';
 };
 
-export type GetYcsContentVideosPipelineExtractIdStateErrors = {
+export type GetYcsIngestionVideosPipelineExtractIdStateErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type GetYcsContentVideosPipelineExtractIdStateError = GetYcsContentVideosPipelineExtractIdStateErrors[keyof GetYcsContentVideosPipelineExtractIdStateErrors];
+export type GetYcsIngestionVideosPipelineExtractIdStateError = GetYcsIngestionVideosPipelineExtractIdStateErrors[keyof GetYcsIngestionVideosPipelineExtractIdStateErrors];
 
-export type GetYcsContentVideosPipelineExtractIdStateResponses = {
+export type GetYcsIngestionVideosPipelineExtractIdStateResponses = {
     /**
      * Response Get Ycs Content Videos Pipeline Extract Id State
      *
@@ -7099,9 +6817,9 @@ export type GetYcsContentVideosPipelineExtractIdStateResponses = {
     };
 };
 
-export type GetYcsContentVideosPipelineExtractIdStateResponse = GetYcsContentVideosPipelineExtractIdStateResponses[keyof GetYcsContentVideosPipelineExtractIdStateResponses];
+export type GetYcsIngestionVideosPipelineExtractIdStateResponse = GetYcsIngestionVideosPipelineExtractIdStateResponses[keyof GetYcsIngestionVideosPipelineExtractIdStateResponses];
 
-export type PostYcsContentVideosPipelineExtractIdStopData = {
+export type PostYcsIngestionVideosPipelineExtractIdStopData = {
     body?: never;
     path: {
         /**
@@ -7110,19 +6828,19 @@ export type PostYcsContentVideosPipelineExtractIdStopData = {
         extract_id: string;
     };
     query?: never;
-    url: '/api/v1/ycs/content/videos/pipeline/{extract_id}/stop';
+    url: '/api/v1/ycs/ingestion/videos/pipeline/{extract_id}/stop';
 };
 
-export type PostYcsContentVideosPipelineExtractIdStopErrors = {
+export type PostYcsIngestionVideosPipelineExtractIdStopErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type PostYcsContentVideosPipelineExtractIdStopError = PostYcsContentVideosPipelineExtractIdStopErrors[keyof PostYcsContentVideosPipelineExtractIdStopErrors];
+export type PostYcsIngestionVideosPipelineExtractIdStopError = PostYcsIngestionVideosPipelineExtractIdStopErrors[keyof PostYcsIngestionVideosPipelineExtractIdStopErrors];
 
-export type PostYcsContentVideosPipelineExtractIdStopResponses = {
+export type PostYcsIngestionVideosPipelineExtractIdStopResponses = {
     /**
      * Response Post Ycs Content Videos Pipeline Extract Id Stop
      *
@@ -7133,9 +6851,9 @@ export type PostYcsContentVideosPipelineExtractIdStopResponses = {
     };
 };
 
-export type PostYcsContentVideosPipelineExtractIdStopResponse = PostYcsContentVideosPipelineExtractIdStopResponses[keyof PostYcsContentVideosPipelineExtractIdStopResponses];
+export type PostYcsIngestionVideosPipelineExtractIdStopResponse = PostYcsIngestionVideosPipelineExtractIdStopResponses[keyof PostYcsIngestionVideosPipelineExtractIdStopResponses];
 
-export type PostYcsContentVideosPipelineExtractIdWipeData = {
+export type PostYcsIngestionVideosPipelineExtractIdWipeData = {
     body?: never;
     path: {
         /**
@@ -7144,19 +6862,19 @@ export type PostYcsContentVideosPipelineExtractIdWipeData = {
         extract_id: string;
     };
     query?: never;
-    url: '/api/v1/ycs/content/videos/pipeline/{extract_id}/wipe';
+    url: '/api/v1/ycs/ingestion/videos/pipeline/{extract_id}/wipe';
 };
 
-export type PostYcsContentVideosPipelineExtractIdWipeErrors = {
+export type PostYcsIngestionVideosPipelineExtractIdWipeErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type PostYcsContentVideosPipelineExtractIdWipeError = PostYcsContentVideosPipelineExtractIdWipeErrors[keyof PostYcsContentVideosPipelineExtractIdWipeErrors];
+export type PostYcsIngestionVideosPipelineExtractIdWipeError = PostYcsIngestionVideosPipelineExtractIdWipeErrors[keyof PostYcsIngestionVideosPipelineExtractIdWipeErrors];
 
-export type PostYcsContentVideosPipelineExtractIdWipeResponses = {
+export type PostYcsIngestionVideosPipelineExtractIdWipeResponses = {
     /**
      * Response Post Ycs Content Videos Pipeline Extract Id Wipe
      *
@@ -7167,45 +6885,7 @@ export type PostYcsContentVideosPipelineExtractIdWipeResponses = {
     };
 };
 
-export type PostYcsContentVideosPipelineExtractIdWipeResponse = PostYcsContentVideosPipelineExtractIdWipeResponses[keyof PostYcsContentVideosPipelineExtractIdWipeResponses];
-
-export type GetYcsContentVideosPreviewData = {
-    body?: never;
-    path?: never;
-    query: {
-        /**
-         * Ids
-         */
-        ids: string;
-        /**
-         * Limit
-         */
-        limit?: number;
-        /**
-         * Offset
-         */
-        offset?: number;
-    };
-    url: '/api/v1/ycs/content/videos/preview';
-};
-
-export type GetYcsContentVideosPreviewErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type GetYcsContentVideosPreviewError = GetYcsContentVideosPreviewErrors[keyof GetYcsContentVideosPreviewErrors];
-
-export type GetYcsContentVideosPreviewResponses = {
-    /**
-     * Successful Response
-     */
-    200: EnumerationResponse;
-};
-
-export type GetYcsContentVideosPreviewResponse = GetYcsContentVideosPreviewResponses[keyof GetYcsContentVideosPreviewResponses];
+export type PostYcsIngestionVideosPipelineExtractIdWipeResponse = PostYcsIngestionVideosPipelineExtractIdWipeResponses[keyof PostYcsIngestionVideosPipelineExtractIdWipeResponses];
 
 export type PostYcsQueryAiBackendData = {
     body: AiGenerateRequest;
@@ -7536,3 +7216,319 @@ export type GetYcsQuerySchemaBackendResponses = {
 };
 
 export type GetYcsQuerySchemaBackendResponse = GetYcsQuerySchemaBackendResponses[keyof GetYcsQuerySchemaBackendResponses];
+
+export type GetYcsSourceChannelVideosData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Id
+         */
+        id: string;
+        /**
+         * Limit
+         */
+        limit?: number;
+        /**
+         * Offset
+         */
+        offset?: number;
+    };
+    url: '/api/v1/ycs/source/channel/videos';
+};
+
+export type GetYcsSourceChannelVideosErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetYcsSourceChannelVideosError = GetYcsSourceChannelVideosErrors[keyof GetYcsSourceChannelVideosErrors];
+
+export type GetYcsSourceChannelVideosResponses = {
+    /**
+     * Successful Response
+     */
+    200: EnumerationResponse;
+};
+
+export type GetYcsSourceChannelVideosResponse = GetYcsSourceChannelVideosResponses[keyof GetYcsSourceChannelVideosResponses];
+
+export type GetYcsSourceIngestedChannelsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/ycs/source/ingested-channels';
+};
+
+export type GetYcsSourceIngestedChannelsResponses = {
+    /**
+     * Response Get Ycs Admin Ingested Channels
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type GetYcsSourceIngestedChannelsResponse = GetYcsSourceIngestedChannelsResponses[keyof GetYcsSourceIngestedChannelsResponses];
+
+export type GetYcsSourceIngestedPlaylistsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/ycs/source/ingested-playlists';
+};
+
+export type GetYcsSourceIngestedPlaylistsResponses = {
+    /**
+     * Response Get Ycs Admin Ingested Playlists
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type GetYcsSourceIngestedPlaylistsResponse = GetYcsSourceIngestedPlaylistsResponses[keyof GetYcsSourceIngestedPlaylistsResponses];
+
+export type GetYcsSourcePlaylistVideosData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Id
+         */
+        id: string;
+        /**
+         * Limit
+         */
+        limit?: number;
+        /**
+         * Offset
+         */
+        offset?: number;
+    };
+    url: '/api/v1/ycs/source/playlist/videos';
+};
+
+export type GetYcsSourcePlaylistVideosErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetYcsSourcePlaylistVideosError = GetYcsSourcePlaylistVideosErrors[keyof GetYcsSourcePlaylistVideosErrors];
+
+export type GetYcsSourcePlaylistVideosResponses = {
+    /**
+     * Successful Response
+     */
+    200: EnumerationResponse;
+};
+
+export type GetYcsSourcePlaylistVideosResponse = GetYcsSourcePlaylistVideosResponses[keyof GetYcsSourcePlaylistVideosResponses];
+
+export type PostYcsSourceSearchData = {
+    body: SearchRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/ycs/source/search';
+};
+
+export type PostYcsSourceSearchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostYcsSourceSearchError = PostYcsSourceSearchErrors[keyof PostYcsSourceSearchErrors];
+
+export type PostYcsSourceSearchResponses = {
+    /**
+     * Successful Response
+     */
+    200: SearchResponse;
+};
+
+export type PostYcsSourceSearchResponse = PostYcsSourceSearchResponses[keyof PostYcsSourceSearchResponses];
+
+export type GetYcsSourceVideosData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Q
+         */
+        q?: string | null;
+        /**
+         * Channel
+         */
+        channel?: string | null;
+        /**
+         * Status
+         */
+        status?: string | null;
+        /**
+         * Lang
+         */
+        lang?: string | null;
+        /**
+         * Limit
+         */
+        limit?: number;
+        /**
+         * Offset
+         */
+        offset?: number;
+    };
+    url: '/api/v1/ycs/source/videos';
+};
+
+export type GetYcsSourceVideosErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetYcsSourceVideosError = GetYcsSourceVideosErrors[keyof GetYcsSourceVideosErrors];
+
+export type GetYcsSourceVideosResponses = {
+    /**
+     * Response Get Ycs Admin Videos
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type GetYcsSourceVideosResponse = GetYcsSourceVideosResponses[keyof GetYcsSourceVideosResponses];
+
+export type PostYcsSourceVideosBulkDeleteData = {
+    body: BulkDeleteRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/ycs/source/videos/bulk-delete';
+};
+
+export type PostYcsSourceVideosBulkDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostYcsSourceVideosBulkDeleteError = PostYcsSourceVideosBulkDeleteErrors[keyof PostYcsSourceVideosBulkDeleteErrors];
+
+export type PostYcsSourceVideosBulkDeleteResponses = {
+    /**
+     * Response Post Ycs Admin Videos Bulk Delete
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type PostYcsSourceVideosBulkDeleteResponse = PostYcsSourceVideosBulkDeleteResponses[keyof PostYcsSourceVideosBulkDeleteResponses];
+
+export type GetYcsSourceVideosFacetsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/ycs/source/videos/facets';
+};
+
+export type GetYcsSourceVideosFacetsResponses = {
+    /**
+     * Response Get Ycs Admin Videos Facets
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type GetYcsSourceVideosFacetsResponse = GetYcsSourceVideosFacetsResponses[keyof GetYcsSourceVideosFacetsResponses];
+
+export type GetYcsSourceVideosPreviewData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Ids
+         */
+        ids: string;
+        /**
+         * Limit
+         */
+        limit?: number;
+        /**
+         * Offset
+         */
+        offset?: number;
+    };
+    url: '/api/v1/ycs/source/videos/preview';
+};
+
+export type GetYcsSourceVideosPreviewErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetYcsSourceVideosPreviewError = GetYcsSourceVideosPreviewErrors[keyof GetYcsSourceVideosPreviewErrors];
+
+export type GetYcsSourceVideosPreviewResponses = {
+    /**
+     * Successful Response
+     */
+    200: EnumerationResponse;
+};
+
+export type GetYcsSourceVideosPreviewResponse = GetYcsSourceVideosPreviewResponses[keyof GetYcsSourceVideosPreviewResponses];
+
+export type DeleteYcsSourceVideosVideoIdData = {
+    body?: never;
+    path: {
+        /**
+         * Video Id
+         */
+        video_id: string;
+    };
+    query?: never;
+    url: '/api/v1/ycs/source/videos/{video_id}';
+};
+
+export type DeleteYcsSourceVideosVideoIdErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DeleteYcsSourceVideosVideoIdError = DeleteYcsSourceVideosVideoIdErrors[keyof DeleteYcsSourceVideosVideoIdErrors];
+
+export type DeleteYcsSourceVideosVideoIdResponses = {
+    /**
+     * Response Delete Ycs Admin Videos Video Id
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type DeleteYcsSourceVideosVideoIdResponse = DeleteYcsSourceVideosVideoIdResponses[keyof DeleteYcsSourceVideosVideoIdResponses];

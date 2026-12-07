@@ -3,11 +3,11 @@
 **Status:** proposed architecture; no application code changed by this review.
 **Implementation note added 2026-11-16:** clarified YCS ingestion node/domain
 ownership; the proposed workflow-engine target remains open.
-**Scope:** YCS Ask, YCS Query, Elasticsearch, Qdrant, Neo4j, and the planned COELHO Search MCP router.
+**Scope:** YCS Ask, YCS Query, Elasticsearch, Qdrant, Neo4j, and the planned private search MCP router.
 
 ## Decision
 
-Build a **LangGraph-owned, adaptive retrieval workflow** with four separately owned specialist lanes: Qdrant, Elasticsearch, Neo4j, and COELHO Search MCP. Give each lane a narrow input/output contract, independent timeout and telemetry, and access only to its own backend capability.
+Build a **LangGraph-owned, adaptive retrieval workflow** with four separately owned specialist lanes: Qdrant, Elasticsearch, Neo4j, and private search MCP. Give each lane a narrow input/output contract, independent timeout and telemetry, and access only to its own backend capability.
 
 Use **Deep Agents selectively** for bounded work that benefits from model planning or context isolation, such as Deep-mode question decomposition and evidence review. Keep backend calls and Query DSL validation as deterministic services. This follows the current YCS experience and the project’s existing separation between graph control flow, thin nodes, pure domain logic, services, prompts, and agent builders.
 
@@ -53,7 +53,7 @@ flowchart TD
         FAN --> ES["Elasticsearch specialist: lexical and metadata"]
         FAN --> NEO["Neo4j specialist: entities, relations, graph expansion"]
         CTX --> WEB_GATE{"External/current search requested and allowed?"}
-        WEB_GATE -->|"Yes: parallel external evidence"| MCP["COELHO Search MCP specialist"]
+        WEB_GATE -->|"Yes: parallel external evidence"| MCP["private search MCP specialist"]
         WEB_GATE -->|"No or policy blocks it"| NO_WEB["No external search for this pass"]
         QDRANT --> NORM["Normalize provenance, deduplicate, fuse ranks, rerank"]
         ES --> NORM
@@ -64,7 +64,7 @@ flowchart TD
         SUFF -->|"No"| CORR{"Correction budget and policy"}
         CORR -->|"One internal correction"| FIX["Rewrite or expand only the missing facet"]
         FIX --> FAN
-        CORR -->|"One external correction allowed"| MCP_FIX["Targeted COELHO Search MCP call"]
+        CORR -->|"One external correction allowed"| MCP_FIX["Targeted private search MCP call"]
         MCP_FIX --> NORM
         CORR -->|"Budget used or external search disallowed"| ABSTAIN["Return a scoped partial answer or abstain"]
         SUFF -->|"Yes"| ANSWER["Generate answer from evidence IDs"]
@@ -219,7 +219,7 @@ flowchart LR
         AVAIL -->|"ready"| ESREAD["Elasticsearch specialist"]
         AVAIL -->|"ready"| QREAD["Qdrant specialist"]
         AVAIL -->|"ready"| NREAD["Neo4j specialist"]
-        PLAN -->|"external/current request or allowed correction"| MCP["COELHO Search MCP"]
+        PLAN -->|"external/current request or allowed correction"| MCP["private search MCP"]
         ESREAD --> EVIDENCE["Evidence packet<br/>EvidenceRefs + revision + source provenance"]
         QREAD --> EVIDENCE
         NREAD --> EVIDENCE
@@ -310,7 +310,7 @@ apps/server/ai/ycs/
 apps/server/domains/ycs/
 ├── ask/ai/service.py                 # composition root: bind ai graph to runtime dependencies
 ├── ask/retriever/                    # existing ES/Qdrant/Neo4j I/O adapters
-├── ask/search_mcp/                   # COELHO Search MCP client/service boundary
+├── ask/search_mcp/                   # private search MCP client/service boundary
 ├── ask/{conversation,cache,runtime,observability}/
 ├── query/                            # schema, safety, backend execution, history
 └── ingestion/                        # existing Celery extraction and index materialization
@@ -342,13 +342,13 @@ Ship the following PR-sized slices in order. Each slice keeps the existing YCS b
 
 1. **Freeze the current public and persisted contracts.** Capture Ask sync/stream request shapes, SSE event names and payloads, `thinking_state`, thread scope locking, Query AI stream shapes, pipeline progress endpoints, Redis keys, Celery task names, citations, and cancellation. Record current Ask/Query quality, latency, and cost as the comparison baseline.
 2. **Move graph construction and run binding behind the domain boundary.** Add `domains/ycs/ask/ai/service.py` as the YCS composition root. Move graph construction, infrastructure-backed callback creation, and cancellation/progress bindings out of `entrypoints/api/v1/ycs/agents/`; have the route call the domain service and frame its event stream as SSE. Put graph run/stream lifecycle in the AI graph runner and cancellation/progress state in `domains/ycs/ask/runtime/`. Preserve `/agents`, request/response fields, and event format.
-3. **Define shared domain contracts.** Formalize `RetrievalScope`, `IndexReadiness`, `SpecialistResult`, and `EvidenceRef` at a YCS domain boundary shared by Ask and Query. Keep Elasticsearch, Qdrant, Neo4j, conversation persistence, and the COELHO Search MCP client behind domain services. This PR establishes inputs/outputs; it does not change index-readiness behavior yet.
+3. **Define shared domain contracts.** Formalize `RetrievalScope`, `IndexReadiness`, `SpecialistResult`, and `EvidenceRef` at a YCS domain boundary shared by Ask and Query. Keep Elasticsearch, Qdrant, Neo4j, conversation persistence, and the private search MCP client behind domain services. This PR establishes inputs/outputs; it does not change index-readiness behavior yet.
 4. **Harden the ingestion data plane.** Add run/item revision records, per-sink status, idempotency keys, deterministic Qdrant point IDs, Neo4j revision guards, durable dispatch intent, and a reconciler. Backfill/reconcile current library rows and dual-write readiness beside the Redis progress projection. Publish the active revision only when the configured serving policy is met.
 5. **Make retrieval scope and readiness real.** Extend the Elasticsearch, Qdrant, and Neo4j adapters to filter exact video IDs and active revisions, including transcript partitions and graph provenance. Return typed status and source identifiers. Keep empty, processing, partial, stale, timeout, and backend-error outcomes distinct; resolve IDs and readiness server-side.
 6. **Create the minimum `ai/ycs` Ask graph package.** Reconcile the generic convention's `state.py` naming with the live BD `states.py` pattern in `CODE-CONVENTIONS.md`; use `states.py` to match the AI package being extended. Add typed graph state and dependency context, then compile the current FAST/STANDARD/DEEP topology under `ai/ycs/graphs/ask/`. Keep builders declarative and free of I/O. Preserve graph inputs, outputs, recursion/deadline behavior, and streamed node events while moving one subgraph at a time.
 7. **Move Ask nodes and prompts into `ai/`.** Classify modules instead of moving `domains/ycs/ask/rag/` wholesale. Move graph topology/node orchestration, model calls, and prompts from the current `rag/`, `grader/`, and prompt-bearing retrieval code into `ai/ycs/graphs/ask/`, `ai/ycs/nodes/ask/`, and `ai/ycs/prompts/ask/`. Keep pure graph-step decisions in adjacent `domain.py`, LLM orchestration in `service.py`, and `node.py` as a 20–40 line LangGraph shell. Keep retrieval, conversation persistence, cache, readiness, MCP transport, and observability adapters in `domains/`.
 8. **Add Deep Agents through one YCS factory.** Use a dedicated factory for model selection, role config, tool allowlists, and resilience middleware. Start with a `deep_researcher` role invoked only by the DEEP path; let it delegate bounded question facets using narrow retrieval tools and return evidence references. Add a separate reviewer role only if evaluation shows a benefit. Give each role its own `agent.py`, `config.py`, `params.py`, prompt package, and optional procedural skill. Keep Qdrant, Elasticsearch, Neo4j, and Search MCP as typed capabilities behind graph nodes/tools, and add a backend-specific Deep Agent only when measured work needs iterative backend reasoning.
-9. **Add COELHO Search MCP behind its domain adapter.** Replace the direct Parallel MCP fallback only after local retrieval capabilities are stable. Expose one bounded, policy-gated AI capability; preserve provider choice, credentials, timeouts, and egress controls server-side.
+9. **Add private search MCP behind its domain adapter.** Replace the direct Parallel MCP fallback only after local retrieval capabilities are stable. Expose one bounded, policy-gated AI capability; preserve provider choice, credentials, timeouts, and egress controls server-side.
 10. **Move Query AI behind the same layer boundaries.** Keep query schema discovery, deterministic validation, safe execution, and history in `domains/ycs/query/`. Put model prompts and structured DSL generation in `ai/ycs/nodes/query/`; add a small LangGraph generate→validate→one-repair flow when that conditional flow is warranted. Query returns a draft for the editor; a separate user action invokes the domain execution service.
 11. **Connect the Ingestion UI and Ask/Query handoff.** Extract a reusable Ask conversation surface, add it to the left pane, and keep the paginated Library on the right. Send selected video IDs through `RetrievalScope`; the server resolves readiness and locks scope to the thread. Query selections and Ask citations use server-resolved `EvidenceRef`s.
 12. **Canary the graph and remove migration scaffolding.** Run the compatibility suite, existing AI/domain/API architecture checks, YCS UI flows, and the evaluation set. Compare the old and new graph behind a feature flag, canary, then switch the default after quality and operational gates pass. Remove old graph modules and temporary adapters only after all imports and runtime consumers have moved. Upgrade LangGraph/Deep Agents separately from this migration.
@@ -385,7 +385,7 @@ For freshness, `apps/server/uv.lock` currently resolves Celery **5.6.3**; upstre
 | **Qdrant** | Retrieve transcript chunks with the existing dense+sparse hybrid query and metadata filters. Return ranked chunks and stable video/chunk provenance. | Query’s Qdrant tab stays a workbench. Ask and Query share collection and payload definitions, not response semantics. | One bounded hybrid retrieval call. Do not expose arbitrary collection selection to the Ask model. |
 | **Elasticsearch** | Retrieve exact terms, title/channel matches, and transcript text. Use the existing indices and metadata fetch path. | Query keeps its simple and raw Elasticsearch paths. Its schema service is shared with the Query planner. | Read-only, scoped indices; return rank and source identifiers, not raw engine internals. |
 | **Neo4j** | Expand entity, channel, and relation context for multi-hop questions; return supporting source/video IDs with each graph fact. | Query keeps its graph inspection and Cypher workbench. Ask can open a supporting graph record in Query. | Parameterized, allowlisted read queries. Graph facts without source anchors are context, not sufficient citation evidence. |
-| **COELHO Search MCP** | Search outside YCS when the user asks for current/external information or an evidence gate permits a targeted web correction. | Query can optionally expose external-search results as a separate source view later; it should not silently mix them into backend DSL results. | One MCP gateway owns routing to providers. Ask sees a stable search contract, provider IDs, URLs, dates when supplied, and bounded snippets. |
+| **private search MCP** | Search outside YCS when the user asks for current/external information or an evidence gate permits a targeted web correction. | Query can optionally expose external-search results as a separate source view later; it should not silently mix them into backend DSL results. | One MCP gateway owns routing to providers. Ask sees a stable search contract, provider IDs, URLs, dates when supplied, and bounded snippets. |
 
 These are four independent specialist lanes with separate ownership and observability. The Qdrant, Elasticsearch, and Neo4j lanes should initially call their existing retrieval services directly. Their normal job is a bounded database operation; adding a separate LLM loop around each database call adds cost and failure modes without improving retrieval by itself. A lane can become a Deep Agent later if a measured use case needs iterative, backend-specific reasoning.
 
@@ -400,7 +400,7 @@ Use typed, validated outputs between graph nodes. Suggested internal shapes:
 
 Never merge raw Qdrant, Elasticsearch, Neo4j, or web scores as if they shared a scale. Qdrant already performs dense/sparse hybrid fusion internally. Across specialist result lists, begin with rank-based RRF, deduplicate by canonical source/chunk identity, then apply the existing reranker or a calibrated cross-encoder if evaluation demonstrates a gain. Tune source weights only on YCS judgments; preserve a neutral RRF baseline.
 
-The evidence gate checks coverage of the planned facets, relevance, provenance, conflicts, and whether the answer is supported by source text. If a facet is missing, the graph may make one targeted correction: rewrite that facet, run graph expansion, or use COELHO Search MCP when external search is permitted. If it is still unsupported, produce a scoped partial answer or say the corpus did not establish it. The answer verifier may request one repair, never an open-ended search loop.
+The evidence gate checks coverage of the planned facets, relevance, provenance, conflicts, and whether the answer is supported by source text. If a facet is missing, the graph may make one targeted correction: rewrite that facet, run graph expansion, or use private search MCP when external search is permitted. If it is still unsupported, produce a scoped partial answer or say the corpus did not establish it. The answer verifier may request one repair, never an open-ended search loop.
 
 Preserve source distinctions in the answer: transcript evidence and external web evidence have separate labels and citations. Search results are untrusted content. They cannot change tool permissions, the retrieval plan, or the user’s data scope. The citation formatter only accepts IDs present in the server’s evidence packet.
 
@@ -455,7 +455,7 @@ Roll out in phases:
 2. Move graph construction and run binding behind the domain composition root while preserving API/SSE behavior.
 3. Add the durable ingestion readiness/revision layer and exact-scope specialist contracts.
 4. Migrate the current Ask topology, nodes, and prompts into `ai/ycs/` with the current modes and outputs.
-5. Introduce the bounded Deep Agent DEEP path, then COELHO Search MCP behind its domain adapter.
+5. Introduce the bounded Deep Agent DEEP path, then private search MCP behind its domain adapter.
 6. Move Query model generation behind `ai/ycs/` and connect Query/Ask through server-resolved evidence references.
 7. Run shadow comparisons, fix measured failures, then canary the new graph and embed the Ask surface in Ingestion.
 

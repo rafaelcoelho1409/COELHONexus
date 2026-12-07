@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from domains.ycs.query.source import params
+import domains
 
 AppLiteral     = Literal["ycs"]
 BackendLiteral = Literal["elasticsearch", "qdrant", "neo4j"]
@@ -24,7 +24,7 @@ class QueryRequest(BaseModel):
     purpose."""
     app:   AppLiteral = "ycs"
     q:     str        = Field(default = "", description = "Free-text query. Empty = browse-all.")
-    limit: int        = Field(default = params.DEFAULT_LIMIT, ge = 1)
+    limit: int        = Field(default = domains.ycs.query.source.params.DEFAULT_LIMIT, ge = 1)
     # Pagination is only meaningful for ES + Neo4j (Qdrant kNN is unranked
     # beyond `limit`). The Qdrant endpoint ignores this.
     offset: int = Field(default = 0, ge = 0)
@@ -80,8 +80,8 @@ class NamespaceEntry(BaseModel):
 class NamespaceMap(BaseModel):
     """Returned by `GET /query/namespaces`. The UI fetches this on
     first load to know which `(app, backend)` chips to grey out."""
-    apps:     list[str]                              = Field(default_factory = lambda: list(params.APPS))
-    backends: list[str]                              = Field(default_factory = lambda: list(params.BACKENDS))
+    apps:     list[str]                              = Field(default_factory = lambda: list(domains.ycs.query.source.params.APPS))
+    backends: list[str]                              = Field(default_factory = lambda: list(domains.ycs.query.source.params.BACKENDS))
     matrix:   dict[str, dict[str, NamespaceEntry]]   = Field(default_factory = dict)
 
 

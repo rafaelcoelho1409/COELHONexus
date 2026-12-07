@@ -1,5 +1,8 @@
 """YCS query operations for this retrieval backend."""
 from __future__ import annotations
+import infra
+from ... import domain, errors, params
+from ..... import ask
 
 import logging
 import time
@@ -7,10 +10,6 @@ from typing import Any
 
 from fastapi import Request
 
-import infra
-
-from ..... import ask
-from ... import domain, errors, params
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +102,7 @@ async def query_simple(
 
     t0 = time.monotonic()
     try:
-        with ask.observability.service.es_search_span(
+        with infra.elasticsearch.service.operation_span(
             index = indexes, top_k = limit,
         ):
             response = await es.search(
@@ -149,7 +148,7 @@ async def run_raw_query(
         )
 
     try:
-        with ask.observability.service.es_search_span(
+        with infra.elasticsearch.service.operation_span(
             index = indexes, top_k = parsed.body.get("size", 0), operation = "raw_search",
         ):
             response = await es.search(index = indexes, body = parsed.body)
@@ -209,7 +208,7 @@ async def _build_es_schema_live() -> dict[str, Any]:
     out: dict[str, Any] = {"indices": {}}
     for idx in indices:
         try:
-            with ask.observability.service.es_search_span(
+            with infra.elasticsearch.service.operation_span(
                 index = idx, top_k = 0, operation = "get_alias",
             ):
                 aliases = await es.indices.get_alias(name = idx)
@@ -221,7 +220,7 @@ async def _build_es_schema_live() -> dict[str, Any]:
                 raise RuntimeError(
                     f"alias {idx!r} targets {physical_index!r}, expected {expected_index!r}"
                 )
-            with ask.observability.service.es_search_span(
+            with infra.elasticsearch.service.operation_span(
                 index = physical_index, top_k = 0, operation = "get_mapping",
             ):
                 mapping = await es.indices.get_mapping(index = physical_index)
@@ -236,7 +235,7 @@ async def _build_es_schema_live() -> dict[str, Any]:
 
         samples: list[dict[str, Any]] = []
         try:
-            with ask.observability.service.es_search_span(
+            with infra.elasticsearch.service.operation_span(
                 index = idx, top_k = 2, operation = "schema_sample",
             ):
                 s_resp = await es.search(
@@ -265,7 +264,7 @@ async def _build_es_schema_live() -> dict[str, Any]:
                 for i, name in enumerate(keyword_fields)
             }
             try:
-                with ask.observability.service.es_search_span(
+                with infra.elasticsearch.service.operation_span(
                     index = idx, top_k = 0, operation = "schema_aggs",
                 ):
                     a_resp = await es.search(

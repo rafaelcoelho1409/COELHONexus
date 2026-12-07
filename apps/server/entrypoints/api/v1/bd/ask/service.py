@@ -1,7 +1,6 @@
 """HTTP orchestration for book-scoped Ask endpoints and streaming turns."""
 from __future__ import annotations
-import domains
-import infra
+import domains, infra
 from . import schemas
 
 import asyncio
@@ -400,7 +399,7 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
         raise HTTPException(
             status_code=409, detail="An Ask thread is locked to its original book"
         )
-    index = await domains.bd.rag.ai.runs.service.read_current_index(payload.book_id)
+    index = await domains.bd.ingestion.ai.retrieval_index.runs.service.read_current_index(payload.book_id)
     if index is None:
         raise HTTPException(
             status_code=409,
@@ -446,7 +445,7 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
                     status_code=409,
                     detail="An Ask thread is locked to its original book",
                 )
-            index = await domains.bd.rag.ai.runs.service.read_current_index(
+            index = await domains.bd.ingestion.ai.retrieval_index.runs.service.read_current_index(
                 payload.book_id
             )
             if index is None:
@@ -458,7 +457,7 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
             await redis.set(
                 active_turn_key,
                 "1",
-                ex=domains.bd.ask.source.conversation.keys.ACTIVE_TURN_TTL_S,
+                ex=domains.bd.ask.source.conversation.params.ACTIVE_TURN_TTL_S,
             )
             try:
                 turn_id = await domains.bd.ask.source.conversation.service.insert_turn(
@@ -553,7 +552,7 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
         "recursion_limit": ai.bd.graphs.ask.adaptive.params.RECURSION_LIMIT,
     }
 
-    @infra.langfuse.bd.trace_run(
+    @infra.langfuse.features.bd.trace_run(
         "ask",
         book_id=payload.book_id,
         run_id=str(turn_id),
@@ -574,7 +573,7 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
                     async with infra.valkey.service.client() as redis:
                         await redis.expire(
                             active_turn_key,
-                            domains.bd.ask.source.conversation.keys.ACTIVE_TURN_TTL_S,
+                            domains.bd.ask.source.conversation.params.ACTIVE_TURN_TTL_S,
                         )
                 except Exception:
                     logger.exception("[bd:ask] could not renew active-turn lease")

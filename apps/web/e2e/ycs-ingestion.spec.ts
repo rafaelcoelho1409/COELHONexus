@@ -38,7 +38,7 @@ async function mockIngestion(page: Page) {
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#444"/></svg>',
     }),
   );
-  await page.route("**/api/v1/ycs/admin/task/e1", (route) =>
+  await page.route("**/api/v1/ycs/ingestion/task/e1", (route) =>
     route.fulfill({
       json: {
         task_id: "e1",
@@ -57,7 +57,7 @@ async function mockIngestion(page: Page) {
       },
     }),
   );
-  await page.route("**/api/v1/ycs/admin/pipeline/e1/stream/qdrant", (route) =>
+  await page.route("**/api/v1/ycs/ingestion/pipeline/e1/stream/qdrant", (route) =>
     route.fulfill({
       json: {
         task_id: "e1",
@@ -67,10 +67,10 @@ async function mockIngestion(page: Page) {
       },
     }),
   );
-  await page.route("**/api/v1/ycs/admin/pipeline/e1/stream/neo4j", (route) =>
+  await page.route("**/api/v1/ycs/ingestion/pipeline/e1/stream/neo4j", (route) =>
     route.fulfill({ json: { task_id: "e1", state: "PENDING", meta: {}, result: null } }),
   );
-  await page.route("**/api/v1/ycs/admin/pipeline/e1/llm-counters", (route) =>
+  await page.route("**/api/v1/ycs/ingestion/pipeline/e1/llm-counters", (route) =>
     route.fulfill({
       json: {
         total: { calls: 31, tokens_in: 412300, tokens_out: 18400, reasoning_tokens: 0 },
@@ -85,7 +85,7 @@ async function mockIngestion(page: Page) {
       },
     }),
   );
-  await page.route("**/api/v1/ycs/admin/videos/facets", (route) =>
+  await page.route("**/api/v1/ycs/source/videos/facets", (route) =>
     route.fulfill({
       json: {
         statuses: [
@@ -97,7 +97,7 @@ async function mockIngestion(page: Page) {
       },
     }),
   );
-  await page.route("**/api/v1/ycs/admin/videos?**", (route) =>
+  await page.route("**/api/v1/ycs/source/videos?**", (route) =>
     route.fulfill({
       json: { items: LIBRARY, total: LIBRARY.length, returned: LIBRARY.length, offset: 0, limit: 50 },
     }),

@@ -1,7 +1,6 @@
 """Start and read source-grounded Learning Guide runs."""
 from __future__ import annotations
 import domains
-import infra
 from . import schemas
 
 import asyncio
@@ -15,7 +14,7 @@ from starlette.responses import StreamingResponse
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
-SafePathSegment = Annotated[str, Path(pattern = infra.paths.patterns.SAFE_SEGMENT_PATTERN)]
+SafePathSegment = Annotated[str, Path(pattern = domains.bd.distill.patterns.SAFE_SEGMENT_PATTERN)]
 
 
 @router.get("/capabilities", response_model = schemas.Capabilities)

@@ -1,13 +1,11 @@
 """Queue Agentic Ingestion lifecycle commands through the existing Celery worker."""
 from __future__ import annotations
+import infra
+from .. import progress, service, task
 
 import hashlib
 import logging
 
-import infra
-
-from .. import progress
-from .. import service as run_service
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +32,7 @@ async def start_run(
         raise ValueError("idempotency_key must contain between 1 and 160 characters")
     run_id = _mcp_run_id(book_id, idempotency_key) if idempotency_key else None
     try:
-        manifest = await run_service.create_ingestion_ai_run(
+        manifest = await service.create_ingestion_ai_run(
             book_id,
             expected_extraction_id = extraction_run_id,
             agentic_run_id = run_id,
@@ -42,7 +40,7 @@ async def start_run(
     except ValueError:
         if run_id is None:
             raise
-        existing = await run_service.read_ingestion_ai_run(book_id, run_id)
+        existing = await service.read_ingestion_ai_run(book_id, run_id)
         if existing is None or (
             extraction_run_id is not None
             and existing.get("extraction_run_id") != extraction_run_id
@@ -56,12 +54,12 @@ async def start_run(
 
 
 async def resume_run(book_id: str, agentic_run_id: str) -> dict:
-    manifest = await run_service.queue_ingestion_ai_resume(book_id, agentic_run_id)
+    manifest = await service.queue_ingestion_ai_resume(book_id, agentic_run_id)
     return await _dispatch(manifest, action = "resume")
 
 
 async def replay_from_node(book_id: str, agentic_run_id: str, node_id: str) -> dict:
-    manifest = await run_service.queue_ingestion_ai_node_replay(
+    manifest = await service.queue_ingestion_ai_node_replay(
         book_id,
         agentic_run_id,
         node_id,
@@ -94,8 +92,6 @@ async def _dispatch(manifest: dict, *, action: str) -> dict:
             exc_info = True,
         )
     try:
-        from .. import task
-
         celery_task = task.run_ingestion_ai.apply_async(args = (
             book_id,
             manifest["extraction_run_id"],
@@ -108,8 +104,8 @@ async def _dispatch(manifest: dict, *, action: str) -> dict:
             book_id,
             run_id,
         )
-        await run_service.mark_ingestion_ai_run_failed(book_id, run_id, error)
-        failed = await run_service.read_ingestion_ai_run(book_id, run_id)
+        await service.mark_ingestion_ai_run_failed(book_id, run_id, error)
+        failed = await service.read_ingestion_ai_run(book_id, run_id)
         if failed is not None:
             await progress.service.emit(
                 book_id,

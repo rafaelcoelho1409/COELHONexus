@@ -4,30 +4,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-
-_QUERY_FIELDS = {
-    "search_queries", "searchqueries", "queries", "query", "search_query", "searchquery",
-    "objective", "q", "question", "search_terms", "searchterms", "search_term", "searchterm",
-    "search_text", "searchtext", "search_phrase", "searchphrase", "search_input", "searchinput",
-    "search", "keywords", "term", "text",
-}
-_ARRAY_QUERY_FIELDS = {
-    "search_queries", "searchqueries", "queries", "search_terms", "searchterms", "terms",
-}
-_SESSION_FIELDS = {
-    "session_id", "sessionid", "session", "thread_id", "threadid",
-    "conversation_id", "conversationid",
-}
-_LIMIT_FIELDS = {
-    "max_results", "maxresults", "limit", "count", "num_results", "numresults", "results",
-}
-_URL_FIELDS = {
-    "url", "source_url", "sourceurl", "link", "uri", "target_url", "targeturl", "page_url", "pageurl",
-}
-_MAX_CHAR_FIELDS = {
-    "max_chars", "maxchars", "max_length", "maxlength", "char_limit", "charlimit",
-    "max_content_chars", "maxcontentchars", "limit",
-}
+from . import keys
 
 
 def _schema_for(tool: Any) -> dict[str, Any] | None:
@@ -144,10 +121,10 @@ def search_arguments(tool: Any, query: str, session_id: str) -> dict[str, Any] |
         if not isinstance(name, str) or not isinstance(definition, dict):
             continue
         lowered = name.casefold()
-        if lowered in _QUERY_FIELDS:
+        if lowered in keys.QUERY_FIELDS:
             if _has_type(definition, "array"):
                 items = definition.get("items")
-                if lowered not in _ARRAY_QUERY_FIELDS or (
+                if lowered not in keys.ARRAY_QUERY_FIELDS or (
                     isinstance(items, dict) and not _has_type(items, "string")
                 ):
                     continue
@@ -156,10 +133,10 @@ def search_arguments(tool: Any, query: str, session_id: str) -> dict[str, Any] |
             elif _has_type(definition, "string") or not definition.get("type"):
                 arguments[name] = query
                 has_query = True
-        elif lowered in _SESSION_FIELDS:
+        elif lowered in keys.SESSION_FIELDS:
             if _has_type(definition, "string") or not definition.get("type"):
                 arguments[name] = session_id[:100]
-        elif lowered in _LIMIT_FIELDS:
+        elif lowered in keys.LIMIT_FIELDS:
             result_limit = _bounded_result_limit(definition)
             if result_limit is not None:
                 arguments[name] = result_limit
@@ -193,15 +170,15 @@ def source_read_arguments(
         if not isinstance(name, str) or not isinstance(definition, dict):
             continue
         lowered = name.casefold()
-        if lowered in _URL_FIELDS:
+        if lowered in keys.URL_FIELDS:
             arguments[name] = source_url
             has_url = True
-        elif lowered in _MAX_CHAR_FIELDS:
+        elif lowered in keys.MAX_CHAR_FIELDS:
             if _has_type(definition, "integer") or _has_type(definition, "number"):
                 arguments[name] = max_chars
             elif _has_type(definition, "string"):
                 arguments[name] = str(max_chars)
-        elif lowered in _SESSION_FIELDS:
+        elif lowered in keys.SESSION_FIELDS:
             arguments[name] = session_id[:100]
 
     if not has_url or any(field not in arguments for field in required):

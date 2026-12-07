@@ -10,7 +10,7 @@ from langchain.tools import ToolRuntime, tool
 async def retrieve_neo4j(
     query: str,
     runtime: ToolRuntime[retrieval.entities.RetrievalSession],
-    intent: domains.bd.rag.source.retrieval.schemas.Neo4jQueryIntent | None = None,
+    intent: domains.bd.ingestion.source.retrieval.schemas.Neo4jQueryIntent | None = None,
 ) -> str:
     """Search the current BD graph with schema-guided entity and relation hints.
 

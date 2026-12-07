@@ -1,11 +1,11 @@
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from deepagents import FilesystemPermission
 from deepagents.backends.utils import create_file_data
 
 import domains
 
-from . import domain, params
+from . import domain, keys, params
 
 
 def _frontmatter(content: str) -> str | None:
@@ -34,6 +34,51 @@ def _ensure_skill_metadata(content: str, local_skill_path: Path) -> str:
     if content.startswith("---\n") and (end := content.find("\n---\n", 4)) >= 0:
         body = content[end + 5 :].lstrip()
     return f"{metadata}\n\n{body.lstrip()}"
+
+
+def local_langfuse_catalog(file_input_type) -> dict[str, list]:
+    """Build the checked-in Book Distiller skills for Langfuse publishing."""
+    catalog: dict[str, list] = {}
+    for agent_name, folder in sorted(keys.AGENT_SKILL_FOLDERS.items()):
+        role_root = params.LOCAL_ROOT / folder
+        skill_path = next(iter(sorted(role_root.rglob("SKILL.md"))), None)
+        if skill_path is None:
+            raise FileNotFoundError(f"No SKILL.md found for {agent_name}: {role_root}")
+
+        skill_root = skill_path.parent
+        name = domain.langfuse_name_for(agent_name)
+        description = domain.description_from_skill(
+            skill_path.read_text(encoding="utf-8"),
+            skill_path.parent.name,
+        )
+        files = []
+        for path in sorted(role_root.rglob("*.md")):
+            relative = path.relative_to(role_root)
+            nested_root = skill_root.relative_to(role_root)
+            if (
+                nested_root.parts
+                and relative.parts[: len(nested_root.parts)] == nested_root.parts
+            ):
+                relative = Path(*relative.parts[len(nested_root.parts) :])
+            relative_posix = PurePosixPath(relative.as_posix())
+            if relative_posix.is_absolute() or any(
+                part in {"", ".", ".."} for part in relative_posix.parts
+            ):
+                raise ValueError(f"Invalid skill file path: {relative_posix}")
+            content = path.read_text(encoding="utf-8")
+            if path == skill_path:
+                content = domain.with_langfuse_metadata(
+                    content,
+                    name=name,
+                    description=description,
+                )
+            files.append(
+                file_input_type(path=relative_posix.as_posix(), content=content)
+            )
+        if not any(item.path == "SKILL.md" for item in files):
+            raise ValueError(f"Skill package for {agent_name} must have a root SKILL.md")
+        catalog[name] = files
+    return catalog
 
 
 def files_for(agent_name: str) -> dict[str, dict[str, str]]:

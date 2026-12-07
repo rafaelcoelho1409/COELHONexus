@@ -27,7 +27,7 @@ from main import app  # noqa: E402
 
 TARGET = Path(__file__).resolve().parents[2] / "apps" / "web" / "openapi" / "openapi.json"
 INCLUDED_PREFIXES = ("/api/v1/bd", "/api/v1/ycs", "/api/v1/settings")
-PRIVATE_TERMS = re.compile(r"rotator|litellm|bandit|fgts", re.IGNORECASE)
+PRIVATE_TERMS = re.compile(r"rotator|litellm|bandit|fgts|coelho_search", re.IGNORECASE)
 
 
 def references(node: object) -> set[str]:

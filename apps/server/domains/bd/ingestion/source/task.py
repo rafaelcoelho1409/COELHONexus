@@ -23,7 +23,7 @@ def run_extraction(self, book_id: str, run_id: str, refresh: bool = False) -> di
     """Extract the pages of `book_id` into its active run's `raw/` prefix."""
     logger.info(f"[task] run_extraction book_id={book_id} run_id={run_id} refresh={refresh}")
     try:
-        @infra.langfuse.bd.trace_run(
+        @infra.langfuse.features.bd.trace_run(
             "extraction",
             book_id=book_id,
             run_id=run_id,

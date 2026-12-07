@@ -42,11 +42,11 @@ def adaptive_ask_graph(*, checkpointer: Any | None = None):
     )
     workflow.add_node(
         "generate",
-        nodes.ask.adaptive.main.answer_generation.node.generate_answer,
+        nodes.ask.adaptive.main.generate.node.generate_answer,
     )
     workflow.add_node(
         "synthesize",
-        nodes.ask.adaptive.main.answer_generation.node.synthesize_answer,
+        nodes.ask.adaptive.main.synthesize.node.synthesize_answer,
     )
     workflow.add_node(
         "critic",

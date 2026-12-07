@@ -116,7 +116,7 @@ async def extract_graph_facts(
     """Extract graph facts from one book section for the Neo4j indexing node."""
     text = (
         f"Book section: {section_title}\n\n"
-        f"{domains.bd.rag.source.indexes.neo4j_index.domain.source_material(rows)}"
+        f"{domains.bd.ingestion.source.indexes.neo4j_index.domain.source_material(rows)}"
     )
     split_counter = _split_counter if _split_counter is not None else [0]
     token_counter = getattr(graph_extractor, "count_input_tokens", None)
@@ -160,7 +160,7 @@ async def extract_graph_facts(
             for batch in split_batches
         ]
         return _merge_graph_facts(split_results)
-    return domains.bd.rag.source.indexes.neo4j_index.domain.graph_facts(extraction)
+    return domains.bd.ingestion.source.indexes.neo4j_index.domain.graph_facts(extraction)
 
 
 def _graph_extractor_identity(graph_extractor: Any) -> dict[str, str]:
@@ -192,8 +192,8 @@ def _graph_resume_fingerprints(
         for title, rows in batches
     ]
     identity = {
-        "schema_version": domains.bd.rag.ai.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION,
-        "workflow_version": domains.bd.rag.ai.versions.WORKFLOW_VERSION,
+        "schema_version": domains.bd.ingestion.ai.retrieval_index.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION,
+        "workflow_version": domains.bd.ingestion.ai.retrieval_index.versions.WORKFLOW_VERSION,
         "book_id": graph_state["book_id"],
         "agentic_run_id": graph_state["agentic_run_id"],
         "processed_book_revision": graph_state["processed_book_revision"],
@@ -245,7 +245,7 @@ def _restore_graph(
     edges = payload.get("edges")
     if not isinstance(nodes, list) or not isinstance(edges, list):
         return None
-    graph_entities = domains.bd.rag.source.indexes.neo4j_index.entities
+    graph_entities = domains.bd.ingestion.source.indexes.neo4j_index.entities
     try:
         restored_nodes = [graph_entities.GraphNode(**node) for node in nodes]
         restored_edges = [graph_entities.GraphEdge(**edge) for edge in edges]
@@ -258,8 +258,8 @@ async def index_book_graph(
     graph_state: graphs.ingestion.rag_indexing.states.ProcessedBookIndexState,
     context: graphs.ingestion.rag_indexing.entities.ProcessedBookIndexDependencies,
 ) -> dict[str, Any]:
-    rows = await domains.bd.rag.source.storage.service.read_sources(graph_state, context.storage)
-    batches = domains.bd.rag.source.indexes.neo4j_index.domain.graph_batches(
+    rows = await domains.bd.ingestion.source.index_storage.service.read_sources(graph_state, context.storage)
+    batches = domains.bd.ingestion.source.indexes.neo4j_index.domain.graph_batches(
         rows,
         token_counter = getattr(context.graph_extractor, "count_input_tokens", None),
     )
@@ -271,7 +271,7 @@ async def index_book_graph(
         batches,
         context.graph_extractor,
     )
-    checkpoint_prefix = domains.bd.rag.ai.keys.neo4j_resume_prefix(
+    checkpoint_prefix = domains.bd.ingestion.ai.retrieval_index.keys.neo4j_resume_prefix(
         graph_state["book_id"],
         graph_state["agentic_run_id"],
         graph_state["processed_book_revision"],
@@ -288,7 +288,7 @@ async def index_book_graph(
     restored_graph = None
     if (
         graph_checkpoint
-        and graph_checkpoint.get("schema_version") == domains.bd.rag.ai.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION
+        and graph_checkpoint.get("schema_version") == domains.bd.ingestion.ai.retrieval_index.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION
         and graph_checkpoint.get("input_fingerprint") == input_fingerprint
         and type(graph_checkpoint.get("graph_cleared")) is bool
     ):
@@ -309,7 +309,7 @@ async def index_book_graph(
         extraction = cached.get("extraction") if cached else None
         if (
             cached is None
-            or cached.get("schema_version") != domains.bd.rag.ai.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION
+            or cached.get("schema_version") != domains.bd.ingestion.ai.retrieval_index.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION
             or cached.get("batch_fingerprint") != batch_fingerprint
             or not isinstance(extraction, dict)
             or not isinstance(extraction.get("entities"), list)
@@ -359,7 +359,7 @@ async def index_book_graph(
             "neo4j_pages_completed": pages_completed,
         },
     )
-    extraction_semaphore = asyncio.Semaphore(domains.bd.rag.ai.params.GRAPH_EXTRACTION_CONCURRENCY)
+    extraction_semaphore = asyncio.Semaphore(domains.bd.ingestion.ai.retrieval_index.params.GRAPH_EXTRACTION_CONCURRENCY)
     progress_lock = asyncio.Lock()
 
     async def extract_batch(
@@ -374,7 +374,7 @@ async def index_book_graph(
         extraction: dict[str, list[dict[str, Any]]] | None = None
         split_counter = [int(cached_checkpoint.get("split_count", 0))] if cached_checkpoint else [0]
         page_numbers = sorted({row["processed_page_number"] for row in batch_rows})
-        retry_attempts = domains.bd.rag.ai.params.GRAPH_EXTRACTION_RETRY_ATTEMPTS
+        retry_attempts = domains.bd.ingestion.ai.retrieval_index.params.GRAPH_EXTRACTION_RETRY_ATTEMPTS
         if cached_checkpoint is not None:
             extraction = cached_checkpoint["extraction"]
             logger.info(
@@ -408,7 +408,7 @@ async def index_book_graph(
                     )
                     with domains.settings.llm_counter.service.llm_context(
                         ns = "bd",
-                        run_id = domains.bd.rag.ai.keys.usage_run_id(
+                        run_id = domains.bd.ingestion.ai.retrieval_index.keys.usage_run_id(
                             graph_state["book_id"],
                             graph_state["agentic_run_id"],
                         ),
@@ -441,8 +441,8 @@ async def index_book_graph(
             if retry_error is None:
                 break
             delay_cap = min(
-                domains.bd.rag.ai.params.GRAPH_EXTRACTION_RETRY_INITIAL_INTERVAL_S * 2 ** (attempt - 1),
-                domains.bd.rag.ai.params.GRAPH_EXTRACTION_RETRY_MAX_INTERVAL_S,
+                domains.bd.ingestion.ai.retrieval_index.params.GRAPH_EXTRACTION_RETRY_INITIAL_INTERVAL_S * 2 ** (attempt - 1),
+                domains.bd.ingestion.ai.retrieval_index.params.GRAPH_EXTRACTION_RETRY_MAX_INTERVAL_S,
             )
             retry_delay = random.uniform(delay_cap / 2, delay_cap)
             logger.warning(
@@ -471,7 +471,7 @@ async def index_book_graph(
                 context.storage,
                 batch_checkpoint_keys[batch_number - 1],
                 {
-                    "schema_version": domains.bd.rag.ai.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION,
+                    "schema_version": domains.bd.ingestion.ai.retrieval_index.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION,
                     "batch_fingerprint": batch_fingerprints[batch_number - 1],
                     "extraction": extraction,
                     "split_count": split_counter[0],
@@ -581,7 +581,7 @@ async def index_book_graph(
             len(edges),
         )
     else:
-        nodes, edges = domains.bd.rag.source.indexes.neo4j_index.domain.build_graph(
+        nodes, edges = domains.bd.ingestion.source.indexes.neo4j_index.domain.build_graph(
             rows,
             extractions,
             book_id = graph_state["book_id"],
@@ -589,7 +589,7 @@ async def index_book_graph(
             revision = graph_state["processed_book_revision"],
         )
         graph_checkpoint = {
-            "schema_version": domains.bd.rag.ai.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION,
+            "schema_version": domains.bd.ingestion.ai.retrieval_index.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION,
             "input_fingerprint": input_fingerprint,
             "graph_cleared": False,
             "graph_batches_empty_count": graph_batches_empty_count,
@@ -640,13 +640,13 @@ async def index_book_graph(
                 "neo4j_stage_total": 1,
             },
         )
-        await domains.bd.rag.source.indexes.neo4j_index.service.delete_graph(
+        await domains.bd.ingestion.source.indexes.neo4j_index.service.delete_graph(
             graph_state["book_id"],
             graph_state["agentic_run_id"],
             graph_state["processed_book_revision"],
         )
         write_checkpoint = {
-            "schema_version": domains.bd.rag.ai.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION,
+            "schema_version": domains.bd.ingestion.ai.retrieval_index.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION,
             "input_fingerprint": input_fingerprint,
             "node_batches_completed": 0,
             "relationship_batches_completed": 0,
@@ -675,11 +675,11 @@ async def index_book_graph(
         )
     if (
         write_checkpoint is None
-        or write_checkpoint.get("schema_version") != domains.bd.rag.ai.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION
+        or write_checkpoint.get("schema_version") != domains.bd.ingestion.ai.retrieval_index.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION
         or write_checkpoint.get("input_fingerprint") != input_fingerprint
     ):
         write_checkpoint = {
-            "schema_version": domains.bd.rag.ai.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION,
+            "schema_version": domains.bd.ingestion.ai.retrieval_index.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION,
             "input_fingerprint": input_fingerprint,
             "node_batches_completed": 0,
             "relationship_batches_completed": 0,
@@ -726,7 +726,7 @@ async def index_book_graph(
             await _write_checkpoint_json(context.storage, write_checkpoint_key, write_checkpoint)
         await context.progress_callback("neo4j", "running", details)
 
-    node_count, relationship_count = await domains.bd.rag.source.indexes.neo4j_index.service.write_graph(
+    node_count, relationship_count = await domains.bd.ingestion.source.indexes.neo4j_index.service.write_graph(
         nodes,
         edges,
         book_id = graph_state["book_id"],

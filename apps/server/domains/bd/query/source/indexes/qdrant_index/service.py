@@ -1,16 +1,15 @@
 """Read-only Qdrant query and schema operations for BD."""
 from __future__ import annotations
+import infra
+from ... import domain, errors, params
+from ..... import ingestion
+from ...... import settings
 
 import logging
 import asyncio
 import time
 from typing import Any
 
-import infra
-
-from ...... import settings
-from ..... import rag
-from ... import domain, errors, params
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +89,7 @@ async def run_raw_query(body_text: str) -> dict[str, Any]:
                 ok = False,
                 error = "The configured embedding model returned an empty search vector.",
             )
-        expected_collection = rag.source.indexes.qdrant_index.domain.collection_name(model, len(vectors[0]))
+        expected_collection = ingestion.source.indexes.qdrant_index.domain.collection_name(model, len(vectors[0]))
         if requested_collection and requested_collection != expected_collection:
             return domain.raw_response(
                 backend,
@@ -193,7 +192,7 @@ async def query_schema() -> dict[str, Any]:
     try:
         configured_model = settings.embeddings.service.get_configured_model()
         configured_collection_prefix = (
-            rag.source.indexes.qdrant_index.domain.collection_name(configured_model, 1)[:-4] + "__"
+            ingestion.source.indexes.qdrant_index.domain.collection_name(configured_model, 1)[:-4] + "__"
         )
     except Exception as error:  # noqa: BLE001 - keep schema guidance when settings are unavailable.
         logger.warning(f"[bd:query:schema:qdrant] embedding profile lookup failed: {error}")

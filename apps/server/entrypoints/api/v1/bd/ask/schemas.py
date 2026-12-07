@@ -1,9 +1,8 @@
 """HTTP request contracts for BD Ask."""
 from __future__ import annotations
+import domains
 
 from pydantic import BaseModel, Field
-
-import infra
 
 
 class AskRequest(BaseModel):
@@ -11,12 +10,12 @@ class AskRequest(BaseModel):
     thread_id: str = Field(
         min_length = 1,
         max_length = 128,
-        pattern = infra.paths.patterns.SAFE_SEGMENT_PATTERN,
+        pattern = domains.bd.ask.patterns.SAFE_SEGMENT_PATTERN,
     )
     book_id: str = Field(
         min_length = 1,
         max_length = 128,
-        pattern = infra.paths.patterns.SAFE_SEGMENT_PATTERN,
+        pattern = domains.bd.ask.patterns.SAFE_SEGMENT_PATTERN,
     )
     force_mode: str | None = None
     sub_questions: list[str] = Field(default_factory = list, max_length = 4)

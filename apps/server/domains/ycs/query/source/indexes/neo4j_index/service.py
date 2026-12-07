@@ -1,5 +1,9 @@
 """YCS query operations for this retrieval backend."""
 from __future__ import annotations
+import infra
+from . import patterns
+from ... import domain, errors, params
+from ..... import ask
 
 import logging
 import time
@@ -7,11 +11,6 @@ from typing import Any
 
 from fastapi import Request
 
-import infra
-
-from ..... import ask
-from ... import domain, errors, params
-from . import patterns
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +89,7 @@ async def query_simple(
 
     t0 = time.monotonic()
     try:
-        with ask.observability.service.neo4j_query_span(
+        with infra.neo4j.service.query_span(
             operation = "search" if raw_q else "browse",
         ):
             async with infra.neo4j.service.session() as session:
@@ -122,7 +121,7 @@ async def run_raw_query(
 
     t0 = time.monotonic()
     try:
-        with ask.observability.service.neo4j_query_span(
+        with infra.neo4j.service.query_span(
             operation = "raw_cypher",
         ):
             async with infra.neo4j.service.session(default_access_mode = "READ") as session:
@@ -196,7 +195,7 @@ async def _build_neo4j_schema_live() -> dict[str, Any]:
         "node_samples": {},
     }
     try:
-        with ask.observability.service.neo4j_query_span(
+        with infra.neo4j.service.query_span(
             operation = "schema_introspect",
         ):
             async with infra.neo4j.service.session(default_access_mode = "READ") as session:

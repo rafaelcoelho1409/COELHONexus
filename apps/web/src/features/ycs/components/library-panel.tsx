@@ -10,7 +10,7 @@ import { useRouter } from "next/navigation";
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
 
-import { getYcsAdminVideosFacetsOptions, getYcsAdminVideosOptions } from "@/shared/api";
+import { getYcsSourceVideosFacetsOptions, getYcsSourceVideosOptions } from "@/shared/api";
 import { apiErrorMessage } from "@/shared/lib/api-error";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
@@ -86,7 +86,7 @@ export function LibraryPanel({ refreshTick }: { refreshTick: number }): JSX.Elem
   }, [draft]);
 
   const rowsQuery = useQuery({
-    ...getYcsAdminVideosOptions({
+    ...getYcsSourceVideosOptions({
       query: {
         q: q || undefined,
         channel: filters.channel || undefined,
@@ -100,7 +100,7 @@ export function LibraryPanel({ refreshTick }: { refreshTick: number }): JSX.Elem
     select: libraryResponseSchema.parse,
   });
   const facetsQuery = useQuery({
-    ...getYcsAdminVideosFacetsOptions(),
+    ...getYcsSourceVideosFacetsOptions(),
     retry: 0,
     select: libraryFacetsSchema.parse,
   });

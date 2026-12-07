@@ -5,6 +5,7 @@ from . import keys
 
 import importlib
 from pathlib import Path
+from typing import Any
 
 
 def get_system_prompt(name: str, fallback: str) -> str:
@@ -19,8 +20,42 @@ def get_system_prompt(name: str, fallback: str) -> str:
     )
 
 
+def resolve_prompt(template: Any, name: str) -> Any:
+    """Apply a managed system-message override to a checked-in chat prompt."""
+    import infra
+    from langchain_core.prompts import ChatPromptTemplate, SystemMessagePromptTemplate
+
+    resolved = template
+    try:
+        override = infra.langfuse.prompts.get_prompt(
+            name,
+            label=infra.langfuse.params.YCS_PROMPT_LABEL,
+        )
+    except Exception:
+        override = None
+    if override:
+        try:
+            messages = []
+            replaced = False
+            for message in template.messages:
+                if not replaced and isinstance(message, SystemMessagePromptTemplate):
+                    messages.append(SystemMessagePromptTemplate.from_template(override))
+                    replaced = True
+                else:
+                    messages.append(message)
+            if replaced:
+                resolved = ChatPromptTemplate.from_messages(messages)
+        except Exception:
+            resolved = template
+
+    metadata = domains.settings.observability.service.langfuse_generation_attributes()
+    if metadata:
+        resolved = resolved.with_config(config={"metadata": metadata})
+    return resolved
+
+
 def local_prompt_catalog() -> dict[str, str]:
-    """Return checked-in YCS system and Ask RAG prompts under stable names."""
+    """Return checked-in YCS system and Ask prompts under stable names."""
     catalog: dict[str, str] = {}
     PROMPT_ROOT = Path(__file__).parent
     for path in sorted(PROMPT_ROOT.rglob("SYSTEM.md")):
@@ -28,7 +63,7 @@ def local_prompt_catalog() -> dict[str, str]:
         catalog[f"ycs.{key}"] = path.read_text(encoding="utf-8").strip()
     from langchain_core.prompts import SystemMessagePromptTemplate
 
-    for name, (module_name, constant_name) in keys.RAG_PROMPTS.items():
+    for name, (module_name, constant_name) in keys.ASK_PROMPTS.items():
         template = getattr(importlib.import_module(module_name), constant_name)
         system_message = next(
             (

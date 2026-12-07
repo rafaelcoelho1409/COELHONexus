@@ -37,8 +37,8 @@ async function mockSource(page: Page) {
     has_more: false,
     items: VIDEOS,
   };
-  await page.route("**/api/v1/ycs/content/videos/preview**", (route) => route.fulfill({ json: page1 }));
-  await page.route("**/api/v1/ycs/content/videos/pipeline", (route) =>
+  await page.route("**/api/v1/ycs/source/videos/preview**", (route) => route.fulfill({ json: page1 }));
+  await page.route("**/api/v1/ycs/ingestion/videos/pipeline", (route) =>
     route.fulfill({ json: { phases: PHASES, video_ids: VIDEOS.map((v) => v.id) } }),
   );
 }

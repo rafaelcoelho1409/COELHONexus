@@ -1,11 +1,8 @@
 """Validate and render YCS Query prompts."""
 from __future__ import annotations
-from . import prompts
+from . import params, prompts
 
 import domains
-
-
-MAX_LIMITS = {"elasticsearch": 200, "qdrant": 200, "neo4j": 100}
 
 
 def _backend(backend: str) -> tuple[dict, int]:
@@ -13,7 +10,7 @@ def _backend(backend: str) -> tuple[dict, int]:
     if backend not in query.params.BACKENDS:
         raise ValueError(f"Unsupported YCS Query backend: {backend}.")
     namespace = query.service.namespaces()["matrix"][query.params.APP_YCS][backend]
-    return namespace, MAX_LIMITS[backend]
+    return namespace, params.MAX_LIMITS[backend]
 
 
 def build_draft_query_prompt(

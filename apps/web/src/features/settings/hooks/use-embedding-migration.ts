@@ -4,10 +4,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 import {
-  getYcsAdminTaskTaskIdOptions,
-  getYcsContentEmbeddingMigrationStatusOptions,
-  getYcsContentEmbeddingMigrationStatusQueryKey,
-  postYcsContentEmbeddingMigrationStart,
+  getYcsIngestionTaskTaskIdOptions,
+  getYcsIngestionEmbeddingMigrationStatusOptions,
+  getYcsIngestionEmbeddingMigrationStatusQueryKey,
+  postYcsIngestionEmbeddingMigrationStart,
 } from "@/shared/api";
 
 import { isTerminalTaskState, migrationView } from "../domain";
@@ -33,7 +33,7 @@ export function useEmbeddingMigration() {
   const queryClient = useQueryClient();
 
   const status = useQuery({
-    ...getYcsContentEmbeddingMigrationStatusOptions(),
+    ...getYcsIngestionEmbeddingMigrationStatusOptions(),
     retry: false,
     select: parseStatus,
   });
@@ -42,7 +42,7 @@ export function useEmbeddingMigration() {
   const taskId = view.kind === "running" ? view.taskId : undefined;
 
   const task = useQuery({
-    ...getYcsAdminTaskTaskIdOptions({ path: { task_id: taskId ?? "" } }),
+    ...getYcsIngestionTaskTaskIdOptions({ path: { task_id: taskId ?? "" } }),
     enabled: taskId !== undefined,
     retry: false,
     select: parseTask,
@@ -56,7 +56,7 @@ export function useEmbeddingMigration() {
   const bookTaskId =
     bookState?.status === "running" || bookState?.status === "queued" ? bookState.task_id : undefined;
   const bookTask = useQuery({
-    ...getYcsAdminTaskTaskIdOptions({ path: { task_id: bookTaskId ?? "" } }),
+    ...getYcsIngestionTaskTaskIdOptions({ path: { task_id: bookTaskId ?? "" } }),
     enabled: bookTaskId !== undefined && bookTaskId.length > 0,
     retry: false,
     select: parseTask,
@@ -68,10 +68,10 @@ export function useEmbeddingMigration() {
 
   const start = useMutation<void, unknown>({
     mutationFn: async () => {
-      await postYcsContentEmbeddingMigrationStart({ throwOnError: true });
+      await postYcsIngestionEmbeddingMigrationStart({ throwOnError: true });
     },
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: getYcsContentEmbeddingMigrationStatusQueryKey() });
+      void queryClient.invalidateQueries({ queryKey: getYcsIngestionEmbeddingMigrationStatusQueryKey() });
     },
   });
 
@@ -82,7 +82,7 @@ export function useEmbeddingMigration() {
       (bookTask.data && isTerminalTaskState(bookTask.data.state));
     if (!finished) return;
     const timer = setTimeout(() => {
-      void queryClient.invalidateQueries({ queryKey: getYcsContentEmbeddingMigrationStatusQueryKey() });
+      void queryClient.invalidateQueries({ queryKey: getYcsIngestionEmbeddingMigrationStatusQueryKey() });
     }, MIGRATION_RECHECK_MS);
     return () => clearTimeout(timer);
   }, [task.data, bookTask.data, queryClient]);

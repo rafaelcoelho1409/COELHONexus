@@ -1,8 +1,8 @@
 # Third feature: Book Distiller (decision + architecture, saved 2026-10-30; named 2026-11-02)
 
-Question: which third Nexus feature maximizes the chance of a Senior AI Engineer job in Abu Dhabi (from Brazil): Deep Research only, Book Distillation only, or both combined? Stack: DeepAgents + LangChain + LangGraph + FastMCP. Private leverage: COELHO Search MCP + LLM Rotator ($0 for the author, paid providers for everyone else).
+Question: which third Nexus feature maximizes the chance of a Senior AI Engineer job in Abu Dhabi (from Brazil): Deep Research only, Book Distillation only, or both combined? Stack: DeepAgents + LangChain + LangGraph + FastMCP. Private leverage: private search MCP + LLM Rotator ($0 for the author, paid providers for everyone else).
 
-Status: decision + design only. Nothing built. The COELHO Search MCP failed to connect (timeout) during this research, so the web-researcher wiring is untested.
+Status: decision + design only. Nothing built. The private search MCP failed to connect (timeout) during this research, so the web-researcher wiring is untested.
 
 **Architecture expansion 2026-11-06:** the current book-distillation, learning-report, visual-artifact, sandbox, evaluation, and later RAG plan is in [BD-BOOK-DISTILLATION-AND-REPORT-ARCHITECTURE-2026-11-06.md](BD-BOOK-DISTILLATION-AND-REPORT-ARCHITECTURE-2026-11-06.md). Use it as the detailed follow-up to this product decision.
 
@@ -68,7 +68,7 @@ upload (PDF|EPUB) ─► 1 INGEST ─► 2 DISTILL ─► 3 INDEX ─► 4 RESEA
 - Default: no GraphRAG. arXiv 2604.09666: agentic search over dense RAG narrows the gap; GraphRAG keeps an edge on complex multi-hop but has high offline cost. Add a Neo4j concept graph only if multi-hop book questions fail the evals.
 
 ### 4. Research (`create_deep_agent`)
-- Supervisor + subagents: `book-reader` (Book MCP tools), `web-researcher` (COELHO Search MCP tools), `verifier`, `writer`.
+- Supervisor + subagents: `book-reader` (Book MCP tools), `web-researcher` (private search MCP tools), `verifier`, `writer`.
 - Async subagents for parallel fan-out; `interrupt_on` for plan approval; report written to the virtual filesystem; report formats as Skills; MCP tools passed through `tools=`.
 - Citation rule: every claim cites a book locator or a URL.
 - Verifier: (a) every cited source must appear in the retrieval log (a citation absent from the log is fabricated by definition), then (b) LLM entailment on the cited span. Planner-executor separation is the common production pattern; vendor-documented, not independently benchmarked.

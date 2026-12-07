@@ -7,7 +7,7 @@ from typing import Any
 
 @dataclass(slots = True)
 class RetrievalSession:
-    """Keep the active retriever and channel scope pinned for each tool call."""
+    """Keep source retrievers and channel scope pinned for each tool call."""
 
-    retriever: Any
+    retrievers: dict[str, Any]
     channel_ids: list[str] | None = None

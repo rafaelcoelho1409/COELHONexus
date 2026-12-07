@@ -66,7 +66,7 @@ const RESULTS = [
 
 function searchHandler(results: unknown[], extra?: Record<string, unknown>) {
   let body: unknown = null;
-  const handler = http.post(`${API}/v1/ycs/content/search`, async ({ request }) => {
+  const handler = http.post(`${API}/v1/ycs/source/search`, async ({ request }) => {
     body = await request.json();
     return HttpResponse.json({
       query: "hooks",
@@ -99,7 +99,7 @@ describe("SearchTab", () => {
 
   it("says what failed in an alert, notes it in the live status, and searches again on Try again", async () => {
     server.use(
-      http.post(`${API}/v1/ycs/content/search`, () =>
+      http.post(`${API}/v1/ycs/source/search`, () =>
         HttpResponse.json({ detail: "yt-dlp subprocess failed" }, { status: 500 }),
       ),
     );
@@ -229,7 +229,7 @@ describe("SearchTab", () => {
     localStorage.setItem("ycs:results:page_size", "10");
     const bodies: Array<{ max_results?: number }> = [];
     server.use(
-      http.post(`${API}/v1/ycs/content/search`, async ({ request }) => {
+      http.post(`${API}/v1/ycs/source/search`, async ({ request }) => {
         const body = (await request.json()) as { max_results?: number };
         bodies.push(body);
         const results = Array.from({ length: body.max_results ?? 0 }, (_, i) => ({

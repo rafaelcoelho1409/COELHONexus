@@ -3171,7 +3171,6 @@
             "required": true,
             "schema": {
               "enum": [
-                "coelho_search",
                 "linkup",
                 "you",
                 "parallel",
@@ -3237,7 +3236,6 @@
             "required": true,
             "schema": {
               "enum": [
-                "coelho_search",
                 "linkup",
                 "you",
                 "parallel",
@@ -3279,14 +3277,14 @@
         }
       }
     },
-    "/api/v1/ycs/admin/ingested-channels": {
-      "get": {
+    "/api/v1/ycs/ask/endpoint/ping": {
+      "post": {
         "tags": [
-          "YouTube Content Search"
+          "YCS Ask"
         ],
-        "summary": "Ingested Channels",
-        "description": "Distinct channels in the metadata index with per-channel video count.\nBacks the Ask page's \"scope to channel(s)\" multi-select.",
-        "operationId": "get_ycs_admin_ingested_channels",
+        "summary": "Endpoint Ping",
+        "description": "Connectivity check against the live chat model.",
+        "operationId": "post_ycs_ask_endpoint_ping",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3295,7 +3293,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Get Ycs Admin Ingested Channels"
+                  "title": "Response Post Ycs Agents Endpoint Ping"
                 }
               }
             }
@@ -3303,14 +3301,24 @@
         }
       }
     },
-    "/api/v1/ycs/admin/ingested-playlists": {
-      "get": {
+    "/api/v1/ycs/ask/feedback": {
+      "post": {
         "tags": [
-          "YouTube Content Search"
+          "YCS Ask"
         ],
-        "summary": "Ingested Playlists",
-        "description": "Distinct playlists in the metadata index with per-playlist video\ncount. Used on the Ingest page library view.",
-        "operationId": "get_ycs_admin_ingested_playlists",
+        "summary": "Ask Feedback",
+        "description": "User rating for an ask turn. Fire-and-forget by design (score writes\nmust never fail a request): returns `accepted` when the payload is\nvalid; the `user.feedback` score lands on the turn's trace.",
+        "operationId": "post_ycs_ask_feedback",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskFeedbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3319,7 +3327,17 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Get Ycs Admin Ingested Playlists"
+                  "title": "Response Post Ycs Agents Feedback"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -3327,14 +3345,639 @@
         }
       }
     },
-    "/api/v1/ycs/admin/pipeline/{extract_id}/llm-counters": {
+    "/api/v1/ycs/ask/history/{thread_id}": {
       "get": {
         "tags": [
-          "YouTube Content Search"
+          "YCS Ask"
+        ],
+        "summary": "Get Thread History",
+        "description": "Return Q+A history for thread_id; empty list for default sentinel or unknown thread.",
+        "operationId": "get_ycs_ask_history_thread_id",
+        "parameters": [
+          {
+            "name": "thread_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Thread Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Ycs Agents History Thread Id"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ask/search": {
+      "post": {
+        "tags": [
+          "YCS Ask"
+        ],
+        "summary": "Rag Search",
+        "description": "Agentic RAG: cache check → history load → graph.ainvoke() → save turn → cache response.",
+        "operationId": "post_ycs_ask_search",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RAGSearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Post Ycs Agents Search"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ask/search/stream": {
+      "post": {
+        "tags": [
+          "YCS Ask"
+        ],
+        "summary": "Rag Search Stream",
+        "description": "Streaming agentic RAG via SSE; one event per node completion; saves final answer to Postgres.",
+        "operationId": "post_ycs_ask_search_stream",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RAGSearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ask/threads": {
+      "get": {
+        "tags": [
+          "YCS Ask"
+        ],
+        "summary": "Get Threads",
+        "description": "List existing threads most-recent first; each item has thread_id/turn_count/last_seen/first_question.",
+        "operationId": "get_ycs_ask_threads",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Ycs Agents Threads"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ask/threads/{thread_id}": {
+      "delete": {
+        "tags": [
+          "YCS Ask"
+        ],
+        "summary": "Delete Thread Endpoint",
+        "description": "Delete thread + all its turns; returns deleted row count (0 if not found); default sentinel is a no-op.",
+        "operationId": "delete_ycs_ask_threads_thread_id",
+        "parameters": [
+          {
+            "name": "thread_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Thread Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Delete Ycs Agents Threads Thread Id"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ask/threads/{thread_id}/branch": {
+      "post": {
+        "tags": [
+          "YCS Ask"
+        ],
+        "summary": "Branch Thread Endpoint",
+        "description": "Branch a thread at up_to_created_at (copies whole source if absent); returns new_thread_id + copied count.",
+        "operationId": "post_ycs_ask_threads_thread_id_branch",
+        "parameters": [
+          {
+            "name": "thread_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Thread Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Post Ycs Agents Threads Thread Id Branch"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ask/turns/{turn_id}/cancel": {
+      "post": {
+        "tags": [
+          "YCS Ask"
+        ],
+        "summary": "Cancel Turn Endpoint",
+        "description": "Mark turn for early SSE exit and delete its PG row; idempotent (second call returns deleted=0).",
+        "operationId": "post_ycs_ask_turns_turn_id_cancel",
+        "parameters": [
+          {
+            "name": "turn_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Turn Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Post Ycs Agents Turns Turn Id Cancel"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ask/usage/{thread_id}": {
+      "get": {
+        "tags": [
+          "YCS Ask"
+        ],
+        "summary": "Get Thread Usage",
+        "description": "Aggregate LLM usage for one Ask conversation (models + tokens per\nnode, and totals) — mirrors Ingestion's per-video LLM drawer.",
+        "operationId": "get_ycs_ask_usage_thread_id",
+        "parameters": [
+          {
+            "name": "thread_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Thread Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Ycs Agents Usage Thread Id"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ingestion/channel": {
+      "post": {
+        "tags": [
+          "YCS Ingestion"
+        ],
+        "summary": "Get Channel Videos",
+        "description": "Extract all channel videos → ES (Celery). `max_results=0` fetches ALL videos.",
+        "operationId": "post_ycs_ingestion_channel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Post Ycs Content Channel"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ingestion/channel/pipeline": {
+      "post": {
+        "tags": [
+          "YCS Ingestion"
+        ],
+        "summary": "Channel Pipeline",
+        "description": "Enumerate ALL channel videos server-side, then dispatch the 3-phase pipeline. Bypasses the 100-per-page picker cap.",
+        "operationId": "post_ycs_ingestion_channel_pipeline",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelPipelineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Post Ycs Content Channel Pipeline"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ingestion/embedding-migration/start": {
+      "post": {
+        "tags": [
+          "YCS Ingestion"
+        ],
+        "summary": "Embedding Migration Start",
+        "description": "Dispatch the re-embed job. 404 if nothing actually needs\nmigrating (avoids a spurious re-embed if the user double-clicks\nafter the gate already cleared).",
+        "operationId": "post_ycs_ingestion_embedding_migration_start",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Post Ycs Content Embedding Migration Start"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ingestion/embedding-migration/status": {
+      "get": {
+        "tags": [
+          "YCS Ingestion"
+        ],
+        "summary": "Embedding Migration Status",
+        "description": "Whether a migration is needed and/or already running — same check\n`_raise_if_embedding_migration_needed` uses, exposed read-only for the\nSettings/Ingestion page to show a banner before the user even tries\nto dispatch anything.",
+        "operationId": "get_ycs_ingestion_embedding_migration_status",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Ycs Content Embedding Migration Status"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ingestion/graph/stats": {
+      "get": {
+        "tags": [
+          "YCS Ingestion"
+        ],
+        "summary": "Graph Stats",
+        "description": "Get Neo4j node/relationship counts.",
+        "operationId": "get_ycs_ingestion_graph_stats",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Ycs Agents Graph Stats"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ingestion/ingest/neo4j": {
+      "post": {
+        "tags": [
+          "YCS Ingestion"
+        ],
+        "summary": "Ingest To Neo4J",
+        "description": "Queue entity extraction → Neo4j (Celery); 1 LLM call per transcript.",
+        "operationId": "post_ycs_ingestion_ingest_neo4j",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GraphIngestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Post Ycs Agents Ingest Neo4J"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ingestion/ingest/qdrant": {
+      "post": {
+        "tags": [
+          "YCS Ingestion"
+        ],
+        "summary": "Ingest To Qdrant",
+        "description": "Queue ES transcripts → Qdrant ingestion (Celery).",
+        "operationId": "post_ycs_ingestion_ingest_qdrant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IngestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Post Ycs Agents Ingest Qdrant"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ingestion/pipeline": {
+      "post": {
+        "tags": [
+          "YCS Ingestion"
+        ],
+        "summary": "Full Pipeline",
+        "description": "Queue full Celery chain: extract → Qdrant → Neo4j → cache.",
+        "operationId": "post_ycs_ingestion_pipeline",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PipelineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Post Ycs Agents Pipeline"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ingestion/pipeline/{extract_id}/llm-counters": {
+      "get": {
+        "tags": [
+          "YCS Ingestion"
         ],
         "summary": "Pipeline Llm Counters",
         "description": "LLM-usage drawer for the Neo4j box, using the shared\n`domains.settings.llm_counter.service.read_counters` contract under the\n`ycs` namespace since YCS's extraction isn't a LangGraph graph with\na thread_id to key off — keyed by extract_id instead, \"node\" is the\nvideo_id being extracted rather than a workflow node.",
-        "operationId": "get_ycs_admin_pipeline_extract_id_llm_counters",
+        "operationId": "get_ycs_ingestion_pipeline_extract_id_llm_counters",
         "parameters": [
           {
             "name": "extract_id",
@@ -3372,14 +4015,14 @@
         }
       }
     },
-    "/api/v1/ycs/admin/pipeline/{extract_id}/stream/{phase}": {
+    "/api/v1/ycs/ingestion/pipeline/{extract_id}/stream/{phase}": {
       "get": {
         "tags": [
-          "YouTube Content Search"
+          "YCS Ingestion"
         ],
         "summary": "Pipeline Stream Status",
-        "description": "2026-09-13: aggregator counterpart to `task_status` above, for\nthe Videos pipeline's per-video streaming fan-out (Neo4j/Qdrant no\nlonger map to one Celery task id — see `pipeline_task.service`'s\ndocstring). Synthesizes the SAME `{task_id, state, meta, result,\nerror}` shape `task_status` returns from Redis counters instead of\none `AsyncResult`, so `pipeline_panel.js`'s existing bar-rendering\ncode (`_setBar`/`_phasePct`/`_phaseLabel`/`_successHint`) needs no\nchanges beyond routing the qdrant/neo4j bars to this endpoint\ninstead of `/admin/task/{id}`.",
-        "operationId": "get_ycs_admin_pipeline_extract_id_stream_phase",
+        "description": "2026-09-13: aggregator counterpart to `task_status` above, for\nthe Videos pipeline's per-video streaming fan-out (Neo4j/Qdrant no\nlonger map to one Celery task id — see `pipeline_task.service`'s\ndocstring). Synthesizes the SAME `{task_id, state, meta, result,\nerror}` shape `task_status` returns from Redis counters instead of\none `AsyncResult`, so `pipeline_panel.js`'s existing bar-rendering\ncode (`_setBar`/`_phasePct`/`_phaseLabel`/`_successHint`) needs no\nchanges beyond routing the qdrant/neo4j bars to this endpoint\ninstead of `/ingestion/task/{id}`.",
+        "operationId": "get_ycs_ingestion_pipeline_extract_id_stream_phase",
         "parameters": [
           {
             "name": "extract_id",
@@ -3426,14 +4069,102 @@
         }
       }
     },
-    "/api/v1/ycs/admin/task/{task_id}": {
+    "/api/v1/ycs/ingestion/playlist": {
+      "post": {
+        "tags": [
+          "YCS Ingestion"
+        ],
+        "summary": "Get Playlist Videos",
+        "description": "Extract all playlist videos → ES (Celery). `max_results=0` fetches ALL videos.",
+        "operationId": "post_ycs_ingestion_playlist",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaylistRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Post Ycs Content Playlist"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ingestion/playlist/pipeline": {
+      "post": {
+        "tags": [
+          "YCS Ingestion"
+        ],
+        "summary": "Playlist Pipeline",
+        "description": "Enumerate ALL playlist videos server-side, then dispatch the 3-phase pipeline.",
+        "operationId": "post_ycs_ingestion_playlist_pipeline",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaylistPipelineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Post Ycs Content Playlist Pipeline"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ingestion/task/{task_id}": {
       "get": {
         "tags": [
-          "YouTube Content Search"
+          "YCS Ingestion"
         ],
         "summary": "Task Status",
         "description": "Celery `AsyncResult` passthrough. `meta` = `self.update_state(meta=...)` payload; `result` = SUCCESS return value.",
-        "operationId": "get_ycs_admin_task_task_id",
+        "operationId": "get_ycs_ingestion_task_task_id",
         "parameters": [
           {
             "name": "task_id",
@@ -3471,14 +4202,1097 @@
         }
       }
     },
-    "/api/v1/ycs/admin/videos": {
+    "/api/v1/ycs/ingestion/videos": {
+      "post": {
+        "tags": [
+          "YCS Ingestion"
+        ],
+        "summary": "Get Videos",
+        "description": "Extract specific videos → ES (Celery). Bare extract only; the Videos tab uses `/videos/pipeline`.\n\n2026-09-15: \"bare\" is about the API SHAPE, not behavior — `extract_videos`\n(the Celery task, shared verbatim with `/videos/pipeline`) always uses\nits own task id as `extract_id` and self-dispatches per-video Qdrant/\nNeo4j streaming work once `include_transcription=True`, regardless of\nwhich endpoint fired it. Needs the same gate as every other entry\npoint that can write to Qdrant.",
+        "operationId": "post_ycs_ingestion_videos",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideosRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Post Ycs Content Videos"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ingestion/videos/pipeline": {
+      "post": {
+        "tags": [
+          "YCS Ingestion"
+        ],
+        "summary": "Get Videos Pipeline",
+        "description": "Full 3-phase pipeline (extract → Qdrant → Neo4j → invalidate). Chained at the API layer so\neach phase reports its own progress. Snapshots params to Redis to enable Rerun.",
+        "operationId": "post_ycs_ingestion_videos_pipeline",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideosRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Post Ycs Content Videos Pipeline"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ingestion/videos/pipeline/{extract_id}/replay/{node_id}": {
+      "post": {
+        "tags": [
+          "YCS Ingestion"
+        ],
+        "summary": "Replay Videos Pipeline Node",
+        "description": "Replay the selected YCS graph node using its durable per-chunk LangGraph checkpoint.",
+        "operationId": "post_ycs_ingestion_videos_pipeline_extract_id_replay_node_id",
+        "parameters": [
+          {
+            "name": "extract_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Extract Id"
+            }
+          },
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Node Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Post Ycs Content Videos Pipeline Extract Id Replay Node Id"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ingestion/videos/pipeline/{extract_id}/rerun": {
+      "post": {
+        "tags": [
+          "YCS Ingestion"
+        ],
+        "summary": "Rerun Videos Pipeline",
+        "description": "Re-fire the 3-phase chain from the Redis snapshot of a prior dispatch (24h TTL).\nPhase A skips existing ES transcripts; Phase B re-upserts (idempotent); Phase C skips tagged video_ids.",
+        "operationId": "post_ycs_ingestion_videos_pipeline_extract_id_rerun",
+        "parameters": [
+          {
+            "name": "extract_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Extract Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Post Ycs Content Videos Pipeline Extract Id Rerun"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ingestion/videos/pipeline/{extract_id}/state": {
       "get": {
         "tags": [
-          "YouTube Content Search"
+          "YCS Ingestion"
+        ],
+        "summary": "Get Videos Pipeline State",
+        "description": "Return the saved dispatch state for a pipeline. Used to rehydrate `video_ids`+`phases` after\npage refresh or cross-tab navigation. 404 after the 24h Redis TTL.",
+        "operationId": "get_ycs_ingestion_videos_pipeline_extract_id_state",
+        "parameters": [
+          {
+            "name": "extract_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Extract Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Ycs Content Videos Pipeline Extract Id State"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ingestion/videos/pipeline/{extract_id}/stop": {
+      "post": {
+        "tags": [
+          "YCS Ingestion"
+        ],
+        "summary": "Stop Videos Pipeline",
+        "description": "Cooperatively cancel `extract_id`: sets a Redis flag `domains.ycs.ingestion.ai.task.extract_videos`'\nPlaywright chunk loop and `ingest_to_neo4j`'s retry-pass loop poll at safe\ncheckpoints, then revokes (non-terminating) any phase/per-video task still\nqueued but not yet started. Preserves SUCCESS-state phases; idempotent\nQdrant upserts and Neo4j skip-on-video_id let a rerun pick up cleanly.\n\n2026-09-14: no longer sends SIGTERM to already-running tasks — that\nwas observed live to wedge Celery's prefork pool (see\n`pipeline_task.service.revoke_pipeline_phases` docstring for the\nfull incident). A task already past its last checkpoint when Stop\nis clicked finishes that unit of work (one Playwright chunk of up\nto 10 videos, or one Neo4j retry pass) before noticing the flag —\nbounded, not indefinite.",
+        "operationId": "post_ycs_ingestion_videos_pipeline_extract_id_stop",
+        "parameters": [
+          {
+            "name": "extract_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Extract Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Post Ycs Content Videos Pipeline Extract Id Stop"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ingestion/videos/pipeline/{extract_id}/wipe": {
+      "post": {
+        "tags": [
+          "YCS Ingestion"
+        ],
+        "summary": "Wipe Videos Pipeline",
+        "description": "Wipe artifacts for `extract_id`, then revoke in-flight phases (wipe first, revoke second).\nWithout revoke a mid-LLM-call Phase 3 writes orphan Document nodes the next Retry's skip-check finds.\n`__Entity__` nodes left intact — may be shared across other videos.\n\nSets the cooperative-cancel flag too (best-effort — a task already\npast its next checkpoint won't see it before the hard revoke below\nlands anyway), but keeps `terminate=True`: unlike Stop, Wipe has a\ncorrectness requirement (no orphan writes after data is deleted)\nthat cooperative-only cancellation can't guarantee — a task stuck\nmid-LLM-call between checkpoints would otherwise finish and write\nafter the wipe already ran.",
+        "operationId": "post_ycs_ingestion_videos_pipeline_extract_id_wipe",
+        "parameters": [
+          {
+            "name": "extract_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Extract Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Post Ycs Content Videos Pipeline Extract Id Wipe"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/query/ai/{backend}": {
+      "post": {
+        "tags": [
+          "YCS Query"
+        ],
+        "summary": "Generate Query",
+        "operationId": "post_ycs_query_ai_backend",
+        "parameters": [
+          {
+            "name": "backend",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "elasticsearch",
+                "qdrant",
+                "neo4j"
+              ],
+              "type": "string",
+              "title": "Backend"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AIGenerateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/query/elasticsearch": {
+      "post": {
+        "tags": [
+          "YCS Query"
+        ],
+        "summary": "Run Elasticsearch Query",
+        "operationId": "post_ycs_query_elasticsearch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/query/history": {
+      "get": {
+        "tags": [
+          "YCS Query"
+        ],
+        "summary": "List History",
+        "operationId": "get_ycs_query_history",
+        "parameters": [
+          {
+            "name": "backend",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "elasticsearch",
+                    "qdrant",
+                    "neo4j"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Backend"
+            }
+          },
+          {
+            "name": "app",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "ycs",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "App"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "YCS Query"
+        ],
+        "summary": "Save History",
+        "operationId": "post_ycs_query_history",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveHistoryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Post Ycs Query History"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/query/history/{entry_id}": {
+      "delete": {
+        "tags": [
+          "YCS Query"
+        ],
+        "summary": "Delete History",
+        "operationId": "delete_ycs_query_history_entry_id",
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Entry Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Delete Ycs Query History Entry Id"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/query/namespaces": {
+      "get": {
+        "tags": [
+          "YCS Query"
+        ],
+        "summary": "Get Namespaces",
+        "operationId": "get_ycs_query_namespaces",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamespaceMap"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/query/neo4j": {
+      "post": {
+        "tags": [
+          "YCS Query"
+        ],
+        "summary": "Run Neo4J Query",
+        "operationId": "post_ycs_query_neo4j",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/query/qdrant": {
+      "post": {
+        "tags": [
+          "YCS Query"
+        ],
+        "summary": "Run Qdrant Query",
+        "operationId": "post_ycs_query_qdrant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/query/raw/elasticsearch": {
+      "post": {
+        "tags": [
+          "YCS Query"
+        ],
+        "summary": "Run Raw Elasticsearch Query",
+        "operationId": "post_ycs_query_raw_elasticsearch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/entrypoints__api__v1__ycs__query__schemas__RawQueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/entrypoints__api__v1__ycs__query__schemas__RawQueryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/query/raw/neo4j": {
+      "post": {
+        "tags": [
+          "YCS Query"
+        ],
+        "summary": "Run Raw Neo4J Query",
+        "operationId": "post_ycs_query_raw_neo4j",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/entrypoints__api__v1__ycs__query__schemas__RawQueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/entrypoints__api__v1__ycs__query__schemas__RawQueryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/query/raw/qdrant": {
+      "post": {
+        "tags": [
+          "YCS Query"
+        ],
+        "summary": "Run Raw Qdrant Query",
+        "operationId": "post_ycs_query_raw_qdrant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/entrypoints__api__v1__ycs__query__schemas__RawQueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/entrypoints__api__v1__ycs__query__schemas__RawQueryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/query/schema/{backend}": {
+      "get": {
+        "tags": [
+          "YCS Query"
+        ],
+        "summary": "Get Schema",
+        "operationId": "get_ycs_query_schema_backend",
+        "parameters": [
+          {
+            "name": "backend",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "elasticsearch",
+                "qdrant",
+                "neo4j"
+              ],
+              "type": "string",
+              "title": "Backend"
+            }
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Refresh"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/entrypoints__api__v1__ycs__query__schemas__QuerySchemaResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/source/channel/videos": {
+      "get": {
+        "tags": [
+          "YCS Source"
+        ],
+        "summary": "Enumerate Channel Videos",
+        "description": "Paginated channel video listing. Resolves any input shape (bare `UC…`, `@handle`, URL) to\nthe uploads playlist for cheapest pagination. `total=None` when yt-dlp can't surface `playlist_count`.",
+        "operationId": "get_ycs_source_channel_videos",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnumerationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/source/ingested-channels": {
+      "get": {
+        "tags": [
+          "YCS Source"
+        ],
+        "summary": "Ingested Channels",
+        "description": "Distinct channels in the metadata index with per-channel video count.\nBacks the Ask page's \"scope to channel(s)\" multi-select.",
+        "operationId": "get_ycs_source_ingested_channels",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Ycs Admin Ingested Channels"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/source/ingested-playlists": {
+      "get": {
+        "tags": [
+          "YCS Source"
+        ],
+        "summary": "Ingested Playlists",
+        "description": "Distinct playlists in the metadata index with per-playlist video\ncount. Used on the Ingest page library view.",
+        "operationId": "get_ycs_source_ingested_playlists",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Ycs Admin Ingested Playlists"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/source/playlist/videos": {
+      "get": {
+        "tags": [
+          "YCS Source"
+        ],
+        "summary": "Enumerate Playlist Videos",
+        "description": "Paginated playlist video listing. Accepts bare `PL…`/`UU…`, full `playlist?list=…`, or `watch?v=…&list=…` URLs.",
+        "operationId": "get_ycs_source_playlist_videos",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnumerationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/source/search": {
+      "post": {
+        "tags": [
+          "YCS Source"
+        ],
+        "summary": "Search Videos",
+        "description": "Synchronous yt-dlp `ytsearch*` — returns snippets, no persistence.",
+        "operationId": "post_ycs_source_search",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/source/videos": {
+      "get": {
+        "tags": [
+          "YCS Source"
         ],
         "summary": "List Videos",
         "description": "Library rows — joins ES metadata, transcript presence, and Neo4j Document presence per video.\nChannel/`q` filters run in ES; `status`+`lang` are post-filtered in Python (cross-store).",
-        "operationId": "get_ycs_admin_videos",
+        "operationId": "get_ycs_source_videos",
         "parameters": [
           {
             "name": "q",
@@ -3591,14 +5405,14 @@
         }
       }
     },
-    "/api/v1/ycs/admin/videos/bulk-delete": {
+    "/api/v1/ycs/source/videos/bulk-delete": {
       "post": {
         "tags": [
-          "YouTube Content Search"
+          "YCS Source"
         ],
         "summary": "Bulk Delete Videos",
         "description": "Multi-select wipe. POST (not DELETE) because HTTP DELETE doesn't reliably carry a body.",
-        "operationId": "post_ycs_admin_videos_bulk_delete",
+        "operationId": "post_ycs_source_videos_bulk_delete",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3635,14 +5449,14 @@
         }
       }
     },
-    "/api/v1/ycs/admin/videos/facets": {
+    "/api/v1/ycs/source/videos/facets": {
       "get": {
         "tags": [
-          "YouTube Content Search"
+          "YCS Source"
         ],
         "summary": "Videos Facets",
         "description": "Facet counts across EVERY indexed video, not just Neo4j-\"done\"\nones.\n\n2026-09-15: previously scoped to done-only video ids — if a video's\nNeo4j processing was behind (or wiped, or never run), its channel\nand language silently vanished from every filter option, and the\nStatus filter was permanently stuck offering only \"Done\" (a fixed\none-entry list, not a real facet) even though the frontend already\nhas CSS for all 3 status pills. Channels/languages now aggregate\nover the whole metadata/transcript indices directly — no id-scoping\nneeded since nothing is hidden by status anymore (see\n`list_videos`). Statuses is a REAL 3-way breakdown, computed via the\nsame `_compute_video_statuses` `list_videos` uses, so the two can\nnever drift apart again.",
-        "operationId": "get_ycs_admin_videos_facets",
+        "operationId": "get_ycs_source_videos_facets",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3659,1330 +5473,14 @@
         }
       }
     },
-    "/api/v1/ycs/admin/videos/{video_id}": {
-      "delete": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Delete Video",
-        "description": "Drop ES metadata + transcripts, Qdrant points, and Neo4j nodes for one video.",
-        "operationId": "delete_ycs_admin_videos_video_id",
-        "parameters": [
-          {
-            "name": "video_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Video Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Delete Ycs Admin Videos Video Id"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/agents/endpoint/ping": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Endpoint Ping",
-        "description": "Connectivity check against the live chat model.",
-        "operationId": "post_ycs_agents_endpoint_ping",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Post Ycs Agents Endpoint Ping"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/agents/feedback": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Ask Feedback",
-        "description": "User rating for an ask turn. Fire-and-forget by design (score writes\nmust never fail a request): returns `accepted` when the payload is\nvalid; the `user.feedback` score lands on the turn's trace.",
-        "operationId": "post_ycs_agents_feedback",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AskFeedbackRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Post Ycs Agents Feedback"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/agents/graph/stats": {
+    "/api/v1/ycs/source/videos/preview": {
       "get": {
         "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Graph Stats",
-        "description": "Get Neo4j node/relationship counts.",
-        "operationId": "get_ycs_agents_graph_stats",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Get Ycs Agents Graph Stats"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/agents/history/{thread_id}": {
-      "get": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Get Thread History",
-        "description": "Return Q+A history for thread_id; empty list for default sentinel or unknown thread.",
-        "operationId": "get_ycs_agents_history_thread_id",
-        "parameters": [
-          {
-            "name": "thread_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Thread Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Get Ycs Agents History Thread Id"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/agents/ingest/neo4j": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Ingest To Neo4J",
-        "description": "Queue entity extraction → Neo4j (Celery); 1 LLM call per transcript.",
-        "operationId": "post_ycs_agents_ingest_neo4j",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GraphIngestRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Post Ycs Agents Ingest Neo4J"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/agents/ingest/qdrant": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Ingest To Qdrant",
-        "description": "Queue ES transcripts → Qdrant ingestion (Celery).",
-        "operationId": "post_ycs_agents_ingest_qdrant",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/IngestRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Post Ycs Agents Ingest Qdrant"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/agents/pipeline": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Full Pipeline",
-        "description": "Queue full Celery chain: extract → Qdrant → Neo4j → cache.",
-        "operationId": "post_ycs_agents_pipeline",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PipelineRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Post Ycs Agents Pipeline"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/agents/search": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Rag Search",
-        "description": "Agentic RAG: cache check → history load → graph.ainvoke() → save turn → cache response.",
-        "operationId": "post_ycs_agents_search",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RAGSearchRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Post Ycs Agents Search"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/agents/search/stream": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Rag Search Stream",
-        "description": "Streaming agentic RAG via SSE; one event per node completion; saves final answer to Postgres.",
-        "operationId": "post_ycs_agents_search_stream",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RAGSearchRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/agents/threads": {
-      "get": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Get Threads",
-        "description": "List existing threads most-recent first; each item has thread_id/turn_count/last_seen/first_question.",
-        "operationId": "get_ycs_agents_threads",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Get Ycs Agents Threads"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/agents/threads/{thread_id}": {
-      "delete": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Delete Thread Endpoint",
-        "description": "Delete thread + all its turns; returns deleted row count (0 if not found); default sentinel is a no-op.",
-        "operationId": "delete_ycs_agents_threads_thread_id",
-        "parameters": [
-          {
-            "name": "thread_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Thread Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Delete Ycs Agents Threads Thread Id"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/agents/threads/{thread_id}/branch": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Branch Thread Endpoint",
-        "description": "Branch a thread at up_to_created_at (copies whole source if absent); returns new_thread_id + copied count.",
-        "operationId": "post_ycs_agents_threads_thread_id_branch",
-        "parameters": [
-          {
-            "name": "thread_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Thread Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Post Ycs Agents Threads Thread Id Branch"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/agents/turns/{turn_id}/cancel": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Cancel Turn Endpoint",
-        "description": "Mark turn for early SSE exit and delete its PG row; idempotent (second call returns deleted=0).",
-        "operationId": "post_ycs_agents_turns_turn_id_cancel",
-        "parameters": [
-          {
-            "name": "turn_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Turn Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Post Ycs Agents Turns Turn Id Cancel"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/agents/usage/{thread_id}": {
-      "get": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Get Thread Usage",
-        "description": "Aggregate LLM usage for one Ask conversation (models + tokens per\nnode, and totals) — mirrors Ingestion's per-video LLM drawer.",
-        "operationId": "get_ycs_agents_usage_thread_id",
-        "parameters": [
-          {
-            "name": "thread_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Thread Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Get Ycs Agents Usage Thread Id"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/content/channel": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Get Channel Videos",
-        "description": "Extract all channel videos → ES (Celery). `max_results=0` fetches ALL videos.",
-        "operationId": "post_ycs_content_channel",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ChannelRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Post Ycs Content Channel"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/content/channel/pipeline": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Channel Pipeline",
-        "description": "Enumerate ALL channel videos server-side, then dispatch the 3-phase pipeline. Bypasses the 100-per-page picker cap.",
-        "operationId": "post_ycs_content_channel_pipeline",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ChannelPipelineRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Post Ycs Content Channel Pipeline"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/content/channel/videos": {
-      "get": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Enumerate Channel Videos",
-        "description": "Paginated channel video listing. Resolves any input shape (bare `UC…`, `@handle`, URL) to\nthe uploads playlist for cheapest pagination. `total=None` when yt-dlp can't surface `playlist_count`.",
-        "operationId": "get_ycs_content_channel_videos",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Id"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "default": 100,
-              "title": "Limit"
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "default": 0,
-              "title": "Offset"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnumerationResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/content/embedding-migration/start": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Embedding Migration Start",
-        "description": "Dispatch the re-embed job. 404 if nothing actually needs\nmigrating (avoids a spurious re-embed if the user double-clicks\nafter the gate already cleared).",
-        "operationId": "post_ycs_content_embedding_migration_start",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Post Ycs Content Embedding Migration Start"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/content/embedding-migration/status": {
-      "get": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Embedding Migration Status",
-        "description": "Whether a migration is needed and/or already running — same check\n`_raise_if_embedding_migration_needed` uses, exposed read-only for the\nSettings/Ingestion page to show a banner before the user even tries\nto dispatch anything.",
-        "operationId": "get_ycs_content_embedding_migration_status",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Get Ycs Content Embedding Migration Status"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/content/playlist": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Get Playlist Videos",
-        "description": "Extract all playlist videos → ES (Celery). `max_results=0` fetches ALL videos.",
-        "operationId": "post_ycs_content_playlist",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PlaylistRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Post Ycs Content Playlist"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/content/playlist/pipeline": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Playlist Pipeline",
-        "description": "Enumerate ALL playlist videos server-side, then dispatch the 3-phase pipeline.",
-        "operationId": "post_ycs_content_playlist_pipeline",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PlaylistPipelineRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Post Ycs Content Playlist Pipeline"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/content/playlist/videos": {
-      "get": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Enumerate Playlist Videos",
-        "description": "Paginated playlist video listing. Accepts bare `PL…`/`UU…`, full `playlist?list=…`, or `watch?v=…&list=…` URLs.",
-        "operationId": "get_ycs_content_playlist_videos",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Id"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "default": 100,
-              "title": "Limit"
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "default": 0,
-              "title": "Offset"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnumerationResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/content/search": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Search Videos",
-        "description": "Synchronous yt-dlp `ytsearch*` — returns snippets, no persistence.",
-        "operationId": "post_ycs_content_search",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SearchRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SearchResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/content/videos": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Get Videos",
-        "description": "Extract specific videos → ES (Celery). Bare extract only; the Videos tab uses `/videos/pipeline`.\n\n2026-09-15: \"bare\" is about the API SHAPE, not behavior — `extract_videos`\n(the Celery task, shared verbatim with `/videos/pipeline`) always uses\nits own task id as `extract_id` and self-dispatches per-video Qdrant/\nNeo4j streaming work once `include_transcription=True`, regardless of\nwhich endpoint fired it. Needs the same gate as every other entry\npoint that can write to Qdrant.",
-        "operationId": "post_ycs_content_videos",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/VideosRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Post Ycs Content Videos"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/content/videos/pipeline": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Get Videos Pipeline",
-        "description": "Full 3-phase pipeline (extract → Qdrant → Neo4j → invalidate). Chained at the API layer so\neach phase reports its own progress. Snapshots params to Redis to enable Rerun.",
-        "operationId": "post_ycs_content_videos_pipeline",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/VideosRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Post Ycs Content Videos Pipeline"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/content/videos/pipeline/{extract_id}/replay/{node_id}": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Replay Videos Pipeline Node",
-        "description": "Replay the selected YCS graph node using its durable per-chunk LangGraph checkpoint.",
-        "operationId": "post_ycs_content_videos_pipeline_extract_id_replay_node_id",
-        "parameters": [
-          {
-            "name": "extract_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Extract Id"
-            }
-          },
-          {
-            "name": "node_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Node Id"
-            }
-          }
-        ],
-        "responses": {
-          "202": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Post Ycs Content Videos Pipeline Extract Id Replay Node Id"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/content/videos/pipeline/{extract_id}/rerun": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Rerun Videos Pipeline",
-        "description": "Re-fire the 3-phase chain from the Redis snapshot of a prior dispatch (24h TTL).\nPhase A skips existing ES transcripts; Phase B re-upserts (idempotent); Phase C skips tagged video_ids.",
-        "operationId": "post_ycs_content_videos_pipeline_extract_id_rerun",
-        "parameters": [
-          {
-            "name": "extract_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Extract Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Post Ycs Content Videos Pipeline Extract Id Rerun"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/content/videos/pipeline/{extract_id}/state": {
-      "get": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Get Videos Pipeline State",
-        "description": "Return the saved dispatch state for a pipeline. Used to rehydrate `video_ids`+`phases` after\npage refresh or cross-tab navigation. 404 after the 24h Redis TTL.",
-        "operationId": "get_ycs_content_videos_pipeline_extract_id_state",
-        "parameters": [
-          {
-            "name": "extract_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Extract Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Get Ycs Content Videos Pipeline Extract Id State"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/content/videos/pipeline/{extract_id}/stop": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Stop Videos Pipeline",
-        "description": "Cooperatively cancel `extract_id`: sets a Redis flag `domains.ycs.ingestion.extract.task.extract_videos`'\nPlaywright chunk loop and `ingest_to_neo4j`'s retry-pass loop poll at safe\ncheckpoints, then revokes (non-terminating) any phase/per-video task still\nqueued but not yet started. Preserves SUCCESS-state phases; idempotent\nQdrant upserts and Neo4j skip-on-video_id let a rerun pick up cleanly.\n\n2026-09-14: no longer sends SIGTERM to already-running tasks — that\nwas observed live to wedge Celery's prefork pool (see\n`pipeline_task.service.revoke_pipeline_phases` docstring for the\nfull incident). A task already past its last checkpoint when Stop\nis clicked finishes that unit of work (one Playwright chunk of up\nto 10 videos, or one Neo4j retry pass) before noticing the flag —\nbounded, not indefinite.",
-        "operationId": "post_ycs_content_videos_pipeline_extract_id_stop",
-        "parameters": [
-          {
-            "name": "extract_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Extract Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Post Ycs Content Videos Pipeline Extract Id Stop"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/content/videos/pipeline/{extract_id}/wipe": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Wipe Videos Pipeline",
-        "description": "Wipe artifacts for `extract_id`, then revoke in-flight phases (wipe first, revoke second).\nWithout revoke a mid-LLM-call Phase 3 writes orphan Document nodes the next Retry's skip-check finds.\n`__Entity__` nodes left intact — may be shared across other videos.\n\nSets the cooperative-cancel flag too (best-effort — a task already\npast its next checkpoint won't see it before the hard revoke below\nlands anyway), but keeps `terminate=True`: unlike Stop, Wipe has a\ncorrectness requirement (no orphan writes after data is deleted)\nthat cooperative-only cancellation can't guarantee — a task stuck\nmid-LLM-call between checkpoints would otherwise finish and write\nafter the wipe already ran.",
-        "operationId": "post_ycs_content_videos_pipeline_extract_id_wipe",
-        "parameters": [
-          {
-            "name": "extract_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Extract Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Post Ycs Content Videos Pipeline Extract Id Wipe"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/content/videos/preview": {
-      "get": {
-        "tags": [
-          "YouTube Content Search"
+          "YCS Source"
         ],
         "summary": "Preview Videos",
-        "description": "yt-dlp metadata fetch for a comma-separated `ids=` list. Same `domains.ycs.source.content.schemas.EnumerationResponse` shape\nas channel/playlist so picker.js renders all three tabs with one shared module.",
-        "operationId": "get_ycs_content_videos_preview",
+        "description": "yt-dlp metadata fetch for a comma-separated `ids=` list. Same shared enumeration response shape\nas channel/playlist so picker.js renders all three tabs with one shared module.",
+        "operationId": "get_ycs_source_videos_preview",
         "parameters": [
           {
             "name": "ids",
@@ -5038,239 +5536,22 @@
         }
       }
     },
-    "/api/v1/ycs/query/ai/{backend}": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Generate Query",
-        "operationId": "post_ycs_query_ai_backend",
-        "parameters": [
-          {
-            "name": "backend",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "enum": [
-                "elasticsearch",
-                "qdrant",
-                "neo4j"
-              ],
-              "type": "string",
-              "title": "Backend"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AIGenerateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/query/elasticsearch": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Run Elasticsearch Query",
-        "operationId": "post_ycs_query_elasticsearch",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/QueryRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/QueryResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/query/history": {
-      "get": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "List History",
-        "operationId": "get_ycs_query_history",
-        "parameters": [
-          {
-            "name": "backend",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "elasticsearch",
-                    "qdrant",
-                    "neo4j"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Backend"
-            }
-          },
-          {
-            "name": "app",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "const": "ycs",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "App"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "default": 50,
-              "title": "Limit"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HistoryResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Save History",
-        "operationId": "post_ycs_query_history",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SaveHistoryRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Post Ycs Query History"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/query/history/{entry_id}": {
+    "/api/v1/ycs/source/videos/{video_id}": {
       "delete": {
         "tags": [
-          "YouTube Content Search"
+          "YCS Source"
         ],
-        "summary": "Delete History",
-        "operationId": "delete_ycs_query_history_entry_id",
+        "summary": "Delete Video",
+        "description": "Drop ES metadata + transcripts, Qdrant points, and Neo4j nodes for one video.",
+        "operationId": "delete_ycs_source_videos_video_id",
         "parameters": [
           {
-            "name": "entry_id",
+            "name": "video_id",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer",
-              "title": "Entry Id"
+              "type": "string",
+              "title": "Video Id"
             }
           }
         ],
@@ -5282,290 +5563,7 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
-                  "title": "Response Delete Ycs Query History Entry Id"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/query/namespaces": {
-      "get": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Get Namespaces",
-        "operationId": "get_ycs_query_namespaces",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NamespaceMap"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/query/neo4j": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Run Neo4J Query",
-        "operationId": "post_ycs_query_neo4j",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/QueryRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/QueryResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/query/qdrant": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Run Qdrant Query",
-        "operationId": "post_ycs_query_qdrant",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/QueryRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/QueryResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/query/raw/elasticsearch": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Run Raw Elasticsearch Query",
-        "operationId": "post_ycs_query_raw_elasticsearch",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/entrypoints__api__v1__ycs__query__schemas__RawQueryRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/entrypoints__api__v1__ycs__query__schemas__RawQueryResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/query/raw/neo4j": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Run Raw Neo4J Query",
-        "operationId": "post_ycs_query_raw_neo4j",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/entrypoints__api__v1__ycs__query__schemas__RawQueryRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/entrypoints__api__v1__ycs__query__schemas__RawQueryResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/query/raw/qdrant": {
-      "post": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Run Raw Qdrant Query",
-        "operationId": "post_ycs_query_raw_qdrant",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/entrypoints__api__v1__ycs__query__schemas__RawQueryRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/entrypoints__api__v1__ycs__query__schemas__RawQueryResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ycs/query/schema/{backend}": {
-      "get": {
-        "tags": [
-          "YouTube Content Search"
-        ],
-        "summary": "Get Schema",
-        "operationId": "get_ycs_query_schema_backend",
-        "parameters": [
-          {
-            "name": "backend",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "enum": [
-                "elasticsearch",
-                "qdrant",
-                "neo4j"
-              ],
-              "type": "string",
-              "title": "Backend"
-            }
-          },
-          {
-            "name": "refresh",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "default": false,
-              "title": "Refresh"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/entrypoints__api__v1__ycs__query__schemas__QuerySchemaResponse"
+                  "title": "Response Delete Ycs Admin Videos Video Id"
                 }
               }
             }
@@ -7216,7 +7214,7 @@
           "items"
         ],
         "title": "EnumerationResponse",
-        "description": "Paginated video listing inside ONE channel or playlist. Frontend\nuses this to render a master+row checkbox picker so the user can\nsubmit a subset (or all) of the source's videos to the existing\n`/content/videos/pipeline` chain. yt-dlp pagination via\n`--playlist-items <offset+1>:<offset+limit>` is range-honest (walks\nthe playlist from the start internally; the limit just bounds the\nJSON output). For massive channels (10k+ videos) batches of 100 are\na reasonable trade between latency per page (~3–6s) and number of\npages."
+        "description": "Paginated video listing inside ONE channel or playlist. Frontend\nuses this to render a master+row checkbox picker so the user can\nsubmit a subset (or all) of the source's videos to the existing\n`/ingestion/videos/pipeline` chain. yt-dlp pagination via\n`--playlist-items <offset+1>:<offset+limit>` is range-honest (walks\nthe playlist from the start internally; the limit just bounds the\nJSON output). For massive channels (10k+ videos) batches of 100 are\na reasonable trade between latency per page (~3–6s) and number of\npages."
       },
       "EquationBlock": {
         "properties": {
@@ -10059,7 +10057,7 @@
           "provider_id": {
             "type": "string",
             "enum": [
-              "coelho_search",
+              "mcp",
               "parallel"
             ],
             "title": "Provider Id"
@@ -10622,7 +10620,6 @@
               {
                 "type": "string",
                 "enum": [
-                  "coelho_search",
                   "linkup",
                   "you",
                   "parallel",
@@ -10659,18 +10656,6 @@
               }
             ],
             "title": "Api Key"
-          },
-          "endpoint": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 2048
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Endpoint"
           }
         },
         "type": "object",
@@ -10681,7 +10666,6 @@
           "provider_id": {
             "type": "string",
             "enum": [
-              "coelho_search",
               "linkup",
               "you",
               "parallel",
@@ -11093,7 +11077,7 @@
           "elapsed_s"
         ],
         "title": "SearchResponse",
-        "description": "Envelope for /content/search."
+        "description": "Envelope for /source/search."
       },
       "SearchSettingsView": {
         "properties": {
@@ -11102,7 +11086,6 @@
               {
                 "type": "string",
                 "enum": [
-                  "coelho_search",
                   "linkup",
                   "you",
                   "parallel",
@@ -11146,7 +11129,6 @@
           "provider_id": {
             "type": "string",
             "enum": [
-              "coelho_search",
               "linkup",
               "you",
               "parallel",

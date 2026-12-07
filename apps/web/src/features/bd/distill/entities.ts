@@ -340,7 +340,7 @@ const decisionBriefSchema = z.looseObject({
 
 const researchSourceSchema = z.looseObject({
   source_id: z.string(),
-  provider_id: z.enum(["coelho_search", "parallel"]),
+  provider_id: z.enum(["mcp", "parallel"]),
   title: z.string(),
   url: httpsUrlSchema,
   snippet: z.string(),

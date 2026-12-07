@@ -1,6 +1,5 @@
 """Postgres persistence for book-scoped BD Ask conversations."""
 from __future__ import annotations
-
 import infra
 from . import params
 

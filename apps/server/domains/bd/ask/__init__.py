@@ -5,9 +5,9 @@ import importlib
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from . import ai, source
+    from . import ai, domain, patterns, source
 
-__all__ = ["ai", "source"]
+__all__ = ["ai", "domain", "patterns", "source"]
 
 
 def __getattr__(name: str):

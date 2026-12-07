@@ -50,6 +50,67 @@ OBSERVATION_PROMPT_NAME     = "langfuse.observation.prompt.name"
 OBSERVATION_PROMPT_VERSION  = "langfuse.observation.prompt.version"
 OBSERVATION_SKILLS_AVAILABLE = "langfuse.observation.skills_available"
 
+# Trace masking — fields retained as metadata and fields whose values are
+# always removed from SDK-created observations and OTel spans.
+SAFE_TRACE_STRING_KEYS = frozenset(
+    {
+        "backend",
+        "class_name",
+        "feature",
+        OBSERVATION_PROMPT_NAME,
+        OBSERVATION_SKILLS_AVAILABLE,
+        "model",
+        "model_name",
+        "namespace",
+        "operation",
+        "role",
+        "status",
+        "tool_name",
+        "type",
+    }
+)
+SENSITIVE_TRACE_KEYS = frozenset(
+    {
+        "answer",
+        "arguments",
+        "completion",
+        "completions",
+        "content",
+        "input",
+        "inputs",
+        "messages",
+        "output",
+        "outputs",
+        "prompt",
+        "prompts",
+        "query",
+        "question",
+        "result",
+        "text",
+        "tool_input",
+        "tool_output",
+        "transcript",
+    }
+)
+SENSITIVE_OTEL_KEYS = frozenset(
+    {
+        "exception.message",
+        "exception.stacktrace",
+        "gen_ai.completion",
+        "gen_ai.prompt",
+        "input.value",
+        "llm.input_messages",
+        "llm.output_messages",
+        OBS_INPUT,
+        "langfuse.observation.status_message",
+        OBS_OUTPUT,
+        TRACE_INPUT,
+        TRACE_OUTPUT,
+        "output.value",
+        "status.message",
+    }
+)
+
 # Span-gate tables (`domain.should_keep_span`). Celery task root spans for
 # these domains become the trace root in LangFuse and give the trace its name.
 CELERY_DOMAIN_PREFIXES = (

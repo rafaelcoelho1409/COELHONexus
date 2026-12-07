@@ -39,7 +39,6 @@ if TYPE_CHECKING:
         postgres,
         qdrant,
         valkey,
-        paths,
     )
 
 
@@ -53,7 +52,6 @@ __all__ = [
     "postgres",
     "qdrant",
     "valkey",
-    "paths",
 ]
 
 

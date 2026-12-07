@@ -28,3 +28,5 @@ CORPUS_THEME_FACETS = (
     "What concrete transcript examples support those repeated topics?",
     "Which observations appear in one video only versus more than one video?",
 )
+PLAN_FALLBACK_TIMEOUT_S = 180.0
+PLAN_FALLBACK_ATTEMPTS = 2

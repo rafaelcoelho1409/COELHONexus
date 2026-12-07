@@ -4,7 +4,7 @@ import domains
 
 
 def __getattr__(name: str):
-    for package in (domains.bd.rag.ai.retrieval.params, domains.bd.rag.source.retrieval.params):
+    for package in (domains.bd.ingestion.ai.retrieval_index.retrieval.params, domains.bd.ingestion.source.retrieval.params):
         try:
             return getattr(package, name)
         except AttributeError:

@@ -20,6 +20,7 @@ from langchain_core.outputs import ChatGeneration, LLMResult  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
 import domains, infra  # noqa: E402
+from ai.ycs.agents import service as ycs_agent_service  # noqa: E402
 
 
 # ---- in-memory Redis ------------------------------------------------------------------------------------------------
@@ -211,13 +212,13 @@ async def run():
        c["total"]["tokens_in"] == 10 and c["total"]["tokens_out"] == 5 and "nvidia/model-a" in c["by_node"]["classify"]["by_model"], str(c))
     LC.clear_context()
 
-    # ---- ycs Ask path: `resilient_ainvoke` / `hedged_ainvoke` hand the bare AIMessage to `capture_llm_usage` ----
+    # ---- ycs Ask path: DeepAgent responses hand usage metadata to the YCS agent service ----
     LC.set_context(ns="ycs", run_id="th-ask2")
     LC.set_node(node="generate")
     ask_msg = AIMessage(content="hi", response_metadata={"model_name": "nvidia/model-b"}, usage_metadata={
         "input_tokens": 7, "output_tokens": 3, "total_tokens": 10, "output_token_details": {"reasoning": 2}})
-    await domains.ycs.ask.rag.service.capture_llm_usage(ask_msg, duration_s=0.2)
-    await domains.ycs.ask.rag.service.capture_llm_usage(AIMessage(content="no usage"))
+    await ycs_agent_service.capture_llm_usage(ask_msg, duration_s=0.2)
+    await ycs_agent_service.capture_llm_usage(AIMessage(content="no usage"))
     a = await LC.read_counters("ycs", "th-ask2")
     ok("ycs ask: bare AIMessage counted once (tokens, reasoning, model); usage-less reply skipped", a == {
         "extract_id": "th-ask2",

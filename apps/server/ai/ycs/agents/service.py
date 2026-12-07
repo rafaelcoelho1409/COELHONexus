@@ -2,11 +2,66 @@
 from __future__ import annotations
 import domains
 
+import logging
 from collections.abc import Callable
 from json import JSONDecodeError, JSONDecoder
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
+
+
+logger = logging.getLogger(__name__)
+
+
+async def capture_llm_usage(response: object, *, duration_s: float | None = None) -> None:
+    """Record usage metadata from a YCS model response without failing the answer."""
+    try:
+        usage_response = response
+        if isinstance(response, dict) and response.get("raw") is not None:
+            usage_response = response["raw"]
+        usage = domains.settings.llm_counter.domain.extract_usage(usage_response)
+        model = usage.model or "unknown"
+        if duration_s is not None:
+            domains.settings.observability.service.record_gen_ai_call(
+                operation="chat",
+                model=model,
+                outcome="ok",
+                duration_s=duration_s,
+                input_tokens=usage.tokens_in or None,
+                output_tokens=usage.tokens_out or None,
+            )
+        if not (usage.tokens_in or usage.tokens_out):
+            return
+        await domains.settings.llm_counter.service.bump_current_call(
+            usage=usage,
+            model=model,
+        )
+    except Exception as error:  # noqa: BLE001 - usage capture must not fail the answer.
+        logger.warning(
+            f"[ycs:llm:usage] capture failed: {type(error).__name__}: {error}"
+        )
+
+
+def record_llm_failure(error: Exception, *, duration_s: float) -> None:
+    """Record a failed model attempt without raising into the answer path."""
+    try:
+        outcome = (
+            "timeout"
+            if isinstance(error, TimeoutError)
+            or "timeout" in (type(error).__name__ + str(error)).casefold()
+            else "error"
+        )
+        domains.settings.observability.service.record_gen_ai_call(
+            operation="chat",
+            model=domains.settings.chat.service.ENDPOINT.model,
+            outcome=outcome,
+            duration_s=duration_s,
+        )
+    except Exception as telemetry_error:  # noqa: BLE001 - telemetry must not mask the model error.
+        logger.warning(
+            f"[ycs:llm:usage] failure metric capture failed: "
+            f"{type(telemetry_error).__name__}: {telemetry_error}"
+        )
 
 
 def _usage_response(message: Any) -> Any | None:
@@ -121,7 +176,7 @@ async def ask[Schema: BaseModel](
         for message in messages:
             usage_response = _usage_response(message)
             if usage_response is not None:
-                await domains.ycs.ask.rag.service.capture_llm_usage(usage_response)
+                await capture_llm_usage(usage_response)
     answer = structured_or_recovered(result, schema)
     if answer is None or (check is not None and not check(answer)):
         raise ValueError(f"the YCS agent ended without a valid {schema.__name__}")

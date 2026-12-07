@@ -15,3 +15,6 @@ MAX_PAGES = 3000
 # Pages converted per extraction call. The progress the user sees moves one slice at a time, and a cancel lands between slices; a
 # bigger slice is a little faster per page (one layout batch) and a lot less responsive.
 SLICE_PAGES = 5
+
+# Indexing and pinning report page progress in bounded batches.
+PAGE_PROGRESS_INTERVAL = 25

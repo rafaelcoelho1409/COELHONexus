@@ -22,7 +22,7 @@ async def index_documents(
     metadata_videos = state.get("metadata_videos", [])
     transcript_docs = state.get("transcript_docs", [])
     cached_ids = state.get("cached_ids", [])
-    metadata_result = await domains.ycs.ingestion.es_index.service.index_videos_to_elasticsearch(
+    metadata_result = await domains.ycs.ingestion.source.indexes.elasticsearch_index.service.index_videos_to_elasticsearch(
         context.es_client,
         metadata_videos,
     )
@@ -37,7 +37,7 @@ async def index_documents(
     for document in transcript_docs:
         video_id = str(document.get("parent_video_id") or document.get("video_id") or "")
         if video_id:
-            parent_id = domains.ycs.ingestion.domain.parent_video_id(video_id)
+            parent_id = domains.ycs.ingestion.source.domain.parent_video_id(video_id)
             docs_by_parent[parent_id].append(document)
 
     indexed_ids: list[str] = []
@@ -46,7 +46,7 @@ async def index_documents(
     indexed_passages = 0
     failed_transcripts = 0
     for video_id, documents in docs_by_parent.items():
-        result = await domains.ycs.ingestion.es_index.service.index_transcriptions_to_elasticsearch(
+        result = await domains.ycs.ingestion.source.indexes.elasticsearch_index.service.index_transcriptions_to_elasticsearch(
             context.es_client,
             documents,
         )

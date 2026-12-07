@@ -74,7 +74,7 @@ async def grade_evidence(
         ))
         relevant = [relevant_by_id[item] for item in ranked_ids]
         if previously_graded:
-            relevant = domains.bd.rag.ai.retrieval.service.fuse_evidence(
+            relevant = domains.bd.ingestion.ai.retrieval_index.retrieval.service.fuse_evidence(
                 [previously_graded, relevant]
             )
             prior_ids = [

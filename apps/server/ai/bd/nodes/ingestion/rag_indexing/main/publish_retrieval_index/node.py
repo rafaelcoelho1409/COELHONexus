@@ -16,7 +16,7 @@ async def publish_retrieval_index(
     return await graphs.ingestion.rag_indexing.service.run_index_node(
         context,
         "publish_retrieval_index",
-        lambda: domains.bd.rag.ai.publication.service.publish_index(
+        lambda: domains.bd.ingestion.ai.retrieval_index.publication.service.publish_index(
             state,
             context.storage,
         ),

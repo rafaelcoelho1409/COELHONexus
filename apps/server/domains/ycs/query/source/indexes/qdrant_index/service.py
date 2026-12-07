@@ -1,5 +1,8 @@
 """YCS query operations for this retrieval backend."""
 from __future__ import annotations
+import domains, infra
+from ... import domain, errors, params
+from ..... import ask
 
 import logging
 import time
@@ -7,11 +10,6 @@ from typing import Any
 
 from fastapi import Request
 
-import domains
-import infra
-
-from ..... import ask
-from ... import domain, errors, params
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +84,7 @@ async def query_simple(
     """Qdrant kNN over the app's collection.
 
     With a non-empty query we embed it via the dense embedder shared
-    with ingestion (`request.app.state.smart_retriever.qdrant_retriever
+    with ingestion (`request.app.state.ycs_retrievers["qdrant"]
     .dense_embeddings`) — same NIM model used at write time, so cosine
     is well-calibrated. With an empty query we fall back to `scroll`
     (= browse) so the user can sample what's stored without typing.
@@ -94,7 +92,7 @@ async def query_simple(
     YCS path searches a hybrid (dense+sparse) collection; we ONLY query
     the dense vector here. Keeping one path = one mental model. For YCS
     hybrid retrieval the agentic RAG pipeline still owns that surface
-    (`/agents/search`)."""
+    (`/ask/search`)."""
     if not domain.is_supported(app, params.BACKEND_QDRANT):
         return _unsupported(params.BACKEND_QDRANT, app, q)
 
@@ -105,8 +103,9 @@ async def query_simple(
     raw_q = q.strip()
 
     if raw_q:
-        smart = getattr(request.app.state, "smart_retriever", None)
-        embedder = getattr(getattr(smart, "qdrant_retriever", None), "dense_embeddings", None)
+        retrievers = getattr(request.app.state, "ycs_retrievers", None) or {}
+        qdrant_retriever = retrievers.get("qdrant")
+        embedder = getattr(qdrant_retriever, "dense_embeddings", None)
         if embedder is None:
             return _envelope(
                 params.BACKEND_QDRANT, app, q, hits = [], total = 0, t0 = t0,
@@ -132,7 +131,7 @@ async def query_simple(
             # tuple into its own `using=` kwarg, and the vector itself
             # goes bare into `query=`. Same shape `retriever/service.py`'s
             # `QdrantHybridRetriever` already uses for the RAG path.
-            with ask.observability.service.qdrant_search_span(
+            with infra.qdrant.service.operation_span(
                 collection = collection, top_k = limit,
             ):
                 response = await client.query_points(
@@ -153,7 +152,7 @@ async def query_simple(
         return _envelope(params.BACKEND_QDRANT, app, q, hits, total = len(hits), t0 = t0)
 
     try:
-        with ask.observability.service.qdrant_search_span(
+        with infra.qdrant.service.operation_span(
             collection = collection, top_k = limit, operation = "scroll",
         ):
             records, _next = await client.scroll(
@@ -228,7 +227,7 @@ async def run_raw_query(
     body["collection_name"] = collection
 
     try:
-        with ask.observability.service.qdrant_search_span(
+        with infra.qdrant.service.operation_span(
             collection = collection, top_k = 0, operation = f"raw_{op}",
         ):
             if op == "search":
@@ -310,7 +309,7 @@ async def _build_qdrant_schema_live() -> dict[str, Any]:
     collection = params.APP_BACKENDS[params.APP_YCS][params.BACKEND_QDRANT].target
     client = infra.qdrant.service.get_qdrant()
     try:
-        with ask.observability.service.qdrant_search_span(
+        with infra.qdrant.service.operation_span(
             collection = collection, top_k = 0, operation = "get_collection",
         ):
             info = await client.get_collection(collection_name = collection)
@@ -334,7 +333,7 @@ async def _build_qdrant_schema_live() -> dict[str, Any]:
     # Sample payloads: payload_schema only has indexed keys; scrolling catches additional unindexed ones.
     samples: list[dict[str, Any]] = []
     try:
-        with ask.observability.service.qdrant_search_span(
+        with infra.qdrant.service.operation_span(
             collection = collection, top_k = 3, operation = "schema_scroll",
         ):
             records, _ = await client.scroll(
@@ -376,7 +375,7 @@ async def _build_qdrant_schema() -> dict[str, Any]:
     """Two-layer Qdrant schema: declared floor + live overlay.
 
     Declared floor (`domain.declared_qdrant_schema`) lists the FULL
-    canonical payload keys from `ingestion.domain
+    canonical payload keys from `ingestion.source.indexes.qdrant_index.domain
     .build_payload`. Live overlay adds the actual points_count + real
     sample payloads (so the LLM sees concrete values, not just keys)."""
     declared = domain.declared_qdrant_schema()

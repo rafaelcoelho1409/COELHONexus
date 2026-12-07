@@ -106,7 +106,7 @@ class DistillBookRetrievalTools:
         book_id: str,
         run_id: str,
         query: str,
-        intent: domains.bd.rag.source.retrieval.schemas.Neo4jQueryIntent | None = None,
+        intent: domains.bd.ingestion.source.retrieval.schemas.Neo4jQueryIntent | None = None,
         page_from: int | None = None,
         page_to: int | None = None,
     ) -> schemas.RetrievalResult:

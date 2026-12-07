@@ -76,19 +76,19 @@ const streamState: Record<
 
 function installHandlers() {
   server.use(
-    http.get(`${API}/v1/ycs/admin/task/:taskId`, () => HttpResponse.json({ task_id: "e1", ...taskState })),
-    http.get(`${API}/v1/ycs/admin/pipeline/:extractId/stream/:phase`, ({ params }) => {
+    http.get(`${API}/v1/ycs/ingestion/task/:taskId`, () => HttpResponse.json({ task_id: "e1", ...taskState })),
+    http.get(`${API}/v1/ycs/ingestion/pipeline/:extractId/stream/:phase`, ({ params }) => {
       const phase = String(params.phase);
       const snap = streamState[phase as "qdrant" | "neo4j"] ?? { state: "PENDING", meta: {} };
       return HttpResponse.json({ task_id: "e1", ...snap });
     }),
-    http.get(`${API}/v1/ycs/admin/pipeline/:extractId/llm-counters`, () =>
+    http.get(`${API}/v1/ycs/ingestion/pipeline/:extractId/llm-counters`, () =>
       HttpResponse.json({ total: { calls: 2, tokens_in: 100, tokens_out: 20, reasoning_tokens: 0 } }),
     ),
-    http.post(`${API}/v1/ycs/content/videos/pipeline/:extractId/stop`, () =>
+    http.post(`${API}/v1/ycs/ingestion/videos/pipeline/:extractId/stop`, () =>
       HttpResponse.json({ status: "stopped" }),
     ),
-    http.post(`${API}/v1/ycs/content/videos/pipeline/:extractId/wipe`, () =>
+    http.post(`${API}/v1/ycs/ingestion/videos/pipeline/:extractId/wipe`, () =>
       HttpResponse.json({
         status: "wiped",
         summary: {
@@ -98,7 +98,7 @@ function installHandlers() {
         },
       }),
     ),
-    http.post(`${API}/v1/ycs/content/videos/pipeline/:extractId/rerun`, () =>
+    http.post(`${API}/v1/ycs/ingestion/videos/pipeline/:extractId/rerun`, () =>
       HttpResponse.json({
         status: "queued",
         phases: { extract: "e2", qdrant: "e2", neo4j: "e2" },
@@ -169,7 +169,7 @@ describe("PipelinePanel", () => {
 
   it("opens the LLM usage in a sheet, with the models the run called", async () => {
     server.use(
-      http.get(`${API}/v1/ycs/admin/pipeline/:extractId/llm-counters`, () =>
+      http.get(`${API}/v1/ycs/ingestion/pipeline/:extractId/llm-counters`, () =>
         HttpResponse.json({
           total: { calls: 3, tokens_in: 1200, tokens_out: 90, reasoning_tokens: 0 },
           by_node: {

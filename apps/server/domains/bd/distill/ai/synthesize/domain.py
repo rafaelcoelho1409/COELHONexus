@@ -1,11 +1,9 @@
 """Pure validation and transformation rules for BD Distill synthesis."""
 from __future__ import annotations
+import domains
+from . import patterns
 
 from typing import Any
-
-import domains
-
-from . import patterns
 
 
 def book_synthesis_context(

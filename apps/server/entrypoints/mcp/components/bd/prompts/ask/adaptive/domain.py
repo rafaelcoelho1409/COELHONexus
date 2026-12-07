@@ -1,13 +1,12 @@
 """Validate inputs and render the adaptive BD Ask prompt."""
 from __future__ import annotations
 import domains
-import infra
 from . import prompts
 
 
 def build_ask_prompt(book_id: str, question: str) -> str:
     """Render a citation-aware one-shot question for a validated BD book."""
-    if not infra.paths.domain.is_safe_segment(book_id):
+    if not domains.bd.ask.domain.is_safe_segment(book_id):
         raise ValueError("book_id must be a safe path segment")
 
     question = question.strip()

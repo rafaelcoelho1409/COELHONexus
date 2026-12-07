@@ -22,12 +22,12 @@ async def extract_graph(
     if not extract_id or not video_ids:
         return {"neo4j_result": {"processed_ids": [], "failed_ids": []}}
 
-    batch_size = min(len(video_ids), domains.ycs.rag.source.indexes.neo4j_index.params.EXTRACT_CONCURRENCY)
+    batch_size = min(len(video_ids), domains.ycs.ingestion.source.indexes.neo4j_index.params.EXTRACT_CONCURRENCY)
     async with context.neo4j_semaphore:
         if context.cancel_check and await context.cancel_check():
             return {"neo4j_result": {"processed_ids": [], "failed_ids": [], "cancelled_ids": video_ids}}
         try:
-            result = await domains.ycs.ingestion.neo4j_task.service.ingest_async(
+            result = await domains.ycs.ingestion.ai.graph_extraction.service.ingest_async(
                 video_ids,
                 batch_size,
                 True,
@@ -37,13 +37,13 @@ async def extract_graph(
             )
             return {"neo4j_result": result}
         except Exception as error:
-            redis = domains.ycs.ingestion.pipeline_task.service.build_valkey_client()
-            part_totals = domains.ycs.ingestion.pipeline_task.domain.partition_totals(
+            redis = domains.ycs.ingestion.source.runtime.pipeline.service.build_valkey_client()
+            part_totals = domains.ycs.ingestion.source.runtime.pipeline.domain.partition_totals(
                 state.get("transcript_docs", []),
             )
             try:
                 for video_id in video_ids:
-                    await domains.ycs.ingestion.pipeline_task.service.mark_failed_if_unreported(
+                    await domains.ycs.ingestion.source.runtime.pipeline.service.mark_failed_if_unreported(
                         redis,
                         extract_id,
                         "neo4j",

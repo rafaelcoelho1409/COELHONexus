@@ -23,8 +23,8 @@ async def index_vectors(
     if not extract_id or not video_ids:
         return {"qdrant_result": {"processed_ids": [], "failed_ids": []}}
 
-    redis = domains.ycs.ingestion.pipeline_task.service.build_valkey_client()
-    part_totals = domains.ycs.ingestion.pipeline_task.domain.partition_totals(
+    redis = domains.ycs.ingestion.source.runtime.pipeline.service.build_valkey_client()
+    part_totals = domains.ycs.ingestion.source.runtime.pipeline.domain.partition_totals(
         state.get("transcript_docs", []),
     )
 
@@ -33,7 +33,7 @@ async def index_vectors(
             if context.cancel_check and await context.cancel_check():
                 return {"video_id": video_id, "cancelled": True}
             try:
-                result = await domains.ycs.ingestion.qdrant_task.service.stream_video_to_qdrant_async(
+                result = await domains.ycs.ingestion.source.indexes.qdrant_index.tasks.service.stream_video_to_qdrant_async(
                     video_id,
                     extract_id,
                 )
@@ -45,7 +45,7 @@ async def index_vectors(
                     }
                 return {"video_id": video_id, "result": result}
             except Exception as error:
-                await domains.ycs.ingestion.pipeline_task.service.mark_failed_if_unreported(
+                await domains.ycs.ingestion.source.runtime.pipeline.service.mark_failed_if_unreported(
                     redis,
                     extract_id,
                     "qdrant",

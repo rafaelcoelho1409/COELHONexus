@@ -28,7 +28,7 @@ async def _seed_langfuse_assets_at_startup() -> None:
             await asyncio.sleep(delay)
         try:
             seeded = await asyncio.to_thread(
-                infra.langfuse.bootstrap.seed_missing_assets
+                infra.langfuse.service.seed_missing_assets
             )
         except Exception as error:  # noqa: BLE001 — telemetry must not block startup.
             logger.warning(
@@ -145,7 +145,7 @@ async def lifespan(app: FastAPI):
 
     try:
         app.state.pg_url = infra.postgres.service.url()
-        await domains.ycs.ask.conversation.service.ensure_conversation_table(
+        await domains.ycs.ask.source.conversation.service.ensure_conversation_table(
             app.state.pg_url
         )
     except Exception as e:
@@ -160,25 +160,25 @@ async def lifespan(app: FastAPI):
         app.state.neo4j_graph = None
         logger.warning(
             f"[lifespan] YCS Neo4jGraph init failed: "
-            f"{type(e).__name__}: {e}. /agents/graph/stats will 5xx."
+            f"{type(e).__name__}: {e}. /ingestion/graph/stats will 5xx."
         )
 
     try:
         app.state.llm = (
-            entrypoints.api.v1.ycs.agents.service.build_deprecated_llm_chain()
+            entrypoints.api.v1.ycs.ask.service.build_deprecated_llm_chain()
         )
     except Exception as e:
         app.state.llm = None
         logger.warning(
             f"[lifespan] YCS LLM chain init failed: "
-            f"{type(e).__name__}: {e}. /agents/search will 5xx."
+            f"{type(e).__name__}: {e}. /ask/search will 5xx."
         )
 
     # Dedicated FAST-mode client (short outputs, own bandit cell) —
     # direct_answer prefers it, falls back to app.state.llm when None.
     try:
         app.state.llm_fast = (
-            entrypoints.api.v1.ycs.agents.service.build_fast_llm_chain()
+            entrypoints.api.v1.ycs.ask.service.build_fast_llm_chain()
         )
     except Exception as e:
         app.state.llm_fast = None
@@ -190,15 +190,15 @@ async def lifespan(app: FastAPI):
     try:
         es = infra.elasticsearch.service.get_es()
         qdrant = infra.qdrant.service.get_qdrant()
-        es_retriever = domains.ycs.ask.retriever.service.ElasticsearchRetriever(es)
-        qdrant_retriever = domains.ycs.ask.retriever.service.QdrantHybridRetriever(
+        es_retriever = domains.ycs.ask.ai.retriever.service.ElasticsearchRetriever(es)
+        qdrant_retriever = domains.ycs.ask.ai.retriever.service.QdrantHybridRetriever(
             qdrant=qdrant,
-            dense_embeddings=domains.ycs.ingestion.embeddings.service.create_dense_embeddings(),
-            sparse_embeddings=domains.ycs.ingestion.embeddings.service.create_sparse_embeddings(),
+            dense_embeddings=domains.ycs.ingestion.source.embeddings.service.create_dense_embeddings(),
+            sparse_embeddings=domains.ycs.ingestion.source.embeddings.service.create_sparse_embeddings(),
             es_client=es,
         )
         neo4j_retriever = (
-            domains.ycs.ask.retriever.service.Neo4jRetriever(
+            domains.ycs.ask.ai.retriever.service.Neo4jRetriever(
                 neo4j_graph=app.state.neo4j_graph,
                 llm=app.state.llm,
                 es_client=es,
@@ -206,29 +206,16 @@ async def lifespan(app: FastAPI):
             if app.state.neo4j_graph is not None and app.state.llm is not None
             else None
         )
-        app.state.smart_retriever = domains.ycs.ask.retriever.service.SmartRetriever(
-            es_retriever=es_retriever,
-            qdrant_retriever=qdrant_retriever,
-            neo4j_retriever=neo4j_retriever,
-        )
+        app.state.ycs_retrievers = {
+            "elasticsearch": es_retriever,
+            "qdrant": qdrant_retriever,
+            "neo4j": neo4j_retriever,
+        }
     except Exception as e:
-        app.state.smart_retriever = None
+        app.state.ycs_retrievers = None
         logger.warning(
-            f"[lifespan] YCS smart retriever init failed: "
-            f"{type(e).__name__}: {e}. /agents/search will 5xx."
-        )
-
-    try:
-        app.state.grader = (
-            domains.ycs.ask.grader.service.DocumentGrader(app.state.llm)
-            if app.state.llm is not None
-            else None
-        )
-    except Exception as e:
-        app.state.grader = None
-        logger.warning(
-            f"[lifespan] YCS grader init failed: "
-            f"{type(e).__name__}: {e}. /agents/search will 5xx."
+            f"[lifespan] YCS retriever initialization failed: "
+            f"{type(e).__name__}: {e}. /ask/search will 5xx."
         )
 
     # Seed missing checked-in BD/YCS prompts and skills without delaying readiness.

@@ -1,6 +1,7 @@
 """YCS-scoped Elasticsearch retrieval tool for the Ask specialist."""
 from __future__ import annotations
 from . import entities, params
+import domains
 
 import json
 from typing import Annotated
@@ -16,10 +17,14 @@ async def retrieve_elasticsearch(
 ) -> str:
     """Search YCS transcript passages in Elasticsearch, honoring the active channel scope."""
     session = runtime.context
-    documents = await session.retriever.retrieve(
+    retrieval = await domains.ycs.ask.ai.retriever.service.retrieve_source_detailed_by_query(
+        session.retrievers,
+        "elasticsearch",
         query.strip(),
         session.channel_ids or None,
+        scope_query = query.strip(),
     )
+    documents = (retrieval.get("documents_by_query") or {}).get(query.strip(), [])
     results = []
     for document in documents[:params.MAX_RESULTS]:
         metadata = document.metadata if isinstance(document.metadata, dict) else {}

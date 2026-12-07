@@ -1,13 +1,12 @@
 """Read-only Elasticsearch query and schema operations for BD."""
 from __future__ import annotations
+import infra
+from ... import domain, errors, params
 
 import logging
 import time
 from typing import Any
 
-import infra
-
-from ... import domain, errors, params
 
 logger = logging.getLogger(__name__)
 

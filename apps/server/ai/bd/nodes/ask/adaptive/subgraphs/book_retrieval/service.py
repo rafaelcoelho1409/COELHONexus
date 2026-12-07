@@ -44,7 +44,7 @@ async def execute_source(
         try:
             neo4j_intent = None
             if source == "neo4j":
-                neo4j_intent = domains.bd.rag.source.retrieval.schemas.Neo4jQueryIntent.model_validate(
+                neo4j_intent = domains.bd.ingestion.source.retrieval.schemas.Neo4jQueryIntent.model_validate(
                     state.get("neo4j_intent") or {}
                 )
             await asyncio.wait_for(
@@ -81,7 +81,7 @@ async def execute_source(
                 "duration_ms": int((time.monotonic() - started) * 1000),
             }
 
-        evidence = domains.bd.rag.ai.retrieval.service.fuse_evidence(session.ranked_lists)
+        evidence = domains.bd.ingestion.ai.retrieval_index.retrieval.service.fuse_evidence(session.ranked_lists)
         status = "complete" if evidence else (
             session.statuses[-1] if session.statuses else "no_results"
         )

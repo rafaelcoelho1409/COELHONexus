@@ -3,29 +3,29 @@
 
 import {
   client,
-  deleteYcsAdminVideosVideoId,
-  deleteYcsAgentsThreadsThreadId,
+  deleteYcsSourceVideosVideoId,
+  deleteYcsAskThreadsThreadId,
   deleteYcsQueryHistoryEntryId,
-  getYcsAdminIngestedChannels,
-  getYcsAgentsHistoryThreadId,
-  getYcsAgentsThreads,
-  getYcsAgentsUsageThreadId,
-  getYcsContentChannelVideos,
-  getYcsContentPlaylistVideos,
-  getYcsContentVideosPipelineExtractIdState,
-  getYcsContentVideosPreview,
+  getYcsSourceIngestedChannels,
+  getYcsAskHistoryThreadId,
+  getYcsAskThreads,
+  getYcsAskUsageThreadId,
+  getYcsSourceChannelVideos,
+  getYcsSourcePlaylistVideos,
+  getYcsIngestionVideosPipelineExtractIdState,
+  getYcsSourceVideosPreview,
   getYcsQueryHistory,
   getYcsQueryNamespaces,
   getYcsQuerySchemaBackend,
-  postYcsAdminVideosBulkDelete,
-  postYcsAgentsTurnsTurnIdCancel,
-  postYcsContentChannelPipeline,
-  postYcsContentPlaylistPipeline,
-  postYcsContentSearch,
-  postYcsContentVideosPipeline,
-  postYcsContentVideosPipelineExtractIdRerun,
-  postYcsContentVideosPipelineExtractIdStop,
-  postYcsContentVideosPipelineExtractIdWipe,
+  postYcsSourceVideosBulkDelete,
+  postYcsAskTurnsTurnIdCancel,
+  postYcsIngestionChannelPipeline,
+  postYcsIngestionPlaylistPipeline,
+  postYcsSourceSearch,
+  postYcsIngestionVideosPipeline,
+  postYcsIngestionVideosPipelineExtractIdRerun,
+  postYcsIngestionVideosPipelineExtractIdStop,
+  postYcsIngestionVideosPipelineExtractIdWipe,
   postYcsQueryRawElasticsearch,
   postYcsQueryRawNeo4J,
   postYcsQueryRawQdrant,
@@ -64,7 +64,7 @@ import { QUERY_BACKENDS, QUERY_HISTORY_LIMIT, type QueryBackend } from "./params
 
 /** yt-dlp metadata search. Throws on failure so the caller surfaces a readable line. */
 export async function searchVideos(req: SearchRequestPayload): Promise<SearchResponse> {
-  const result = await postYcsContentSearch({ body: req, throwOnError: true });
+  const result = await postYcsSourceSearch({ body: req, throwOnError: true });
   return searchResponseSchema.parse(result.data);
 }
 
@@ -74,7 +74,7 @@ export async function enumerateChannelVideos(
   offset: number,
   limit: number,
 ): Promise<Enumeration> {
-  const result = await getYcsContentChannelVideos({ query: { id, offset, limit }, throwOnError: true });
+  const result = await getYcsSourceChannelVideos({ query: { id, offset, limit }, throwOnError: true });
   return enumerationSchema.parse(result.data);
 }
 
@@ -84,7 +84,7 @@ export async function enumeratePlaylistVideos(
   offset: number,
   limit: number,
 ): Promise<Enumeration> {
-  const result = await getYcsContentPlaylistVideos({ query: { id, offset, limit }, throwOnError: true });
+  const result = await getYcsSourcePlaylistVideos({ query: { id, offset, limit }, throwOnError: true });
   return enumerationSchema.parse(result.data);
 }
 
@@ -94,7 +94,7 @@ export async function previewVideos(
   offset: number,
   limit: number,
 ): Promise<Enumeration> {
-  const result = await getYcsContentVideosPreview({
+  const result = await getYcsSourceVideosPreview({
     query: { ids: ids.join(","), offset, limit },
     throwOnError: true,
   });
@@ -110,7 +110,7 @@ export async function queueVideosPipeline(body: {
   include_transcription: boolean;
   transcription_languages: string[] | null;
 }): Promise<PipelineQueued | null> {
-  const result = await postYcsContentVideosPipeline({ body, throwOnError: true });
+  const result = await postYcsIngestionVideosPipeline({ body, throwOnError: true });
   return parsePipelineStart(result.data);
 }
 
@@ -120,7 +120,7 @@ export async function queueChannelPipeline(body: {
   include_transcription: boolean;
   transcription_languages: string[] | null;
 }): Promise<PipelineQueued | null> {
-  const result = await postYcsContentChannelPipeline({ body, throwOnError: true });
+  const result = await postYcsIngestionChannelPipeline({ body, throwOnError: true });
   return parsePipelineStart(result.data);
 }
 
@@ -130,7 +130,7 @@ export async function queuePlaylistPipeline(body: {
   include_transcription: boolean;
   transcription_languages: string[] | null;
 }): Promise<PipelineQueued | null> {
-  const result = await postYcsContentPlaylistPipeline({ body, throwOnError: true });
+  const result = await postYcsIngestionPlaylistPipeline({ body, throwOnError: true });
   return parsePipelineStart(result.data);
 }
 
@@ -145,7 +145,7 @@ function parsePipelineStart(data: unknown): PipelineQueued | null {
 
 /** The dispatch's video-id ordering, persisted server-side. */
 export async function pipelineVideoIds(extractId: string): Promise<string[]> {
-  const result = await getYcsContentVideosPipelineExtractIdState({
+  const result = await getYcsIngestionVideosPipelineExtractIdState({
     path: { extract_id: extractId },
     throwOnError: true,
   });
@@ -155,12 +155,12 @@ export async function pipelineVideoIds(extractId: string): Promise<string[]> {
 /** Stop: active tasks cancel cooperatively at safe checkpoints, queued tasks are revoked, and completed writes stay available.
  */
 export async function stopPipeline(extractId: string): Promise<void> {
-  await postYcsContentVideosPipelineExtractIdStop({ path: { extract_id: extractId }, throwOnError: true });
+  await postYcsIngestionVideosPipelineExtractIdStop({ path: { extract_id: extractId }, throwOnError: true });
 }
 
 /** Wipe: deletes ES, Qdrant, and Neo4j outputs for the dispatch's videos, then revokes in-flight tasks. */
 export async function wipePipeline(extractId: string): Promise<PipelineWipe> {
-  const result = await postYcsContentVideosPipelineExtractIdWipe({
+  const result = await postYcsIngestionVideosPipelineExtractIdWipe({
     path: { extract_id: extractId },
     throwOnError: true,
   });
@@ -169,7 +169,7 @@ export async function wipePipeline(extractId: string): Promise<PipelineWipe> {
 
 /** Rerun the saved video selection and return fresh phase ids for the ingestion redirect. */
 export async function rerunPipeline(extractId: string): Promise<PipelineQueued | null> {
-  const result = await postYcsContentVideosPipelineExtractIdRerun({
+  const result = await postYcsIngestionVideosPipelineExtractIdRerun({
     path: { extract_id: extractId },
     throwOnError: true,
   });
@@ -180,7 +180,7 @@ export async function rerunPipeline(extractId: string): Promise<PipelineQueued |
 export async function replayPipelineNode(extractId: string, nodeId: string): Promise<PipelineQueued | null> {
   const result = await client.request({
     method: "POST",
-    url: "/api/v1/ycs/content/videos/pipeline/{extract_id}/replay/{node_id}",
+    url: "/api/v1/ycs/ingestion/videos/pipeline/{extract_id}/replay/{node_id}",
     path: { extract_id: extractId, node_id: nodeId },
     throwOnError: true,
   });
@@ -189,12 +189,12 @@ export async function replayPipelineNode(extractId: string, nodeId: string): Pro
 
 /** Wipes ES + Qdrant + Neo4j for one video (entity nodes are left intact). */
 export async function deleteLibraryVideo(videoId: string): Promise<void> {
-  await deleteYcsAdminVideosVideoId({ path: { video_id: videoId }, throwOnError: true });
+  await deleteYcsSourceVideosVideoId({ path: { video_id: videoId }, throwOnError: true });
 }
 
 /** Bulk wipe for the selected rows. */
 export async function bulkDeleteLibraryVideos(videoIds: readonly string[]): Promise<void> {
-  await postYcsAdminVideosBulkDelete({ body: { video_ids: [...videoIds] }, throwOnError: true });
+  await postYcsSourceVideosBulkDelete({ body: { video_ids: [...videoIds] }, throwOnError: true });
 }
 
 // ============================================================
@@ -203,24 +203,24 @@ export async function bulkDeleteLibraryVideos(videoIds: readonly string[]): Prom
 
 /** Absolute URL for the ask SSE stream (the shared sse reader does its own fetch, bypassing the client). */
 export function askStreamUrl(): string {
-  return client.buildUrl({ url: "/api/v1/ycs/agents/search/stream" });
+  return client.buildUrl({ url: "/api/v1/ycs/ask/search/stream" });
 }
 
 /** Channels available for the scope picker; de-ingested ids fall back to "Unknown channel" in the UI. */
 export async function fetchChannels(): Promise<ChannelInfo[]> {
-  const result = await getYcsAdminIngestedChannels({ throwOnError: true });
+  const result = await getYcsSourceIngestedChannels({ throwOnError: true });
   return channelsResponseSchema.parse(result.data).items.filter((item) => item.channel_id);
 }
 
 /** Saved threads, most recent first. */
 export async function fetchThreadList(): Promise<ThreadSummary[]> {
-  const result = await getYcsAgentsThreads({ throwOnError: true });
+  const result = await getYcsAskThreads({ throwOnError: true });
   return threadsResponseSchema.parse(result.data).items.filter((item) => item.thread_id);
 }
 
 /** Persisted turns of a thread, oldest first. */
 export async function fetchHistory(threadId: string): Promise<HistoryRow[]> {
-  const result = await getYcsAgentsHistoryThreadId({
+  const result = await getYcsAskHistoryThreadId({
     path: { thread_id: threadId },
     throwOnError: true,
   });
@@ -229,7 +229,7 @@ export async function fetchHistory(threadId: string): Promise<HistoryRow[]> {
 
 /** Per-thread token totals — counts only; the per-model breakdown is deliberately left unparsed. */
 export async function fetchAskUsage(threadId: string): Promise<AskUsage | null> {
-  const result = await getYcsAgentsUsageThreadId({ path: { thread_id: threadId }, throwOnError: true });
+  const result = await getYcsAskUsageThreadId({ path: { thread_id: threadId }, throwOnError: true });
   return llmCountersSchema.parse(result.data);
 }
 
@@ -237,7 +237,7 @@ export async function fetchAskUsage(threadId: string): Promise<AskUsage | null> 
  * the callers proceed even when the row is already gone. */
 export async function cancelAskTurn(turnId: number): Promise<boolean> {
   try {
-    await postYcsAgentsTurnsTurnIdCancel({ path: { turn_id: turnId }, throwOnError: true });
+    await postYcsAskTurnsTurnIdCancel({ path: { turn_id: turnId }, throwOnError: true });
     return true;
   } catch {
     return false;
@@ -252,7 +252,7 @@ export async function branchThread(
   // The branch endpoint reads the raw request body, so the generated spec types it as `never` — call
   // the generated client's method directly to pass `up_to_created_at`.
   const result = await client.post({
-    url: "/api/v1/ycs/agents/threads/{thread_id}/branch",
+    url: "/api/v1/ycs/ask/threads/{thread_id}/branch",
     path: { thread_id: threadId },
     body: { up_to_created_at: upToCreatedAt },
     throwOnError: true,
@@ -264,7 +264,7 @@ export async function branchThread(
 /** Deletes a thread; returns false when the caller should show a failure notice. */
 export async function deleteThread(threadId: string): Promise<boolean> {
   try {
-    await deleteYcsAgentsThreadsThreadId({ path: { thread_id: threadId }, throwOnError: true });
+    await deleteYcsAskThreadsThreadId({ path: { thread_id: threadId }, throwOnError: true });
     return true;
   } catch {
     return false;

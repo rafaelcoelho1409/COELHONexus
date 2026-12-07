@@ -90,21 +90,21 @@ let lastRowsQuery = "";
 
 function installHandlers() {
   server.use(
-    http.get(`${API}/v1/ycs/admin/videos`, ({ request }) => {
+    http.get(`${API}/v1/ycs/source/videos`, ({ request }) => {
       lastRowsQuery = new URL(request.url).search;
       const url = new URL(request.url);
       const q = url.searchParams.get("q") ?? "";
       const items = q ? ITEMS.filter((item) => item.title.includes(q)) : ITEMS;
       return HttpResponse.json({ items, total: items.length, returned: items.length, offset: 0, limit: 50 });
     }),
-    http.get(`${API}/v1/ycs/admin/videos/facets`, () => HttpResponse.json(FACETS)),
-    http.delete(`${API}/v1/ycs/admin/videos/:videoId`, ({ params }) => {
+    http.get(`${API}/v1/ycs/source/videos/facets`, () => HttpResponse.json(FACETS)),
+    http.delete(`${API}/v1/ycs/source/videos/:videoId`, ({ params }) => {
       const id = String(params.videoId);
       const index = ITEMS.findIndex((item) => item.video_id === id);
       if (index >= 0) ITEMS.splice(index, 1);
       return HttpResponse.json({ status: "wiped", summary: {} });
     }),
-    http.post(`${API}/v1/ycs/admin/videos/bulk-delete`, async ({ request }) => {
+    http.post(`${API}/v1/ycs/source/videos/bulk-delete`, async ({ request }) => {
       const body = (await request.json()) as { video_ids: string[] };
       for (const id of body.video_ids) {
         const index = ITEMS.findIndex((item) => item.video_id === id);
@@ -112,7 +112,7 @@ function installHandlers() {
       }
       return HttpResponse.json({ status: "wiped", summary: {} });
     }),
-    http.post(`${API}/v1/ycs/content/videos/pipeline`, () =>
+    http.post(`${API}/v1/ycs/ingestion/videos/pipeline`, () =>
       HttpResponse.json({
         status: "queued",
         phases: { extract: "e9", qdrant: "e9", neo4j: "e9" },
@@ -213,7 +213,7 @@ describe("LibraryPanel", () => {
 
   it("errors read as a neutral line", async () => {
     server.use(
-      http.get(`${API}/v1/ycs/admin/videos`, () =>
+      http.get(`${API}/v1/ycs/source/videos`, () =>
         HttpResponse.json({ detail: "the library is closed" }, { status: 500 }),
       ),
     );

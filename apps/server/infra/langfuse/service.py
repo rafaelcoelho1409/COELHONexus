@@ -6,6 +6,8 @@ in `prompts.py`:
   client     — lazy `Langfuse` singleton (`get_client`, `is_available`)
   sessions   — `session(...)`: stamp session_id + user_id into OTel baggage
                (Book Distiller one run, YCS one Ask conversation)
+  assets     — cached skill retrieval, startup publishing, and execution-local
+               prompt/skill version metadata
   scores     — `record_score(...)` onto the active trace
   annotation — `flag_for_review(...)`: span markers + review score
   span attrs — `set_current_span_langfuse_io / _trace_metadata /
@@ -25,10 +27,15 @@ import infra
 from . import domain, keys, params
 
 import contextlib
+import importlib
 import inspect
+import json
 import logging
 import threading
-from typing import Any, Iterator, Literal, Mapping
+import time
+from collections.abc import Iterator, Mapping
+from contextvars import ContextVar
+from typing import Any, Literal
 
 from langfuse import Langfuse
 from langfuse.langchain import CallbackHandler
@@ -36,65 +43,114 @@ from langfuse.langchain import CallbackHandler
 
 logger = logging.getLogger(__name__)
 
+_prompt_reference: ContextVar[dict[str, Any] | None] = ContextVar(
+    "langfuse_prompt_reference",
+    default=None,
+)
+_available_skills: ContextVar[dict[str, int | None] | None] = ContextVar(
+    "langfuse_available_skills",
+    default=None,
+)
+_loaded_prompts: ContextVar[dict[str, int] | None] = ContextVar(
+    "langfuse_loaded_prompts",
+    default=None,
+)
+_loaded_skills: ContextVar[dict[str, int] | None] = ContextVar(
+    "langfuse_loaded_skills",
+    default=None,
+)
 
-_SAFE_TRACE_STRING_KEYS = frozenset(
-    {
-        "backend",
-        "class_name",
-        "feature",
-        "langfuse.observation.prompt.name",
-        "langfuse.observation.skills_available",
-        "model",
-        "model_name",
-        "namespace",
-        "operation",
-        "role",
-        "status",
-        "tool_name",
-        "type",
+_skill_cache: dict[tuple[str, str], tuple[float, object]] = {}
+_skill_cache_lock = threading.Lock()
+_SKILL_MISS = object()
+
+_asset_sync_lock = threading.Lock()
+_asset_sync_complete = False
+_pending_skill_labels: dict[tuple[str, str], int] = {}
+
+
+def set_prompt_reference(reference: Mapping[str, Any] | None) -> None:
+    """Set the managed prompt used by the next generation in this task."""
+    if not reference:
+        _prompt_reference.set(None)
+        return
+    name = reference.get("name")
+    version = reference.get("version")
+    if not isinstance(name, str) or not name:
+        _prompt_reference.set(None)
+        return
+    normalized: dict[str, Any] = {"name": name}
+    if type(version) is int and version > 0:
+        normalized["version"] = version
+        loaded = dict(_loaded_prompts.get() or {})
+        loaded[name] = version
+        _loaded_prompts.set(loaded)
+    _prompt_reference.set(normalized)
+
+
+def set_skill_reference(name: str, version: int | None) -> None:
+    """Add or remove a managed skill version from the active generation context."""
+    current = dict(_available_skills.get() or {})
+    if version is None:
+        current.pop(name, None)
+    else:
+        current[name] = version
+    _available_skills.set(current)
+    if type(version) is int and version > 0:
+        loaded = dict(_loaded_skills.get() or {})
+        loaded[name] = version
+        _loaded_skills.set(loaded)
+
+
+def generation_attributes() -> dict[str, str | int]:
+    """Return Langfuse OTel fields for active prompt and skill versions."""
+    attrs: dict[str, str | int] = {}
+    prompt = _prompt_reference.get()
+    if prompt:
+        attrs[keys.OBSERVATION_PROMPT_NAME] = prompt["name"]
+        if type(prompt.get("version")) is int:
+            attrs[keys.OBSERVATION_PROMPT_VERSION] = prompt["version"]
+    skills = [
+        {"name": name, "version": version}
+        for name, version in sorted((_available_skills.get() or {}).items())
+    ]
+    if skills:
+        attrs[keys.OBSERVATION_SKILLS_AVAILABLE] = json.dumps(
+            skills,
+            separators=(",", ":"),
+        )
+    return attrs
+
+
+def loaded_asset_metadata(prefix: str) -> dict[str, int]:
+    """Return version metadata for managed assets loaded in the current scope."""
+    metadata = {
+        f"{prefix}.prompt.{name}.version": version
+        for name, version in sorted((_loaded_prompts.get() or {}).items())
     }
-)
-_SENSITIVE_TRACE_KEYS = frozenset(
-    {
-        "answer",
-        "arguments",
-        "completion",
-        "completions",
-        "content",
-        "input",
-        "inputs",
-        "messages",
-        "output",
-        "outputs",
-        "prompt",
-        "prompts",
-        "query",
-        "question",
-        "result",
-        "text",
-        "tool_input",
-        "tool_output",
-        "transcript",
-    }
-)
-_SENSITIVE_OTEL_KEYS = frozenset(
-    {
-        "exception.message",
-        "exception.stacktrace",
-        "gen_ai.completion",
-        "gen_ai.prompt",
-        "input.value",
-        "llm.input_messages",
-        "llm.output_messages",
-        "langfuse.observation.input",
-        "langfuse.observation.output",
-        "langfuse.observation.status_message",
-        "langfuse.trace.input",
-        "langfuse.trace.output",
-        "output.value",
-        "status.message",
-    }
-)
+    metadata.update(
+        {
+            f"{prefix}.skill.{name}.version": version
+            for name, version in sorted((_loaded_skills.get() or {}).items())
+        }
+    )
+    return metadata
+
+
+@contextlib.contextmanager
+def asset_scope() -> Iterator[None]:
+    """Isolate prompt and skill references for one workflow invocation."""
+    prompt_token = _prompt_reference.set(None)
+    skills_token = _available_skills.set({})
+    prompts_token = _loaded_prompts.set({})
+    loaded_skills_token = _loaded_skills.set({})
+    try:
+        yield
+    finally:
+        _prompt_reference.reset(prompt_token)
+        _available_skills.reset(skills_token)
+        _loaded_prompts.reset(prompts_token)
+        _loaded_skills.reset(loaded_skills_token)
 
 
 def _mask_trace_data(*, data: Any, **_: Any) -> Any:
@@ -108,14 +164,14 @@ def _mask_trace_data(*, data: Any, **_: Any) -> Any:
 
     def mask(value: Any, key: str | None = None) -> Any:
         normalized = key.lower().replace("-", "_") if isinstance(key, str) else None
-        if normalized in _SENSITIVE_TRACE_KEYS:
+        if normalized in keys.SENSITIVE_TRACE_KEYS:
             return "[redacted]"
         if isinstance(value, Mapping):
             return {str(child_key): mask(child, str(child_key)) for child_key, child in value.items()}
         if isinstance(value, (list, tuple)):
             return [mask(child) for child in value]
         if isinstance(value, str):
-            return value if normalized in _SAFE_TRACE_STRING_KEYS else "[redacted]"
+            return value if normalized in keys.SAFE_TRACE_STRING_KEYS else "[redacted]"
         if value is None or type(value) in (int, float, bool):
             return value
         if hasattr(value, "model_dump"):
@@ -138,7 +194,7 @@ def _mask_otel_spans(*, params: Any) -> Any:
             delete = tuple(
                 name
                 for name in span.attributes
-                if name in _SENSITIVE_OTEL_KEYS
+                if name in keys.SENSITIVE_OTEL_KEYS
                 or name in {"input", "output", "prompt", "completion"}
                 or name.startswith((
                     "gen_ai.input.",
@@ -242,6 +298,71 @@ def get_client():
                 f"({type(e).__name__}: {e})"
             )
             return None
+
+
+def get_skill_files(
+    name: str,
+    *,
+    label: str = params.BD_SKILL_LABEL,
+    ttl_s: int = params.SKILL_CACHE_TTL_S,
+) -> tuple[dict[str, str], int] | None:
+    """Fetch one labeled skill and its files; return None for local fallback."""
+    client = get_client()
+    if client is None:
+        set_skill_reference(name, None)
+        return None
+
+    key = (name, label)
+    now = time.monotonic()
+    with _skill_cache_lock:
+        cached = _skill_cache.get(key)
+        result = cached[1] if cached and cached[0] > now else None
+    if result is _SKILL_MISS:
+        set_skill_reference(name, None)
+        return None
+
+    if result is None:
+        try:
+            result = client.api.skills.get(name, label=label, include_content=True)
+        except Exception as error:  # noqa: BLE001 — remote Langfuse access must fail soft.
+            logger.debug(
+                "[langfuse] skill fetch failed for %s (%s): %s",
+                name,
+                type(error).__name__,
+                error,
+            )
+            result = _SKILL_MISS
+        with _skill_cache_lock:
+            _skill_cache[key] = (now + ttl_s, result)
+
+    if result is _SKILL_MISS:
+        set_skill_reference(name, None)
+        return None
+
+    try:
+        files, version = domain.normalize_skill_files(result)
+        set_skill_reference(name, version)
+        return files, version
+    except Exception as error:  # noqa: BLE001 — malformed assets use local files.
+        logger.debug(
+            "[langfuse] skill response invalid for %s (%s): %s",
+            name,
+            type(error).__name__,
+            error,
+        )
+        set_skill_reference(name, None)
+        return None
+
+
+def invalidate_skill_cache(name: str | None = None) -> None:
+    """Clear cached managed skills after publishing or promoting assets."""
+    with _skill_cache_lock:
+        if name is None:
+            _skill_cache.clear()
+        else:
+            for key in list(_skill_cache):
+                if key[0] == name:
+                    del _skill_cache[key]
 
 
 # ---------------------------------------------------------------------------
@@ -499,6 +620,144 @@ def build_langchain_callback():
             f"[langfuse] CallbackHandler init failed: {type(e).__name__}: {e}"
         )
         return None
+
+
+def _skill_file_input_type():
+    try:
+        from langfuse.api.skills import SkillVersionFileInput
+    except ImportError as error:
+        raise RuntimeError(
+            "Langfuse SDK does not expose its skills publishing API"
+        ) from error
+    return SkillVersionFileInput
+
+
+def _safe_error_message(error: Exception) -> str:
+    message = str(error)
+    for secret in (params.PUBLIC_KEY, params.SECRET_KEY):
+        if secret:
+            message = message.replace(secret, "[redacted]")
+    return message[:300]
+
+
+def _skill_exists(client, *, name: str, label: str) -> bool:
+    try:
+        client.api.skills.get(name, label=label)
+    except Exception as error:
+        if domain.is_not_found(error):
+            return False
+        raise RuntimeError(
+            f"Could not read Langfuse skill {name}/{label} ({type(error).__name__})"
+        ) from error
+    return True
+
+
+def _seed_skills(client, *, label: str, catalog: dict[str, list]) -> int:
+    changed = 0
+    for name, files in catalog.items():
+        pending_version = _pending_skill_labels.get((name, label))
+        if pending_version is not None:
+            client.api.skills.set_labels(name, pending_version, labels=[label])
+            del _pending_skill_labels[(name, label)]
+            changed += 1
+            continue
+        if _skill_exists(client, name=name, label=label):
+            continue
+        version = client.api.skills.create_version(
+            files=files,
+            commit_message="Sync from checked-in COELHO Nexus skill",
+        )
+        _pending_skill_labels[(name, label)] = version.version
+        client.api.skills.set_labels(version.name, version.version, labels=[label])
+        del _pending_skill_labels[(name, label)]
+        changed += 1
+    return changed
+
+
+def seed_missing_assets() -> bool:
+    """Create missing checked-in BD/YCS prompt and skill assets."""
+    global _asset_sync_complete
+    if _asset_sync_complete:
+        return True
+
+    with _asset_sync_lock:
+        if _asset_sync_complete:
+            return True
+        try:
+            if not is_available():
+                logger.info(
+                    "[langfuse] Startup asset seeding skipped; configure a host and "
+                    "project API keys to publish managed prompts and skills."
+                )
+                return True
+
+            from . import prompts
+
+            bd_prompts = importlib.import_module(
+                "ai.bd.prompts.service"
+            ).local_prompt_catalog()
+            ycs_prompts = importlib.import_module(
+                "ai.ycs.prompts.service"
+            ).local_prompt_catalog()
+            file_input_type = _skill_file_input_type()
+            bd_skills = importlib.import_module(
+                "ai.bd.skills.service"
+            ).local_langfuse_catalog(file_input_type)
+            ycs_skills = importlib.import_module(
+                "ai.ycs.skills.service"
+            ).local_langfuse_catalog(file_input_type)
+            if not all((bd_prompts, ycs_prompts, bd_skills, ycs_skills)):
+                raise ValueError("A checked-in Langfuse prompt or skill catalog is empty")
+
+            client = get_client()
+            if client is None:
+                raise RuntimeError("Langfuse SDK client could not be initialized")
+            skills_api = getattr(getattr(client, "api", None), "skills", None)
+            if not all(
+                callable(getattr(skills_api, method, None))
+                for method in ("get", "create_version", "set_labels")
+            ):
+                raise RuntimeError("Langfuse SDK skills API is unavailable")
+
+            counts = {
+                "BD prompts": prompts.seed_missing_prompts(
+                    client,
+                    label=params.BD_PROMPT_LABEL,
+                    catalog=bd_prompts,
+                    feature="BD",
+                ),
+                "BD skills": _seed_skills(
+                    client, label=params.BD_SKILL_LABEL, catalog=bd_skills
+                ),
+                "YCS prompts": prompts.seed_missing_prompts(
+                    client,
+                    label=params.YCS_PROMPT_LABEL,
+                    catalog=ycs_prompts,
+                    feature="YCS",
+                ),
+                "YCS skills": _seed_skills(
+                    client, label=params.YCS_SKILL_LABEL, catalog=ycs_skills
+                ),
+            }
+            clear_sdk_prompt_cache = getattr(client, "clear_prompt_cache", None)
+            if callable(clear_sdk_prompt_cache):
+                clear_sdk_prompt_cache()
+            prompts.invalidate_cache()
+            invalidate_skill_cache()
+            _asset_sync_complete = True
+            logger.info(
+                "[langfuse] Startup asset seeding complete; created missing assets: %s",
+                ", ".join(f"{name}={count}" for name, count in counts.items()),
+            )
+            return True
+        except Exception as error:  # noqa: BLE001 — Langfuse must not block app startup.
+            logger.warning(
+                "[langfuse] Startup asset seeding failed (%s: %s); local prompts "
+                "and skills remain active.",
+                type(error).__name__,
+                _safe_error_message(error),
+            )
+            return False
 
 
 # ---------------------------------------------------------------------------

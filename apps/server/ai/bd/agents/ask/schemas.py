@@ -20,8 +20,8 @@ class AskPlan(BaseModel):
         ),
     )
     strategy: str = Field(max_length = 500)
-    neo4j_intent: domains.bd.rag.source.retrieval.schemas.Neo4jQueryIntent = Field(
-        default_factory = domains.bd.rag.source.retrieval.schemas.Neo4jQueryIntent,
+    neo4j_intent: domains.bd.ingestion.source.retrieval.schemas.Neo4jQueryIntent = Field(
+        default_factory = domains.bd.ingestion.source.retrieval.schemas.Neo4jQueryIntent,
     )
 
 

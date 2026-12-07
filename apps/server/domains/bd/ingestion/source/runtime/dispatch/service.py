@@ -11,11 +11,12 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 import infra
-
-from ...... import settings
-from ..... import ask, distill, ingestion
-from .... import source
+import domains
 from . import domain
+from .... import source
+from ..... import ask, distill, ingestion
+from ...... import settings
+
 
 logger = logging.getLogger(__name__)
 
@@ -148,8 +149,6 @@ async def wipe_book(
     has_active_index_run: Callable[[str], Awaitable[bool]],
 ) -> dict:
     """Delete a book and its persisted data across BD stores unless work is still active."""
-    from ..... import rag
-
     storage = infra.rustfs.service.get_storage()
     async with (
         infra.valkey.service.client() as r,
@@ -184,7 +183,7 @@ async def wipe_book(
                     return {"book_id": book_id, "deleted": False, "reason": "a BD Distill run is running"}
             if await has_active_index_run(book_id):
                 return {"book_id": book_id, "deleted": False, "reason": "a BD Agentic RAG run is running"}
-            retrieval_runs = await rag.ai.runs.service.list_book_indexes(book_id, storage = storage)
+            retrieval_runs = await domains.bd.ingestion.ai.retrieval_index.runs.service.list_book_indexes(book_id, storage = storage)
             if any(run["status"] in {"queued", "running"} for run in retrieval_runs):
                 return {"book_id": book_id, "deleted": False, "reason": "a BD Agentic RAG run is running"}
         except Exception as error:
@@ -217,7 +216,7 @@ async def wipe_book(
                 for run in distill_runs
             )
             for run in retrieval_runs:
-                thread_ids.update(_retrieval_checkpoint_ids(rag, book_id, run))
+                thread_ids.update(_retrieval_checkpoint_ids(book_id, run))
             await _delete_checkpoints(thread_ids)
 
             for thread_id in ask_thread_ids:
@@ -231,11 +230,11 @@ async def wipe_book(
             for run in retrieval_runs:
                 await settings.llm_counter.service.delete_run(
                     "bd",
-                    rag.ai.keys.usage_run_id(book_id, run["agentic_run_id"]),
+                    domains.bd.ingestion.ai.retrieval_index.keys.usage_run_id(book_id, run["agentic_run_id"]),
                 )
                 await r.delete(
-                    rag.ai.keys.cancel_key(book_id, run["agentic_run_id"]),
-                    rag.ai.keys.enqueue_lock_key(book_id, run["agentic_run_id"]),
+                    domains.bd.ingestion.ai.retrieval_index.keys.cancel_key(book_id, run["agentic_run_id"]),
+                    domains.bd.ingestion.ai.retrieval_index.keys.enqueue_lock_key(book_id, run["agentic_run_id"]),
                 )
         except Exception as error:
             logger.exception(f"[bd-delete] persisted-data cleanup failed for {book_id}")
@@ -285,7 +284,7 @@ async def _delete_checkpoints(thread_ids: set[str]) -> None:
     await asyncio.gather(*(delete_thread(thread_id) for thread_id in sorted(thread_ids)))
 
 
-def _retrieval_checkpoint_ids(rag: Any, book_id: str, run: dict) -> set[str]:
+def _retrieval_checkpoint_ids(book_id: str, run: dict) -> set[str]:
     """Cover checkpoints from prior attempts and source/profile revisions of a retrieval run."""
     revisions = {run["processed_book_revision"]}
     previous_revision = run.get("previous_processed_book_revision")
@@ -299,12 +298,12 @@ def _retrieval_checkpoint_ids(rag: Any, book_id: str, run: dict) -> set[str]:
     }
     workflow_versions = {
         run["workflow_version"],
-        *rag.ai.versions.NEO4J_REPLAY_COMPATIBLE_WORKFLOW_VERSIONS,
+        *domains.bd.ingestion.ai.retrieval_index.versions.NEO4J_REPLAY_COMPATIBLE_WORKFLOW_VERSIONS,
     }
     latest_generation = max(run.get("checkpoint_generation", 0), run.get("attempt", 1) + 1)
     generations = {0, run.get("checkpoint_generation", 0), *range(2, latest_generation + 1)}
     return {
-        rag.ai.keys.thread_id(
+        domains.bd.ingestion.ai.retrieval_index.keys.thread_id(
             book_id,
             run["extraction_run_id"],
             run["agentic_run_id"],
@@ -472,7 +471,7 @@ async def _start_automatic_agentic_run(manifest: dict) -> None:
     except Exception as error:
         logger.exception(f"[bd-run] unable to queue automatic agentic processing for {book_id}")
         try:
-            if infra.paths.domain.is_safe_segment(extraction_run_id):
+            if domains.bd.ingestion.domain.is_safe_segment(extraction_run_id):
                 agentic_run_id = ingestion.ai.service.automatic_run_id(extraction_run_id)
                 await ingestion.ai.service.mark_ingestion_ai_run_failed(
                     book_id,

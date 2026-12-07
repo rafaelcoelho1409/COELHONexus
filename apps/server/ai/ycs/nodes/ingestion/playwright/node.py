@@ -20,7 +20,7 @@ async def fetch_transcripts(
         for video in videos
     ]
     metadata_by_id = {
-        video["id"]: domains.ycs.ingestion.extract.domain.project_video_meta(video)
+        video["id"]: domains.ycs.ingestion.source.extract.domain.project_video_meta(video)
         for video in metadata_videos
         if video.get("id")
     }
@@ -68,7 +68,7 @@ async def fetch_transcripts(
                     fetch_failed_ids.append(video_id)
                     local_failed_ids.add(video_id)
 
-        transcription_docs = await domains.ycs.ingestion.transcript.service.fetch_transcriptions_batch(
+        transcription_docs = await domains.ycs.ingestion.source.transcript.service.fetch_transcriptions_batch(
             video_ids,
             transcript_service = context.transcript_service,
             es_client = context.es_client,

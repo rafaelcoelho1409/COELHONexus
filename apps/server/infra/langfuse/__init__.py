@@ -4,12 +4,12 @@ Trace ingestion is OTLP/HTTP: `infra.opentelemetry.service.init_otel` attaches t
 exporter built by `service.add_exporter` here, behind the span gate in
 `domain.should_keep_span`. This package owns the SDK-only features:
 
-  service.py    — I/O shell: client singleton, sessions, scores,
-                  review flags, current-span attribute setters,
-                  LangChain callbacks (all fail-soft)
-  domain.py    — pure span-attribute encoders
+  service.py    — client, sessions, scores, skill retrieval, asset context,
+                  startup publishing, and current-span operations
+  domain.py     — pure span encoders and managed-skill response validation
+  features/    — feature-specific Langfuse integrations (currently BD)
   keys.py       — `langfuse.*` attribute namespace
-  prompts.py    — get_prompt(name, label, vars) cached + bulletproof fallback
+  prompts.py    — prompt retrieval, cache, fallback, and publication
   evals/        — offline evaluation suite: datasets/ (gold corpora) +
                   judges/ (one file per judge, via the chat endpoint)
 
@@ -20,30 +20,24 @@ never an exception. The pipeline must never break because LangFuse is down.
 from __future__ import annotations
 
 from . import (
-    bd,
-    bootstrap,
-    context,
     domain,
-    evals,
     keys,
     params,
     patterns,
-    prompts,
     service,
-    skills,
+    prompts,
+    evals,
+    features,
 )
 
 
 __all__ = [
     "domain",
-    "bd",
-    "bootstrap",
-    "context",
     "evals",
+    "features",
     "keys",
     "params",
     "patterns",
     "prompts",
     "service",
-    "skills",
 ]

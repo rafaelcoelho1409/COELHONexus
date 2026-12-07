@@ -1,5 +1,1 @@
-"""YCS Ask preparation node."""
-
-from . import node
-
-__all__ = ["node"]
+"""Prepare YCS Ask context and retrieval scope."""

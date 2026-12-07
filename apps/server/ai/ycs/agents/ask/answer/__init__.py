@@ -1,3 +1,3 @@
-from . import config, params, agent
+from . import config, params, agent, service
 
-__all__ = ["agent", "config", "params"]
+__all__ = ["agent", "config", "params", "service"]

@@ -145,3 +145,21 @@ def span(operation: str, **attrs):
     """`db.elasticsearch.<operation>` client span around a search or index call; `attrs`
     are extra span attributes (`db.elasticsearch.index`, ...)."""
     return infra.opentelemetry.service.db_span("elasticsearch", operation, **attrs)
+
+
+def operation_span(
+    *,
+    index: str,
+    top_k: int,
+    channel_filter_count: int = 0,
+    operation: str = "search",
+):
+    """Elasticsearch operation span with common index and retrieval attributes."""
+    return span(
+        operation,
+        **{
+            "db.elasticsearch.index": index,
+            "db.elasticsearch.top_k": top_k,
+            "db.elasticsearch.channel_filter": channel_filter_count,
+        },
+    )

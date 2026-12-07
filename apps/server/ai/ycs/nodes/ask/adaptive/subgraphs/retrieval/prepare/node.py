@@ -10,7 +10,7 @@ def _normalize_queries(values: object) -> list[str]:
     if not isinstance(values, list):
         return []
 
-    max_query_chars = domains.ycs.ask.retriever.params.MAX_QUERY_CHARS
+    max_query_chars = domains.ycs.ask.ai.retriever.params.MAX_QUERY_CHARS
     queries: list[str] = []
     seen: set[str] = set()
     for value in values:

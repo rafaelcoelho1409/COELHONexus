@@ -6,6 +6,7 @@ from . import keys, params, patterns
 import base64
 import json
 from collections.abc import Mapping
+from pathlib import PurePosixPath
 from typing import Any
 
 
@@ -109,3 +110,31 @@ def metadata_value(value: Any) -> str:
     except Exception:
         raw = str(value)
     return truncate(raw, params.METADATA_VALUE_CAP)
+
+
+def is_not_found(error: Exception) -> bool:
+    """Return whether a Langfuse API error represents a missing resource."""
+    status_code = getattr(error, "status_code", None)
+    if status_code is None:
+        status_code = getattr(getattr(error, "response", None), "status_code", None)
+    return status_code == 404
+
+
+def normalize_skill_files(result: Any) -> tuple[dict[str, str], int]:
+    """Validate and normalize files returned by the Langfuse skills API."""
+    version = getattr(result, "version", None)
+    files: dict[str, str] = {}
+    for item in getattr(result, "files", ()) or ():
+        path = getattr(item, "path", None)
+        content = getattr(item, "content", None)
+        if not isinstance(path, str) or not isinstance(content, str):
+            continue
+        relative = PurePosixPath(path)
+        if relative.is_absolute() or any(
+            part in {"", ".", ".."} for part in relative.parts
+        ):
+            continue
+        files[relative.as_posix()] = content
+    if "SKILL.md" not in files or type(version) is not int:
+        raise ValueError("Langfuse skill version is missing SKILL.md or a numeric version")
+    return files, version

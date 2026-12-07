@@ -17,7 +17,7 @@ import os
 # bare `"qdrant"` — which resolves inside the qdrant namespace but
 # NOT from the coelhonexus-dev namespace where the server pod runs.
 # The AsyncQdrantClient then failed with "All connection attempts
-# failed" on every retrieval, silently demoting `SmartRetriever` to
+# failed" on every retrieval, silently demoting YCS retrieval to
 # ES-only and starving the agent's grader.
 from urllib.parse import urlparse
 
@@ -34,7 +34,7 @@ else:
 
 QDRANT_API_KEY = os.environ.get("QDRANT_API_KEY") or None
 
-# Fallback only — `domains.ycs.ingestion.embeddings.service.get_embedding_info()`
+# Fallback only — `domains.ycs.ingestion.source.embeddings.service.get_embedding_info()`
 # probes the real dimension from the configured endpoint. Used at
 # collection-create time when no probe has succeeded yet.
 DEFAULT_DENSE_DIM = 2048

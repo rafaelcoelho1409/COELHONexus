@@ -1,8 +1,7 @@
 """Register feature-owned MCP components on a composed FastMCP server."""
 
 from __future__ import annotations
-from . import bd
-from . import ycs
+from . import bd, ycs
 
 from fastmcp import FastMCP
 

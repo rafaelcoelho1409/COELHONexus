@@ -10,14 +10,14 @@ from typing import TYPE_CHECKING
 from . import ask, distill, ingestion
 
 if TYPE_CHECKING:
-    from . import query, rag
+    from . import query
 
 
-__all__ = ["ask", "distill", "ingestion", "query", "rag"]
+__all__ = ["ask", "distill", "ingestion", "query"]
 
 
 def __getattr__(name: str):
-    if name in {"query", "rag"}:
+    if name == "query":
         module = importlib.import_module(f"{__name__}.{name}")
         globals()[name] = module
         return module

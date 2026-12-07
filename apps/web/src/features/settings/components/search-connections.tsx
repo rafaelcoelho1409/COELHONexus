@@ -8,14 +8,15 @@ import { Label } from "@/shared/ui/label";
 
 import type { SearchProvider, SearchSettings, SearchTestResult } from "../entities";
 import { useSearchConnections } from "../hooks/use-search-connections";
-import { CUSTOM_SEARCH_PROVIDER_ID, type SearchProviderId } from "../params";
+import type { SearchProviderId } from "../params";
 import { SettingsActionButton, settingsActionButtonClassName } from "./settings-action-button";
 
 export function SearchConnections() {
   const { query, save, setDefault, test } = useSearchConnections();
   const [selectedProviderId, setSelectedProviderId] = useState<SearchProviderId | null>(null);
   const settings = query.data;
-  const activeProviderId = selectedProviderId ?? settings?.default_provider ?? CUSTOM_SEARCH_PROVIDER_ID;
+  const activeProviderId =
+    selectedProviderId ?? settings?.default_provider ?? settings?.providers[0]?.provider_id ?? null;
   const selectedProvider = settings?.providers.find((provider) => provider.provider_id === activeProviderId);
   const saveErrorProvider = save.variables?.providerId;
   const testErrorProvider = test.variables;
@@ -63,7 +64,7 @@ export function SearchConnections() {
               <div className="flex min-w-0 flex-col gap-1.5">
                 <select
                   id="search-provider-select"
-                  value={activeProviderId}
+                  value={activeProviderId ?? ""}
                   onChange={(event) => {
                     const providerId = event.currentTarget.value as SearchProviderId;
                     setSelectedProviderId(providerId);
@@ -76,14 +77,11 @@ export function SearchConnections() {
                   className="h-9 min-w-0 rounded-sm border border-border bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60"
                   aria-describedby="search-provider-help"
                 >
-                  <option value={CUSTOM_SEARCH_PROVIDER_ID}>Custom</option>
-                  {settings.providers
-                    .filter((provider) => provider.provider_id !== CUSTOM_SEARCH_PROVIDER_ID)
-                    .map((provider) => (
-                      <option key={provider.provider_id} value={provider.provider_id}>
-                        {provider.name}
-                      </option>
-                    ))}
+                  {settings.providers.map((provider) => (
+                    <option key={provider.provider_id} value={provider.provider_id}>
+                      {provider.name}
+                    </option>
+                  ))}
                 </select>
                 <p id="search-provider-help" className="text-xs text-muted-foreground">
                   Choose a service to manage its connection. A successful check sets it as the default.
@@ -158,30 +156,24 @@ function SearchProviderCard({
   testError: unknown;
   testResult: SearchTestResult | null;
   onSave: (
-    connection: { apiKey?: string; endpoint?: string },
+    connection: { apiKey?: string },
     onSaved: (settings: SearchSettings) => void,
   ) => void;
   onTest: () => void;
 }) {
   const [apiKey, setApiKey] = useState("");
-  const [endpointDraft, setEndpointDraft] = useState(provider.endpoint ?? "");
-  const isCustom = provider.provider_id === CUSTOM_SEARCH_PROVIDER_ID;
   const canRemoveKey = provider.has_key && provider.key_source === "user";
   const hasUnsavedKey = apiKey.trim().length > 0;
-  const hasUnsavedEndpoint = isCustom && endpointDraft.trim() !== (provider.endpoint ?? "");
-  const hasUnsavedConnection = hasUnsavedKey || hasUnsavedEndpoint;
+  const hasUnsavedConnection = hasUnsavedKey;
   const prefix = `search-${provider.provider_id}`;
   const accountUrl = provider.account_url;
-  const displayName = isCustom ? "Custom" : provider.name;
   const statusText = hasUnsavedConnection
     ? "Unsaved changes"
     : provider.connected
       ? "Connected"
       : provider.available
         ? "Not tested"
-        : isCustom
-          ? "Setup required"
-          : "Endpoint unavailable";
+        : "Endpoint unavailable";
 
   return (
     <article aria-labelledby={`${prefix}-heading`} className="py-5 first:pt-5 last:pb-0">
@@ -189,7 +181,7 @@ function SearchProviderCard({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 id={`${prefix}-heading`} className="font-semibold">
-              {displayName}
+              {provider.name}
             </h3>
             <span
               aria-live="polite"
@@ -202,7 +194,7 @@ function SearchProviderCard({
               {statusText}
             </span>
           </div>
-          {!isCustom ? (
+          {provider.endpoint ? (
             <p className="mt-1 break-all font-mono text-xs text-muted-foreground">{provider.endpoint}</p>
           ) : null}
         </div>
@@ -221,33 +213,9 @@ function SearchProviderCard({
         ) : null}
       </div>
 
-      {provider.available || isCustom ? (
+      {provider.available ? (
         <>
           <div className="mt-4 grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-[6rem_minmax(0,1fr)] sm:items-start">
-            {isCustom ? (
-              <>
-                <Label htmlFor={`${prefix}-endpoint`} className="sm:h-9">
-                  MCP endpoint
-                </Label>
-                <div className="flex min-w-0 flex-col gap-1.5">
-                  <Input
-                    id={`${prefix}-endpoint`}
-                    name={`${prefix}-endpoint`}
-                    type="url"
-                    autoComplete="url"
-                    value={endpointDraft}
-                    onChange={(event) => setEndpointDraft(event.target.value)}
-                    placeholder="https://search.example.com/mcp"
-                    aria-describedby={`${prefix}-endpoint-help`}
-                    className="h-9"
-                  />
-                  <span className="text-xs text-muted-foreground" id={`${prefix}-endpoint-help`}>
-                    Enter the full MCP endpoint URL. HTTPS is required except for localhost and trusted
-                    internal services.
-                  </span>
-                </div>
-              </>
-            ) : null}
             <Label htmlFor={`${prefix}-key`} className="sm:h-9">
               API key
             </Label>
@@ -266,54 +234,20 @@ function SearchProviderCard({
                 <KeySummary provider={provider} />
               </span>
             </div>
-            {hasUnsavedKey || hasUnsavedEndpoint ? (
+            {hasUnsavedKey ? (
               <p className="text-xs text-muted-foreground sm:col-start-2">
-                Save the connection details before testing.
+                Save the API key before testing.
               </p>
             ) : null}
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 sm:pl-[7rem]">
-            {isCustom ? (
-              <>
-                {hasUnsavedKey || hasUnsavedEndpoint ? (
-                  <SettingsActionButton
-                    type="button"
-                    disabled={saving}
-                    aria-busy={saving}
-                    onClick={() => {
-                      const connection: { apiKey?: string; endpoint?: string } = {};
-                      if (hasUnsavedKey) connection.apiKey = apiKey;
-                      if (hasUnsavedEndpoint) connection.endpoint = endpointDraft.trim();
-                      onSave(connection, (settings) => {
-                        const savedProvider = settings.providers.find(
-                          (item) => item.provider_id === provider.provider_id,
-                        );
-                        setEndpointDraft(savedProvider?.endpoint ?? "");
-                        setApiKey("");
-                      });
-                    }}
-                  >
-                    {saving ? "Saving…" : "Save connection"}
-                  </SettingsActionButton>
-                ) : null}
-                {canRemoveKey ? (
-                  <SettingsActionButton
-                    type="button"
-                    disabled={saving}
-                    aria-busy={saving}
-                    onClick={() => onSave({ apiKey: "" }, () => setApiKey(""))}
-                  >
-                    {saving ? "Saving…" : "Remove key"}
-                  </SettingsActionButton>
-                ) : null}
-              </>
-            ) : hasUnsavedKey || canRemoveKey ? (
+            {hasUnsavedKey || canRemoveKey ? (
               <SettingsActionButton
                 type="button"
                 disabled={saving}
                 aria-busy={saving}
-                onClick={() => onSave({ apiKey }, () => setApiKey(""))}
+                onClick={() => onSave({ apiKey: hasUnsavedKey ? apiKey : "" }, () => setApiKey(""))}
               >
                 {saving ? "Saving…" : hasUnsavedKey ? "Save key" : "Remove key"}
               </SettingsActionButton>
@@ -324,7 +258,6 @@ function SearchProviderCard({
                 !provider.available ||
                 testing ||
                 hasUnsavedKey ||
-                hasUnsavedEndpoint ||
                 (provider.key_required && !provider.has_key)
               }
               aria-busy={testing}

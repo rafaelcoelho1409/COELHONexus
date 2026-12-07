@@ -28,7 +28,7 @@ def run_ingestion_ai(self, book_id: str, extraction_run_id: str, agentic_run_id:
         f"agentic_run_id={agentic_run_id}"
     )
 
-    @infra.langfuse.bd.trace_run(
+    @infra.langfuse.features.bd.trace_run(
         "ingestion",
         book_id=book_id,
         run_id=agentic_run_id,

@@ -43,7 +43,7 @@ beforeEach(() => {
   // jsdom has no layout, so no scrollIntoView.
   Element.prototype.scrollIntoView = vi.fn();
   server.use(
-    http.get(`${API}/v1/ycs/admin/ingested-channels`, () =>
+    http.get(`${API}/v1/ycs/source/ingested-channels`, () =>
       HttpResponse.json({
         items: [
           { channel_id: "c1", channel: "Backend Weekly", video_count: 12 },
@@ -51,7 +51,7 @@ beforeEach(() => {
         ],
       }),
     ),
-    http.get(`${API}/v1/ycs/agents/history/:threadId`, () => HttpResponse.json({ items: [] })),
+    http.get(`${API}/v1/ycs/ask/history/:threadId`, () => HttpResponse.json({ items: [] })),
   );
 });
 afterEach(() => {
@@ -128,7 +128,7 @@ describe("Ask stage — new thread", () => {
   it("streams an answer: pills, folded trace, timing, tokens and a source sheet", async () => {
     let body: Record<string, unknown> = {};
     server.use(
-      http.post(`${API}/v1/ycs/agents/search/stream`, async ({ request }) => {
+      http.post(`${API}/v1/ycs/ask/search/stream`, async ({ request }) => {
         body = (await request.json()) as Record<string, unknown>;
         return sse(ANSWER_EVENTS);
       }),
@@ -166,7 +166,7 @@ describe("Ask stage — new thread", () => {
 
   it("shows a failed stream as an error on the turn", async () => {
     server.use(
-      http.post(`${API}/v1/ycs/agents/search/stream`, () =>
+      http.post(`${API}/v1/ycs/ask/search/stream`, () =>
         HttpResponse.json({ detail: "no models" }, { status: 503 }),
       ),
     );
@@ -180,7 +180,7 @@ describe("Ask stage — new thread", () => {
   it("shows the server's error text as a failed turn with a Retry, not as an answer", async () => {
     const asked: unknown[] = [];
     server.use(
-      http.post(`${API}/v1/ycs/agents/search/stream`, async ({ request }) => {
+      http.post(`${API}/v1/ycs/ask/search/stream`, async ({ request }) => {
         asked.push(await request.json());
         return asked.length === 1
           ? sse([
@@ -228,7 +228,7 @@ describe("Ask stage — new thread", () => {
   it("shows a saved turn whose answer is the server's error as failed, too", async () => {
     nav.params = new URLSearchParams("thread=t1");
     server.use(
-      http.get(`${API}/v1/ycs/agents/history/t1`, () =>
+      http.get(`${API}/v1/ycs/ask/history/t1`, () =>
         HttpResponse.json({ items: [historyRow({ answer: "Error generating answer: model is down" })] }),
       ),
     );
@@ -242,7 +242,7 @@ describe("Ask stage — new thread", () => {
   it("names the thread by its first question", async () => {
     nav.params = new URLSearchParams("thread=t1");
     server.use(
-      http.get(`${API}/v1/ycs/agents/history/t1`, () =>
+      http.get(`${API}/v1/ycs/ask/history/t1`, () =>
         HttpResponse.json({
           items: [historyRow({ question: "What are the main themes across all videos?" })],
         }),
@@ -272,7 +272,7 @@ describe("Ask stage — new thread", () => {
   it("lets the reader pick channels before the first message", async () => {
     let body: Record<string, unknown> = {};
     server.use(
-      http.post(`${API}/v1/ycs/agents/search/stream`, async ({ request }) => {
+      http.post(`${API}/v1/ycs/ask/search/stream`, async ({ request }) => {
         body = (await request.json()) as Record<string, unknown>;
         return sse(ANSWER_EVENTS);
       }),
@@ -298,7 +298,7 @@ describe("Ask stage — saved thread", () => {
 
   it("restores the turns and locks the scope the thread began with", async () => {
     server.use(
-      http.get(`${API}/v1/ycs/agents/history/t1`, () => HttpResponse.json({ items: [historyRow()] })),
+      http.get(`${API}/v1/ycs/ask/history/t1`, () => HttpResponse.json({ items: [historyRow()] })),
     );
     renderStage();
     expect(await screen.findByText("What is Redis?")).toBeInTheDocument();
@@ -312,7 +312,7 @@ describe("Ask stage — saved thread", () => {
 
   it("picks a run that was mid-way up again and offers Stop", async () => {
     server.use(
-      http.get(`${API}/v1/ycs/agents/history/t1`, () =>
+      http.get(`${API}/v1/ycs/ask/history/t1`, () =>
         HttpResponse.json({
           items: [
             historyRow({
@@ -331,7 +331,7 @@ describe("Ask stage — saved thread", () => {
 
   it("copies an answer", async () => {
     server.use(
-      http.get(`${API}/v1/ycs/agents/history/t1`, () => HttpResponse.json({ items: [historyRow()] })),
+      http.get(`${API}/v1/ycs/ask/history/t1`, () => HttpResponse.json({ items: [historyRow()] })),
     );
     const user = userEvent.setup();
     const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
@@ -346,12 +346,12 @@ describe("Ask stage — saved thread", () => {
     const cancelled: string[] = [];
     let asked: Record<string, unknown> = {};
     server.use(
-      http.get(`${API}/v1/ycs/agents/history/t1`, () => HttpResponse.json({ items: [historyRow()] })),
-      http.post(`${API}/v1/ycs/agents/turns/:turnId/cancel`, ({ params }) => {
+      http.get(`${API}/v1/ycs/ask/history/t1`, () => HttpResponse.json({ items: [historyRow()] })),
+      http.post(`${API}/v1/ycs/ask/turns/:turnId/cancel`, ({ params }) => {
         cancelled.push(String(params.turnId));
         return HttpResponse.json({ ok: true });
       }),
-      http.post(`${API}/v1/ycs/agents/search/stream`, async ({ request }) => {
+      http.post(`${API}/v1/ycs/ask/search/stream`, async ({ request }) => {
         asked = (await request.json()) as Record<string, unknown>;
         return sse(ANSWER_EVENTS);
       }),
@@ -371,8 +371,8 @@ describe("Ask stage — saved thread", () => {
 
   it("branches after a confirmation and switches to the new thread", async () => {
     server.use(
-      http.get(`${API}/v1/ycs/agents/history/t1`, () => HttpResponse.json({ items: [historyRow()] })),
-      http.post(`${API}/v1/ycs/agents/threads/t1/branch`, async ({ request }) => {
+      http.get(`${API}/v1/ycs/ask/history/t1`, () => HttpResponse.json({ items: [historyRow()] })),
+      http.post(`${API}/v1/ycs/ask/threads/t1/branch`, async ({ request }) => {
         expect(await request.json()).toEqual({ up_to_created_at: "2026-10-29T10:00:00Z" });
         return HttpResponse.json({ new_thread_id: "t9", copied: 1 });
       }),
@@ -389,8 +389,8 @@ describe("Ask stage — saved thread", () => {
   it("lists the saved threads, switches to one and deletes one", async () => {
     const deleted: string[] = [];
     server.use(
-      http.get(`${API}/v1/ycs/agents/history/t1`, () => HttpResponse.json({ items: [historyRow()] })),
-      http.get(`${API}/v1/ycs/agents/threads`, () =>
+      http.get(`${API}/v1/ycs/ask/history/t1`, () => HttpResponse.json({ items: [historyRow()] })),
+      http.get(`${API}/v1/ycs/ask/threads`, () =>
         HttpResponse.json({
           items: [
             {
@@ -409,7 +409,7 @@ describe("Ask stage — saved thread", () => {
           ],
         }),
       ),
-      http.delete(`${API}/v1/ycs/agents/threads/:threadId`, ({ params }) => {
+      http.delete(`${API}/v1/ycs/ask/threads/:threadId`, ({ params }) => {
         deleted.push(String(params.threadId));
         return HttpResponse.json({ ok: true });
       }),
@@ -430,8 +430,8 @@ describe("Ask stage — saved thread", () => {
 
   it("opens the conversation's LLM usage", async () => {
     server.use(
-      http.get(`${API}/v1/ycs/agents/history/t1`, () => HttpResponse.json({ items: [historyRow()] })),
-      http.get(`${API}/v1/ycs/agents/usage/t1`, () =>
+      http.get(`${API}/v1/ycs/ask/history/t1`, () => HttpResponse.json({ items: [historyRow()] })),
+      http.get(`${API}/v1/ycs/ask/usage/t1`, () =>
         HttpResponse.json({
           total: { calls: 4, tokens_in: 2000, tokens_out: 500, reasoning_tokens: 0 },
           by_node: {

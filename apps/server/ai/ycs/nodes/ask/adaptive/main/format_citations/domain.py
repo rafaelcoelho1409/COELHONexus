@@ -1,16 +1,41 @@
 """YCS video citation projection from transcript retrieval state."""
 from __future__ import annotations
 import domains
+from . import params
 
 import re
 
 
 async def format_citations(state: dict) -> dict:
-    if str(state.get("mode") or "").casefold() in {"fast", "standard", "deep"}:
-        return _format_structured_citations(state)
-    return await domains.ycs.ask.rag.standard.nodes.cite.node.format_citations(
-        state
-    )
+    return _format_structured_citations(state)
+
+
+def format_evidence_citations(documents: list) -> list[dict]:
+    """Build deduplicated video cards for retrieved transcript passages."""
+    citations: list[dict] = []
+    seen_videos: set[str] = set()
+    for document in documents:
+        metadata = getattr(document, "metadata", None) or {}
+        raw_video_id = str(metadata.get("video_id") or "")
+        video_id = str(
+            metadata.get("parent_video_id")
+            or domains.ycs.ingestion.source.domain.parent_video_id(raw_video_id)
+        )
+        if not video_id or video_id in seen_videos:
+            continue
+        seen_videos.add(video_id)
+        citations.append({
+            "video_id": video_id,
+            "title": metadata.get("title", ""),
+            "channel": metadata.get("channel", ""),
+            "url": metadata.get("webpage_url", ""),
+            "source": metadata.get("source", ""),
+            "snippet": _citation_snippet(document)[:params.CITE_SNIPPET_CHAR_CAP],
+            "matched_sources": domains.ycs.ask.ai.evidence.domain.retrieval_sources(
+                document
+            ),
+        })
+    return citations
 
 
 def _citation_snippet(document) -> str:
@@ -33,13 +58,13 @@ def _format_structured_citations(state: dict) -> dict:
             for document in (
                 state.get("pre_grade_documents") or state.get("documents") or []
             )
-            if domains.ycs.ask.evidence.domain.evidence_id(document) in requested
+            if domains.ycs.ask.ai.evidence.domain.evidence_id(document) in requested
         ]
     selected = [
         item for item in documents
         if (
             state.get("grounded") is True
-            and domains.ycs.ask.evidence.domain.evidence_id(item) in requested
+            and domains.ycs.ask.ai.evidence.domain.evidence_id(item) in requested
         )
     ]
     video_citations: list[dict] = []
@@ -49,17 +74,17 @@ def _format_structured_citations(state: dict) -> dict:
     video_by_evidence_id: dict[str, str] = {}
     for document in selected:
         metadata = getattr(document, "metadata", None) or {}
-        item_id = domains.ycs.ask.evidence.domain.evidence_id(document)
+        item_id = domains.ycs.ask.ai.evidence.domain.evidence_id(document)
         raw_video_id = str(metadata.get("video_id") or "")
         video_id = str(
             metadata.get("parent_video_id")
-            or domains.ycs.ingestion.domain.parent_video_id(raw_video_id)
+            or domains.ycs.ingestion.source.domain.parent_video_id(raw_video_id)
         )
         title_by_evidence_id[item_id] = str(metadata.get("title") or "")
         video_by_evidence_id[item_id] = video_id
         if not video_id:
             continue
-        matched_sources = domains.ycs.ask.evidence.domain.retrieval_sources(
+        matched_sources = domains.ycs.ask.ai.evidence.domain.retrieval_sources(
             document
         )
         if video_id in seen_videos:
@@ -96,7 +121,7 @@ def _format_structured_citations(state: dict) -> dict:
             continue
         citation_video_id = str(citation.get("video_id") or "")
         if citation_video_id:
-            canonical_video_id = domains.ycs.ingestion.domain.parent_video_id(
+            canonical_video_id = domains.ycs.ingestion.source.domain.parent_video_id(
                 citation_video_id
             )
             if canonical_video_id != citation_video_id:
@@ -189,7 +214,7 @@ def _format_structured_citations(state: dict) -> dict:
                     f"\n\n{answer}"
                 )
     if state.get("grounded") is True and citations:
-        corpus_wide = domains.ycs.ask.retriever.service.asks_for_corpus_wide_coverage(
+        corpus_wide = domains.ycs.ask.ai.retriever.domain.asks_for_corpus_wide_coverage(
             str(state.get("question") or "")
         )
         if corpus_wide:
@@ -233,7 +258,7 @@ def _format_structured_citations(state: dict) -> dict:
             item
             for item in requested_order
             if any(
-                domains.ycs.ask.evidence.domain.evidence_id(document) == item
+                domains.ycs.ask.ai.evidence.domain.evidence_id(document) == item
                 for document in selected
             )
         ],

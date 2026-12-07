@@ -1,5 +1,7 @@
 """Generate, validate, and repair read-only queries for YCS retrieval stores."""
 from __future__ import annotations
+import ai, domains, infra
+from .. import source
 
 import json
 import logging
@@ -8,11 +10,6 @@ from typing import Any
 
 from fastapi import Request
 
-import ai
-import domains
-import infra
-
-from .. import source
 
 logger = logging.getLogger(__name__)
 

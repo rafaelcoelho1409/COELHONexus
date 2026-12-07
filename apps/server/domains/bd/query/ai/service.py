@@ -1,6 +1,7 @@
 """Generate, validate, and repair read-only BD retrieval queries."""
-
 from __future__ import annotations
+import ai, domains, infra
+from .. import source
 
 import json
 import logging
@@ -8,11 +9,6 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
-import ai
-import domains
-import infra
-
-from .. import source
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +77,7 @@ async def draft_query(
     raise RuntimeError("The BD Query drafter returned no result")
 
 
-@infra.langfuse.bd.trace_run(
+@infra.langfuse.features.bd.trace_run(
     "query",
     run_id=lambda args, kwargs: kwargs.get("usage_id") or uuid.uuid4().hex,
     session_id=lambda args, kwargs: kwargs.get("usage_id"),

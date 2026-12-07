@@ -1,11 +1,10 @@
-"""YCS router — aggregates content, agents, admin, and query sub-routers."""
+"""YCS API router, grouped by public capability."""
 from fastapi import APIRouter
 
-from . import admin, agents, content, query
-
+from . import ask, ingestion, query, source
 
 router = APIRouter()
-router.include_router(content.router, prefix = "/content")
-router.include_router(agents.router,  prefix = "/agents")
-router.include_router(admin.router,   prefix = "/admin")
-router.include_router(query.router,   prefix = "/query")
+router.include_router(source.router, prefix = "/source", tags = ["YCS Source"])
+router.include_router(ingestion.router, prefix = "/ingestion", tags = ["YCS Ingestion"])
+router.include_router(ask.router, prefix = "/ask", tags = ["YCS Ask"])
+router.include_router(query.router, prefix = "/query", tags = ["YCS Query"])

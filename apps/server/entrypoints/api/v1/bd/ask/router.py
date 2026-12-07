@@ -1,7 +1,7 @@
 """Book-scoped Ask API routes."""
 from __future__ import annotations
+import domains
 from . import schemas, service
-import infra
 
 from typing import Annotated
 
@@ -12,7 +12,7 @@ from fastapi.responses import StreamingResponse
 router = APIRouter()
 SafeThreadId = Annotated[
     str,
-    Path(min_length = 1, max_length = 128, pattern = infra.paths.patterns.SAFE_SEGMENT_PATTERN),
+    Path(min_length = 1, max_length = 128, pattern = domains.bd.ask.patterns.SAFE_SEGMENT_PATTERN),
 ]
 
 
@@ -21,7 +21,7 @@ async def get_threads(
     book_id: str = Query(
         min_length = 1,
         max_length = 128,
-        pattern = infra.paths.patterns.SAFE_SEGMENT_PATTERN,
+        pattern = domains.bd.ask.patterns.SAFE_SEGMENT_PATTERN,
     ),
 ) -> dict:
     return await service.get_threads(book_id)

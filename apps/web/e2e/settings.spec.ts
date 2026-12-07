@@ -39,7 +39,7 @@ async function mockRoutes(page: Page, options?: { status?: () => Phase; task?: u
   await page.route("**/api/v1/settings/embedding", (route) =>
     route.request().method() === "GET" ? json(route, EMB_GET) : route.continue(),
   );
-  await page.route("**/api/v1/ycs/content/embedding-migration/status", (route) =>
+  await page.route("**/api/v1/ycs/ingestion/embedding-migration/status", (route) =>
     json(route, {
       needed: statusState() === "needed",
       mismatch: statusState() === "hidden" ? null : { from_model: "integral-a", to_model: "integral-b" },
@@ -50,7 +50,7 @@ async function mockRoutes(page: Page, options?: { status?: () => Phase; task?: u
       active_collection: "ycs-transcripts-2026-10",
     }),
   );
-  await page.route("**/api/v1/ycs/admin/task/task-77", (route) => {
+  await page.route("**/api/v1/ycs/ingestion/task/task-77", (route) => {
     const next = taskResponses[Math.min(taskCall, taskResponses.length - 1)] ?? {
       task_id: "task-77",
       state: "SUCCESS",
@@ -158,7 +158,7 @@ test.describe("settings", () => {
         { task_id: "task-77", state: "SUCCESS" },
       ],
     });
-    await page.route("**/api/v1/ycs/content/embedding-migration/start", (route) => {
+    await page.route("**/api/v1/ycs/ingestion/embedding-migration/start", (route) => {
       phase = "running";
       return route.fulfill({ json: {} });
     });

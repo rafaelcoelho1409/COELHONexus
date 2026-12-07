@@ -14,7 +14,7 @@ async def call_source_tool(
     query: str,
     *,
     source: entities.RetrievalSource,
-    neo4j_intent: domains.bd.rag.source.retrieval.schemas.Neo4jQueryIntent | None = None,
+    neo4j_intent: domains.bd.ingestion.source.retrieval.schemas.Neo4jQueryIntent | None = None,
 ) -> str:
     """Call the MCP search tool for one source and capture its evidence in the session."""
     if session.source != source:

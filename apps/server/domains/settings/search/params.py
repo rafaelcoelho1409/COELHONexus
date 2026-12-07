@@ -2,28 +2,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
-
-
-ProviderId = Literal[
-    "coelho_search",
-    "linkup",
-    "you",
-    "parallel",
-    "exa",
-    "geekflare",
-    "tavily",
-    "tinyfish",
-    "firecrawl",
-    "serper",
-    "jina",
-    "serpapi",
-]
 
 
 @dataclass(frozen = True, slots = True)
 class SearchProvider:
-    provider_id: ProviderId
+    provider_id: str
     name: str
     endpoint: str | None
     account_url: str | None
@@ -32,16 +15,8 @@ class SearchProvider:
     key_required: bool = True
 
 
+# Public settings catalog. Private MCP descriptors stay in service.py.
 PROVIDERS: tuple[SearchProvider, ...] = (
-    SearchProvider(
-        provider_id = "coelho_search",
-        name = "COELHO Search MCP",
-        endpoint = None,
-        account_url = None,
-        key_env = "COELHO_SEARCH_API_KEY",
-        required_search_tools = (),
-        key_required = False,
-    ),
     SearchProvider(
         provider_id = "linkup",
         name = "Linkup",
@@ -138,4 +113,4 @@ PROVIDERS: tuple[SearchProvider, ...] = (
 SEARCH_REQUEST_TIMEOUT_S = 12.0
 MAX_DISCOVERED_TOOLS = 40
 MCP_SCHEMA_CHECK_VERSION = 1
-MCP_PROVIDER_IDS = frozenset({"coelho_search", "parallel"})
+MCP_PROVIDER_IDS = frozenset({"parallel"})

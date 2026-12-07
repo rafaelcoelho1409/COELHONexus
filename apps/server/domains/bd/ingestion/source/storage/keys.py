@@ -1,10 +1,9 @@
 """Object keys for Book Distiller books and immutable ingestion runs."""
 from __future__ import annotations
+import domains
 
 import hashlib
 
-import domains
-import infra
 
 ROOT_PREFIX = "bd/"
 PREVIOUS_BOOKS_PREFIX = "bd/ingestion/books/"
@@ -226,7 +225,7 @@ def _safe_id(value: str) -> str:
 
 def _safe_segment(value: str, label: str) -> str:
     segment = str(value)
-    if not infra.paths.domain.is_safe_segment(segment):
+    if not domains.bd.ingestion.domain.is_safe_segment(segment):
         raise ValueError(f"{label} must contain letters, numbers, '-' or '_'")
     return segment
 

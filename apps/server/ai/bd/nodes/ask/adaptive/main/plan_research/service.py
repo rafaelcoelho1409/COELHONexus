@@ -102,7 +102,7 @@ def _fallback_plan(state: dict, error: Exception) -> dict:
         if mode == "deep" else [],
         "queries": queries,
         "research_plan": "Planner unavailable; search the original question and scoped evidence queries.",
-        "neo4j_intent": domains.bd.rag.source.retrieval.schemas.Neo4jQueryIntent().model_dump(mode = "json"),
+        "neo4j_intent": domains.bd.ingestion.source.retrieval.schemas.Neo4jQueryIntent().model_dump(mode = "json"),
         "planning_error_type": agents.ask.service.failure_type(error),
         "retry_count": 0,
     }

@@ -1,13 +1,11 @@
 """YCS Query FastMCP adapters over the existing query and DeepAgent services."""
 from __future__ import annotations
+import domains
+from . import params, schemas
 
 import json
 from datetime import UTC, datetime
 from typing import Any
-
-import domains
-
-from . import params, schemas
 
 
 def _fingerprint(schema_data: dict[str, Any]) -> str:

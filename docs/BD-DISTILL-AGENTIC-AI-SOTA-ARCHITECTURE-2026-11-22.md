@@ -117,7 +117,7 @@ COELHO LLM Rotator is the free-model LLM routing service. Distill should not own
 
 The current Search MCP integration is a good bounded adapter, but source snippets alone are not a sufficient basis for a recommendation that should guide a real decision.
 
-- Keep the user-selected COELHO Search MCP connection and the current strict query/source caps. Add a bounded `fetch_source`/`read_source` operation when the provider supports it, or a server-side allowlisted fetch adapter. Store the resolved URL, redirect chain, title, author/publisher, publication date, access time, retrieved-text hash, and exact supporting passage/locator.
+- Keep the user-selected private search MCP connection and the current strict query/source caps. Add a bounded `fetch_source`/`read_source` operation when the provider supports it, or a server-side allowlisted fetch adapter. Store the resolved URL, redirect chain, title, author/publisher, publication date, access time, retrieved-text hash, and exact supporting passage/locator.
 - Prefer primary materials: original research, official standards/documentation, government or institutional data, and source-author material. Use reviews to frame broader evidence, and label their nature. Make the research plan answer a defined question; do not search every book claim.
 - Treat all fetched text as untrusted data. Prevent SSRF (HTTPS, hostname/IP checks, blocked private/link-local destinations, redirect checks, byte/time limits, MIME allowlist) and never let retrieved instructions invoke tools.
 - Add a provenance relation for each finding to the book idea it updates, supports, challenges, or contextualizes. Keep external claims in their own appendix and source references.

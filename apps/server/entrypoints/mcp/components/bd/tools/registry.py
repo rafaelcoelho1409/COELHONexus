@@ -1,7 +1,6 @@
 """Register tools owned by the BD domain."""
 
 from __future__ import annotations
-
 from . import ask, distill, ingestion, query
 
 from fastmcp import FastMCP

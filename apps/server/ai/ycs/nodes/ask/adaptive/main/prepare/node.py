@@ -1,18 +1,8 @@
-"""YCS-specific context and channel preparation before research planning."""
+"""LangGraph adapter for YCS conversation and scope preparation."""
 from __future__ import annotations
-import domains
-
-import asyncio
+from . import service
 
 
 async def prepare(state: dict, llm, neo4j_graph = None) -> dict:
-    """Resolve follow-up context and classify transcript retrieval in parallel."""
-    contextualized, classified = await asyncio.gather(
-        domains.ycs.ask.rag.adaptive.nodes.contextualize.node.contextualize_question(
-            state, llm
-        ),
-        domains.ycs.ask.rag.adaptive.nodes.classify.node.classify_query(
-            state, llm, neo4j_graph
-        ),
-    )
-    return {**contextualized, **classified}
+    """Resolve follow-up context and channel scope before planning."""
+    return await service.prepare(state, llm, neo4j_graph)

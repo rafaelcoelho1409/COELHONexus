@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { getYcsContentEmbeddingMigrationStatusQueryKey } from "@/shared/api";
+import { getYcsIngestionEmbeddingMigrationStatusQueryKey } from "@/shared/api";
 
 import { CONNECTION_API } from "../api";
 import { type ConnectionView, connectionViewSchema } from "../entities";
@@ -25,7 +25,7 @@ export function useConnection(kind: ConnectionKind) {
       queryClient.setQueryData(api.queryKey(), view);
       if (kind === "embedding") {
         // A different embedding model may leave already-ingested transcripts behind.
-        void queryClient.invalidateQueries({ queryKey: getYcsContentEmbeddingMigrationStatusQueryKey() });
+        void queryClient.invalidateQueries({ queryKey: getYcsIngestionEmbeddingMigrationStatusQueryKey() });
       }
     },
   });
@@ -34,7 +34,7 @@ export function useConnection(kind: ConnectionKind) {
     mutationFn: async () => api.parseTest(await api.test()),
     onSettled: () => {
       if (kind === "embedding") {
-        void queryClient.invalidateQueries({ queryKey: getYcsContentEmbeddingMigrationStatusQueryKey() });
+        void queryClient.invalidateQueries({ queryKey: getYcsIngestionEmbeddingMigrationStatusQueryKey() });
       }
     },
   });

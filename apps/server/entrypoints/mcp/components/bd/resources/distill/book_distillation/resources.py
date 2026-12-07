@@ -22,13 +22,13 @@ class BookDistillationResources:
         return await tools.distill.book_distillation.service.read_retrieval_context(book_id, run_id)
 
     def elasticsearch_schema(self) -> dict[str, Any]:
-        return domains.bd.rag.source.retrieval.domain.elasticsearch_schema()
+        return domains.bd.ingestion.source.retrieval.domain.elasticsearch_schema()
 
     def qdrant_schema(self) -> dict[str, Any]:
-        return domains.bd.rag.source.retrieval.domain.qdrant_schema()
+        return domains.bd.ingestion.source.retrieval.domain.qdrant_schema()
 
     def neo4j_schema(self) -> dict[str, Any]:
-        return domains.bd.rag.source.retrieval.domain.neo4j_schema()
+        return domains.bd.ingestion.source.retrieval.domain.neo4j_schema()
 
     def web_search_policy(self) -> dict[str, Any]:
-        return domains.bd.rag.source.retrieval.domain.web_search_policy()
+        return domains.bd.ingestion.source.retrieval.domain.web_search_policy()

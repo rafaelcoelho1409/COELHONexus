@@ -1,5 +1,10 @@
 """YCS Ask agent call limits."""
 
+# Bound conversation history before passing it to Ask models.
+HISTORY_MESSAGES_CAP = 8
+HISTORY_MAX_TOKENS = 800
+HISTORY_ANSWER_CHARS_CAP = 800
+
 MAX_INPUT_CHARS = 18000
 MAX_ATTEMPTS = 2
 # The shared LLM gate can wait 180 seconds and the configured ChatOpenAI

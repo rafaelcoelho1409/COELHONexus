@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { DeleteBdAgentsThreadsThreadIdData, DeleteBdAgentsThreadsThreadIdErrors, DeleteBdAgentsThreadsThreadIdResponses, DeleteBdDistillBookIdRunsRunIdData, DeleteBdDistillBookIdRunsRunIdErrors, DeleteBdDistillBookIdRunsRunIdResponses, DeleteBdIngestionBookIdAgenticRunsAgenticRunIdData, DeleteBdIngestionBookIdAgenticRunsAgenticRunIdErrors, DeleteBdIngestionBookIdAgenticRunsAgenticRunIdResponses, DeleteBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexData, DeleteBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexErrors, DeleteBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexResponses, DeleteBdIngestionBookIdData, DeleteBdIngestionBookIdErrors, DeleteBdIngestionBookIdExtractionData, DeleteBdIngestionBookIdExtractionErrors, DeleteBdIngestionBookIdExtractionResponses, DeleteBdIngestionBookIdResponses, DeleteBdQueryHistoryEntryIdData, DeleteBdQueryHistoryEntryIdErrors, DeleteBdQueryHistoryEntryIdResponses, DeleteYcsAdminVideosVideoIdData, DeleteYcsAdminVideosVideoIdErrors, DeleteYcsAdminVideosVideoIdResponses, DeleteYcsAgentsThreadsThreadIdData, DeleteYcsAgentsThreadsThreadIdErrors, DeleteYcsAgentsThreadsThreadIdResponses, DeleteYcsQueryHistoryEntryIdData, DeleteYcsQueryHistoryEntryIdErrors, DeleteYcsQueryHistoryEntryIdResponses, GetBdAgentsHistoryThreadIdData, GetBdAgentsHistoryThreadIdErrors, GetBdAgentsHistoryThreadIdResponses, GetBdAgentsThreadsData, GetBdAgentsThreadsErrors, GetBdAgentsThreadsResponses, GetBdAgentsUsageThreadIdData, GetBdAgentsUsageThreadIdErrors, GetBdAgentsUsageThreadIdResponses, GetBdDistillBookIdRunsCurrentData, GetBdDistillBookIdRunsCurrentErrors, GetBdDistillBookIdRunsCurrentResponses, GetBdDistillBookIdRunsData, GetBdDistillBookIdRunsErrors, GetBdDistillBookIdRunsResponses, GetBdDistillBookIdRunsRunIdData, GetBdDistillBookIdRunsRunIdErrors, GetBdDistillBookIdRunsRunIdEventsData, GetBdDistillBookIdRunsRunIdEventsErrors, GetBdDistillBookIdRunsRunIdEventsResponses, GetBdDistillBookIdRunsRunIdLlmCountersData, GetBdDistillBookIdRunsRunIdLlmCountersErrors, GetBdDistillBookIdRunsRunIdLlmCountersResponses, GetBdDistillBookIdRunsRunIdReportData, GetBdDistillBookIdRunsRunIdReportErrors, GetBdDistillBookIdRunsRunIdReportHtmlData, GetBdDistillBookIdRunsRunIdReportHtmlErrors, GetBdDistillBookIdRunsRunIdReportHtmlResponses, GetBdDistillBookIdRunsRunIdReportPdfData, GetBdDistillBookIdRunsRunIdReportPdfErrors, GetBdDistillBookIdRunsRunIdReportPdfResponses, GetBdDistillBookIdRunsRunIdReportResponses, GetBdDistillBookIdRunsRunIdResponses, GetBdDistillCapabilitiesData, GetBdDistillCapabilitiesResponses, GetBdIngestionActiveData, GetBdIngestionActiveResponses, GetBdIngestionBookIdAgenticRunsAgenticRunIdContentSelectionData, GetBdIngestionBookIdAgenticRunsAgenticRunIdContentSelectionErrors, GetBdIngestionBookIdAgenticRunsAgenticRunIdContentSelectionResponses, GetBdIngestionBookIdAgenticRunsAgenticRunIdData, GetBdIngestionBookIdAgenticRunsAgenticRunIdErrors, GetBdIngestionBookIdAgenticRunsAgenticRunIdEventsData, GetBdIngestionBookIdAgenticRunsAgenticRunIdEventsErrors, GetBdIngestionBookIdAgenticRunsAgenticRunIdEventsResponses, GetBdIngestionBookIdAgenticRunsAgenticRunIdLlmCountersData, GetBdIngestionBookIdAgenticRunsAgenticRunIdLlmCountersErrors, GetBdIngestionBookIdAgenticRunsAgenticRunIdLlmCountersResponses, GetBdIngestionBookIdAgenticRunsAgenticRunIdPagesPageNoData, GetBdIngestionBookIdAgenticRunsAgenticRunIdPagesPageNoErrors, GetBdIngestionBookIdAgenticRunsAgenticRunIdPagesPageNoResponses, GetBdIngestionBookIdAgenticRunsAgenticRunIdProcessedBookData, GetBdIngestionBookIdAgenticRunsAgenticRunIdProcessedBookErrors, GetBdIngestionBookIdAgenticRunsAgenticRunIdProcessedBookResponses, GetBdIngestionBookIdAgenticRunsAgenticRunIdResponses, GetBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexData, GetBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexErrors, GetBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexLlmCountersData, GetBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexLlmCountersErrors, GetBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexLlmCountersResponses, GetBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexResponses, GetBdIngestionBookIdData, GetBdIngestionBookIdErrors, GetBdIngestionBookIdEventsData, GetBdIngestionBookIdEventsErrors, GetBdIngestionBookIdEventsResponses, GetBdIngestionBookIdFiguresNameData, GetBdIngestionBookIdFiguresNameErrors, GetBdIngestionBookIdFiguresNameResponses, GetBdIngestionBookIdPagesPageNoData, GetBdIngestionBookIdPagesPageNoErrors, GetBdIngestionBookIdPagesPageNoQualityData, GetBdIngestionBookIdPagesPageNoQualityErrors, GetBdIngestionBookIdPagesPageNoQualityResponses, GetBdIngestionBookIdPagesPageNoResponses, GetBdIngestionBookIdResponses, GetBdIngestionData, GetBdIngestionResponses, GetBdQueryHistoryData, GetBdQueryHistoryErrors, GetBdQueryHistoryResponses, GetBdQueryNamespacesData, GetBdQueryNamespacesResponses, GetBdQuerySchemaBackendData, GetBdQuerySchemaBackendErrors, GetBdQuerySchemaBackendResponses, GetHealthData, GetHealthResponses, GetSettingsEmbeddingData, GetSettingsEmbeddingResponses, GetSettingsEndpointData, GetSettingsEndpointResponses, GetSettingsSearchData, GetSettingsSearchResponses, GetYcsAdminIngestedChannelsData, GetYcsAdminIngestedChannelsResponses, GetYcsAdminIngestedPlaylistsData, GetYcsAdminIngestedPlaylistsResponses, GetYcsAdminPipelineExtractIdLlmCountersData, GetYcsAdminPipelineExtractIdLlmCountersErrors, GetYcsAdminPipelineExtractIdLlmCountersResponses, GetYcsAdminPipelineExtractIdStreamPhaseData, GetYcsAdminPipelineExtractIdStreamPhaseErrors, GetYcsAdminPipelineExtractIdStreamPhaseResponses, GetYcsAdminTaskTaskIdData, GetYcsAdminTaskTaskIdErrors, GetYcsAdminTaskTaskIdResponses, GetYcsAdminVideosData, GetYcsAdminVideosErrors, GetYcsAdminVideosFacetsData, GetYcsAdminVideosFacetsResponses, GetYcsAdminVideosResponses, GetYcsAgentsGraphStatsData, GetYcsAgentsGraphStatsResponses, GetYcsAgentsHistoryThreadIdData, GetYcsAgentsHistoryThreadIdErrors, GetYcsAgentsHistoryThreadIdResponses, GetYcsAgentsThreadsData, GetYcsAgentsThreadsResponses, GetYcsAgentsUsageThreadIdData, GetYcsAgentsUsageThreadIdErrors, GetYcsAgentsUsageThreadIdResponses, GetYcsContentChannelVideosData, GetYcsContentChannelVideosErrors, GetYcsContentChannelVideosResponses, GetYcsContentEmbeddingMigrationStatusData, GetYcsContentEmbeddingMigrationStatusResponses, GetYcsContentPlaylistVideosData, GetYcsContentPlaylistVideosErrors, GetYcsContentPlaylistVideosResponses, GetYcsContentVideosPipelineExtractIdStateData, GetYcsContentVideosPipelineExtractIdStateErrors, GetYcsContentVideosPipelineExtractIdStateResponses, GetYcsContentVideosPreviewData, GetYcsContentVideosPreviewErrors, GetYcsContentVideosPreviewResponses, GetYcsQueryHistoryData, GetYcsQueryHistoryErrors, GetYcsQueryHistoryResponses, GetYcsQueryNamespacesData, GetYcsQueryNamespacesResponses, GetYcsQuerySchemaBackendData, GetYcsQuerySchemaBackendErrors, GetYcsQuerySchemaBackendResponses, PostBdAgentsSearchStreamData, PostBdAgentsSearchStreamErrors, PostBdAgentsSearchStreamResponses, PostBdAgentsThreadsThreadIdBranchData, PostBdAgentsThreadsThreadIdBranchErrors, PostBdAgentsThreadsThreadIdBranchResponses, PostBdAgentsTurnsTurnIdCancelData, PostBdAgentsTurnsTurnIdCancelErrors, PostBdAgentsTurnsTurnIdCancelResponses, PostBdDistillBookIdRunsData, PostBdDistillBookIdRunsErrors, PostBdDistillBookIdRunsResponses, PostBdDistillBookIdRunsRunIdCancelData, PostBdDistillBookIdRunsRunIdCancelErrors, PostBdDistillBookIdRunsRunIdCancelResponses, PostBdDistillBookIdRunsRunIdReplayNodeIdData, PostBdDistillBookIdRunsRunIdReplayNodeIdErrors, PostBdDistillBookIdRunsRunIdReplayNodeIdResponses, PostBdDistillBookIdRunsRunIdResumeData, PostBdDistillBookIdRunsRunIdResumeErrors, PostBdDistillBookIdRunsRunIdResumeResponses, PostBdIngestionBookIdAgenticRunsAgenticRunIdCancelData, PostBdIngestionBookIdAgenticRunsAgenticRunIdCancelErrors, PostBdIngestionBookIdAgenticRunsAgenticRunIdCancelResponses, PostBdIngestionBookIdAgenticRunsAgenticRunIdReplayNodeIdData, PostBdIngestionBookIdAgenticRunsAgenticRunIdReplayNodeIdErrors, PostBdIngestionBookIdAgenticRunsAgenticRunIdReplayNodeIdResponses, PostBdIngestionBookIdAgenticRunsAgenticRunIdResumeData, PostBdIngestionBookIdAgenticRunsAgenticRunIdResumeErrors, PostBdIngestionBookIdAgenticRunsAgenticRunIdResumeResponses, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexCancelData, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexCancelErrors, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexCancelResponses, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexData, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexErrors, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexReplayNodeIdData, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexReplayNodeIdErrors, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexReplayNodeIdResponses, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexResponses, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexResumeData, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexResumeErrors, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexResumeResponses, PostBdIngestionBookIdAgenticRunsData, PostBdIngestionBookIdAgenticRunsErrors, PostBdIngestionBookIdAgenticRunsResponses, PostBdIngestionBookIdCancelData, PostBdIngestionBookIdCancelErrors, PostBdIngestionBookIdCancelResponses, PostBdIngestionBookIdRunData, PostBdIngestionBookIdRunErrors, PostBdIngestionBookIdRunResponses, PostBdIngestionData, PostBdIngestionErrors, PostBdIngestionResponses, PostBdQueryAiBackendData, PostBdQueryAiBackendErrors, PostBdQueryAiBackendResponses, PostBdQueryHistoryData, PostBdQueryHistoryErrors, PostBdQueryHistoryResponses, PostBdQueryRawBackendData, PostBdQueryRawBackendErrors, PostBdQueryRawBackendResponses, PostSettingsEmbeddingTestData, PostSettingsEmbeddingTestResponses, PostSettingsEndpointTestData, PostSettingsEndpointTestResponses, PostSettingsSearchProviderIdTestData, PostSettingsSearchProviderIdTestErrors, PostSettingsSearchProviderIdTestResponses, PostYcsAdminVideosBulkDeleteData, PostYcsAdminVideosBulkDeleteErrors, PostYcsAdminVideosBulkDeleteResponses, PostYcsAgentsEndpointPingData, PostYcsAgentsEndpointPingResponses, PostYcsAgentsFeedbackData, PostYcsAgentsFeedbackErrors, PostYcsAgentsFeedbackResponses, PostYcsAgentsIngestNeo4jData, PostYcsAgentsIngestNeo4jErrors, PostYcsAgentsIngestNeo4jResponses, PostYcsAgentsIngestQdrantData, PostYcsAgentsIngestQdrantErrors, PostYcsAgentsIngestQdrantResponses, PostYcsAgentsPipelineData, PostYcsAgentsPipelineErrors, PostYcsAgentsPipelineResponses, PostYcsAgentsSearchData, PostYcsAgentsSearchErrors, PostYcsAgentsSearchResponses, PostYcsAgentsSearchStreamData, PostYcsAgentsSearchStreamErrors, PostYcsAgentsSearchStreamResponses, PostYcsAgentsThreadsThreadIdBranchData, PostYcsAgentsThreadsThreadIdBranchErrors, PostYcsAgentsThreadsThreadIdBranchResponses, PostYcsAgentsTurnsTurnIdCancelData, PostYcsAgentsTurnsTurnIdCancelErrors, PostYcsAgentsTurnsTurnIdCancelResponses, PostYcsContentChannelData, PostYcsContentChannelErrors, PostYcsContentChannelPipelineData, PostYcsContentChannelPipelineErrors, PostYcsContentChannelPipelineResponses, PostYcsContentChannelResponses, PostYcsContentEmbeddingMigrationStartData, PostYcsContentEmbeddingMigrationStartResponses, PostYcsContentPlaylistData, PostYcsContentPlaylistErrors, PostYcsContentPlaylistPipelineData, PostYcsContentPlaylistPipelineErrors, PostYcsContentPlaylistPipelineResponses, PostYcsContentPlaylistResponses, PostYcsContentSearchData, PostYcsContentSearchErrors, PostYcsContentSearchResponses, PostYcsContentVideosData, PostYcsContentVideosErrors, PostYcsContentVideosPipelineData, PostYcsContentVideosPipelineErrors, PostYcsContentVideosPipelineExtractIdReplayNodeIdData, PostYcsContentVideosPipelineExtractIdReplayNodeIdErrors, PostYcsContentVideosPipelineExtractIdReplayNodeIdResponses, PostYcsContentVideosPipelineExtractIdRerunData, PostYcsContentVideosPipelineExtractIdRerunErrors, PostYcsContentVideosPipelineExtractIdRerunResponses, PostYcsContentVideosPipelineExtractIdStopData, PostYcsContentVideosPipelineExtractIdStopErrors, PostYcsContentVideosPipelineExtractIdStopResponses, PostYcsContentVideosPipelineExtractIdWipeData, PostYcsContentVideosPipelineExtractIdWipeErrors, PostYcsContentVideosPipelineExtractIdWipeResponses, PostYcsContentVideosPipelineResponses, PostYcsContentVideosResponses, PostYcsQueryAiBackendData, PostYcsQueryAiBackendErrors, PostYcsQueryAiBackendResponses, PostYcsQueryElasticsearchData, PostYcsQueryElasticsearchErrors, PostYcsQueryElasticsearchResponses, PostYcsQueryHistoryData, PostYcsQueryHistoryErrors, PostYcsQueryHistoryResponses, PostYcsQueryNeo4jData, PostYcsQueryNeo4jErrors, PostYcsQueryNeo4jResponses, PostYcsQueryQdrantData, PostYcsQueryQdrantErrors, PostYcsQueryQdrantResponses, PostYcsQueryRawElasticsearchData, PostYcsQueryRawElasticsearchErrors, PostYcsQueryRawElasticsearchResponses, PostYcsQueryRawNeo4jData, PostYcsQueryRawNeo4jErrors, PostYcsQueryRawNeo4jResponses, PostYcsQueryRawQdrantData, PostYcsQueryRawQdrantErrors, PostYcsQueryRawQdrantResponses, PutBdIngestionBookIdAgenticRunsAgenticRunIdContentSelectionData, PutBdIngestionBookIdAgenticRunsAgenticRunIdContentSelectionErrors, PutBdIngestionBookIdAgenticRunsAgenticRunIdContentSelectionResponses, PutSettingsEmbeddingData, PutSettingsEmbeddingErrors, PutSettingsEmbeddingResponses, PutSettingsEndpointData, PutSettingsEndpointErrors, PutSettingsEndpointResponses, PutSettingsSearchDefaultData, PutSettingsSearchDefaultErrors, PutSettingsSearchDefaultResponses, PutSettingsSearchProviderIdData, PutSettingsSearchProviderIdErrors, PutSettingsSearchProviderIdResponses } from './types.gen';
+import type { DeleteBdAgentsThreadsThreadIdData, DeleteBdAgentsThreadsThreadIdErrors, DeleteBdAgentsThreadsThreadIdResponses, DeleteBdDistillBookIdRunsRunIdData, DeleteBdDistillBookIdRunsRunIdErrors, DeleteBdDistillBookIdRunsRunIdResponses, DeleteBdIngestionBookIdAgenticRunsAgenticRunIdData, DeleteBdIngestionBookIdAgenticRunsAgenticRunIdErrors, DeleteBdIngestionBookIdAgenticRunsAgenticRunIdResponses, DeleteBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexData, DeleteBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexErrors, DeleteBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexResponses, DeleteBdIngestionBookIdData, DeleteBdIngestionBookIdErrors, DeleteBdIngestionBookIdExtractionData, DeleteBdIngestionBookIdExtractionErrors, DeleteBdIngestionBookIdExtractionResponses, DeleteBdIngestionBookIdResponses, DeleteBdQueryHistoryEntryIdData, DeleteBdQueryHistoryEntryIdErrors, DeleteBdQueryHistoryEntryIdResponses, DeleteYcsAskThreadsThreadIdData, DeleteYcsAskThreadsThreadIdErrors, DeleteYcsAskThreadsThreadIdResponses, DeleteYcsQueryHistoryEntryIdData, DeleteYcsQueryHistoryEntryIdErrors, DeleteYcsQueryHistoryEntryIdResponses, DeleteYcsSourceVideosVideoIdData, DeleteYcsSourceVideosVideoIdErrors, DeleteYcsSourceVideosVideoIdResponses, GetBdAgentsHistoryThreadIdData, GetBdAgentsHistoryThreadIdErrors, GetBdAgentsHistoryThreadIdResponses, GetBdAgentsThreadsData, GetBdAgentsThreadsErrors, GetBdAgentsThreadsResponses, GetBdAgentsUsageThreadIdData, GetBdAgentsUsageThreadIdErrors, GetBdAgentsUsageThreadIdResponses, GetBdDistillBookIdRunsCurrentData, GetBdDistillBookIdRunsCurrentErrors, GetBdDistillBookIdRunsCurrentResponses, GetBdDistillBookIdRunsData, GetBdDistillBookIdRunsErrors, GetBdDistillBookIdRunsResponses, GetBdDistillBookIdRunsRunIdData, GetBdDistillBookIdRunsRunIdErrors, GetBdDistillBookIdRunsRunIdEventsData, GetBdDistillBookIdRunsRunIdEventsErrors, GetBdDistillBookIdRunsRunIdEventsResponses, GetBdDistillBookIdRunsRunIdLlmCountersData, GetBdDistillBookIdRunsRunIdLlmCountersErrors, GetBdDistillBookIdRunsRunIdLlmCountersResponses, GetBdDistillBookIdRunsRunIdReportData, GetBdDistillBookIdRunsRunIdReportErrors, GetBdDistillBookIdRunsRunIdReportHtmlData, GetBdDistillBookIdRunsRunIdReportHtmlErrors, GetBdDistillBookIdRunsRunIdReportHtmlResponses, GetBdDistillBookIdRunsRunIdReportPdfData, GetBdDistillBookIdRunsRunIdReportPdfErrors, GetBdDistillBookIdRunsRunIdReportPdfResponses, GetBdDistillBookIdRunsRunIdReportResponses, GetBdDistillBookIdRunsRunIdResponses, GetBdDistillCapabilitiesData, GetBdDistillCapabilitiesResponses, GetBdIngestionActiveData, GetBdIngestionActiveResponses, GetBdIngestionBookIdAgenticRunsAgenticRunIdContentSelectionData, GetBdIngestionBookIdAgenticRunsAgenticRunIdContentSelectionErrors, GetBdIngestionBookIdAgenticRunsAgenticRunIdContentSelectionResponses, GetBdIngestionBookIdAgenticRunsAgenticRunIdData, GetBdIngestionBookIdAgenticRunsAgenticRunIdErrors, GetBdIngestionBookIdAgenticRunsAgenticRunIdEventsData, GetBdIngestionBookIdAgenticRunsAgenticRunIdEventsErrors, GetBdIngestionBookIdAgenticRunsAgenticRunIdEventsResponses, GetBdIngestionBookIdAgenticRunsAgenticRunIdLlmCountersData, GetBdIngestionBookIdAgenticRunsAgenticRunIdLlmCountersErrors, GetBdIngestionBookIdAgenticRunsAgenticRunIdLlmCountersResponses, GetBdIngestionBookIdAgenticRunsAgenticRunIdPagesPageNoData, GetBdIngestionBookIdAgenticRunsAgenticRunIdPagesPageNoErrors, GetBdIngestionBookIdAgenticRunsAgenticRunIdPagesPageNoResponses, GetBdIngestionBookIdAgenticRunsAgenticRunIdProcessedBookData, GetBdIngestionBookIdAgenticRunsAgenticRunIdProcessedBookErrors, GetBdIngestionBookIdAgenticRunsAgenticRunIdProcessedBookResponses, GetBdIngestionBookIdAgenticRunsAgenticRunIdResponses, GetBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexData, GetBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexErrors, GetBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexLlmCountersData, GetBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexLlmCountersErrors, GetBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexLlmCountersResponses, GetBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexResponses, GetBdIngestionBookIdData, GetBdIngestionBookIdErrors, GetBdIngestionBookIdEventsData, GetBdIngestionBookIdEventsErrors, GetBdIngestionBookIdEventsResponses, GetBdIngestionBookIdFiguresNameData, GetBdIngestionBookIdFiguresNameErrors, GetBdIngestionBookIdFiguresNameResponses, GetBdIngestionBookIdPagesPageNoData, GetBdIngestionBookIdPagesPageNoErrors, GetBdIngestionBookIdPagesPageNoQualityData, GetBdIngestionBookIdPagesPageNoQualityErrors, GetBdIngestionBookIdPagesPageNoQualityResponses, GetBdIngestionBookIdPagesPageNoResponses, GetBdIngestionBookIdResponses, GetBdIngestionData, GetBdIngestionResponses, GetBdQueryHistoryData, GetBdQueryHistoryErrors, GetBdQueryHistoryResponses, GetBdQueryNamespacesData, GetBdQueryNamespacesResponses, GetBdQuerySchemaBackendData, GetBdQuerySchemaBackendErrors, GetBdQuerySchemaBackendResponses, GetHealthData, GetHealthResponses, GetSettingsEmbeddingData, GetSettingsEmbeddingResponses, GetSettingsEndpointData, GetSettingsEndpointResponses, GetSettingsSearchData, GetSettingsSearchResponses, GetYcsAskHistoryThreadIdData, GetYcsAskHistoryThreadIdErrors, GetYcsAskHistoryThreadIdResponses, GetYcsAskThreadsData, GetYcsAskThreadsResponses, GetYcsAskUsageThreadIdData, GetYcsAskUsageThreadIdErrors, GetYcsAskUsageThreadIdResponses, GetYcsIngestionEmbeddingMigrationStatusData, GetYcsIngestionEmbeddingMigrationStatusResponses, GetYcsIngestionGraphStatsData, GetYcsIngestionGraphStatsResponses, GetYcsIngestionPipelineExtractIdLlmCountersData, GetYcsIngestionPipelineExtractIdLlmCountersErrors, GetYcsIngestionPipelineExtractIdLlmCountersResponses, GetYcsIngestionPipelineExtractIdStreamPhaseData, GetYcsIngestionPipelineExtractIdStreamPhaseErrors, GetYcsIngestionPipelineExtractIdStreamPhaseResponses, GetYcsIngestionTaskTaskIdData, GetYcsIngestionTaskTaskIdErrors, GetYcsIngestionTaskTaskIdResponses, GetYcsIngestionVideosPipelineExtractIdStateData, GetYcsIngestionVideosPipelineExtractIdStateErrors, GetYcsIngestionVideosPipelineExtractIdStateResponses, GetYcsQueryHistoryData, GetYcsQueryHistoryErrors, GetYcsQueryHistoryResponses, GetYcsQueryNamespacesData, GetYcsQueryNamespacesResponses, GetYcsQuerySchemaBackendData, GetYcsQuerySchemaBackendErrors, GetYcsQuerySchemaBackendResponses, GetYcsSourceChannelVideosData, GetYcsSourceChannelVideosErrors, GetYcsSourceChannelVideosResponses, GetYcsSourceIngestedChannelsData, GetYcsSourceIngestedChannelsResponses, GetYcsSourceIngestedPlaylistsData, GetYcsSourceIngestedPlaylistsResponses, GetYcsSourcePlaylistVideosData, GetYcsSourcePlaylistVideosErrors, GetYcsSourcePlaylistVideosResponses, GetYcsSourceVideosData, GetYcsSourceVideosErrors, GetYcsSourceVideosFacetsData, GetYcsSourceVideosFacetsResponses, GetYcsSourceVideosPreviewData, GetYcsSourceVideosPreviewErrors, GetYcsSourceVideosPreviewResponses, GetYcsSourceVideosResponses, PostBdAgentsSearchStreamData, PostBdAgentsSearchStreamErrors, PostBdAgentsSearchStreamResponses, PostBdAgentsThreadsThreadIdBranchData, PostBdAgentsThreadsThreadIdBranchErrors, PostBdAgentsThreadsThreadIdBranchResponses, PostBdAgentsTurnsTurnIdCancelData, PostBdAgentsTurnsTurnIdCancelErrors, PostBdAgentsTurnsTurnIdCancelResponses, PostBdDistillBookIdRunsData, PostBdDistillBookIdRunsErrors, PostBdDistillBookIdRunsResponses, PostBdDistillBookIdRunsRunIdCancelData, PostBdDistillBookIdRunsRunIdCancelErrors, PostBdDistillBookIdRunsRunIdCancelResponses, PostBdDistillBookIdRunsRunIdReplayNodeIdData, PostBdDistillBookIdRunsRunIdReplayNodeIdErrors, PostBdDistillBookIdRunsRunIdReplayNodeIdResponses, PostBdDistillBookIdRunsRunIdResumeData, PostBdDistillBookIdRunsRunIdResumeErrors, PostBdDistillBookIdRunsRunIdResumeResponses, PostBdIngestionBookIdAgenticRunsAgenticRunIdCancelData, PostBdIngestionBookIdAgenticRunsAgenticRunIdCancelErrors, PostBdIngestionBookIdAgenticRunsAgenticRunIdCancelResponses, PostBdIngestionBookIdAgenticRunsAgenticRunIdReplayNodeIdData, PostBdIngestionBookIdAgenticRunsAgenticRunIdReplayNodeIdErrors, PostBdIngestionBookIdAgenticRunsAgenticRunIdReplayNodeIdResponses, PostBdIngestionBookIdAgenticRunsAgenticRunIdResumeData, PostBdIngestionBookIdAgenticRunsAgenticRunIdResumeErrors, PostBdIngestionBookIdAgenticRunsAgenticRunIdResumeResponses, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexCancelData, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexCancelErrors, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexCancelResponses, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexData, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexErrors, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexReplayNodeIdData, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexReplayNodeIdErrors, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexReplayNodeIdResponses, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexResponses, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexResumeData, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexResumeErrors, PostBdIngestionBookIdAgenticRunsAgenticRunIdRetrievalIndexResumeResponses, PostBdIngestionBookIdAgenticRunsData, PostBdIngestionBookIdAgenticRunsErrors, PostBdIngestionBookIdAgenticRunsResponses, PostBdIngestionBookIdCancelData, PostBdIngestionBookIdCancelErrors, PostBdIngestionBookIdCancelResponses, PostBdIngestionBookIdRunData, PostBdIngestionBookIdRunErrors, PostBdIngestionBookIdRunResponses, PostBdIngestionData, PostBdIngestionErrors, PostBdIngestionResponses, PostBdQueryAiBackendData, PostBdQueryAiBackendErrors, PostBdQueryAiBackendResponses, PostBdQueryHistoryData, PostBdQueryHistoryErrors, PostBdQueryHistoryResponses, PostBdQueryRawBackendData, PostBdQueryRawBackendErrors, PostBdQueryRawBackendResponses, PostSettingsEmbeddingTestData, PostSettingsEmbeddingTestResponses, PostSettingsEndpointTestData, PostSettingsEndpointTestResponses, PostSettingsSearchProviderIdTestData, PostSettingsSearchProviderIdTestErrors, PostSettingsSearchProviderIdTestResponses, PostYcsAskEndpointPingData, PostYcsAskEndpointPingResponses, PostYcsAskFeedbackData, PostYcsAskFeedbackErrors, PostYcsAskFeedbackResponses, PostYcsAskSearchData, PostYcsAskSearchErrors, PostYcsAskSearchResponses, PostYcsAskSearchStreamData, PostYcsAskSearchStreamErrors, PostYcsAskSearchStreamResponses, PostYcsAskThreadsThreadIdBranchData, PostYcsAskThreadsThreadIdBranchErrors, PostYcsAskThreadsThreadIdBranchResponses, PostYcsAskTurnsTurnIdCancelData, PostYcsAskTurnsTurnIdCancelErrors, PostYcsAskTurnsTurnIdCancelResponses, PostYcsIngestionChannelData, PostYcsIngestionChannelErrors, PostYcsIngestionChannelPipelineData, PostYcsIngestionChannelPipelineErrors, PostYcsIngestionChannelPipelineResponses, PostYcsIngestionChannelResponses, PostYcsIngestionEmbeddingMigrationStartData, PostYcsIngestionEmbeddingMigrationStartResponses, PostYcsIngestionIngestNeo4jData, PostYcsIngestionIngestNeo4jErrors, PostYcsIngestionIngestNeo4jResponses, PostYcsIngestionIngestQdrantData, PostYcsIngestionIngestQdrantErrors, PostYcsIngestionIngestQdrantResponses, PostYcsIngestionPipelineData, PostYcsIngestionPipelineErrors, PostYcsIngestionPipelineResponses, PostYcsIngestionPlaylistData, PostYcsIngestionPlaylistErrors, PostYcsIngestionPlaylistPipelineData, PostYcsIngestionPlaylistPipelineErrors, PostYcsIngestionPlaylistPipelineResponses, PostYcsIngestionPlaylistResponses, PostYcsIngestionVideosData, PostYcsIngestionVideosErrors, PostYcsIngestionVideosPipelineData, PostYcsIngestionVideosPipelineErrors, PostYcsIngestionVideosPipelineExtractIdReplayNodeIdData, PostYcsIngestionVideosPipelineExtractIdReplayNodeIdErrors, PostYcsIngestionVideosPipelineExtractIdReplayNodeIdResponses, PostYcsIngestionVideosPipelineExtractIdRerunData, PostYcsIngestionVideosPipelineExtractIdRerunErrors, PostYcsIngestionVideosPipelineExtractIdRerunResponses, PostYcsIngestionVideosPipelineExtractIdStopData, PostYcsIngestionVideosPipelineExtractIdStopErrors, PostYcsIngestionVideosPipelineExtractIdStopResponses, PostYcsIngestionVideosPipelineExtractIdWipeData, PostYcsIngestionVideosPipelineExtractIdWipeErrors, PostYcsIngestionVideosPipelineExtractIdWipeResponses, PostYcsIngestionVideosPipelineResponses, PostYcsIngestionVideosResponses, PostYcsQueryAiBackendData, PostYcsQueryAiBackendErrors, PostYcsQueryAiBackendResponses, PostYcsQueryElasticsearchData, PostYcsQueryElasticsearchErrors, PostYcsQueryElasticsearchResponses, PostYcsQueryHistoryData, PostYcsQueryHistoryErrors, PostYcsQueryHistoryResponses, PostYcsQueryNeo4jData, PostYcsQueryNeo4jErrors, PostYcsQueryNeo4jResponses, PostYcsQueryQdrantData, PostYcsQueryQdrantErrors, PostYcsQueryQdrantResponses, PostYcsQueryRawElasticsearchData, PostYcsQueryRawElasticsearchErrors, PostYcsQueryRawElasticsearchResponses, PostYcsQueryRawNeo4jData, PostYcsQueryRawNeo4jErrors, PostYcsQueryRawNeo4jResponses, PostYcsQueryRawQdrantData, PostYcsQueryRawQdrantErrors, PostYcsQueryRawQdrantResponses, PostYcsSourceSearchData, PostYcsSourceSearchErrors, PostYcsSourceSearchResponses, PostYcsSourceVideosBulkDeleteData, PostYcsSourceVideosBulkDeleteErrors, PostYcsSourceVideosBulkDeleteResponses, PutBdIngestionBookIdAgenticRunsAgenticRunIdContentSelectionData, PutBdIngestionBookIdAgenticRunsAgenticRunIdContentSelectionErrors, PutBdIngestionBookIdAgenticRunsAgenticRunIdContentSelectionResponses, PutSettingsEmbeddingData, PutSettingsEmbeddingErrors, PutSettingsEmbeddingResponses, PutSettingsEndpointData, PutSettingsEndpointErrors, PutSettingsEndpointResponses, PutSettingsSearchDefaultData, PutSettingsSearchDefaultErrors, PutSettingsSearchDefaultResponses, PutSettingsSearchProviderIdData, PutSettingsSearchProviderIdErrors, PutSettingsSearchProviderIdResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -499,109 +499,11 @@ export const putSettingsSearchProviderId = <ThrowOnError extends boolean = false
 export const postSettingsSearchProviderIdTest = <ThrowOnError extends boolean = false>(options: Options<PostSettingsSearchProviderIdTestData, ThrowOnError>): RequestResult<PostSettingsSearchProviderIdTestResponses, PostSettingsSearchProviderIdTestErrors, ThrowOnError> => (options.client ?? client).post<PostSettingsSearchProviderIdTestResponses, PostSettingsSearchProviderIdTestErrors, ThrowOnError>({ url: '/api/v1/settings/search/{provider_id}/test', ...options });
 
 /**
- * Ingested Channels
- *
- * Distinct channels in the metadata index with per-channel video count.
- * Backs the Ask page's "scope to channel(s)" multi-select.
- */
-export const getYcsAdminIngestedChannels = <ThrowOnError extends boolean = false>(options?: Options<GetYcsAdminIngestedChannelsData, ThrowOnError>): RequestResult<GetYcsAdminIngestedChannelsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetYcsAdminIngestedChannelsResponses, unknown, ThrowOnError>({ url: '/api/v1/ycs/admin/ingested-channels', ...options });
-
-/**
- * Ingested Playlists
- *
- * Distinct playlists in the metadata index with per-playlist video
- * count. Used on the Ingest page library view.
- */
-export const getYcsAdminIngestedPlaylists = <ThrowOnError extends boolean = false>(options?: Options<GetYcsAdminIngestedPlaylistsData, ThrowOnError>): RequestResult<GetYcsAdminIngestedPlaylistsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetYcsAdminIngestedPlaylistsResponses, unknown, ThrowOnError>({ url: '/api/v1/ycs/admin/ingested-playlists', ...options });
-
-/**
- * Pipeline Llm Counters
- *
- * LLM-usage drawer for the Neo4j box, using the shared
- * `domains.settings.llm_counter.service.read_counters` contract under the
- * `ycs` namespace since YCS's extraction isn't a LangGraph graph with
- * a thread_id to key off — keyed by extract_id instead, "node" is the
- * video_id being extracted rather than a workflow node.
- */
-export const getYcsAdminPipelineExtractIdLlmCounters = <ThrowOnError extends boolean = false>(options: Options<GetYcsAdminPipelineExtractIdLlmCountersData, ThrowOnError>): RequestResult<GetYcsAdminPipelineExtractIdLlmCountersResponses, GetYcsAdminPipelineExtractIdLlmCountersErrors, ThrowOnError> => (options.client ?? client).get<GetYcsAdminPipelineExtractIdLlmCountersResponses, GetYcsAdminPipelineExtractIdLlmCountersErrors, ThrowOnError>({ url: '/api/v1/ycs/admin/pipeline/{extract_id}/llm-counters', ...options });
-
-/**
- * Pipeline Stream Status
- *
- * 2026-09-13: aggregator counterpart to `task_status` above, for
- * the Videos pipeline's per-video streaming fan-out (Neo4j/Qdrant no
- * longer map to one Celery task id — see `pipeline_task.service`'s
- * docstring). Synthesizes the SAME `{task_id, state, meta, result,
- * error}` shape `task_status` returns from Redis counters instead of
- * one `AsyncResult`, so `pipeline_panel.js`'s existing bar-rendering
- * code (`_setBar`/`_phasePct`/`_phaseLabel`/`_successHint`) needs no
- * changes beyond routing the qdrant/neo4j bars to this endpoint
- * instead of `/admin/task/{id}`.
- */
-export const getYcsAdminPipelineExtractIdStreamPhase = <ThrowOnError extends boolean = false>(options: Options<GetYcsAdminPipelineExtractIdStreamPhaseData, ThrowOnError>): RequestResult<GetYcsAdminPipelineExtractIdStreamPhaseResponses, GetYcsAdminPipelineExtractIdStreamPhaseErrors, ThrowOnError> => (options.client ?? client).get<GetYcsAdminPipelineExtractIdStreamPhaseResponses, GetYcsAdminPipelineExtractIdStreamPhaseErrors, ThrowOnError>({ url: '/api/v1/ycs/admin/pipeline/{extract_id}/stream/{phase}', ...options });
-
-/**
- * Task Status
- *
- * Celery `AsyncResult` passthrough. `meta` = `self.update_state(meta=...)` payload; `result` = SUCCESS return value.
- */
-export const getYcsAdminTaskTaskId = <ThrowOnError extends boolean = false>(options: Options<GetYcsAdminTaskTaskIdData, ThrowOnError>): RequestResult<GetYcsAdminTaskTaskIdResponses, GetYcsAdminTaskTaskIdErrors, ThrowOnError> => (options.client ?? client).get<GetYcsAdminTaskTaskIdResponses, GetYcsAdminTaskTaskIdErrors, ThrowOnError>({ url: '/api/v1/ycs/admin/task/{task_id}', ...options });
-
-/**
- * List Videos
- *
- * Library rows — joins ES metadata, transcript presence, and Neo4j Document presence per video.
- * Channel/`q` filters run in ES; `status`+`lang` are post-filtered in Python (cross-store).
- */
-export const getYcsAdminVideos = <ThrowOnError extends boolean = false>(options?: Options<GetYcsAdminVideosData, ThrowOnError>): RequestResult<GetYcsAdminVideosResponses, GetYcsAdminVideosErrors, ThrowOnError> => (options?.client ?? client).get<GetYcsAdminVideosResponses, GetYcsAdminVideosErrors, ThrowOnError>({ url: '/api/v1/ycs/admin/videos', ...options });
-
-/**
- * Bulk Delete Videos
- *
- * Multi-select wipe. POST (not DELETE) because HTTP DELETE doesn't reliably carry a body.
- */
-export const postYcsAdminVideosBulkDelete = <ThrowOnError extends boolean = false>(options: Options<PostYcsAdminVideosBulkDeleteData, ThrowOnError>): RequestResult<PostYcsAdminVideosBulkDeleteResponses, PostYcsAdminVideosBulkDeleteErrors, ThrowOnError> => (options.client ?? client).post<PostYcsAdminVideosBulkDeleteResponses, PostYcsAdminVideosBulkDeleteErrors, ThrowOnError>({
-    url: '/api/v1/ycs/admin/videos/bulk-delete',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Videos Facets
- *
- * Facet counts across EVERY indexed video, not just Neo4j-"done"
- * ones.
- *
- * 2026-09-15: previously scoped to done-only video ids — if a video's
- * Neo4j processing was behind (or wiped, or never run), its channel
- * and language silently vanished from every filter option, and the
- * Status filter was permanently stuck offering only "Done" (a fixed
- * one-entry list, not a real facet) even though the frontend already
- * has CSS for all 3 status pills. Channels/languages now aggregate
- * over the whole metadata/transcript indices directly — no id-scoping
- * needed since nothing is hidden by status anymore (see
- * `list_videos`). Statuses is a REAL 3-way breakdown, computed via the
- * same `_compute_video_statuses` `list_videos` uses, so the two can
- * never drift apart again.
- */
-export const getYcsAdminVideosFacets = <ThrowOnError extends boolean = false>(options?: Options<GetYcsAdminVideosFacetsData, ThrowOnError>): RequestResult<GetYcsAdminVideosFacetsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetYcsAdminVideosFacetsResponses, unknown, ThrowOnError>({ url: '/api/v1/ycs/admin/videos/facets', ...options });
-
-/**
- * Delete Video
- *
- * Drop ES metadata + transcripts, Qdrant points, and Neo4j nodes for one video.
- */
-export const deleteYcsAdminVideosVideoId = <ThrowOnError extends boolean = false>(options: Options<DeleteYcsAdminVideosVideoIdData, ThrowOnError>): RequestResult<DeleteYcsAdminVideosVideoIdResponses, DeleteYcsAdminVideosVideoIdErrors, ThrowOnError> => (options.client ?? client).delete<DeleteYcsAdminVideosVideoIdResponses, DeleteYcsAdminVideosVideoIdErrors, ThrowOnError>({ url: '/api/v1/ycs/admin/videos/{video_id}', ...options });
-
-/**
  * Endpoint Ping
  *
  * Connectivity check against the live chat model.
  */
-export const postYcsAgentsEndpointPing = <ThrowOnError extends boolean = false>(options?: Options<PostYcsAgentsEndpointPingData, ThrowOnError>): RequestResult<PostYcsAgentsEndpointPingResponses, unknown, ThrowOnError> => (options?.client ?? client).post<PostYcsAgentsEndpointPingResponses, unknown, ThrowOnError>({ url: '/api/v1/ycs/agents/endpoint/ping', ...options });
+export const postYcsAskEndpointPing = <ThrowOnError extends boolean = false>(options?: Options<PostYcsAskEndpointPingData, ThrowOnError>): RequestResult<PostYcsAskEndpointPingResponses, unknown, ThrowOnError> => (options?.client ?? client).post<PostYcsAskEndpointPingResponses, unknown, ThrowOnError>({ url: '/api/v1/ycs/ask/endpoint/ping', ...options });
 
 /**
  * Ask Feedback
@@ -610,78 +512,29 @@ export const postYcsAgentsEndpointPing = <ThrowOnError extends boolean = false>(
  * must never fail a request): returns `accepted` when the payload is
  * valid; the `user.feedback` score lands on the turn's trace.
  */
-export const postYcsAgentsFeedback = <ThrowOnError extends boolean = false>(options: Options<PostYcsAgentsFeedbackData, ThrowOnError>): RequestResult<PostYcsAgentsFeedbackResponses, PostYcsAgentsFeedbackErrors, ThrowOnError> => (options.client ?? client).post<PostYcsAgentsFeedbackResponses, PostYcsAgentsFeedbackErrors, ThrowOnError>({
-    url: '/api/v1/ycs/agents/feedback',
+export const postYcsAskFeedback = <ThrowOnError extends boolean = false>(options: Options<PostYcsAskFeedbackData, ThrowOnError>): RequestResult<PostYcsAskFeedbackResponses, PostYcsAskFeedbackErrors, ThrowOnError> => (options.client ?? client).post<PostYcsAskFeedbackResponses, PostYcsAskFeedbackErrors, ThrowOnError>({
+    url: '/api/v1/ycs/ask/feedback',
     ...options,
     headers: {
         'Content-Type': 'application/json',
         ...options.headers
     }
 });
-
-/**
- * Graph Stats
- *
- * Get Neo4j node/relationship counts.
- */
-export const getYcsAgentsGraphStats = <ThrowOnError extends boolean = false>(options?: Options<GetYcsAgentsGraphStatsData, ThrowOnError>): RequestResult<GetYcsAgentsGraphStatsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetYcsAgentsGraphStatsResponses, unknown, ThrowOnError>({ url: '/api/v1/ycs/agents/graph/stats', ...options });
 
 /**
  * Get Thread History
  *
  * Return Q+A history for thread_id; empty list for default sentinel or unknown thread.
  */
-export const getYcsAgentsHistoryThreadId = <ThrowOnError extends boolean = false>(options: Options<GetYcsAgentsHistoryThreadIdData, ThrowOnError>): RequestResult<GetYcsAgentsHistoryThreadIdResponses, GetYcsAgentsHistoryThreadIdErrors, ThrowOnError> => (options.client ?? client).get<GetYcsAgentsHistoryThreadIdResponses, GetYcsAgentsHistoryThreadIdErrors, ThrowOnError>({ url: '/api/v1/ycs/agents/history/{thread_id}', ...options });
-
-/**
- * Ingest To Neo4J
- *
- * Queue entity extraction → Neo4j (Celery); 1 LLM call per transcript.
- */
-export const postYcsAgentsIngestNeo4J = <ThrowOnError extends boolean = false>(options: Options<PostYcsAgentsIngestNeo4jData, ThrowOnError>): RequestResult<PostYcsAgentsIngestNeo4jResponses, PostYcsAgentsIngestNeo4jErrors, ThrowOnError> => (options.client ?? client).post<PostYcsAgentsIngestNeo4jResponses, PostYcsAgentsIngestNeo4jErrors, ThrowOnError>({
-    url: '/api/v1/ycs/agents/ingest/neo4j',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Ingest To Qdrant
- *
- * Queue ES transcripts → Qdrant ingestion (Celery).
- */
-export const postYcsAgentsIngestQdrant = <ThrowOnError extends boolean = false>(options: Options<PostYcsAgentsIngestQdrantData, ThrowOnError>): RequestResult<PostYcsAgentsIngestQdrantResponses, PostYcsAgentsIngestQdrantErrors, ThrowOnError> => (options.client ?? client).post<PostYcsAgentsIngestQdrantResponses, PostYcsAgentsIngestQdrantErrors, ThrowOnError>({
-    url: '/api/v1/ycs/agents/ingest/qdrant',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Full Pipeline
- *
- * Queue full Celery chain: extract → Qdrant → Neo4j → cache.
- */
-export const postYcsAgentsPipeline = <ThrowOnError extends boolean = false>(options: Options<PostYcsAgentsPipelineData, ThrowOnError>): RequestResult<PostYcsAgentsPipelineResponses, PostYcsAgentsPipelineErrors, ThrowOnError> => (options.client ?? client).post<PostYcsAgentsPipelineResponses, PostYcsAgentsPipelineErrors, ThrowOnError>({
-    url: '/api/v1/ycs/agents/pipeline',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
+export const getYcsAskHistoryThreadId = <ThrowOnError extends boolean = false>(options: Options<GetYcsAskHistoryThreadIdData, ThrowOnError>): RequestResult<GetYcsAskHistoryThreadIdResponses, GetYcsAskHistoryThreadIdErrors, ThrowOnError> => (options.client ?? client).get<GetYcsAskHistoryThreadIdResponses, GetYcsAskHistoryThreadIdErrors, ThrowOnError>({ url: '/api/v1/ycs/ask/history/{thread_id}', ...options });
 
 /**
  * Rag Search
  *
  * Agentic RAG: cache check → history load → graph.ainvoke() → save turn → cache response.
  */
-export const postYcsAgentsSearch = <ThrowOnError extends boolean = false>(options: Options<PostYcsAgentsSearchData, ThrowOnError>): RequestResult<PostYcsAgentsSearchResponses, PostYcsAgentsSearchErrors, ThrowOnError> => (options.client ?? client).post<PostYcsAgentsSearchResponses, PostYcsAgentsSearchErrors, ThrowOnError>({
-    url: '/api/v1/ycs/agents/search',
+export const postYcsAskSearch = <ThrowOnError extends boolean = false>(options: Options<PostYcsAskSearchData, ThrowOnError>): RequestResult<PostYcsAskSearchResponses, PostYcsAskSearchErrors, ThrowOnError> => (options.client ?? client).post<PostYcsAskSearchResponses, PostYcsAskSearchErrors, ThrowOnError>({
+    url: '/api/v1/ycs/ask/search',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -694,8 +547,8 @@ export const postYcsAgentsSearch = <ThrowOnError extends boolean = false>(option
  *
  * Streaming agentic RAG via SSE; one event per node completion; saves final answer to Postgres.
  */
-export const postYcsAgentsSearchStream = <ThrowOnError extends boolean = false>(options: Options<PostYcsAgentsSearchStreamData, ThrowOnError>): RequestResult<PostYcsAgentsSearchStreamResponses, PostYcsAgentsSearchStreamErrors, ThrowOnError> => (options.client ?? client).post<PostYcsAgentsSearchStreamResponses, PostYcsAgentsSearchStreamErrors, ThrowOnError>({
-    url: '/api/v1/ycs/agents/search/stream',
+export const postYcsAskSearchStream = <ThrowOnError extends boolean = false>(options: Options<PostYcsAskSearchStreamData, ThrowOnError>): RequestResult<PostYcsAskSearchStreamResponses, PostYcsAskSearchStreamErrors, ThrowOnError> => (options.client ?? client).post<PostYcsAskSearchStreamResponses, PostYcsAskSearchStreamErrors, ThrowOnError>({
+    url: '/api/v1/ycs/ask/search/stream',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -708,28 +561,28 @@ export const postYcsAgentsSearchStream = <ThrowOnError extends boolean = false>(
  *
  * List existing threads most-recent first; each item has thread_id/turn_count/last_seen/first_question.
  */
-export const getYcsAgentsThreads = <ThrowOnError extends boolean = false>(options?: Options<GetYcsAgentsThreadsData, ThrowOnError>): RequestResult<GetYcsAgentsThreadsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetYcsAgentsThreadsResponses, unknown, ThrowOnError>({ url: '/api/v1/ycs/agents/threads', ...options });
+export const getYcsAskThreads = <ThrowOnError extends boolean = false>(options?: Options<GetYcsAskThreadsData, ThrowOnError>): RequestResult<GetYcsAskThreadsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetYcsAskThreadsResponses, unknown, ThrowOnError>({ url: '/api/v1/ycs/ask/threads', ...options });
 
 /**
  * Delete Thread Endpoint
  *
  * Delete thread + all its turns; returns deleted row count (0 if not found); default sentinel is a no-op.
  */
-export const deleteYcsAgentsThreadsThreadId = <ThrowOnError extends boolean = false>(options: Options<DeleteYcsAgentsThreadsThreadIdData, ThrowOnError>): RequestResult<DeleteYcsAgentsThreadsThreadIdResponses, DeleteYcsAgentsThreadsThreadIdErrors, ThrowOnError> => (options.client ?? client).delete<DeleteYcsAgentsThreadsThreadIdResponses, DeleteYcsAgentsThreadsThreadIdErrors, ThrowOnError>({ url: '/api/v1/ycs/agents/threads/{thread_id}', ...options });
+export const deleteYcsAskThreadsThreadId = <ThrowOnError extends boolean = false>(options: Options<DeleteYcsAskThreadsThreadIdData, ThrowOnError>): RequestResult<DeleteYcsAskThreadsThreadIdResponses, DeleteYcsAskThreadsThreadIdErrors, ThrowOnError> => (options.client ?? client).delete<DeleteYcsAskThreadsThreadIdResponses, DeleteYcsAskThreadsThreadIdErrors, ThrowOnError>({ url: '/api/v1/ycs/ask/threads/{thread_id}', ...options });
 
 /**
  * Branch Thread Endpoint
  *
  * Branch a thread at up_to_created_at (copies whole source if absent); returns new_thread_id + copied count.
  */
-export const postYcsAgentsThreadsThreadIdBranch = <ThrowOnError extends boolean = false>(options: Options<PostYcsAgentsThreadsThreadIdBranchData, ThrowOnError>): RequestResult<PostYcsAgentsThreadsThreadIdBranchResponses, PostYcsAgentsThreadsThreadIdBranchErrors, ThrowOnError> => (options.client ?? client).post<PostYcsAgentsThreadsThreadIdBranchResponses, PostYcsAgentsThreadsThreadIdBranchErrors, ThrowOnError>({ url: '/api/v1/ycs/agents/threads/{thread_id}/branch', ...options });
+export const postYcsAskThreadsThreadIdBranch = <ThrowOnError extends boolean = false>(options: Options<PostYcsAskThreadsThreadIdBranchData, ThrowOnError>): RequestResult<PostYcsAskThreadsThreadIdBranchResponses, PostYcsAskThreadsThreadIdBranchErrors, ThrowOnError> => (options.client ?? client).post<PostYcsAskThreadsThreadIdBranchResponses, PostYcsAskThreadsThreadIdBranchErrors, ThrowOnError>({ url: '/api/v1/ycs/ask/threads/{thread_id}/branch', ...options });
 
 /**
  * Cancel Turn Endpoint
  *
  * Mark turn for early SSE exit and delete its PG row; idempotent (second call returns deleted=0).
  */
-export const postYcsAgentsTurnsTurnIdCancel = <ThrowOnError extends boolean = false>(options: Options<PostYcsAgentsTurnsTurnIdCancelData, ThrowOnError>): RequestResult<PostYcsAgentsTurnsTurnIdCancelResponses, PostYcsAgentsTurnsTurnIdCancelErrors, ThrowOnError> => (options.client ?? client).post<PostYcsAgentsTurnsTurnIdCancelResponses, PostYcsAgentsTurnsTurnIdCancelErrors, ThrowOnError>({ url: '/api/v1/ycs/agents/turns/{turn_id}/cancel', ...options });
+export const postYcsAskTurnsTurnIdCancel = <ThrowOnError extends boolean = false>(options: Options<PostYcsAskTurnsTurnIdCancelData, ThrowOnError>): RequestResult<PostYcsAskTurnsTurnIdCancelResponses, PostYcsAskTurnsTurnIdCancelErrors, ThrowOnError> => (options.client ?? client).post<PostYcsAskTurnsTurnIdCancelResponses, PostYcsAskTurnsTurnIdCancelErrors, ThrowOnError>({ url: '/api/v1/ycs/ask/turns/{turn_id}/cancel', ...options });
 
 /**
  * Get Thread Usage
@@ -737,15 +590,15 @@ export const postYcsAgentsTurnsTurnIdCancel = <ThrowOnError extends boolean = fa
  * Aggregate LLM usage for one Ask conversation (models + tokens per
  * node, and totals) — mirrors Ingestion's per-video LLM drawer.
  */
-export const getYcsAgentsUsageThreadId = <ThrowOnError extends boolean = false>(options: Options<GetYcsAgentsUsageThreadIdData, ThrowOnError>): RequestResult<GetYcsAgentsUsageThreadIdResponses, GetYcsAgentsUsageThreadIdErrors, ThrowOnError> => (options.client ?? client).get<GetYcsAgentsUsageThreadIdResponses, GetYcsAgentsUsageThreadIdErrors, ThrowOnError>({ url: '/api/v1/ycs/agents/usage/{thread_id}', ...options });
+export const getYcsAskUsageThreadId = <ThrowOnError extends boolean = false>(options: Options<GetYcsAskUsageThreadIdData, ThrowOnError>): RequestResult<GetYcsAskUsageThreadIdResponses, GetYcsAskUsageThreadIdErrors, ThrowOnError> => (options.client ?? client).get<GetYcsAskUsageThreadIdResponses, GetYcsAskUsageThreadIdErrors, ThrowOnError>({ url: '/api/v1/ycs/ask/usage/{thread_id}', ...options });
 
 /**
  * Get Channel Videos
  *
  * Extract all channel videos → ES (Celery). `max_results=0` fetches ALL videos.
  */
-export const postYcsContentChannel = <ThrowOnError extends boolean = false>(options: Options<PostYcsContentChannelData, ThrowOnError>): RequestResult<PostYcsContentChannelResponses, PostYcsContentChannelErrors, ThrowOnError> => (options.client ?? client).post<PostYcsContentChannelResponses, PostYcsContentChannelErrors, ThrowOnError>({
-    url: '/api/v1/ycs/content/channel',
+export const postYcsIngestionChannel = <ThrowOnError extends boolean = false>(options: Options<PostYcsIngestionChannelData, ThrowOnError>): RequestResult<PostYcsIngestionChannelResponses, PostYcsIngestionChannelErrors, ThrowOnError> => (options.client ?? client).post<PostYcsIngestionChannelResponses, PostYcsIngestionChannelErrors, ThrowOnError>({
+    url: '/api/v1/ycs/ingestion/channel',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -758,8 +611,8 @@ export const postYcsContentChannel = <ThrowOnError extends boolean = false>(opti
  *
  * Enumerate ALL channel videos server-side, then dispatch the 3-phase pipeline. Bypasses the 100-per-page picker cap.
  */
-export const postYcsContentChannelPipeline = <ThrowOnError extends boolean = false>(options: Options<PostYcsContentChannelPipelineData, ThrowOnError>): RequestResult<PostYcsContentChannelPipelineResponses, PostYcsContentChannelPipelineErrors, ThrowOnError> => (options.client ?? client).post<PostYcsContentChannelPipelineResponses, PostYcsContentChannelPipelineErrors, ThrowOnError>({
-    url: '/api/v1/ycs/content/channel/pipeline',
+export const postYcsIngestionChannelPipeline = <ThrowOnError extends boolean = false>(options: Options<PostYcsIngestionChannelPipelineData, ThrowOnError>): RequestResult<PostYcsIngestionChannelPipelineResponses, PostYcsIngestionChannelPipelineErrors, ThrowOnError> => (options.client ?? client).post<PostYcsIngestionChannelPipelineResponses, PostYcsIngestionChannelPipelineErrors, ThrowOnError>({
+    url: '/api/v1/ycs/ingestion/channel/pipeline',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -768,21 +621,13 @@ export const postYcsContentChannelPipeline = <ThrowOnError extends boolean = fal
 });
 
 /**
- * Enumerate Channel Videos
- *
- * Paginated channel video listing. Resolves any input shape (bare `UC…`, `@handle`, URL) to
- * the uploads playlist for cheapest pagination. `total=None` when yt-dlp can't surface `playlist_count`.
- */
-export const getYcsContentChannelVideos = <ThrowOnError extends boolean = false>(options: Options<GetYcsContentChannelVideosData, ThrowOnError>): RequestResult<GetYcsContentChannelVideosResponses, GetYcsContentChannelVideosErrors, ThrowOnError> => (options.client ?? client).get<GetYcsContentChannelVideosResponses, GetYcsContentChannelVideosErrors, ThrowOnError>({ url: '/api/v1/ycs/content/channel/videos', ...options });
-
-/**
  * Embedding Migration Start
  *
  * Dispatch the re-embed job. 404 if nothing actually needs
  * migrating (avoids a spurious re-embed if the user double-clicks
  * after the gate already cleared).
  */
-export const postYcsContentEmbeddingMigrationStart = <ThrowOnError extends boolean = false>(options?: Options<PostYcsContentEmbeddingMigrationStartData, ThrowOnError>): RequestResult<PostYcsContentEmbeddingMigrationStartResponses, unknown, ThrowOnError> => (options?.client ?? client).post<PostYcsContentEmbeddingMigrationStartResponses, unknown, ThrowOnError>({ url: '/api/v1/ycs/content/embedding-migration/start', ...options });
+export const postYcsIngestionEmbeddingMigrationStart = <ThrowOnError extends boolean = false>(options?: Options<PostYcsIngestionEmbeddingMigrationStartData, ThrowOnError>): RequestResult<PostYcsIngestionEmbeddingMigrationStartResponses, unknown, ThrowOnError> => (options?.client ?? client).post<PostYcsIngestionEmbeddingMigrationStartResponses, unknown, ThrowOnError>({ url: '/api/v1/ycs/ingestion/embedding-migration/start', ...options });
 
 /**
  * Embedding Migration Status
@@ -792,15 +637,90 @@ export const postYcsContentEmbeddingMigrationStart = <ThrowOnError extends boole
  * Settings/Ingestion page to show a banner before the user even tries
  * to dispatch anything.
  */
-export const getYcsContentEmbeddingMigrationStatus = <ThrowOnError extends boolean = false>(options?: Options<GetYcsContentEmbeddingMigrationStatusData, ThrowOnError>): RequestResult<GetYcsContentEmbeddingMigrationStatusResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetYcsContentEmbeddingMigrationStatusResponses, unknown, ThrowOnError>({ url: '/api/v1/ycs/content/embedding-migration/status', ...options });
+export const getYcsIngestionEmbeddingMigrationStatus = <ThrowOnError extends boolean = false>(options?: Options<GetYcsIngestionEmbeddingMigrationStatusData, ThrowOnError>): RequestResult<GetYcsIngestionEmbeddingMigrationStatusResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetYcsIngestionEmbeddingMigrationStatusResponses, unknown, ThrowOnError>({ url: '/api/v1/ycs/ingestion/embedding-migration/status', ...options });
+
+/**
+ * Graph Stats
+ *
+ * Get Neo4j node/relationship counts.
+ */
+export const getYcsIngestionGraphStats = <ThrowOnError extends boolean = false>(options?: Options<GetYcsIngestionGraphStatsData, ThrowOnError>): RequestResult<GetYcsIngestionGraphStatsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetYcsIngestionGraphStatsResponses, unknown, ThrowOnError>({ url: '/api/v1/ycs/ingestion/graph/stats', ...options });
+
+/**
+ * Ingest To Neo4J
+ *
+ * Queue entity extraction → Neo4j (Celery); 1 LLM call per transcript.
+ */
+export const postYcsIngestionIngestNeo4J = <ThrowOnError extends boolean = false>(options: Options<PostYcsIngestionIngestNeo4jData, ThrowOnError>): RequestResult<PostYcsIngestionIngestNeo4jResponses, PostYcsIngestionIngestNeo4jErrors, ThrowOnError> => (options.client ?? client).post<PostYcsIngestionIngestNeo4jResponses, PostYcsIngestionIngestNeo4jErrors, ThrowOnError>({
+    url: '/api/v1/ycs/ingestion/ingest/neo4j',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Ingest To Qdrant
+ *
+ * Queue ES transcripts → Qdrant ingestion (Celery).
+ */
+export const postYcsIngestionIngestQdrant = <ThrowOnError extends boolean = false>(options: Options<PostYcsIngestionIngestQdrantData, ThrowOnError>): RequestResult<PostYcsIngestionIngestQdrantResponses, PostYcsIngestionIngestQdrantErrors, ThrowOnError> => (options.client ?? client).post<PostYcsIngestionIngestQdrantResponses, PostYcsIngestionIngestQdrantErrors, ThrowOnError>({
+    url: '/api/v1/ycs/ingestion/ingest/qdrant',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Full Pipeline
+ *
+ * Queue full Celery chain: extract → Qdrant → Neo4j → cache.
+ */
+export const postYcsIngestionPipeline = <ThrowOnError extends boolean = false>(options: Options<PostYcsIngestionPipelineData, ThrowOnError>): RequestResult<PostYcsIngestionPipelineResponses, PostYcsIngestionPipelineErrors, ThrowOnError> => (options.client ?? client).post<PostYcsIngestionPipelineResponses, PostYcsIngestionPipelineErrors, ThrowOnError>({
+    url: '/api/v1/ycs/ingestion/pipeline',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Pipeline Llm Counters
+ *
+ * LLM-usage drawer for the Neo4j box, using the shared
+ * `domains.settings.llm_counter.service.read_counters` contract under the
+ * `ycs` namespace since YCS's extraction isn't a LangGraph graph with
+ * a thread_id to key off — keyed by extract_id instead, "node" is the
+ * video_id being extracted rather than a workflow node.
+ */
+export const getYcsIngestionPipelineExtractIdLlmCounters = <ThrowOnError extends boolean = false>(options: Options<GetYcsIngestionPipelineExtractIdLlmCountersData, ThrowOnError>): RequestResult<GetYcsIngestionPipelineExtractIdLlmCountersResponses, GetYcsIngestionPipelineExtractIdLlmCountersErrors, ThrowOnError> => (options.client ?? client).get<GetYcsIngestionPipelineExtractIdLlmCountersResponses, GetYcsIngestionPipelineExtractIdLlmCountersErrors, ThrowOnError>({ url: '/api/v1/ycs/ingestion/pipeline/{extract_id}/llm-counters', ...options });
+
+/**
+ * Pipeline Stream Status
+ *
+ * 2026-09-13: aggregator counterpart to `task_status` above, for
+ * the Videos pipeline's per-video streaming fan-out (Neo4j/Qdrant no
+ * longer map to one Celery task id — see `pipeline_task.service`'s
+ * docstring). Synthesizes the SAME `{task_id, state, meta, result,
+ * error}` shape `task_status` returns from Redis counters instead of
+ * one `AsyncResult`, so `pipeline_panel.js`'s existing bar-rendering
+ * code (`_setBar`/`_phasePct`/`_phaseLabel`/`_successHint`) needs no
+ * changes beyond routing the qdrant/neo4j bars to this endpoint
+ * instead of `/ingestion/task/{id}`.
+ */
+export const getYcsIngestionPipelineExtractIdStreamPhase = <ThrowOnError extends boolean = false>(options: Options<GetYcsIngestionPipelineExtractIdStreamPhaseData, ThrowOnError>): RequestResult<GetYcsIngestionPipelineExtractIdStreamPhaseResponses, GetYcsIngestionPipelineExtractIdStreamPhaseErrors, ThrowOnError> => (options.client ?? client).get<GetYcsIngestionPipelineExtractIdStreamPhaseResponses, GetYcsIngestionPipelineExtractIdStreamPhaseErrors, ThrowOnError>({ url: '/api/v1/ycs/ingestion/pipeline/{extract_id}/stream/{phase}', ...options });
 
 /**
  * Get Playlist Videos
  *
  * Extract all playlist videos → ES (Celery). `max_results=0` fetches ALL videos.
  */
-export const postYcsContentPlaylist = <ThrowOnError extends boolean = false>(options: Options<PostYcsContentPlaylistData, ThrowOnError>): RequestResult<PostYcsContentPlaylistResponses, PostYcsContentPlaylistErrors, ThrowOnError> => (options.client ?? client).post<PostYcsContentPlaylistResponses, PostYcsContentPlaylistErrors, ThrowOnError>({
-    url: '/api/v1/ycs/content/playlist',
+export const postYcsIngestionPlaylist = <ThrowOnError extends boolean = false>(options: Options<PostYcsIngestionPlaylistData, ThrowOnError>): RequestResult<PostYcsIngestionPlaylistResponses, PostYcsIngestionPlaylistErrors, ThrowOnError> => (options.client ?? client).post<PostYcsIngestionPlaylistResponses, PostYcsIngestionPlaylistErrors, ThrowOnError>({
+    url: '/api/v1/ycs/ingestion/playlist',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -813,8 +733,8 @@ export const postYcsContentPlaylist = <ThrowOnError extends boolean = false>(opt
  *
  * Enumerate ALL playlist videos server-side, then dispatch the 3-phase pipeline.
  */
-export const postYcsContentPlaylistPipeline = <ThrowOnError extends boolean = false>(options: Options<PostYcsContentPlaylistPipelineData, ThrowOnError>): RequestResult<PostYcsContentPlaylistPipelineResponses, PostYcsContentPlaylistPipelineErrors, ThrowOnError> => (options.client ?? client).post<PostYcsContentPlaylistPipelineResponses, PostYcsContentPlaylistPipelineErrors, ThrowOnError>({
-    url: '/api/v1/ycs/content/playlist/pipeline',
+export const postYcsIngestionPlaylistPipeline = <ThrowOnError extends boolean = false>(options: Options<PostYcsIngestionPlaylistPipelineData, ThrowOnError>): RequestResult<PostYcsIngestionPlaylistPipelineResponses, PostYcsIngestionPlaylistPipelineErrors, ThrowOnError> => (options.client ?? client).post<PostYcsIngestionPlaylistPipelineResponses, PostYcsIngestionPlaylistPipelineErrors, ThrowOnError>({
+    url: '/api/v1/ycs/ingestion/playlist/pipeline',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -823,25 +743,11 @@ export const postYcsContentPlaylistPipeline = <ThrowOnError extends boolean = fa
 });
 
 /**
- * Enumerate Playlist Videos
+ * Task Status
  *
- * Paginated playlist video listing. Accepts bare `PL…`/`UU…`, full `playlist?list=…`, or `watch?v=…&list=…` URLs.
+ * Celery `AsyncResult` passthrough. `meta` = `self.update_state(meta=...)` payload; `result` = SUCCESS return value.
  */
-export const getYcsContentPlaylistVideos = <ThrowOnError extends boolean = false>(options: Options<GetYcsContentPlaylistVideosData, ThrowOnError>): RequestResult<GetYcsContentPlaylistVideosResponses, GetYcsContentPlaylistVideosErrors, ThrowOnError> => (options.client ?? client).get<GetYcsContentPlaylistVideosResponses, GetYcsContentPlaylistVideosErrors, ThrowOnError>({ url: '/api/v1/ycs/content/playlist/videos', ...options });
-
-/**
- * Search Videos
- *
- * Synchronous yt-dlp `ytsearch*` — returns snippets, no persistence.
- */
-export const postYcsContentSearch = <ThrowOnError extends boolean = false>(options: Options<PostYcsContentSearchData, ThrowOnError>): RequestResult<PostYcsContentSearchResponses, PostYcsContentSearchErrors, ThrowOnError> => (options.client ?? client).post<PostYcsContentSearchResponses, PostYcsContentSearchErrors, ThrowOnError>({
-    url: '/api/v1/ycs/content/search',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
+export const getYcsIngestionTaskTaskId = <ThrowOnError extends boolean = false>(options: Options<GetYcsIngestionTaskTaskIdData, ThrowOnError>): RequestResult<GetYcsIngestionTaskTaskIdResponses, GetYcsIngestionTaskTaskIdErrors, ThrowOnError> => (options.client ?? client).get<GetYcsIngestionTaskTaskIdResponses, GetYcsIngestionTaskTaskIdErrors, ThrowOnError>({ url: '/api/v1/ycs/ingestion/task/{task_id}', ...options });
 
 /**
  * Get Videos
@@ -855,8 +761,8 @@ export const postYcsContentSearch = <ThrowOnError extends boolean = false>(optio
  * which endpoint fired it. Needs the same gate as every other entry
  * point that can write to Qdrant.
  */
-export const postYcsContentVideos = <ThrowOnError extends boolean = false>(options: Options<PostYcsContentVideosData, ThrowOnError>): RequestResult<PostYcsContentVideosResponses, PostYcsContentVideosErrors, ThrowOnError> => (options.client ?? client).post<PostYcsContentVideosResponses, PostYcsContentVideosErrors, ThrowOnError>({
-    url: '/api/v1/ycs/content/videos',
+export const postYcsIngestionVideos = <ThrowOnError extends boolean = false>(options: Options<PostYcsIngestionVideosData, ThrowOnError>): RequestResult<PostYcsIngestionVideosResponses, PostYcsIngestionVideosErrors, ThrowOnError> => (options.client ?? client).post<PostYcsIngestionVideosResponses, PostYcsIngestionVideosErrors, ThrowOnError>({
+    url: '/api/v1/ycs/ingestion/videos',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -870,8 +776,8 @@ export const postYcsContentVideos = <ThrowOnError extends boolean = false>(optio
  * Full 3-phase pipeline (extract → Qdrant → Neo4j → invalidate). Chained at the API layer so
  * each phase reports its own progress. Snapshots params to Redis to enable Rerun.
  */
-export const postYcsContentVideosPipeline = <ThrowOnError extends boolean = false>(options: Options<PostYcsContentVideosPipelineData, ThrowOnError>): RequestResult<PostYcsContentVideosPipelineResponses, PostYcsContentVideosPipelineErrors, ThrowOnError> => (options.client ?? client).post<PostYcsContentVideosPipelineResponses, PostYcsContentVideosPipelineErrors, ThrowOnError>({
-    url: '/api/v1/ycs/content/videos/pipeline',
+export const postYcsIngestionVideosPipeline = <ThrowOnError extends boolean = false>(options: Options<PostYcsIngestionVideosPipelineData, ThrowOnError>): RequestResult<PostYcsIngestionVideosPipelineResponses, PostYcsIngestionVideosPipelineErrors, ThrowOnError> => (options.client ?? client).post<PostYcsIngestionVideosPipelineResponses, PostYcsIngestionVideosPipelineErrors, ThrowOnError>({
+    url: '/api/v1/ycs/ingestion/videos/pipeline',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -884,7 +790,7 @@ export const postYcsContentVideosPipeline = <ThrowOnError extends boolean = fals
  *
  * Replay the selected YCS graph node using its durable per-chunk LangGraph checkpoint.
  */
-export const postYcsContentVideosPipelineExtractIdReplayNodeId = <ThrowOnError extends boolean = false>(options: Options<PostYcsContentVideosPipelineExtractIdReplayNodeIdData, ThrowOnError>): RequestResult<PostYcsContentVideosPipelineExtractIdReplayNodeIdResponses, PostYcsContentVideosPipelineExtractIdReplayNodeIdErrors, ThrowOnError> => (options.client ?? client).post<PostYcsContentVideosPipelineExtractIdReplayNodeIdResponses, PostYcsContentVideosPipelineExtractIdReplayNodeIdErrors, ThrowOnError>({ url: '/api/v1/ycs/content/videos/pipeline/{extract_id}/replay/{node_id}', ...options });
+export const postYcsIngestionVideosPipelineExtractIdReplayNodeId = <ThrowOnError extends boolean = false>(options: Options<PostYcsIngestionVideosPipelineExtractIdReplayNodeIdData, ThrowOnError>): RequestResult<PostYcsIngestionVideosPipelineExtractIdReplayNodeIdResponses, PostYcsIngestionVideosPipelineExtractIdReplayNodeIdErrors, ThrowOnError> => (options.client ?? client).post<PostYcsIngestionVideosPipelineExtractIdReplayNodeIdResponses, PostYcsIngestionVideosPipelineExtractIdReplayNodeIdErrors, ThrowOnError>({ url: '/api/v1/ycs/ingestion/videos/pipeline/{extract_id}/replay/{node_id}', ...options });
 
 /**
  * Rerun Videos Pipeline
@@ -892,7 +798,7 @@ export const postYcsContentVideosPipelineExtractIdReplayNodeId = <ThrowOnError e
  * Re-fire the 3-phase chain from the Redis snapshot of a prior dispatch (24h TTL).
  * Phase A skips existing ES transcripts; Phase B re-upserts (idempotent); Phase C skips tagged video_ids.
  */
-export const postYcsContentVideosPipelineExtractIdRerun = <ThrowOnError extends boolean = false>(options: Options<PostYcsContentVideosPipelineExtractIdRerunData, ThrowOnError>): RequestResult<PostYcsContentVideosPipelineExtractIdRerunResponses, PostYcsContentVideosPipelineExtractIdRerunErrors, ThrowOnError> => (options.client ?? client).post<PostYcsContentVideosPipelineExtractIdRerunResponses, PostYcsContentVideosPipelineExtractIdRerunErrors, ThrowOnError>({ url: '/api/v1/ycs/content/videos/pipeline/{extract_id}/rerun', ...options });
+export const postYcsIngestionVideosPipelineExtractIdRerun = <ThrowOnError extends boolean = false>(options: Options<PostYcsIngestionVideosPipelineExtractIdRerunData, ThrowOnError>): RequestResult<PostYcsIngestionVideosPipelineExtractIdRerunResponses, PostYcsIngestionVideosPipelineExtractIdRerunErrors, ThrowOnError> => (options.client ?? client).post<PostYcsIngestionVideosPipelineExtractIdRerunResponses, PostYcsIngestionVideosPipelineExtractIdRerunErrors, ThrowOnError>({ url: '/api/v1/ycs/ingestion/videos/pipeline/{extract_id}/rerun', ...options });
 
 /**
  * Get Videos Pipeline State
@@ -900,12 +806,12 @@ export const postYcsContentVideosPipelineExtractIdRerun = <ThrowOnError extends 
  * Return the saved dispatch state for a pipeline. Used to rehydrate `video_ids`+`phases` after
  * page refresh or cross-tab navigation. 404 after the 24h Redis TTL.
  */
-export const getYcsContentVideosPipelineExtractIdState = <ThrowOnError extends boolean = false>(options: Options<GetYcsContentVideosPipelineExtractIdStateData, ThrowOnError>): RequestResult<GetYcsContentVideosPipelineExtractIdStateResponses, GetYcsContentVideosPipelineExtractIdStateErrors, ThrowOnError> => (options.client ?? client).get<GetYcsContentVideosPipelineExtractIdStateResponses, GetYcsContentVideosPipelineExtractIdStateErrors, ThrowOnError>({ url: '/api/v1/ycs/content/videos/pipeline/{extract_id}/state', ...options });
+export const getYcsIngestionVideosPipelineExtractIdState = <ThrowOnError extends boolean = false>(options: Options<GetYcsIngestionVideosPipelineExtractIdStateData, ThrowOnError>): RequestResult<GetYcsIngestionVideosPipelineExtractIdStateResponses, GetYcsIngestionVideosPipelineExtractIdStateErrors, ThrowOnError> => (options.client ?? client).get<GetYcsIngestionVideosPipelineExtractIdStateResponses, GetYcsIngestionVideosPipelineExtractIdStateErrors, ThrowOnError>({ url: '/api/v1/ycs/ingestion/videos/pipeline/{extract_id}/state', ...options });
 
 /**
  * Stop Videos Pipeline
  *
- * Cooperatively cancel `extract_id`: sets a Redis flag `domains.ycs.ingestion.extract.task.extract_videos`'
+ * Cooperatively cancel `extract_id`: sets a Redis flag `domains.ycs.ingestion.ai.task.extract_videos`'
  * Playwright chunk loop and `ingest_to_neo4j`'s retry-pass loop poll at safe
  * checkpoints, then revokes (non-terminating) any phase/per-video task still
  * queued but not yet started. Preserves SUCCESS-state phases; idempotent
@@ -919,7 +825,7 @@ export const getYcsContentVideosPipelineExtractIdState = <ThrowOnError extends b
  * to 10 videos, or one Neo4j retry pass) before noticing the flag —
  * bounded, not indefinite.
  */
-export const postYcsContentVideosPipelineExtractIdStop = <ThrowOnError extends boolean = false>(options: Options<PostYcsContentVideosPipelineExtractIdStopData, ThrowOnError>): RequestResult<PostYcsContentVideosPipelineExtractIdStopResponses, PostYcsContentVideosPipelineExtractIdStopErrors, ThrowOnError> => (options.client ?? client).post<PostYcsContentVideosPipelineExtractIdStopResponses, PostYcsContentVideosPipelineExtractIdStopErrors, ThrowOnError>({ url: '/api/v1/ycs/content/videos/pipeline/{extract_id}/stop', ...options });
+export const postYcsIngestionVideosPipelineExtractIdStop = <ThrowOnError extends boolean = false>(options: Options<PostYcsIngestionVideosPipelineExtractIdStopData, ThrowOnError>): RequestResult<PostYcsIngestionVideosPipelineExtractIdStopResponses, PostYcsIngestionVideosPipelineExtractIdStopErrors, ThrowOnError> => (options.client ?? client).post<PostYcsIngestionVideosPipelineExtractIdStopResponses, PostYcsIngestionVideosPipelineExtractIdStopErrors, ThrowOnError>({ url: '/api/v1/ycs/ingestion/videos/pipeline/{extract_id}/stop', ...options });
 
 /**
  * Wipe Videos Pipeline
@@ -936,15 +842,7 @@ export const postYcsContentVideosPipelineExtractIdStop = <ThrowOnError extends b
  * mid-LLM-call between checkpoints would otherwise finish and write
  * after the wipe already ran.
  */
-export const postYcsContentVideosPipelineExtractIdWipe = <ThrowOnError extends boolean = false>(options: Options<PostYcsContentVideosPipelineExtractIdWipeData, ThrowOnError>): RequestResult<PostYcsContentVideosPipelineExtractIdWipeResponses, PostYcsContentVideosPipelineExtractIdWipeErrors, ThrowOnError> => (options.client ?? client).post<PostYcsContentVideosPipelineExtractIdWipeResponses, PostYcsContentVideosPipelineExtractIdWipeErrors, ThrowOnError>({ url: '/api/v1/ycs/content/videos/pipeline/{extract_id}/wipe', ...options });
-
-/**
- * Preview Videos
- *
- * yt-dlp metadata fetch for a comma-separated `ids=` list. Same `domains.ycs.source.content.schemas.EnumerationResponse` shape
- * as channel/playlist so picker.js renders all three tabs with one shared module.
- */
-export const getYcsContentVideosPreview = <ThrowOnError extends boolean = false>(options: Options<GetYcsContentVideosPreviewData, ThrowOnError>): RequestResult<GetYcsContentVideosPreviewResponses, GetYcsContentVideosPreviewErrors, ThrowOnError> => (options.client ?? client).get<GetYcsContentVideosPreviewResponses, GetYcsContentVideosPreviewErrors, ThrowOnError>({ url: '/api/v1/ycs/content/videos/preview', ...options });
+export const postYcsIngestionVideosPipelineExtractIdWipe = <ThrowOnError extends boolean = false>(options: Options<PostYcsIngestionVideosPipelineExtractIdWipeData, ThrowOnError>): RequestResult<PostYcsIngestionVideosPipelineExtractIdWipeResponses, PostYcsIngestionVideosPipelineExtractIdWipeErrors, ThrowOnError> => (options.client ?? client).post<PostYcsIngestionVideosPipelineExtractIdWipeResponses, PostYcsIngestionVideosPipelineExtractIdWipeErrors, ThrowOnError>({ url: '/api/v1/ycs/ingestion/videos/pipeline/{extract_id}/wipe', ...options });
 
 /**
  * Generate Query
@@ -1061,3 +959,105 @@ export const postYcsQueryRawQdrant = <ThrowOnError extends boolean = false>(opti
  * Get Schema
  */
 export const getYcsQuerySchemaBackend = <ThrowOnError extends boolean = false>(options: Options<GetYcsQuerySchemaBackendData, ThrowOnError>): RequestResult<GetYcsQuerySchemaBackendResponses, GetYcsQuerySchemaBackendErrors, ThrowOnError> => (options.client ?? client).get<GetYcsQuerySchemaBackendResponses, GetYcsQuerySchemaBackendErrors, ThrowOnError>({ url: '/api/v1/ycs/query/schema/{backend}', ...options });
+
+/**
+ * Enumerate Channel Videos
+ *
+ * Paginated channel video listing. Resolves any input shape (bare `UC…`, `@handle`, URL) to
+ * the uploads playlist for cheapest pagination. `total=None` when yt-dlp can't surface `playlist_count`.
+ */
+export const getYcsSourceChannelVideos = <ThrowOnError extends boolean = false>(options: Options<GetYcsSourceChannelVideosData, ThrowOnError>): RequestResult<GetYcsSourceChannelVideosResponses, GetYcsSourceChannelVideosErrors, ThrowOnError> => (options.client ?? client).get<GetYcsSourceChannelVideosResponses, GetYcsSourceChannelVideosErrors, ThrowOnError>({ url: '/api/v1/ycs/source/channel/videos', ...options });
+
+/**
+ * Ingested Channels
+ *
+ * Distinct channels in the metadata index with per-channel video count.
+ * Backs the Ask page's "scope to channel(s)" multi-select.
+ */
+export const getYcsSourceIngestedChannels = <ThrowOnError extends boolean = false>(options?: Options<GetYcsSourceIngestedChannelsData, ThrowOnError>): RequestResult<GetYcsSourceIngestedChannelsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetYcsSourceIngestedChannelsResponses, unknown, ThrowOnError>({ url: '/api/v1/ycs/source/ingested-channels', ...options });
+
+/**
+ * Ingested Playlists
+ *
+ * Distinct playlists in the metadata index with per-playlist video
+ * count. Used on the Ingest page library view.
+ */
+export const getYcsSourceIngestedPlaylists = <ThrowOnError extends boolean = false>(options?: Options<GetYcsSourceIngestedPlaylistsData, ThrowOnError>): RequestResult<GetYcsSourceIngestedPlaylistsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetYcsSourceIngestedPlaylistsResponses, unknown, ThrowOnError>({ url: '/api/v1/ycs/source/ingested-playlists', ...options });
+
+/**
+ * Enumerate Playlist Videos
+ *
+ * Paginated playlist video listing. Accepts bare `PL…`/`UU…`, full `playlist?list=…`, or `watch?v=…&list=…` URLs.
+ */
+export const getYcsSourcePlaylistVideos = <ThrowOnError extends boolean = false>(options: Options<GetYcsSourcePlaylistVideosData, ThrowOnError>): RequestResult<GetYcsSourcePlaylistVideosResponses, GetYcsSourcePlaylistVideosErrors, ThrowOnError> => (options.client ?? client).get<GetYcsSourcePlaylistVideosResponses, GetYcsSourcePlaylistVideosErrors, ThrowOnError>({ url: '/api/v1/ycs/source/playlist/videos', ...options });
+
+/**
+ * Search Videos
+ *
+ * Synchronous yt-dlp `ytsearch*` — returns snippets, no persistence.
+ */
+export const postYcsSourceSearch = <ThrowOnError extends boolean = false>(options: Options<PostYcsSourceSearchData, ThrowOnError>): RequestResult<PostYcsSourceSearchResponses, PostYcsSourceSearchErrors, ThrowOnError> => (options.client ?? client).post<PostYcsSourceSearchResponses, PostYcsSourceSearchErrors, ThrowOnError>({
+    url: '/api/v1/ycs/source/search',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List Videos
+ *
+ * Library rows — joins ES metadata, transcript presence, and Neo4j Document presence per video.
+ * Channel/`q` filters run in ES; `status`+`lang` are post-filtered in Python (cross-store).
+ */
+export const getYcsSourceVideos = <ThrowOnError extends boolean = false>(options?: Options<GetYcsSourceVideosData, ThrowOnError>): RequestResult<GetYcsSourceVideosResponses, GetYcsSourceVideosErrors, ThrowOnError> => (options?.client ?? client).get<GetYcsSourceVideosResponses, GetYcsSourceVideosErrors, ThrowOnError>({ url: '/api/v1/ycs/source/videos', ...options });
+
+/**
+ * Bulk Delete Videos
+ *
+ * Multi-select wipe. POST (not DELETE) because HTTP DELETE doesn't reliably carry a body.
+ */
+export const postYcsSourceVideosBulkDelete = <ThrowOnError extends boolean = false>(options: Options<PostYcsSourceVideosBulkDeleteData, ThrowOnError>): RequestResult<PostYcsSourceVideosBulkDeleteResponses, PostYcsSourceVideosBulkDeleteErrors, ThrowOnError> => (options.client ?? client).post<PostYcsSourceVideosBulkDeleteResponses, PostYcsSourceVideosBulkDeleteErrors, ThrowOnError>({
+    url: '/api/v1/ycs/source/videos/bulk-delete',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Videos Facets
+ *
+ * Facet counts across EVERY indexed video, not just Neo4j-"done"
+ * ones.
+ *
+ * 2026-09-15: previously scoped to done-only video ids — if a video's
+ * Neo4j processing was behind (or wiped, or never run), its channel
+ * and language silently vanished from every filter option, and the
+ * Status filter was permanently stuck offering only "Done" (a fixed
+ * one-entry list, not a real facet) even though the frontend already
+ * has CSS for all 3 status pills. Channels/languages now aggregate
+ * over the whole metadata/transcript indices directly — no id-scoping
+ * needed since nothing is hidden by status anymore (see
+ * `list_videos`). Statuses is a REAL 3-way breakdown, computed via the
+ * same `_compute_video_statuses` `list_videos` uses, so the two can
+ * never drift apart again.
+ */
+export const getYcsSourceVideosFacets = <ThrowOnError extends boolean = false>(options?: Options<GetYcsSourceVideosFacetsData, ThrowOnError>): RequestResult<GetYcsSourceVideosFacetsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetYcsSourceVideosFacetsResponses, unknown, ThrowOnError>({ url: '/api/v1/ycs/source/videos/facets', ...options });
+
+/**
+ * Preview Videos
+ *
+ * yt-dlp metadata fetch for a comma-separated `ids=` list. Same shared enumeration response shape
+ * as channel/playlist so picker.js renders all three tabs with one shared module.
+ */
+export const getYcsSourceVideosPreview = <ThrowOnError extends boolean = false>(options: Options<GetYcsSourceVideosPreviewData, ThrowOnError>): RequestResult<GetYcsSourceVideosPreviewResponses, GetYcsSourceVideosPreviewErrors, ThrowOnError> => (options.client ?? client).get<GetYcsSourceVideosPreviewResponses, GetYcsSourceVideosPreviewErrors, ThrowOnError>({ url: '/api/v1/ycs/source/videos/preview', ...options });
+
+/**
+ * Delete Video
+ *
+ * Drop ES metadata + transcripts, Qdrant points, and Neo4j nodes for one video.
+ */
+export const deleteYcsSourceVideosVideoId = <ThrowOnError extends boolean = false>(options: Options<DeleteYcsSourceVideosVideoIdData, ThrowOnError>): RequestResult<DeleteYcsSourceVideosVideoIdResponses, DeleteYcsSourceVideosVideoIdErrors, ThrowOnError> => (options.client ?? client).delete<DeleteYcsSourceVideosVideoIdResponses, DeleteYcsSourceVideosVideoIdErrors, ThrowOnError>({ url: '/api/v1/ycs/source/videos/{video_id}', ...options });

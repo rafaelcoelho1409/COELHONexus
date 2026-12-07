@@ -1,11 +1,10 @@
 """Stable structured outputs for BD Query MCP operations."""
 from __future__ import annotations
+from . import params
 
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-
-from . import params
 
 
 QueryBackend = Literal["elasticsearch", "qdrant", "neo4j"]

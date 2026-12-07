@@ -71,6 +71,19 @@ def span(operation: str, **attrs):
     return infra.opentelemetry.service.db_span("postgresql", operation, **attrs)
 
 
+def query_span(
+    *,
+    operation: str,
+    table: str | None = None,
+    row_count: int | None = None,
+):
+    """Postgres query span with optional table and batch row count."""
+    return span(
+        operation,
+        **{"db.postgres.table": table, "db.postgres.row_count": row_count},
+    )
+
+
 # ---------------------------------------------------------------------------
 # LangGraph checkpointer — shared by persisted workflows
 # ---------------------------------------------------------------------------
@@ -222,5 +235,5 @@ async def checkpoint_before_node(
 # Public surface for the rest of the code (the re-exports are intentional).
 __all__ = [
     "AsyncPostgresSaver", "Jsonb", "checkpoint_before_node", "check_configured", "close_checkpointer", "connect",
-    "get_checkpointer", "init_checkpointer", "is_configured", "span", "url",
+    "get_checkpointer", "init_checkpointer", "is_configured", "query_span", "span", "url",
 ]

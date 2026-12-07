@@ -19,7 +19,6 @@ for name, value in {
     os.environ.setdefault(name, value)
 
 import domains  # noqa: E402
-import infra  # noqa: E402
 import ai  # noqa: E402
 from entrypoints.mcp.components import bd as mcp_bd  # noqa: E402
 from fastmcp import Client, FastMCP  # noqa: E402
@@ -28,8 +27,8 @@ from langchain_openai import ChatOpenAI  # noqa: E402
 
 def check_search_domain() -> None:
     domain = mcp_bd.tools.search.domain
-    assert infra.paths.domain.is_safe_segment("book-01")
-    assert not infra.paths.domain.is_safe_segment("../book-01")
+    assert domains.bd.ask.domain.is_safe_segment("book-01")
+    assert not domains.bd.ask.domain.is_safe_segment("../book-01")
     assert domain.normalize_query("  exact   phrase ", 100) == "exact phrase"
 
 
@@ -96,7 +95,7 @@ def check_graph_fusion_preserves_sources() -> None:
 
 
 async def check_mcp_tool_contract() -> None:
-    original = domains.bd.rag.ai.retrieval.service.retrieve_source
+    original = domains.bd.ingestion.ai.retrieval_index.retrieval.service.retrieve_source
 
     async def fake_retrieve_source(book_id, run_id, query, source, *, top_k):
         assert (book_id, run_id, top_k) == ("book-01", "run-01", 8)
@@ -113,7 +112,7 @@ async def check_mcp_tool_contract() -> None:
             }],
         }
 
-    domains.bd.rag.ai.retrieval.service.retrieve_source = fake_retrieve_source
+    domains.bd.ingestion.ai.retrieval_index.retrieval.service.retrieve_source = fake_retrieve_source
     server = FastMCP("BD Search test")
     mcp_bd.registry.register_tools(server)
     try:
@@ -173,11 +172,11 @@ async def check_mcp_tool_contract() -> None:
             finally:
                 params.WEB_SEARCH_ENABLED = web_enabled
     finally:
-        domains.bd.rag.ai.retrieval.service.retrieve_source = original
+        domains.bd.ingestion.ai.retrieval_index.retrieval.service.retrieve_source = original
 
 
 async def check_partial_backend_statuses() -> None:
-    retriever = domains.bd.rag.ai.retrieval.service
+    retriever = domains.bd.ingestion.ai.retrieval_index.retrieval.service
     original_read = retriever._read_index
     original_retrieve = retriever._retrieve_one_source
 

@@ -74,7 +74,7 @@ const PHASES = { extract: "e1", qdrant: "q1", neo4j: "n1" };
 describe("VideosTab", () => {
   it("fetches the pasted batch, pages it, and dispatches the selection", async () => {
     server.use(
-      http.get(`${API}/v1/ycs/content/videos/preview`, ({ request }) => {
+      http.get(`${API}/v1/ycs/source/videos/preview`, ({ request }) => {
         const url = new URL(request.url);
         const offset = Number.parseInt(url.searchParams.get("offset") ?? "0", 10);
         return offset >= 2
@@ -97,7 +97,7 @@ describe("VideosTab", () => {
               items: [V1, V2],
             });
       }),
-      http.post(`${API}/v1/ycs/content/videos/pipeline`, () =>
+      http.post(`${API}/v1/ycs/ingestion/videos/pipeline`, () =>
         HttpResponse.json({ phases: PHASES, video_ids: ["vid1aaaaaaa", "vid2aaaaaaa", "vid3aaaaaaa"] }),
       ),
     );
@@ -133,7 +133,7 @@ describe("VideosTab", () => {
 
   it("shows a readable error when the preview endpoint fails", async () => {
     server.use(
-      http.get(`${API}/v1/ycs/content/videos/preview`, () =>
+      http.get(`${API}/v1/ycs/source/videos/preview`, () =>
         HttpResponse.json({ detail: "yt-dlp subprocess failed" }, { status: 500 }),
       ),
     );
@@ -147,7 +147,7 @@ describe("VideosTab", () => {
 describe("PlaylistTab", () => {
   it("unfurls the paste into a claim card, lists videos, and ingests the whole playlist", async () => {
     server.use(
-      http.get(`${API}/v1/ycs/content/playlist/videos`, () =>
+      http.get(`${API}/v1/ycs/source/playlist/videos`, () =>
         HttpResponse.json({
           source: "playlist",
           source_id: "PLabc123def",
@@ -162,7 +162,7 @@ describe("PlaylistTab", () => {
           ],
         }),
       ),
-      http.post(`${API}/v1/ycs/content/playlist/pipeline`, () =>
+      http.post(`${API}/v1/ycs/ingestion/playlist/pipeline`, () =>
         HttpResponse.json({ phases: PHASES, video_ids: ["pv1"] }),
       ),
     );
@@ -212,7 +212,7 @@ describe("PlaylistTab", () => {
   it("asks before ingesting a large playlist, naming the count, and queues nothing when declined", async () => {
     const queued = vi.fn();
     server.use(
-      http.get(`${API}/v1/ycs/content/playlist/videos`, () =>
+      http.get(`${API}/v1/ycs/source/playlist/videos`, () =>
         HttpResponse.json({
           source: "playlist",
           source_id: "PLabc123def",
@@ -227,7 +227,7 @@ describe("PlaylistTab", () => {
           ],
         }),
       ),
-      http.post(`${API}/v1/ycs/content/playlist/pipeline`, () => {
+      http.post(`${API}/v1/ycs/ingestion/playlist/pipeline`, () => {
         queued();
         return HttpResponse.json({ phases: PHASES, video_ids: ["pv1"] });
       }),
@@ -310,7 +310,7 @@ describe("The Videos paste box", () => {
       url: `https://youtube.com/watch?v=vid${i}aaaaaaa`,
     }));
     server.use(
-      http.get(`${API}/v1/ycs/content/videos/preview`, () =>
+      http.get(`${API}/v1/ycs/source/videos/preview`, () =>
         HttpResponse.json({
           source: "ids",
           source_id: "",

@@ -1,6 +1,6 @@
 """Fuse transcript source rankings while keeping web evidence separately cited."""
 from __future__ import annotations
-import domains
+from . import service
 from ....... import graphs
 
 from langgraph.config import get_stream_writer
@@ -12,10 +12,7 @@ async def fuse_evidence(
     runtime: Runtime[graphs.ask.adaptive.entities.AskContext],
 ) -> dict:
     async def execute() -> dict:
-        update = domains.ycs.ask.rag.standard.nodes.retrieve.node.fuse_sources(
-            state,
-            runtime.context.retriever,
-        )
+        update = service.fuse_sources(state)
         sub_results = update.get("sub_results") or []
         if sub_results:
             try:

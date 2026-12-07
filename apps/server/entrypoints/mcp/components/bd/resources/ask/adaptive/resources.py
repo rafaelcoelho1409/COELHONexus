@@ -1,6 +1,5 @@
 """Resource handlers for adaptive BD Ask book readiness."""
 from __future__ import annotations
-
 from .... import tools
 
 

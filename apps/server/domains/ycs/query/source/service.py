@@ -11,11 +11,10 @@ from typing import Any
 
 from fastapi import Request
 
-import infra
-import domains
-
-from ... import ask
+import infra, domains
 from . import domain, indexes, keys, params
+from ... import ask
+
 
 logger = logging.getLogger(__name__)
 _LOCAL_SCHEMA_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
@@ -270,7 +269,7 @@ async def save_query_history_entry(
 ) -> int:
     """Save one query history row and return its id."""
     await _ensure_query_history_table(pg_url)
-    with ask.observability.service.postgres_span(
+    with infra.postgres.service.query_span(
         operation = "insert",
         table = keys.HISTORY_TABLE_NAME,
     ):
@@ -295,7 +294,7 @@ async def list_query_history_entries(
 ) -> list[dict[str, Any]]:
     """Return recent saved queries, optionally filtered by app and backend."""
     await _ensure_query_history_table(pg_url)
-    with ask.observability.service.postgres_span(
+    with infra.postgres.service.query_span(
         operation = "select",
         table = keys.HISTORY_TABLE_NAME,
     ):
@@ -339,7 +338,7 @@ async def delete_query_history_entry(
 ) -> int:
     """Delete one saved query, optionally scoped to its owning app."""
     await _ensure_query_history_table(pg_url)
-    with ask.observability.service.postgres_span(
+    with infra.postgres.service.query_span(
         operation = "delete",
         table = keys.HISTORY_TABLE_NAME,
     ):
@@ -360,7 +359,7 @@ async def delete_query_history_entry(
 
 async def _ensure_query_history_table(pg_url: str) -> None:
     """Create the shared history table and indexes on first use."""
-    with ask.observability.service.postgres_span(
+    with infra.postgres.service.query_span(
         operation = "bootstrap",
         table = keys.HISTORY_TABLE_NAME,
     ):

@@ -6,9 +6,7 @@ live here, not in `service.py` (where the I/O orchestration lives).
 The `APP_BACKENDS` map is the single source of truth for which (app,
 backend) pairs are queryable."""
 from __future__ import annotations
-
 import infra.elasticsearch
-
 from . import entities
 
 # Default result-set sizing for query requests that omit a size or limit.
@@ -77,7 +75,7 @@ MAX_ES_OFFSET = 10_000
 MAX_RAW_RESULT_HITS = 200
 QDRANT_READ_OPS: tuple[str, ...] = ("search", "scroll", "query_points", "count")
 
-# Qdrant payload field shape — must match `domains.ycs.ingestion.domain
+# Qdrant payload field shape — must match `domains.ycs.ingestion.source.indexes.qdrant_index.domain
 # .build_payload`. Keep this list in sync if the writer changes.
 QDRANT_EXPECTED_PAYLOAD_KEYS = (
     "content",

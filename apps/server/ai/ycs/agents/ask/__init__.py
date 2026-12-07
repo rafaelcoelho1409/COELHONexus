@@ -1,17 +1,19 @@
 """YCS Ask DeepAgents for transcript-grounded research."""
 
 from . import (
+    errors,
+    messages,
+    params,
+    schemas,
+    service,
+    telemetry,
     answer,
     critic,
     elasticsearch_retriever,
-    errors,
     grader,
     neo4j_retriever,
-    params,
     planner,
     qdrant_retriever,
-    schemas,
-    service,
 )
 
 __all__ = [
@@ -20,10 +22,12 @@ __all__ = [
     "elasticsearch_retriever",
     "errors",
     "grader",
+    "messages",
     "neo4j_retriever",
     "params",
     "planner",
     "qdrant_retriever",
     "schemas",
     "service",
+    "telemetry",
 ]

@@ -4,7 +4,7 @@ import domains
 
 
 def __getattr__(name: str):
-    service = domains.bd.rag.ai.retrieval.service
+    service = domains.bd.ingestion.ai.retrieval_index.retrieval.service
     try:
         return getattr(service, name)
     except AttributeError as error:

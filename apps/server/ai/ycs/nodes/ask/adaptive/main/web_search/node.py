@@ -1,6 +1,7 @@
 """Fetch external evidence for a planned YCS Ask web-search route."""
 from __future__ import annotations
-import domains
+
+from ai.ycs.tools.web_search import service as web_search_service
 
 
 async def search_external(state: dict) -> dict:
@@ -10,7 +11,7 @@ async def search_external(state: dict) -> dict:
         or state.get("question")
         or ""
     )
-    result = await domains.ycs.ask.rag.service.search_web_detailed(
+    result = await web_search_service.search_web_detailed(
         question,
         session_id=state.get("thread_id"),
     )

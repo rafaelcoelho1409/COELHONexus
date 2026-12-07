@@ -1,16 +1,13 @@
 """YCS transcript query rewrite adapter."""
 from __future__ import annotations
+import ai
 import domains
 
 
 async def rewrite_queries(state: dict, llm, max_queries: int = 4) -> dict:
     """Build bounded Standard/Deep retries from grader follow-up queries."""
-    if str(state.get("mode") or "").casefold() not in {"standard", "deep"}:
-        return await domains.ycs.ask.rag.standard.nodes.rewrite.node.rewrite_query(
-            state, llm
-        )
     del llm  # As in BD Ask, evidence gaps provide a more reliable rewrite than a second LLM call.
-    max_chars = domains.ycs.ask.retriever.params.MAX_QUERY_CHARS
+    max_chars = domains.ycs.ask.ai.retriever.params.MAX_QUERY_CHARS
     previous_queries = [
         state.get("search_query") or "",
         *(state.get("retrieval_queries") or []),

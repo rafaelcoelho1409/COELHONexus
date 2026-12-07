@@ -1,12 +1,10 @@
 """Coordinate BD Query access to retrieval stores and saved-query history."""
 from __future__ import annotations
+import infra
+from . import domain, indexes, keys, params
 
 import asyncio
 from typing import Any
-
-import infra
-
-from . import domain, indexes, keys, params
 
 
 def namespaces() -> dict[str, Any]:

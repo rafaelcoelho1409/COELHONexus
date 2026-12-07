@@ -1,5 +1,6 @@
 """chat — pure helpers (no I/O, no network, deterministic)."""
 from __future__ import annotations
+from . import errors
 
 import re
 import time
@@ -8,8 +9,6 @@ from urllib.parse import urlsplit
 
 import httpx
 from openai import APIConnectionError, APIError
-
-from . import errors
 
 
 def normalize_base_url(url: str) -> str:

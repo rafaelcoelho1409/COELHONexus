@@ -95,7 +95,42 @@ def span(operation: str, **attrs):
     return infra.opentelemetry.service.db_span("qdrant", operation, **attrs)
 
 
+def operation_span(
+    *,
+    collection: str,
+    top_k: int,
+    channel_filter_count: int = 0,
+    operation: str = "query_points",
+):
+    """Qdrant operation span with common collection and retrieval attributes."""
+    return span(
+        operation,
+        **{
+            "db.qdrant.collection_name": collection,
+            "db.qdrant.top_k": top_k,
+            "db.qdrant.channel_filter": channel_filter_count,
+        },
+    )
+
+
+def upsert_span(*, collection: str, point_count: int):
+    """Qdrant point upsert span."""
+    return span(
+        "upsert",
+        **{
+            "db.qdrant.collection_name": collection,
+            "db.qdrant.point_count": point_count,
+        },
+    )
+
+
+def admin_span(*, operation: str, collection: str | None = None):
+    """Qdrant collection or alias administration span."""
+    return span(operation, **{"db.qdrant.collection_name": collection})
+
+
 # Public surface for the rest of the code (the re-exports are intentional).
 __all__ = [
-    "AsyncQdrantClient", "FastEmbedSparse", "close_qdrant", "get_qdrant", "models", "new_qdrant", "span",
+    "AsyncQdrantClient", "FastEmbedSparse", "admin_span", "close_qdrant", "get_qdrant", "models",
+    "new_qdrant", "operation_span", "span", "upsert_span",
 ]

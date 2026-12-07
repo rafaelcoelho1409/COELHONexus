@@ -1,7 +1,7 @@
 """YCS ragas_relevance eval runner.
 
 For each dataset item, attempt a real YCS Ask via in-cluster httpx to
-`/api/v1/ycs/agents/search` (fast mode). When the cluster has no
+`/api/v1/ycs/ask/search` (fast mode). When the cluster has no
 ingested data (the answer will be ungrounded LLM output), the judge
 still scores relevance against the reference answer.
 
@@ -23,7 +23,7 @@ DATASET_NAME = "ycs.qa_pairs.v1"
 
 
 async def ycs_ask_runner(input_: dict) -> dict:
-    """Hit /api/v1/ycs/agents/search; on any failure return an empty answer
+    """Hit /api/v1/ycs/ask/search; on any failure return an empty answer
     so the judge scores 1 rather than the item being skipped silently."""
     import httpx
     payload = {
@@ -36,7 +36,7 @@ async def ycs_ask_runner(input_: dict) -> dict:
     try:
         async with httpx.AsyncClient(timeout = 60) as client:
             r = await client.post(
-                "http://localhost:8000/api/v1/ycs/agents/search",
+                "http://localhost:8000/api/v1/ycs/ask/search",
                 json = payload,
             )
             r.raise_for_status()

@@ -19,7 +19,6 @@ export type SettingsTabKey = (typeof SETTINGS_TABS)[number]["key"];
 export type ConnectionKind = "llm" | "embedding";
 
 export const SEARCH_PROVIDER_IDS = [
-  "coelho_search",
   "linkup",
   "you",
   "parallel",
@@ -33,7 +32,6 @@ export const SEARCH_PROVIDER_IDS = [
   "serpapi",
 ] as const;
 export type SearchProviderId = (typeof SEARCH_PROVIDER_IDS)[number];
-export const CUSTOM_SEARCH_PROVIDER_ID: SearchProviderId = "coelho_search";
 
 /** PUT body. `api_key`: omit = keep the stored key, `""` = delete it, otherwise replace it. */
 export type SaveBody = { url: string; model: string; api_key?: string };

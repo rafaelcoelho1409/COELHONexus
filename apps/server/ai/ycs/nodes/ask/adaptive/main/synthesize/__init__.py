@@ -1,4 +1,4 @@
-"""YCS deep-research synthesis node."""
+"""YCS deep-mode answer-synthesis graph node."""
 
 from . import node
 

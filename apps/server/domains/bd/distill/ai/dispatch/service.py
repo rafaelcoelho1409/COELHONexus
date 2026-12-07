@@ -1,7 +1,7 @@
 """Dispatch Distill lifecycle commands through the existing Celery worker."""
 from __future__ import annotations
 import infra
-from .. import service
+from .. import service, task
 
 import hashlib
 import logging
@@ -90,8 +90,6 @@ async def _dispatch(manifest: dict, *, action: str) -> dict:
         return _command_result(manifest)
 
     try:
-        from .. import task
-
         celery_task = task.run_distill.apply_async(args = (book_id, run_id))
     except Exception as error:  # Persist failed dispatches for every caller.
         logger.exception(

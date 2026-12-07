@@ -1,14 +1,14 @@
 """Validate inputs and render the adaptive YCS Ask prompt."""
 from __future__ import annotations
-import domains
+import ai
 from . import prompts
 
 
-MAX_QUESTION_CHARS = domains.ycs.ask.rag.adaptive.params.MAX_QUESTION_CHARS
-MAX_CHANNEL_IDS = domains.ycs.ask.rag.adaptive.params.MAX_CHANNEL_IDS
-MAX_CHANNEL_ID_CHARS = domains.ycs.ask.rag.adaptive.params.MAX_CHANNEL_ID_CHARS
-MAX_SUB_QUESTIONS = domains.ycs.ask.rag.adaptive.params.MAX_SUB_QUESTIONS
-MAX_SUB_QUESTION_CHARS = domains.ycs.ask.rag.adaptive.params.MAX_SUB_QUESTION_CHARS
+MAX_QUESTION_CHARS = ai.ycs.nodes.ask.adaptive.main.params.MAX_QUESTION_CHARS
+MAX_CHANNEL_IDS = ai.ycs.nodes.ask.adaptive.main.params.MAX_CHANNEL_IDS
+MAX_CHANNEL_ID_CHARS = ai.ycs.nodes.ask.adaptive.main.params.MAX_CHANNEL_ID_CHARS
+MAX_SUB_QUESTIONS = ai.ycs.nodes.ask.adaptive.main.params.MAX_SUB_QUESTIONS
+MAX_SUB_QUESTION_CHARS = ai.ycs.nodes.ask.adaptive.main.params.MAX_SUB_QUESTION_CHARS
 
 
 def build_ask_prompt(

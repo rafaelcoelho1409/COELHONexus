@@ -1,5 +1,7 @@
 """Deterministic HTML and vector-visual generation for validated Distill reports."""
 from __future__ import annotations
+from . import patterns
+from ... import ai
 
 import base64
 import html
@@ -7,9 +9,6 @@ import math
 import re
 from datetime import datetime, timezone
 from typing import Any
-
-from ... import ai
-from . import patterns
 
 
 def is_book_page_locator_bullet(value: str) -> bool:

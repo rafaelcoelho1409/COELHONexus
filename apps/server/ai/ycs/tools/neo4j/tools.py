@@ -1,6 +1,7 @@
 """YCS-scoped Neo4j graph retrieval tool for the Ask specialist."""
 from __future__ import annotations
 from . import entities, params
+import domains
 
 import json
 from typing import Annotated
@@ -18,7 +19,8 @@ async def retrieve_neo4j(
     session = runtime.context
     clean_query = query.strip()
     scope_query = (session.scope_query or "").strip() or clean_query
-    retrieval = await session.retriever.retrieve_source_detailed_by_query(
+    retrieval = await domains.ycs.ask.ai.retriever.service.retrieve_source_detailed_by_query(
+        session.retrievers,
         "neo4j",
         clean_query,
         session.channel_ids or None,

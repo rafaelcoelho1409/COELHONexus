@@ -9,8 +9,9 @@ from typing import Any
 import ai
 import infra
 
-from ... import rag
-from .. import domain, extract, pipeline_task, transcript
+from ..source import domain, extract, transcript
+from ..source.indexes import neo4j_index
+from ..source.runtime import pipeline
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +98,7 @@ class _IngestionProgressReporter:
         for phase in ("qdrant", "neo4j"):
             for video_id in self.dispatched_ids:
                 try:
-                    await pipeline_task.service.mark_failed_if_unreported(
+                    await pipeline.service.mark_failed_if_unreported(
                         redis,
                         extract_id,
                         phase,
@@ -404,7 +405,7 @@ async def validate_replay_checkpoints(
     if node_id not in {"playwright", "elasticsearch", "qdrant", "neo4j"}:
         raise ValueError(f"unknown YCS ingestion node {node_id!r}")
     graph = ai.ycs.graphs.ingestion.graphs.ingestion_graph(checkpointer=checkpointer)
-    chunk_size = rag.source.indexes.neo4j_index.params.EXTRACT_CONCURRENCY
+    chunk_size = neo4j_index.params.EXTRACT_CONCURRENCY
     chunks = [video_ids[index:index + chunk_size] for index in range(0, len(video_ids), chunk_size)]
     for index, _chunk in enumerate(chunks):
         config = {"configurable": {"thread_id": f"ycs-ingestion:{checkpoint_extract_id}:{index}"}}
@@ -441,11 +442,11 @@ async def run_ingestion_graph_async(
     async def cancel_check() -> bool:
         if redis is None or extract_id is None:
             return False
-        return await pipeline_task.service.is_pipeline_cancelled(redis, extract_id)
+        return await pipeline.service.is_pipeline_cancelled(redis, extract_id)
 
     try:
         if extract_id:
-            redis = pipeline_task.service.build_valkey_client()
+            redis = pipeline.service.build_valkey_client()
         if extract_id and include_transcription and video_ids:
             if replay_from_node == "qdrant":
                 phases_to_initialize = ("qdrant",)
@@ -454,7 +455,7 @@ async def run_ingestion_graph_async(
             else:
                 phases_to_initialize = ("neo4j", "qdrant")
             for phase in phases_to_initialize:
-                await pipeline_task.service.set_phase_total(
+                await pipeline.service.set_phase_total(
                     redis,
                     extract_id,
                     phase,
@@ -468,7 +469,7 @@ async def run_ingestion_graph_async(
                 max_retries = 3,
             )
 
-        chunk_size = rag.source.indexes.neo4j_index.params.EXTRACT_CONCURRENCY
+        chunk_size = neo4j_index.params.EXTRACT_CONCURRENCY
         chunks = [video_ids[index:index + chunk_size] for index in range(0, len(video_ids), chunk_size)]
         replay_checkpoints: dict[int, dict[str, Any]] = {}
         if replay_from_node is not None and checkpointer is not None and checkpoint_extract_id:
@@ -494,7 +495,7 @@ async def run_ingestion_graph_async(
             total_videos = len(video_ids),
             reporter = reporter,
             qdrant_semaphore = asyncio.Semaphore(
-                rag.source.indexes.neo4j_index.params.EXTRACT_CONCURRENCY,
+                neo4j_index.params.EXTRACT_CONCURRENCY,
             ),
             neo4j_semaphore = asyncio.Semaphore(
                 ai.ycs.graphs.ingestion.params.MAX_CONCURRENT_NEO4J_BATCHES,

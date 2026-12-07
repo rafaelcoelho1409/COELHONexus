@@ -15,9 +15,9 @@ import type { JSX } from "react";
 import { useEffect, useRef, useState } from "react";
 
 import {
-  getYcsAdminPipelineExtractIdLlmCountersOptions,
-  getYcsAdminPipelineExtractIdStreamPhaseOptions,
-  getYcsAdminTaskTaskIdOptions,
+  getYcsIngestionPipelineExtractIdLlmCountersOptions,
+  getYcsIngestionPipelineExtractIdStreamPhaseOptions,
+  getYcsIngestionTaskTaskIdOptions,
 } from "@/shared/api";
 import { apiErrorMessage } from "@/shared/lib/api-error";
 import { replayPipelineNode, rerunPipeline, stopPipeline, wipePipeline } from "../api";
@@ -193,19 +193,19 @@ export function PipelinePanel({
   const [stopRequested, setStopRequested] = useState(false);
 
   const extractQuery = useQuery({
-    ...getYcsAdminTaskTaskIdOptions({ path: { task_id: tracking.extract } }),
+    ...getYcsIngestionTaskTaskIdOptions({ path: { task_id: tracking.extract } }),
     retry: 0,
     refetchInterval: (query) => pollInterval(query.state.data, tracking.startedAtMs),
   });
   const qdrantQuery = useQuery({
-    ...getYcsAdminPipelineExtractIdStreamPhaseOptions({
+    ...getYcsIngestionPipelineExtractIdStreamPhaseOptions({
       path: { extract_id: tracking.qdrant, phase: "qdrant" },
     }),
     retry: 0,
     refetchInterval: (query) => pollInterval(query.state.data, tracking.startedAtMs),
   });
   const neo4jQuery = useQuery({
-    ...getYcsAdminPipelineExtractIdStreamPhaseOptions({
+    ...getYcsIngestionPipelineExtractIdStreamPhaseOptions({
       path: { extract_id: tracking.neo4j, phase: "neo4j" },
     }),
     retry: 0,
@@ -228,7 +228,7 @@ export function PipelinePanel({
     PREFIXES.every((p) => isTerminal(snapshots[p].state));
   // Counters follow the run while it works, and are fetched once more whenever the sheet is opened after it has ended.
   const countersQuery = useQuery({
-    ...getYcsAdminPipelineExtractIdLlmCountersOptions({ path: { extract_id: tracking.neo4j } }),
+    ...getYcsIngestionPipelineExtractIdLlmCountersOptions({ path: { extract_id: tracking.neo4j } }),
     retry: 0,
     refetchInterval: allTerminal ? false : LLM_USAGE_REFRESH_MS,
   });

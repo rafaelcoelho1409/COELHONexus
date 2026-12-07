@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 def _corpus_video_coverage(state: dict, documents: list) -> tuple[int, int]:
     """Return indexed and evidence-represented video counts for corpus-wide asks."""
-    if not domains.ycs.ask.retriever.service.asks_for_corpus_wide_coverage(
+    if not domains.ycs.ask.ai.retriever.domain.asks_for_corpus_wide_coverage(
         str(state.get("question") or "")
     ):
         return 0, 0
@@ -57,16 +57,12 @@ def retry_available(state: dict, max_retries: int = 1) -> bool:
     )
 
 
-async def grade_evidence(state: dict, grader, structured_grader=None) -> dict:
+async def grade_evidence(state: dict, grader) -> dict:
     mode = str(state.get("mode") or "").casefold()
-    if mode in {"fast", "standard", "deep"}:
-        return await grade_structured_evidence(
-            state,
-            structured_grader,
-            mode=mode,
-        )
-    return await domains.ycs.ask.rag.standard.nodes.grade.node.grade_documents(
-        state, grader
+    return await grade_structured_evidence(
+        state,
+        grader,
+        mode=mode or "standard",
     )
 
 
@@ -81,7 +77,7 @@ async def grade_structured_evidence(state: dict, grader, *, mode: str) -> dict:
         *(state.get("documents") or []),
         *(state.get("pre_grade_documents") or []),
     ]:
-        item_id = domains.ycs.ask.evidence.domain.evidence_id(document)
+        item_id = domains.ycs.ask.ai.evidence.domain.evidence_id(document)
         if item_id in seen_ids:
             continue
         seen_ids.add(item_id)
@@ -89,7 +85,7 @@ async def grade_structured_evidence(state: dict, grader, *, mode: str) -> dict:
         if len(documents) >= candidate_limit:
             break
     records = [
-        domains.ycs.ask.evidence.domain.evidence_record(item)
+        domains.ycs.ask.ai.evidence.domain.evidence_record(item)
         for item in documents
     ]
     domains.settings.llm_counter.service.set_node(node = "grade_documents")

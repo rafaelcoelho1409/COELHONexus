@@ -1,9 +1,9 @@
 """Pure helpers (no I/O) — a book outline as a clean tree, and where a reader unit sits in it."""
 from __future__ import annotations
+from . import entities, params
+
 from collections import Counter
 import re
-
-from . import entities, params
 
 
 def entries_from_rows(rows: list[tuple[int, str, int | None]]) -> list[entities.OutlineEntry]:

@@ -21,8 +21,7 @@ caller gets a genuine `AIMessage` (`.content`, `.usage_metadata`,
 `.response_metadata`) instead of a hand-parsed dict.
 """
 from __future__ import annotations
-import domains
-import infra
+import domains, infra
 from . import domain, entities, errors, keys, params
 
 import asyncio
@@ -503,18 +502,20 @@ async def resilient_ainvoke(
     wait_base_s: float,
     max_wait_s: float = params.PROVIDER_RETRY_MAX_WAIT_S,
     accept: Callable[[_ResultT], bool] | None = None,
+    retry_if: Callable[[Exception], bool] | None = None,
 ) -> _ResultT:
-    """Retry transient provider failures with bounded exponential jitter and Retry-After support."""
+    """Retry failures selected by `retry_if` or the provider default policy."""
     if attempts < 1:
         raise ValueError("attempts must be at least one")
     if wait_base_s < 0 or max_wait_s < 0:
         raise ValueError("retry wait values must be non-negative")
+    should_retry = retry_if or _is_transient_provider_error
 
     for attempt in range(1, attempts + 1):
         try:
             result = await invoke()
         except Exception as error:
-            if attempt >= attempts or not _is_transient_provider_error(error):
+            if attempt >= attempts or not should_retry(error):
                 raise
             backoff_cap = min(max_wait_s, wait_base_s * (2 ** (attempt - 1)))
             retry_after = domain.retry_after_s(error)
