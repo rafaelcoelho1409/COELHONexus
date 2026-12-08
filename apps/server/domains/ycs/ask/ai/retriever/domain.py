@@ -2,6 +2,7 @@
 
 Functional Core (`docs/CODE-CONVENTIONS.md` §4): no I/O, no async. The
 retrieval service uses these to fuse the three source rankings before reranking."""
+
 from __future__ import annotations
 from . import params, schemas
 
@@ -19,7 +20,8 @@ def entity_tokens(value: str) -> list[str]:
     normalized = unicodedata.normalize("NFKD", str(value or "").casefold())
     normalized = "".join(char for char in normalized if not unicodedata.combining(char))
     return [
-        token for token in re.findall(r"[^\W_]+", normalized, flags = re.UNICODE)
+        token
+        for token in re.findall(r"[^\W_]+", normalized, flags=re.UNICODE)
         if token not in params.ENTITY_GENERIC_TERMS and len(token) > 1
     ]
 
@@ -36,7 +38,7 @@ def query_excerpt(
 
     terms = {
         token.casefold()
-        for token in re.findall(r"[^\W_]+", str(query or ""), flags = re.UNICODE)
+        for token in re.findall(r"[^\W_]+", str(query or ""), flags=re.UNICODE)
         if len(token) >= 3 and token.casefold() not in params.ENTITY_GENERIC_TERMS
     }
     if not terms:
@@ -44,7 +46,7 @@ def query_excerpt(
 
     matches = [
         match.start()
-        for match in re.finditer(r"[^\W_]+", text, flags = re.UNICODE)
+        for match in re.finditer(r"[^\W_]+", text, flags=re.UNICODE)
         if match.group(0).casefold() in terms
     ]
     if not matches:
@@ -58,7 +60,7 @@ def query_excerpt(
         end = min(len(text), start + max_chars)
         window_terms = {
             match.group(0).casefold()
-            for match in re.finditer(r"[^\W_]+", text[start:end], flags = re.UNICODE)
+            for match in re.finditer(r"[^\W_]+", text[start:end], flags=re.UNICODE)
         }
         score = len(window_terms & terms)
         if score > best_score:
@@ -93,11 +95,15 @@ def relevant_entity_hints(query: str, known_entities: list[str]) -> list[str]:
         if not overlap:
             continue
         normalized_name = " ".join(entity_tokens(cleaned))
-        exact_phrase = int(bool(normalized_name and normalized_name in normalized_query))
-        scored.append(((exact_phrase, len(overlap) / max(len(tokens), 1), len(overlap)), cleaned))
+        exact_phrase = int(
+            bool(normalized_name and normalized_name in normalized_query)
+        )
+        scored.append(
+            ((exact_phrase, len(overlap) / max(len(tokens), 1), len(overlap)), cleaned)
+        )
 
-    scored.sort(key = lambda item: item[0], reverse = True)
-    return [name for _, name in scored[:params.MAX_RELEVANT_ENTITY_HINTS]]
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return [name for _, name in scored[: params.MAX_RELEVANT_ENTITY_HINTS]]
 
 
 def clean_extracted_entities(values: Any, query: str) -> list[str]:
@@ -117,8 +123,9 @@ def clean_extracted_entities(values: Any, query: str) -> list[str]:
             continue
         kept = [
             token
-            for token in re.findall(r"[^\W_]+", cleaned, flags = re.UNICODE)
-            if _normalize_entity_token(token) not in params.ENTITY_GENERIC_TERMS and len(token) > 1
+            for token in re.findall(r"[^\W_]+", cleaned, flags=re.UNICODE)
+            if _normalize_entity_token(token) not in params.ENTITY_GENERIC_TERMS
+            and len(token) > 1
         ]
         candidate = " ".join(kept)
         key = candidate.casefold()
@@ -130,7 +137,7 @@ def clean_extracted_entities(values: Any, query: str) -> list[str]:
         ):
             continue
         seen.add(key)
-        cleaned_entities.append(candidate[:params.MAX_ENTITY_NAME_CHARS])
+        cleaned_entities.append(candidate[: params.MAX_ENTITY_NAME_CHARS])
         if len(cleaned_entities) >= params.MAX_EXTRACTED_ENTITIES:
             break
     return cleaned_entities
@@ -155,9 +162,12 @@ def entity_values_from_result(result: Any) -> list[str] | None:
     if isinstance(result, dict):
         if "entities" in result:
             values = result.get("entities")
-            return list(values) if isinstance(values, (list, tuple)) and all(
-                isinstance(value, str) for value in values
-            ) else None
+            return (
+                list(values)
+                if isinstance(values, (list, tuple))
+                and all(isinstance(value, str) for value in values)
+                else None
+            )
         for key in ("parsed", "structured_response"):
             value = result.get(key)
             if value is not None:
@@ -175,7 +185,7 @@ def entity_values_from_result(result: Any) -> list[str] | None:
                 r"^```(?:json)?\s*|\s*```$",
                 "",
                 content,
-                flags = re.IGNORECASE,
+                flags=re.IGNORECASE,
             )
         try:
             return entity_values_from_result(json.loads(content))
@@ -193,7 +203,9 @@ def asks_for_corpus_wide_coverage(query: str) -> bool:
 def asks_for_channel_comparison(query: str) -> bool:
     """Identify questions that need evidence represented from each channel."""
     normalized = " ".join(str(query or "").casefold().split())
-    return any(phrase in normalized for phrase in params.CHANNEL_COMPARISON_QUERY_PHRASES)
+    return any(
+        phrase in normalized for phrase in params.CHANNEL_COMPARISON_QUERY_PHRASES
+    )
 
 
 def diversity_candidate_pool(
@@ -208,7 +220,9 @@ def diversity_candidate_pool(
         seen_channels: set[str] = set()
         for document in documents:
             metadata = getattr(document, "metadata", None) or {}
-            channel_id = str(metadata.get("channel_id") or metadata.get("channel") or "").casefold()
+            channel_id = str(
+                metadata.get("channel_id") or metadata.get("channel") or ""
+            ).casefold()
             if channel_id and channel_id not in seen_channels:
                 seen_channels.add(channel_id)
                 first_per_channel.append(document)
@@ -229,28 +243,38 @@ def diversity_candidate_pool(
             if id(document) in selected_objects:
                 continue
             metadata = getattr(document, "metadata", None) or {}
-            video_id = str(metadata.get("parent_video_id") or metadata.get("video_id") or document.id or "")
+            video_id = str(
+                metadata.get("parent_video_id")
+                or metadata.get("video_id")
+                or document.id
+                or ""
+            )
             if not video_id or video_id not in seen_videos:
                 unique_video.append(document)
                 if video_id:
                     seen_videos.add(video_id)
             else:
                 repeated_video.append(document)
-        return (first_per_channel + unique_video + repeated_video)[:max(0, int(limit))]
+        return (first_per_channel + unique_video + repeated_video)[: max(0, int(limit))]
 
     unique_video: list[Document] = []
     repeated_video: list[Document] = []
     seen: set[str] = set()
     for document in documents:
         metadata = getattr(document, "metadata", None) or {}
-        video_id = str(metadata.get("parent_video_id") or metadata.get("video_id") or document.id or "")
+        video_id = str(
+            metadata.get("parent_video_id")
+            or metadata.get("video_id")
+            or document.id
+            or ""
+        )
         if not video_id or video_id not in seen:
             unique_video.append(document)
             if video_id:
                 seen.add(video_id)
         else:
             repeated_video.append(document)
-    return (unique_video + repeated_video)[:max(0, int(limit))]
+    return (unique_video + repeated_video)[: max(0, int(limit))]
 
 
 def diversify_video_evidence(
@@ -260,7 +284,7 @@ def diversify_video_evidence(
     channel_first: bool = False,
 ) -> list[Document]:
     """Prioritize channel coverage when requested, then unique videos."""
-    return diversity_candidate_pool(documents, limit = limit, channel_first = channel_first)
+    return diversity_candidate_pool(documents, limit=limit, channel_first=channel_first)
 
 
 def reserve_query_candidates(
@@ -358,7 +382,8 @@ def _backend_scores(document: Document, source: str) -> dict[str, list[float]]:
         for backend, values in existing.items():
             if isinstance(values, list):
                 scores[str(backend)] = [
-                    value for value in values
+                    value
+                    for value in values
                     if isinstance(value, (int, float)) and math.isfinite(value)
                 ]
 
@@ -402,7 +427,7 @@ def fuse_document_rankings(
             continue
 
         seen_in_list: set[str] = set()
-        for rank, document in enumerate(ranked, start = 1):
+        for rank, document in enumerate(ranked, start=1):
             identity = _identity(document)
             if not identity or identity in seen_in_list:
                 continue
@@ -443,7 +468,7 @@ def fuse_document_rankings(
     )
     ordered = sorted(
         fused.items(),
-        key = lambda pair: (-pair[1]["score"], pair[0]),
+        key=lambda pair: (-pair[1]["score"], pair[0]),
     )[:max_items]
 
     documents: list[Document] = []
@@ -457,11 +482,13 @@ def fuse_document_rankings(
             backend: scores
             for backend, scores in sorted(value["backend_scores"].items())
         }
-        documents.append(Document(
-            page_content = document.page_content,
-            metadata = metadata,
-            id = document.id,
-        ))
+        documents.append(
+            Document(
+                page_content=document.page_content,
+                metadata=metadata,
+                id=document.id,
+            )
+        )
     return documents
 
 

@@ -1,4 +1,5 @@
 """Register the YCS Ask prompt."""
+
 from __future__ import annotations
 from . import domain
 

@@ -1,4 +1,5 @@
 """Index canonical processed-book pages and their BM25 passage projection."""
+
 from __future__ import annotations
 import infra
 from . import domain, params
@@ -29,7 +30,9 @@ async def index_pages(
     client = infra.elasticsearch.service.new_es()
     try:
         await infra.elasticsearch.service.ensure_index(client, index, schema)
-        await infra.elasticsearch.service.ensure_index(client, passage_index, passage_schema)
+        await infra.elasticsearch.service.ensure_index(
+            client, passage_index, passage_schema
+        )
         operations: list[dict[str, Any]] = []
         operation_kinds: list[str] = []
         operation_pages: list[int] = []
@@ -44,23 +47,26 @@ async def index_pages(
             expected_operations_by_page[page_number] = 1
             successful_operations_by_page[page_number] = 0
             observed_operations_by_page[page_number] = 0
-            operations.append({
-                "_op_type": "index",
-                "_index": index,
-                "_id": index_domain.page_document_id(
-                    book_id,
-                    agentic_run_id,
-                    revision,
-                    row["processed_page_number"],
-                ),
-                "_source": {
-                    **{
-                        key: value for key, value in row.items()
-                        if key not in {"id", "content_key"}
+            operations.append(
+                {
+                    "_op_type": "index",
+                    "_index": index,
+                    "_id": index_domain.page_document_id(
+                        book_id,
+                        agentic_run_id,
+                        revision,
+                        row["processed_page_number"],
+                    ),
+                    "_source": {
+                        **{
+                            key: value
+                            for key, value in row.items()
+                            if key not in {"id", "content_key"}
+                        },
+                        "book_fingerprint": fingerprint,
                     },
-                    "book_fingerprint": fingerprint,
-                },
-            })
+                }
+            )
             operation_kinds.append("page")
             operation_pages.append(page_number)
         profile_fingerprint = qdrant_index.domain.index_profile_fingerprint()
@@ -78,29 +84,31 @@ async def index_pages(
                     document.page_content,
                     profile_fingerprint,
                 )
-                operations.append({
-                    "_op_type": "index",
-                    "_index": passage_index,
-                    "_id": identity,
-                    "_source": {
-                        "book_id": book_id,
-                        "book_fingerprint": fingerprint,
-                        "extraction_run_id": row["extraction_run_id"],
-                        "agentic_run_id": agentic_run_id,
-                        "processed_book_revision": revision,
-                        "processed_page_number": row["processed_page_number"],
-                        "source_page_number": row["source_page_number"],
-                        "section_path": row["section_path"],
-                        "content_role": row["content_role"],
-                        "content_sha256": row["content_sha256"],
-                        "index_profile_fingerprint": profile_fingerprint,
-                        "chunk_index": chunk_index,
-                        "total_chunks": len(documents),
-                        "source_char_start": start,
-                        "source_char_end": start + len(document.page_content),
-                        "content": document.page_content,
-                    },
-                })
+                operations.append(
+                    {
+                        "_op_type": "index",
+                        "_index": passage_index,
+                        "_id": identity,
+                        "_source": {
+                            "book_id": book_id,
+                            "book_fingerprint": fingerprint,
+                            "extraction_run_id": row["extraction_run_id"],
+                            "agentic_run_id": agentic_run_id,
+                            "processed_book_revision": revision,
+                            "processed_page_number": row["processed_page_number"],
+                            "source_page_number": row["source_page_number"],
+                            "section_path": row["section_path"],
+                            "content_role": row["content_role"],
+                            "content_sha256": row["content_sha256"],
+                            "index_profile_fingerprint": profile_fingerprint,
+                            "chunk_index": chunk_index,
+                            "total_chunks": len(documents),
+                            "source_char_start": start,
+                            "source_char_end": start + len(document.page_content),
+                            "content": document.page_content,
+                        },
+                    }
+                )
                 operation_kinds.append("passage")
                 operation_pages.append(page_number)
                 expected_operations_by_page[page_number] += 1
@@ -115,7 +123,9 @@ async def index_pages(
                     and operation_index % params.ELASTICSEARCH_BULK_SIZE == 0
                     and await cancel_check()
                 ):
-                    raise RuntimeError("processed-book retrieval indexing was cancelled")
+                    raise RuntimeError(
+                        "processed-book retrieval indexing was cancelled"
+                    )
                 yield operation
 
         succeeded = 0
@@ -127,10 +137,10 @@ async def index_pages(
         async for result in async_streaming_bulk(
             client,
             guarded_operations(),
-            chunk_size = params.ELASTICSEARCH_BULK_SIZE,
-            raise_on_error = False,
-            raise_on_exception = False,
-            refresh = False,
+            chunk_size=params.ELASTICSEARCH_BULK_SIZE,
+            raise_on_error=False,
+            raise_on_exception=False,
+            refresh=False,
         ):
             ok, _item = result
             operation_kind = operation_kinds[processed]
@@ -144,9 +154,13 @@ async def index_pages(
             processed += 1
             if (
                 progress_callback is not None
-                and observed_operations_by_page[page_number] == expected_operations_by_page[page_number]
+                and observed_operations_by_page[page_number]
+                == expected_operations_by_page[page_number]
             ):
-                if successful_operations_by_page[page_number] == expected_operations_by_page[page_number]:
+                if (
+                    successful_operations_by_page[page_number]
+                    == expected_operations_by_page[page_number]
+                ):
                     completed_pages += 1
                 if (
                     completed_pages < page_count
@@ -159,7 +173,7 @@ async def index_pages(
                 f"{passage_successes}/{passage_count} passages"
             )
         if operations:
-            await client.indices.refresh(index = [index, passage_index])
+            await client.indices.refresh(index=[index, passage_index])
             if progress_callback is not None:
                 await progress_callback(page_count, page_count)
         return index, page_count, passage_index, passage_count
@@ -192,22 +206,27 @@ async def delete_book_revision(
         },
     }
     existing_indexes = [
-        index_name for index_name in index_names
-        if await client.indices.exists(index = index_name)
+        index_name
+        for index_name in index_names
+        if await client.indices.exists(index=index_name)
     ]
     deleted = 0
     for index_name in existing_indexes:
         result = await client.delete_by_query(
-            index = index_name,
-            query = query,
-            conflicts = "proceed",
-            refresh = False,
+            index=index_name,
+            query=query,
+            conflicts="proceed",
+            refresh=False,
         )
-        if result.get("timed_out") or result.get("failures") or result.get("version_conflicts", 0):
+        if (
+            result.get("timed_out")
+            or result.get("failures")
+            or result.get("version_conflicts", 0)
+        ):
             raise RuntimeError(f"Elasticsearch could not fully clear {index_name!r}")
         deleted += int(result.get("deleted", 0))
     if existing_indexes:
-        await client.indices.refresh(index = existing_indexes)
+        await client.indices.refresh(index=existing_indexes)
     return deleted
 
 
@@ -225,14 +244,18 @@ async def delete_book(book_id: str) -> int:
         for index_pattern in index_patterns:
             try:
                 result = await client.delete_by_query(
-                    index = index_pattern,
-                    query = query,
-                    conflicts = "proceed",
-                    refresh = True,
-                    allow_no_indices = True,
-                    ignore_unavailable = True,
+                    index=index_pattern,
+                    query=query,
+                    conflicts="proceed",
+                    refresh=True,
+                    allow_no_indices=True,
+                    ignore_unavailable=True,
                 )
-                if result.get("timed_out") or result.get("failures") or result.get("version_conflicts", 0):
+                if (
+                    result.get("timed_out")
+                    or result.get("failures")
+                    or result.get("version_conflicts", 0)
+                ):
                     raise RuntimeError("Elasticsearch reported an incomplete delete")
                 deleted += int(result.get("deleted", 0))
             except Exception as error:  # noqa: BLE001 — try both stores even if one index family fails.

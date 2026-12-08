@@ -1,4 +1,5 @@
 """Bounded structured model invocation for YCS Ask specialists."""
+
 from __future__ import annotations
 import domains
 from . import errors
@@ -81,7 +82,7 @@ def _compact_payload(payload: dict[str, Any]) -> dict[str, Any]:
     ):
         value = compacted.get(key)
         if isinstance(value, str):
-            compacted[key] = value[:2000 if key == "question" else 500]
+            compacted[key] = value[: 2000 if key == "question" else 500]
     for key in ("candidate_sub_questions", "sub_questions"):
         value = compacted.get(key)
         if isinstance(value, list):
@@ -90,11 +91,28 @@ def _compact_payload(payload: dict[str, Any]) -> dict[str, Any]:
     evidence = payload.get("evidence")
     if not isinstance(evidence, list):
         return compacted
-    external = [item for item in evidence if isinstance(item, dict) and item.get("source") == "external_search"]
-    transcript = [item for item in evidence if isinstance(item, dict) and item.get("source") != "external_search"]
-    for maximum, text_chars in ((12, 1200), (10, 1000), (8, 850), (6, 700), (4, 500), (2, 300), (1, 150), (0, 0)):
+    external = [
+        item
+        for item in evidence
+        if isinstance(item, dict) and item.get("source") == "external_search"
+    ]
+    transcript = [
+        item
+        for item in evidence
+        if isinstance(item, dict) and item.get("source") != "external_search"
+    ]
+    for maximum, text_chars in (
+        (12, 1200),
+        (10, 1000),
+        (8, 850),
+        (6, 700),
+        (4, 500),
+        (2, 300),
+        (1, 150),
+        (0, 0),
+    ):
         external_count = min(len(external), 3, maximum)
-        selected = transcript[:maximum - external_count] + external[:external_count]
+        selected = transcript[: maximum - external_count] + external[:external_count]
         compacted["evidence"] = [
             {
                 "id": str(item.get("id", ""))[:200],
@@ -117,18 +135,21 @@ def _compact_payload(payload: dict[str, Any]) -> dict[str, Any]:
                         ("provider_id", 100),
                         ("published_at", 80),
                     )
-                    if isinstance(item.get("citation"), dict) and item.get("citation", {}).get(key) is not None
+                    if isinstance(item.get("citation"), dict)
+                    and item.get("citation", {}).get(key) is not None
                 },
             }
             for item in selected
         ]
-        encoded = json.dumps(compacted, ensure_ascii = False, default = str)
+        encoded = json.dumps(compacted, ensure_ascii=False, default=str)
         if len(encoded) <= agents.ask.params.MAX_INPUT_CHARS:
             return compacted
     return compacted
 
 
-def _tool_call_arguments(tool_call: Any, schema: type[BaseModel]) -> dict[str, Any] | None:
+def _tool_call_arguments(
+    tool_call: Any, schema: type[BaseModel]
+) -> dict[str, Any] | None:
     """Read only the synthetic structured-output call for this schema."""
     if isinstance(tool_call, dict):
         name = tool_call.get("name")
@@ -144,7 +165,9 @@ def _tool_call_arguments(tool_call: Any, schema: type[BaseModel]) -> dict[str, A
         arguments = arguments if arguments is not None else function.get("arguments")
     elif function is not None:
         name = name or getattr(function, "name", None)
-        arguments = arguments if arguments is not None else getattr(function, "arguments", None)
+        arguments = (
+            arguments if arguments is not None else getattr(function, "arguments", None)
+        )
 
     if name != schema.__name__:
         return None
@@ -172,7 +195,8 @@ def _result_shape_summary(result: Any) -> dict[str, Any]:
                 additional_kwargs = message.get("additional_kwargs")
                 tool_calls = message.get("tool_calls") or (
                     additional_kwargs.get("tool_calls")
-                    if isinstance(additional_kwargs, dict) else None
+                    if isinstance(additional_kwargs, dict)
+                    else None
                 )
                 metadata = message.get("response_metadata")
                 content = message.get("content")
@@ -181,7 +205,8 @@ def _result_shape_summary(result: Any) -> dict[str, Any]:
                 additional_kwargs = getattr(message, "additional_kwargs", None)
                 tool_calls = getattr(message, "tool_calls", None) or (
                     additional_kwargs.get("tool_calls")
-                    if isinstance(additional_kwargs, dict) else None
+                    if isinstance(additional_kwargs, dict)
+                    else None
                 )
                 metadata = getattr(message, "response_metadata", None)
                 content = getattr(message, "content", None)
@@ -211,30 +236,44 @@ def _result_shape_summary(result: Any) -> dict[str, Any]:
                         arguments = json.loads(arguments)
                     except json.JSONDecodeError:
                         arguments = None
-                tool_shapes.append({
-                    "name": name[:80] if isinstance(name, str) else None,
-                    "arguments_type": type(arguments).__name__ if arguments is not None else None,
-                    "argument_keys": sorted(str(key)[:80] for key in arguments)[:20]
-                    if isinstance(arguments, dict) else [],
-                })
-            assistant_messages.append({
-                "content_type": type(content).__name__,
-                "content_chars": len(content) if isinstance(content, str) else None,
-                "tool_call_names": names,
-                "tool_call_shapes": tool_shapes,
-                "finish_reason": (
-                    metadata.get("finish_reason")
-                    if isinstance(metadata, dict) else None
-                ),
-            })
+                tool_shapes.append(
+                    {
+                        "name": name[:80] if isinstance(name, str) else None,
+                        "arguments_type": type(arguments).__name__
+                        if arguments is not None
+                        else None,
+                        "argument_keys": sorted(str(key)[:80] for key in arguments)[:20]
+                        if isinstance(arguments, dict)
+                        else [],
+                    }
+                )
+            assistant_messages.append(
+                {
+                    "content_type": type(content).__name__,
+                    "content_chars": len(content) if isinstance(content, str) else None,
+                    "tool_call_names": names,
+                    "tool_call_shapes": tool_shapes,
+                    "finish_reason": (
+                        metadata.get("finish_reason")
+                        if isinstance(metadata, dict)
+                        else None
+                    ),
+                }
+            )
 
     structured = result.get("structured_response")
     parsing_error = result.get("parsing_error")
     return {
         "state_keys": sorted(str(key) for key in result),
-        "structured_response_type": type(structured).__name__ if structured is not None else None,
-        "parsed_type": type(result.get("parsed")).__name__ if result.get("parsed") is not None else None,
-        "parsing_error_type": type(parsing_error).__name__ if parsing_error is not None else None,
+        "structured_response_type": type(structured).__name__
+        if structured is not None
+        else None,
+        "parsed_type": type(result.get("parsed")).__name__
+        if result.get("parsed") is not None
+        else None,
+        "parsing_error_type": type(parsing_error).__name__
+        if parsing_error is not None
+        else None,
         "assistant_messages": assistant_messages[-3:],
     }
 
@@ -317,7 +356,8 @@ def _parse_result[Schema: BaseModel](
             additional_kwargs = message.get("additional_kwargs")
             tool_calls = message.get("tool_calls") or (
                 additional_kwargs.get("tool_calls")
-                if isinstance(additional_kwargs, dict) else None
+                if isinstance(additional_kwargs, dict)
+                else None
             )
         else:
             role = getattr(message, "type", None)
@@ -325,7 +365,8 @@ def _parse_result[Schema: BaseModel](
             additional_kwargs = getattr(message, "additional_kwargs", None)
             tool_calls = getattr(message, "tool_calls", None) or (
                 additional_kwargs.get("tool_calls")
-                if isinstance(additional_kwargs, dict) else None
+                if isinstance(additional_kwargs, dict)
+                else None
             )
         if role not in {"assistant", "ai", "AIMessage"}:
             continue
@@ -337,7 +378,6 @@ def _parse_result[Schema: BaseModel](
                 except ValidationError as error:
                     if validation_errors is not None:
                         validation_errors.extend(_validation_error_summary(error))
-                    pass
         if isinstance(content, list):
             content = "\n".join(
                 part if isinstance(part, str) else part.get("text", "")
@@ -407,10 +447,12 @@ async def invoke[Schema: BaseModel](
         for item in compact_payload.get("evidence", [])
         if isinstance(item, dict) and item.get("id")
     )
-    text = json.dumps(compact_payload, ensure_ascii = False, default = str)
-    schema_contract = json.dumps(schema.model_json_schema(), ensure_ascii = False)
+    text = json.dumps(compact_payload, ensure_ascii=False, default=str)
+    schema_contract = json.dumps(schema.model_json_schema(), ensure_ascii=False)
     previous_failure: list[dict[str, Any]] = []
-    attempt_budget_s = timeout_s if timeout_s is not None else agents.ask.params.AGENT_TIMEOUT_S
+    attempt_budget_s = (
+        timeout_s if timeout_s is not None else agents.ask.params.AGENT_TIMEOUT_S
+    )
     invocation_deadline = time.monotonic() + attempt_budget_s
     for attempt in range(agents.ask.params.MAX_ATTEMPTS):
         remaining_s = invocation_deadline - time.monotonic()
@@ -428,7 +470,7 @@ async def invoke[Schema: BaseModel](
                     "\n\nThe previous response did not produce a valid structured result. "
                     "Correct these field/type issues and return the requested result directly; "
                     "do not call unrelated tools:\n"
-                    f"{json.dumps(previous_failure, ensure_ascii = False)}\n"
+                    f"{json.dumps(previous_failure, ensure_ascii=False)}\n"
                     "Return one structured result matching this schema exactly:\n"
                     f"{schema_contract}\nDo not add Markdown or commentary."
                 )
@@ -439,14 +481,16 @@ async def invoke[Schema: BaseModel](
                 skill_context = _skill_context(skill_files)
                 messages = []
                 if skill_context:
-                    messages.append({
-                        "role": "user",
-                        "content": (
-                            "Trusted operational skill loaded by the YCS harness. "
-                            "Follow it for this task; do not use file tools to read it again.\n\n"
-                            f"{skill_context}"
-                        ),
-                    })
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "Trusted operational skill loaded by the YCS harness. "
+                                "Follow it for this task; do not use file tools to read it again.\n\n"
+                                f"{skill_context}"
+                            ),
+                        }
+                    )
                 messages.append({"role": "user", "content": user_text})
                 agent_input = {"messages": messages}
                 if skill_files is not None:
@@ -461,9 +505,7 @@ async def invoke[Schema: BaseModel](
                 _validation_error_summary(error)
                 if isinstance(error, ValidationError)
                 else []
-            ) or [
-                {"location": [], "type": "structured_output_validation"}
-            ]
+            ) or [{"location": [], "type": "structured_output_validation"}]
             logger.warning(
                 "YCS Ask provider response failed structured validation "
                 "schema=%s attempt=%d validation_errors=%s",
@@ -477,7 +519,7 @@ async def invoke[Schema: BaseModel](
                 f"YCS Ask provider returned invalid structured {schema.__name__} "
                 f"after {agents.ask.params.MAX_ATTEMPTS} attempts"
             ) from error
-        except asyncio.TimeoutError as error:
+        except TimeoutError as error:
             if deadline.expired():
                 raise TimeoutError(
                     f"YCS Ask {schema.__name__} agent exceeded its "
@@ -487,7 +529,7 @@ async def invoke[Schema: BaseModel](
             raise RuntimeError(
                 f"YCS Ask {schema.__name__} invocation timed out: {detail}"
             ) from error
-        except Exception as error:  # noqa: BLE001 — retain provider/admission failure details.
+        except Exception as error:
             detail = str(error).strip() or "the provider returned no error detail"
             raise RuntimeError(
                 f"YCS Ask {schema.__name__} invocation failed "
@@ -495,13 +537,19 @@ async def invoke[Schema: BaseModel](
             ) from error
 
         messages = result.get("messages") if isinstance(result, dict) else None
-        if not isinstance(messages, list) and isinstance(result, dict) and result.get("raw") is not None:
+        if (
+            not isinstance(messages, list)
+            and isinstance(result, dict)
+            and result.get("raw") is not None
+        ):
             messages = [result["raw"]]
         if isinstance(messages, list):
             for message in messages:
                 if getattr(message, "usage_metadata", None):
                     try:
-                        await domains.settings.llm_counter.service.bump_response(message)
+                        await domains.settings.llm_counter.service.bump_response(
+                            message
+                        )
                     except Exception as error:
                         logger.warning(
                             "YCS Ask usage accounting failed schema=%s error_type=%s",
@@ -519,21 +567,27 @@ async def invoke[Schema: BaseModel](
             available_ids = set(allowed_evidence_ids)
             valid_claims = []
             for claim in parsed.claims:
-                claim_ids = list(dict.fromkeys(
-                    str(item) for item in claim.evidence_ids
-                    if str(item) in available_ids
-                ))
+                claim_ids = list(
+                    dict.fromkeys(
+                        str(item)
+                        for item in claim.evidence_ids
+                        if str(item) in available_ids
+                    )
+                )
                 if claim.text.strip() and claim_ids:
                     valid_claims.append(
-                        claim.model_copy(update = {"evidence_ids": claim_ids})
+                        claim.model_copy(update={"evidence_ids": claim_ids})
                     )
             if valid_claims:
                 parsed = parsed.model_copy(
-                    update = {"claims": valid_claims, "abstention_reason": ""}
+                    update={"claims": valid_claims, "abstention_reason": ""}
                 )
             elif not parsed.claims and parsed.abstention_reason.strip():
                 parsed = parsed.model_copy(
-                    update = {"claims": [], "abstention_reason": parsed.abstention_reason.strip()}
+                    update={
+                        "claims": [],
+                        "abstention_reason": parsed.abstention_reason.strip(),
+                    }
                 )
             else:
                 parsed = None

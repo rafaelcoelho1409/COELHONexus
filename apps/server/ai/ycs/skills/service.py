@@ -1,4 +1,5 @@
 """Local-first managed skills used by YCS agents."""
+
 from __future__ import annotations
 import domains
 from . import keys, params
@@ -31,8 +32,7 @@ def _ensure_skill_metadata(content: str, local_skill_path: Path) -> str:
         # DeepAgents doesn't silently warn on every Ask run.
         expected_name = local_skill_path.parent.name
         if not all(
-            character.isalnum() or character == "-"
-            for character in expected_name
+            character.isalnum() or character == "-" for character in expected_name
         ):
             return content
         closing = content.find("\n---\n", 4)
@@ -153,7 +153,11 @@ def prompt_for(agent_name: str) -> str:
     files = files_for(agent_name)
     for virtual_path, data in files.items():
         content = data.get("content") if isinstance(data, dict) else None
-        if virtual_path.endswith("/SKILL.md") and isinstance(content, str) and content.strip():
+        if (
+            virtual_path.endswith("/SKILL.md")
+            and isinstance(content, str)
+            and content.strip()
+        ):
             content = content.strip()
             if content.startswith("---\n") and (end := content.find("\n---\n", 4)) >= 0:
                 content = content[end + 5 :].strip()

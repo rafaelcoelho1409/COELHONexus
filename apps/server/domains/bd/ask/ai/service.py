@@ -1,9 +1,13 @@
 """Shared adaptive Ask graph construction and input contracts."""
+
 from __future__ import annotations
-import domains
-from . import entities
 
 from typing import Any
+
+import ai
+import domains
+
+from . import entities
 
 
 def build_runtime(
@@ -12,10 +16,9 @@ def build_runtime(
     *,
     counter_run_id: str | None = None,
     model: Any | None = None,
+    checkpointer: Any | None = None,
 ) -> entities.AskRuntime:
     """Build one graph runtime using the current chat endpoint and shared agents."""
-    import ai
-
     if model is None:
         model = domains.settings.chat.service.build_chat_model(timeout_s=600.0)
     context = ai.bd.graphs.ask.adaptive.entities.AskContext(
@@ -29,7 +32,9 @@ def build_runtime(
         counter_run_id=counter_run_id,
     )
     return entities.AskRuntime(
-        graph=ai.bd.graphs.ask.adaptive.service.adaptive_ask_graph(),
+        graph=ai.bd.graphs.ask.adaptive.service.adaptive_ask_graph(
+            checkpointer=checkpointer,
+        ),
         context=context,
     )
 

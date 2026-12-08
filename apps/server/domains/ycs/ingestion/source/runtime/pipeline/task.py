@@ -11,6 +11,7 @@ as callback) to run concurrently instead of forming a needless barrier
 With only one of the two flags set, that single step runs plain
 (a group of one buys nothing). `invalidate_cache` always runs last
 (no-op if no ingestion happened upstream)."""
+
 from __future__ import annotations
 import domains.ycs.ingestion.source.extract.task
 import domains.ycs.ingestion.ai.graph_extraction.task
@@ -24,16 +25,16 @@ logger = infra.celery.service.get_task_logger(__name__)
 
 
 @infra.celery.service.app.task(
-    bind = True,
-    name = "domains.ycs.pipeline_task.task.full_channel_pipeline",
+    bind=True,
+    name="coelhonexus.ycs.ingestion.run_channel_pipeline",
 )
 def full_channel_pipeline(
     self,
-    channel_id:            str,
-    max_results:           int  = 0,
+    channel_id: str,
+    max_results: int = 0,
     include_transcription: bool = True,
-    include_qdrant:        bool = True,
-    include_graph:         bool = False,
+    include_qdrant: bool = True,
+    include_graph: bool = False,
 ) -> dict[str, Any]:
     """Full pipeline: extract → {Qdrant, Neo4j concurrently} → clear cache.
 
@@ -47,35 +48,42 @@ def full_channel_pipeline(
     neo4j_task's task.py), so this span is a dispatcher-side record of
     "which steps were chosen for this run", not a parent of their traces."""
     with infra.opentelemetry.service.get_tracer().start_as_current_span(
-        "ycs.pipeline.full_channel.dispatch",
-        attributes = {
-            infra.langfuse.keys.KEEP:  True,
-            "ycs.channel_id":        channel_id,
-            "ycs.max_results":       max_results,
-            "ycs.include_qdrant":    include_qdrant,
-            "ycs.include_graph":     include_graph,
+        "coelhonexus.ycs.ingestion.pipeline.full_channel.dispatch",
+        attributes={
+            infra.langfuse.keys.KEEP: True,
+            "coelhonexus.ycs.ingestion.channel_id": channel_id,
+            "coelhonexus.ycs.ingestion.max_results": max_results,
+            "coelhonexus.ycs.ingestion.include_qdrant": include_qdrant,
+            "coelhonexus.ycs.ingestion.include_graph": include_graph,
         },
     ):
         ingest_steps = []
         if include_qdrant:
-            ingest_steps.append(domains.ycs.ingestion.source.indexes.qdrant_index.tasks.task.ingest_to_qdrant.si())
+            ingest_steps.append(
+                domains.ycs.ingestion.source.indexes.qdrant_index.tasks.task.ingest_to_qdrant.si()
+            )
         if include_graph:
-            ingest_steps.append(domains.ycs.ingestion.ai.graph_extraction.task.ingest_to_neo4j.si())
+            ingest_steps.append(
+                domains.ycs.ingestion.ai.graph_extraction.task.ingest_to_neo4j.si()
+            )
         steps: list[Any] = [
-            domains.ycs.ingestion.source.extract.task.extract_channel.si(channel_id, max_results, include_transcription),
+            domains.ycs.ingestion.source.extract.task.extract_channel.si(
+                channel_id, max_results, include_transcription
+            ),
         ]
         if len(ingest_steps) > 1:
             steps.append(infra.celery.service.group(*ingest_steps))
         else:
             steps.extend(ingest_steps)
-        steps.append(domains.ycs.ingestion.source.indexes.qdrant_index.tasks.task.invalidate_cache.si())
+        steps.append(
+            domains.ycs.ingestion.source.indexes.qdrant_index.tasks.task.invalidate_cache.si()
+        )
         pipeline = infra.celery.service.chain(*steps)
         result = pipeline.apply_async()
     return {
         "pipeline_id": result.id,
-        "steps":       [
-            (s.name if hasattr(s, "name") else "group(qdrant, neo4j)")
-            for s in steps
+        "steps": [
+            (s.name if hasattr(s, "name") else "group(qdrant, neo4j)") for s in steps
         ],
-        "channel_id":  channel_id,
+        "channel_id": channel_id,
     }

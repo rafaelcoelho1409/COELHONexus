@@ -22,5 +22,3 @@ def register_prompts(mcp: FastMCP) -> None:
     """Attach domain-owned prompts to the server."""
     bd.registry.register_prompts(mcp)
     ycs.registry.register_prompts(mcp)
-
-

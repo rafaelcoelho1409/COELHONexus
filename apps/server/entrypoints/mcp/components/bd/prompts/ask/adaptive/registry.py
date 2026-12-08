@@ -1,4 +1,5 @@
 """Register the user-selected adaptive BD Ask prompt."""
+
 from __future__ import annotations
 from . import domain
 

@@ -1,4 +1,5 @@
 """Pure schema descriptions for the published BD retrieval projections."""
+
 from __future__ import annotations
 
 import domains
@@ -96,8 +97,7 @@ def neo4j_schema() -> dict[str, Any]:
         ],
         "node_properties_by_kind": {
             kind: [
-                {"name": name, "type": value_type}
-                for name, value_type in properties
+                {"name": name, "type": value_type} for name, value_type in properties
             ]
             for kind, properties in params.GRAPH_NODE_PROPERTIES_BY_KIND.items()
         },
@@ -115,8 +115,7 @@ def neo4j_schema() -> dict[str, Any]:
                 "type": relationship_type,
                 "target_labels": list(target_labels),
             }
-            for source_labels, relationship_type, target_labels
-            in params.GRAPH_STRUCTURAL_RELATIONSHIP_PATTERNS
+            for source_labels, relationship_type, target_labels in params.GRAPH_STRUCTURAL_RELATIONSHIP_PATTERNS
         ],
         "semantic_relationships": {
             "pattern": "(:Entity)-[:BD_REL_<predicate>]->(:Entity)",

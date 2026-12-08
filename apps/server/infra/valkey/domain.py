@@ -1,4 +1,5 @@
 """Valkey domain — pure connection-string builder (no I/O, deterministic)."""
+
 from __future__ import annotations
 
 from urllib.parse import quote, urlsplit
@@ -23,12 +24,12 @@ def build_url(
     password = (password or "").strip()
     auth = ""
     if username:
-        auth = quote(username, safe = "")
+        auth = quote(username, safe="")
         if password:
-            auth += f":{quote(password, safe = '')}"
+            auth += f":{quote(password, safe='')}"
         auth += "@"
     elif password:
-        auth = f":{quote(password, safe = '')}@"
+        auth = f":{quote(password, safe='')}@"
     scheme = "rediss" if tls else "redis"
     return f"{scheme}://{auth}{host}:{port}/{database}"
 

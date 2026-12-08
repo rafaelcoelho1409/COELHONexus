@@ -10,6 +10,7 @@ retry was the only way to ride out a transient blip). The embedding
 endpoint (whatever's configured) now owns
 provider failover itself; a client-side retry
 loop on top would just duplicate that policy."""
+
 from __future__ import annotations
 
 

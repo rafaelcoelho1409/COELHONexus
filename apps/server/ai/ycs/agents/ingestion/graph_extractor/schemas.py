@@ -1,4 +1,5 @@
 """Compact, evidence-first schema for YCS knowledge graph extraction."""
+
 from __future__ import annotations
 
 from typing import Any

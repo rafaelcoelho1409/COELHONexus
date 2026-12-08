@@ -10,6 +10,7 @@
 Feature packages stay lazily imported so a consumer only loads the
 integrations used by its request path.
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
     from . import ask, ingestion, query, rag, source
 
 
-__all__ = ["source", "ingestion", "rag", "ask", "query"]
+__all__ = ["ask", "ingestion", "query", "rag", "source"]
 
 
 def __getattr__(name: str):

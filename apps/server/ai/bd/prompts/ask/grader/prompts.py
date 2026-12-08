@@ -10,4 +10,4 @@ SYSTEM_PROMPT = (
 
 
 def get_system_prompt() -> str:
-    return service.get_system_prompt("bd.ask.grader", SYSTEM_PROMPT)
+    return service.get_system_prompt("coelhonexus.bd.ask.prompt.grader", SYSTEM_PROMPT)

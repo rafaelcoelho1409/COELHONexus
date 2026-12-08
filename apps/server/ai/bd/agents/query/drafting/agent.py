@@ -1,4 +1,5 @@
 """DeepAgent construction for read-only BD query drafting."""
+
 from __future__ import annotations
 import domains
 from . import config, params
@@ -16,15 +17,15 @@ from langchain.agents.middleware import ModelCallLimitMiddleware
 from langchain_openai import ChatOpenAI
 
 
-def query_agent(model = None):
+def query_agent(model=None):
     """Build the configured schema-aware DeepAgent for drafting BD store queries."""
     if model is None:
         model = domains.settings.chat.service.build_chat_model(
-            timeout_s = config.MODEL.timeout_s,
-            max_tokens = config.MODEL.max_output_tokens,
-            temperature = config.MODEL.temperature,
-            max_retries = config.MODEL.max_retries,
-            rotator_task = params.ROTATOR_TASK,
+            timeout_s=config.MODEL.timeout_s,
+            max_tokens=config.MODEL.max_output_tokens,
+            temperature=config.MODEL.temperature,
+            max_retries=config.MODEL.max_retries,
+            rotator_task=params.ROTATOR_TASK,
         )
     model_name = getattr(model, "model_name", None)
     if not isinstance(model_name, str) or not model_name or ":" in model_name:
@@ -37,8 +38,8 @@ def query_agent(model = None):
     register_harness_profile(
         key,
         HarnessProfile(
-            base_system_prompt = "",
-            general_purpose_subagent = GeneralPurposeSubagentProfile(enabled = False),
+            base_system_prompt="",
+            general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
         ),
     )
     query_tools = [
@@ -47,23 +48,23 @@ def query_agent(model = None):
     ]
     allowed_tools = frozenset(tool.name for tool in query_tools)
     agent = create_deep_agent(
-        model = model,
-        tools = query_tools,
-        context_schema = tools.query.entities.QuerySession,
-        system_prompt = prompts.query.prompts.get_system_prompt(),
-        middleware = [
+        model=model,
+        tools=query_tools,
+        context_schema=tools.query.entities.QuerySession,
+        system_prompt=prompts.query.prompts.get_system_prompt(),
+        middleware=[
             middlewares.middleware.ToolAllowlistMiddleware(
                 allowed_tools | skills.params.ALLOWED_TOOL_NAMES,
             ),
             ModelCallLimitMiddleware(
-                run_limit = params.MAX_MODEL_CALLS,
-                exit_behavior = "end",
+                run_limit=params.MAX_MODEL_CALLS,
+                exit_behavior="end",
             ),
         ],
-        skills = [skills.domain.source_for("query_drafter")],
-        permissions = skills.service.permissions_for("query_drafter"),
-        backend = StateBackend(),
-        name = "bd_query_agent",
+        skills=[skills.domain.source_for("query_drafter")],
+        permissions=skills.service.permissions_for("query_drafter"),
+        backend=StateBackend(),
+        name="bd_query_agent",
     )
     tool_node = agent.nodes.get("tools")
     available_tools = getattr(getattr(tool_node, "bound", None), "_tools_by_name", None)

@@ -1,4 +1,5 @@
 """FastMCP handlers for BD Distill workflow and retrieval operations."""
+
 from __future__ import annotations
 import domains
 from . import schemas, service
@@ -41,19 +42,23 @@ class BDDistillTools:
     async def start_run(
         self,
         book_id: str,
-        idempotency_key: Annotated[str, Field(min_length = 1, max_length = 160)],
+        idempotency_key: Annotated[str, Field(min_length=1, max_length=160)],
         ingestion_ai_run_id: str | None = None,
     ) -> schemas.DistillCommandResult:
         return schemas.DistillCommandResult.model_validate(
             await service.start_run(book_id, idempotency_key, ingestion_ai_run_id),
         )
 
-    async def resume_run(self, book_id: str, run_id: str) -> schemas.DistillCommandResult:
+    async def resume_run(
+        self, book_id: str, run_id: str
+    ) -> schemas.DistillCommandResult:
         return schemas.DistillCommandResult.model_validate(
             await service.resume_run(book_id, run_id),
         )
 
-    async def cancel_run(self, book_id: str, run_id: str) -> schemas.DistillCommandResult:
+    async def cancel_run(
+        self, book_id: str, run_id: str
+    ) -> schemas.DistillCommandResult:
         return schemas.DistillCommandResult.model_validate(
             await service.cancel_run(book_id, run_id),
         )
@@ -84,8 +89,12 @@ class DistillBookRetrievalTools:
         page_to: int | None = None,
     ) -> schemas.RetrievalResult:
         return await service.search_store(
-            "elasticsearch", book_id, run_id, query,
-            page_from = page_from, page_to = page_to,
+            "elasticsearch",
+            book_id,
+            run_id,
+            query,
+            page_from=page_from,
+            page_to=page_to,
         )
 
     async def search_qdrant(
@@ -97,8 +106,12 @@ class DistillBookRetrievalTools:
         page_to: int | None = None,
     ) -> schemas.RetrievalResult:
         return await service.search_store(
-            "qdrant", book_id, run_id, query,
-            page_from = page_from, page_to = page_to,
+            "qdrant",
+            book_id,
+            run_id,
+            query,
+            page_from=page_from,
+            page_to=page_to,
         )
 
     async def search_neo4j(
@@ -106,7 +119,8 @@ class DistillBookRetrievalTools:
         book_id: str,
         run_id: str,
         query: str,
-        intent: domains.bd.ingestion.source.retrieval.schemas.Neo4jQueryIntent | None = None,
+        intent: domains.bd.ingestion.source.retrieval.schemas.Neo4jQueryIntent
+        | None = None,
         page_from: int | None = None,
         page_to: int | None = None,
     ) -> schemas.RetrievalResult:
@@ -115,9 +129,9 @@ class DistillBookRetrievalTools:
             book_id,
             run_id,
             query,
-            neo4j_intent = intent,
-            page_from = page_from,
-            page_to = page_to,
+            neo4j_intent=intent,
+            page_from=page_from,
+            page_to=page_to,
         )
 
     async def search_web(self, query: str) -> schemas.RetrievalResult:

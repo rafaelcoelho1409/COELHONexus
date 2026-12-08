@@ -8,4 +8,4 @@ class PatchCheck(BaseModel):
     risk: Literal["low", "medium", "high", "critical"]
     target_text: str
     replacement: str
-    confidence: float = Field(ge = 0, le = 1)
+    confidence: float = Field(ge=0, le=1)

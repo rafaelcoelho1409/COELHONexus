@@ -4,6 +4,7 @@
 `POST /api/v1/ycs/source/search`. The filter grammar is faithful to the
 deprecated YouTube Content Search stack so the FastHTML form contract is
 unchanged."""
+
 from __future__ import annotations
 
 from typing import Annotated, Literal
@@ -11,7 +12,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 
-NonEmptyStr = Annotated[str, StringConstraints(strip_whitespace = True, min_length = 1)]
+NonEmptyStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 # yt-dlp `live_status` enum (yt-dlp.docs L1358).
@@ -19,7 +20,12 @@ LiveStatus = Literal["not_live", "is_live", "is_upcoming", "was_live", "post_liv
 
 # yt-dlp `availability` enum (yt-dlp.docs L1362).
 Availability = Literal[
-    "public", "unlisted", "private", "premium_only", "subscriber_only", "needs_auth",
+    "public",
+    "unlisted",
+    "private",
+    "premium_only",
+    "subscriber_only",
+    "needs_auth",
 ]
 
 # UI-friendly duration preset; `domain.build_match_conditions` translates
@@ -35,37 +41,38 @@ class SearchRequest(BaseModel):
     support the operator prefixes documented in patterns.STRING_FILTER_OP_PREFIXES;
     a plain string defaults to a case-insensitive contains.
     """
-    model_config = ConfigDict(extra = "forbid")
+
+    model_config = ConfigDict(extra="forbid")
 
     query: NonEmptyStr
-    max_results: int = Field(default = 25, ge = 1, le = 200)
+    max_results: int = Field(default=25, ge=1, le=200)
     sort_by_date: bool = False
 
     # Duration: preset OR explicit min/max in seconds. min/max overrides preset.
     duration: DurationPreset | None = None
-    duration_min: int | None = Field(default = None, ge = 0)
-    duration_max: int | None = Field(default = None, ge = 0)
+    duration_min: int | None = Field(default=None, ge=0)
+    duration_max: int | None = Field(default=None, ge=0)
 
     # YYYYMMDD or relative ("today-2weeks", "now-1month").
-    date_after:  NonEmptyStr | None = None
+    date_after: NonEmptyStr | None = None
     date_before: NonEmptyStr | None = None
 
     # Engagement bounds.
-    min_views: int | None = Field(default = None, ge = 0)
-    max_views: int | None = Field(default = None, ge = 0)
-    min_likes: int | None = Field(default = None, ge = 0)
+    min_views: int | None = Field(default=None, ge=0)
+    max_views: int | None = Field(default=None, ge=0)
+    min_likes: int | None = Field(default=None, ge=0)
 
     # Live status — `is_live` is the simple toggle; `live_status` overrides.
-    is_live:     bool | None = None
+    is_live: bool | None = None
     live_status: LiveStatus | None = None
 
     availability: Availability | None = None
-    age_limit:    int | None = Field(default = None, ge = 0)
+    age_limit: int | None = Field(default=None, ge=0)
 
     # Operator-prefixed string filters; plain text → contains.
-    title_contains:       NonEmptyStr | None = None
+    title_contains: NonEmptyStr | None = None
     description_contains: NonEmptyStr | None = None
-    channel_name:         NonEmptyStr | None = None
+    channel_name: NonEmptyStr | None = None
     # Shorts toggle — when True, adds `duration>?60 & !url~='/shorts/'`
     # match conditions. The `?` operator (optional comparison) lets
     # entries without a duration value pass; the URL `/shorts/` check
@@ -90,35 +97,36 @@ class VideoSnippet(BaseModel):
     `"playlist"` for non-video search hits. The frontend uses `kind`
     to draw a badge and to gate bulk-action routing (only `video`
     selections can go to the Videos tab, etc.)."""
-    model_config = ConfigDict(extra = "forbid")
 
-    id:              str
-    kind:            str = "video"   # video | channel | playlist
-    title:           str | None = None
-    url:             str
-    duration:        int | None = None
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    kind: str = "video"  # video | channel | playlist
+    title: str | None = None
+    url: str
+    duration: int | None = None
     duration_string: str | None = None
-    view_count:      int | None = None
-    like_count:      int | None = None
-    channel:         str | None = None
-    channel_id:      str | None = None
-    channel_url:     str | None = None
-    thumbnail:       str | None = None
-    description:     str | None = None
-    upload_date:     str | None = None
+    view_count: int | None = None
+    like_count: int | None = None
+    channel: str | None = None
+    channel_id: str | None = None
+    channel_url: str | None = None
+    thumbnail: str | None = None
+    description: str | None = None
+    upload_date: str | None = None
     # Unix epoch seconds — yt-dlp populates one or both for live /
     # premiere / scheduled entries where `upload_date` is missing.
     # Frontend falls back to these when rendering the release date.
-    timestamp:         int | None = None
+    timestamp: int | None = None
     release_timestamp: int | None = None
-    live_status:     str | None = None
-    availability:    str | None = None
+    live_status: str | None = None
+    availability: str | None = None
     # For `kind` ∈ {"channel", "playlist"}: total number of videos
     # belonging to that channel/playlist. None for plain video rows
     # (their count would be 1, trivially) and on probe failure /
     # timeout. Populated post-search via a lightweight per-result
     # `yt-dlp --playlist-items 1` fetch (fans out in parallel).
-    video_count:     int | None = None
+    video_count: int | None = None
 
 
 class EnumerationResponse(BaseModel):
@@ -131,25 +139,31 @@ class EnumerationResponse(BaseModel):
     JSON output). For massive channels (10k+ videos) batches of 100 are
     a reasonable trade between latency per page (~3–6s) and number of
     pages."""
-    model_config = ConfigDict(extra = "forbid")
 
-    source:    str             # "channel" | "playlist"
-    source_id: str             # canonical input echo (UC..., PL..., @handle, etc.)
-    title:     str | None = None     # channel name or playlist title
-    channel:   str | None = None     # owning channel name (playlists only; mirrors title for channels)
-    total:     int | None = None     # `playlist_count`; None on extractor edge cases
-    offset:    int
-    limit:     int
-    has_more:  bool
-    items:     list[VideoSnippet]
+    model_config = ConfigDict(extra="forbid")
+
+    source: str  # "channel" | "playlist"
+    source_id: str  # canonical input echo (UC..., PL..., @handle, etc.)
+    title: str | None = None  # channel name or playlist title
+    channel: str | None = (
+        None  # owning channel name (playlists only; mirrors title for channels)
+    )
+    total: int | None = None  # `playlist_count`; None on extractor edge cases
+    offset: int
+    limit: int
+    has_more: bool
+    items: list[VideoSnippet]
 
 
 class SearchResponse(BaseModel):
     """Envelope for /source/search."""
-    model_config = ConfigDict(extra = "forbid")
 
-    query:       str
-    total:       int
-    results:     list[VideoSnippet]
-    fetched_for: int     # what we asked yt-dlp for (max_results * multiplier when filtered)
-    elapsed_s:   float
+    model_config = ConfigDict(extra="forbid")
+
+    query: str
+    total: int
+    results: list[VideoSnippet]
+    fetched_for: (
+        int  # what we asked yt-dlp for (max_results * multiplier when filtered)
+    )
+    elapsed_s: float

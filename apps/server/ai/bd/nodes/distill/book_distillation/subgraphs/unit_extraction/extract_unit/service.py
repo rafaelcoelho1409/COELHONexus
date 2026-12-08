@@ -1,4 +1,5 @@
 """Extract and persist source-cited lesson candidates from bounded source chunks."""
+
 from __future__ import annotations
 import domains
 from ....... import agents, graphs, skills
@@ -18,39 +19,53 @@ async def _invoke_learning_extractor(
     extractor_files: dict[str, Any],
 ) -> Any:
     with domains.settings.llm_counter.service.llm_context(
-        ns = "bd", run_id = run_id, node_id = "learning_extractor", stage = "distill",
+        ns="bd",
+        run_id=run_id,
+        node_id="learning_extractor",
+        stage="distill",
     ):
         return await domains.settings.chat.service.resilient_ainvoke(
-            lambda: dependencies.learning_extractor.ainvoke({
-                "messages": [{
-                    "role": "user",
-                    "content": json.dumps(payload, ensure_ascii = False),
-                }],
-                "files": extractor_files,
-            }, config = {
-                "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
-            }),
-            attempts = domains.bd.distill.ai.params.AGENT_CALL_ATTEMPTS,
-            wait_base_s = domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
+            lambda: dependencies.learning_extractor.ainvoke(
+                {
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": json.dumps(payload, ensure_ascii=False),
+                        }
+                    ],
+                    "files": extractor_files,
+                },
+                config={
+                    "callbacks": [
+                        domains.settings.llm_counter.service.LLMCounterCallback()
+                    ],
+                },
+            ),
+            attempts=domains.bd.distill.ai.params.AGENT_CALL_ATTEMPTS,
+            wait_base_s=domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
         )
 
 
-def _candidate_artifact_from_learning_unit(ref: dict[str, Any], artifact: dict[str, Any]) -> dict[str, Any]:
+def _candidate_artifact_from_learning_unit(
+    ref: dict[str, Any], artifact: dict[str, Any]
+) -> dict[str, Any]:
     """Recover candidates from a completed artifact created before extraction was split from verification."""
     candidates = []
     for lesson in artifact.get("lessons", []):
         if not isinstance(lesson, dict):
             continue
-        candidates.append({
-            "learning_unit_id": lesson.get("learning_unit_id"),
-            "kind": lesson.get("kind"),
-            "title": lesson.get("title"),
-            "claim": lesson.get("claim"),
-            "explanation": lesson.get("explanation"),
-            "attribution": lesson.get("attribution"),
-            "evidence": lesson.get("evidence", []),
-            "confidence": lesson.get("confidence", 0.5),
-        })
+        candidates.append(
+            {
+                "learning_unit_id": lesson.get("learning_unit_id"),
+                "kind": lesson.get("kind"),
+                "title": lesson.get("title"),
+                "claim": lesson.get("claim"),
+                "explanation": lesson.get("explanation"),
+                "attribution": lesson.get("attribution"),
+                "evidence": lesson.get("evidence", []),
+                "confidence": lesson.get("confidence", 0.5),
+            }
+        )
     return {
         "unit_id": ref["unit_id"],
         "page_number": artifact.get("page_number", ref["page_number"]),
@@ -59,7 +74,9 @@ def _candidate_artifact_from_learning_unit(ref: dict[str, Any], artifact: dict[s
         "section_path": artifact.get("section_path", ref["section_path"]),
         "source_sha256": artifact.get("source_sha256", ref["source_sha256"]),
         "text_sha256": artifact["text_sha256"],
-        "source_char_range": artifact.get("source_char_range", [ref["char_start"], ref["char_end"]]),
+        "source_char_range": artifact.get(
+            "source_char_range", [ref["char_start"], ref["char_end"]]
+        ),
         "extraction_status": artifact.get("extraction_status", "complete"),
         "candidates": candidates,
         "omitted_material": artifact.get("omitted_material", []),
@@ -76,11 +93,16 @@ async def extract_unit(
     storage = dependencies.storage
     input_record = json.loads(await storage.read_text(ref["input_key"]))
     source_text = input_record.get("text")
-    if not isinstance(source_text, str) or domains.bd.distill.ai.domain.sha256_text(source_text) != ref["text_sha256"]:
+    if (
+        not isinstance(source_text, str)
+        or domains.bd.distill.ai.domain.sha256_text(source_text) != ref["text_sha256"]
+    ):
         raise ValueError(f"Distill input {ref['unit_id']} failed its integrity check")
 
     candidate_key = domains.bd.distill.ai.keys.extraction_candidate_key(
-        state["book_id"], state["run_id"], ref["unit_id"],
+        state["book_id"],
+        state["run_id"],
+        ref["unit_id"],
     )
     if await storage.exists(candidate_key):
         artifact = json.loads(await storage.read_text(candidate_key))
@@ -89,22 +111,27 @@ async def extract_unit(
             or artifact.get("source_sha256") != ref["source_sha256"]
             or artifact.get("text_sha256") != ref["text_sha256"]
         ):
-            raise ValueError("an immutable extraction-candidate artifact has conflicting source content")
+            raise ValueError(
+                "an immutable extraction-candidate artifact has conflicting source content"
+            )
         ref["learning_unit_ids"] = [
             candidate["learning_unit_id"]
             for candidate in artifact.get("candidates", [])
-            if isinstance(candidate, dict) and isinstance(candidate.get("learning_unit_id"), str)
+            if isinstance(candidate, dict)
+            and isinstance(candidate.get("learning_unit_id"), str)
         ]
         await graphs.service.report(
             dependencies.progress_callback,
-            kind = "unit_extraction",
-            status = "done",
-            unit_id = ref["unit_id"],
+            kind="unit_extraction",
+            status="done",
+            unit_id=ref["unit_id"],
         )
         return {"extracted_units": [ref]}
 
     learning_unit_key = domains.bd.distill.ai.keys.learning_unit_key(
-        state["book_id"], state["run_id"], ref["unit_id"],
+        state["book_id"],
+        state["run_id"],
+        ref["unit_id"],
     )
     if await storage.exists(learning_unit_key):
         learning_unit = json.loads(await storage.read_text(learning_unit_key))
@@ -113,30 +140,33 @@ async def extract_unit(
             or learning_unit.get("source_sha256") != ref["source_sha256"]
             or learning_unit.get("text_sha256") != ref["text_sha256"]
         ):
-            raise ValueError("an immutable learning-unit artifact has conflicting source content")
+            raise ValueError(
+                "an immutable learning-unit artifact has conflicting source content"
+            )
         candidate_artifact = _candidate_artifact_from_learning_unit(ref, learning_unit)
         await storage.write(
             candidate_key,
             domains.bd.distill.ai.domain.json_body(candidate_artifact),
-            content_type = domains.bd.distill.ai.params.JSON_TYPE,
+            content_type=domains.bd.distill.ai.params.JSON_TYPE,
         )
         ref["learning_unit_ids"] = [
-            candidate["learning_unit_id"] for candidate in candidate_artifact["candidates"]
+            candidate["learning_unit_id"]
+            for candidate in candidate_artifact["candidates"]
             if isinstance(candidate.get("learning_unit_id"), str)
         ]
         await graphs.service.report(
             dependencies.progress_callback,
-            kind = "unit_extraction",
-            status = "done",
-            unit_id = ref["unit_id"],
+            kind="unit_extraction",
+            status="done",
+            unit_id=ref["unit_id"],
         )
         return {"extracted_units": [ref]}
 
     await graphs.service.report(
         dependencies.progress_callback,
-        kind = "activity",
-        node = "extract_unit",
-        current_task = f"Extracting lessons from page {ref['page_number']}",
+        kind="activity",
+        node="extract_unit",
+        current_task=f"Extracting lessons from page {ref['page_number']}",
     )
     prompt_payload = {
         "task": "Extract the important learning units from this source chunk.",
@@ -149,7 +179,9 @@ async def extract_unit(
     extraction = None
     extraction_needs_review = False
     quote_repair_flags: list[str] = []
-    response_attempts = agents.distill.learning_extractor.params.MAX_STRUCTURED_RESPONSE_ATTEMPTS
+    response_attempts = (
+        agents.distill.learning_extractor.params.MAX_STRUCTURED_RESPONSE_ATTEMPTS
+    )
     for attempt in range(response_attempts):
         payload = dict(prompt_payload)
         if attempt:
@@ -181,7 +213,9 @@ async def extract_unit(
                     ref["page_number"],
                 )
             raise
-        extraction = domains.bd.distill.ai.domain.learning_extraction_from_agent_result(result)
+        extraction = domains.bd.distill.ai.domain.learning_extraction_from_agent_result(
+            result
+        )
         if extraction is not None:
             break
         logger.warning(
@@ -199,18 +233,27 @@ async def extract_unit(
             ref["page_number"],
             response_attempts,
         )
-        extraction = domains.bd.distill.ai.schemas.LearningExtraction(lessons = [], omitted_material = [])
+        extraction = domains.bd.distill.ai.schemas.LearningExtraction(
+            lessons=[], omitted_material=[]
+        )
         extraction_needs_review = True
 
     if extraction.lessons:
-        def has_supported_quote(lesson: domains.bd.distill.ai.schemas.ExtractedLesson) -> bool:
+
+        def has_supported_quote(
+            lesson: domains.bd.distill.ai.schemas.ExtractedLesson,
+        ) -> bool:
             return any(
                 quote.page_number == ref["page_number"]
-                and domains.bd.distill.ai.domain.quote_is_supported(quote.quote, source_text)
+                and domains.bd.distill.ai.domain.quote_is_supported(
+                    quote.quote, source_text
+                )
                 for quote in lesson.evidence
             )
 
-        unsupported_quote_lessons = [lesson for lesson in extraction.lessons if not has_supported_quote(lesson)]
+        unsupported_quote_lessons = [
+            lesson for lesson in extraction.lessons if not has_supported_quote(lesson)
+        ]
         if unsupported_quote_lessons:
             await graphs.service.report_node_activity(
                 dependencies.progress_callback,
@@ -223,7 +266,10 @@ async def extract_unit(
                 "section_path": ref["section_path"],
                 "source_chunk_id": ref["unit_id"],
                 "markdown": source_text,
-                "lesson_candidates": [lesson.model_dump(mode = "json") for lesson in unsupported_quote_lessons],
+                "lesson_candidates": [
+                    lesson.model_dump(mode="json")
+                    for lesson in unsupported_quote_lessons
+                ],
                 "response_retry": (
                     "Return a LearningExtraction containing only corrected versions of the supplied candidates. "
                     "Keep each source-supported lesson's claim and explanation intact when possible. Replace each "
@@ -238,20 +284,36 @@ async def extract_unit(
                     quote_repair_payload,
                     extractor_files,
                 )
-                repaired_extraction = domains.bd.distill.ai.domain.learning_extraction_from_agent_result(repair_result)
+                repaired_extraction = (
+                    domains.bd.distill.ai.domain.learning_extraction_from_agent_result(
+                        repair_result
+                    )
+                )
                 if repaired_extraction is not None:
-                    supported_lessons = [lesson for lesson in extraction.lessons if has_supported_quote(lesson)]
-                    seen_claims = {" ".join(lesson.claim.casefold().split()) for lesson in supported_lessons}
+                    supported_lessons = [
+                        lesson
+                        for lesson in extraction.lessons
+                        if has_supported_quote(lesson)
+                    ]
+                    seen_claims = {
+                        " ".join(lesson.claim.casefold().split())
+                        for lesson in supported_lessons
+                    }
                     recovered_count = 0
                     for lesson in repaired_extraction.lessons:
                         if not has_supported_quote(lesson):
                             continue
                         normalized_claim = " ".join(lesson.claim.casefold().split())
-                        if normalized_claim not in seen_claims and len(supported_lessons) < 8:
+                        if (
+                            normalized_claim not in seen_claims
+                            and len(supported_lessons) < 8
+                        ):
                             supported_lessons.append(lesson)
                             seen_claims.add(normalized_claim)
                             recovered_count += 1
-                    extraction = extraction.model_copy(update = {"lessons": supported_lessons})
+                    extraction = extraction.model_copy(
+                        update={"lessons": supported_lessons}
+                    )
                     quote_repair_flags.append(
                         "Evidence quotations were corrected in one bounded source-grounded repair pass."
                         if recovered_count
@@ -282,27 +344,35 @@ async def extract_unit(
         )
     for lesson in extraction.lessons:
         evidence = [
-            quote.model_dump(mode = "json")
+            quote.model_dump(mode="json")
             for quote in lesson.evidence
-            if quote.page_number == ref["page_number"] and domains.bd.distill.ai.domain.quote_is_supported(
-                quote.quote, source_text,
+            if quote.page_number == ref["page_number"]
+            and domains.bd.distill.ai.domain.quote_is_supported(
+                quote.quote,
+                source_text,
             )
         ]
         if not evidence:
-            review_flags.append("A proposed lesson had no exact quotation in its source chunk and was excluded.")
+            review_flags.append(
+                "A proposed lesson had no exact quotation in its source chunk and was excluded."
+            )
             continue
-        candidates.append({
-            "kind": lesson.kind,
-            "title": lesson.title,
-            "claim": lesson.claim,
-            "explanation": lesson.explanation,
-            "attribution": lesson.attribution,
-            "evidence": evidence,
-            "confidence": lesson.confidence,
-        })
+        candidates.append(
+            {
+                "kind": lesson.kind,
+                "title": lesson.title,
+                "claim": lesson.claim,
+                "explanation": lesson.explanation,
+                "attribution": lesson.attribution,
+                "evidence": evidence,
+                "confidence": lesson.confidence,
+            }
+        )
     for index, candidate in enumerate(candidates):
         candidate["learning_unit_id"] = domains.bd.distill.ai.domain.stable_id(
-            ref["unit_id"], str(index), candidate["claim"],
+            ref["unit_id"],
+            str(index),
+            candidate["claim"],
         )
 
     candidate_artifact = {
@@ -322,13 +392,15 @@ async def extract_unit(
     await storage.write(
         candidate_key,
         domains.bd.distill.ai.domain.json_body(candidate_artifact),
-        content_type = domains.bd.distill.ai.params.JSON_TYPE,
+        content_type=domains.bd.distill.ai.params.JSON_TYPE,
     )
-    ref["learning_unit_ids"] = [candidate["learning_unit_id"] for candidate in candidates]
+    ref["learning_unit_ids"] = [
+        candidate["learning_unit_id"] for candidate in candidates
+    ]
     await graphs.service.report(
         dependencies.progress_callback,
-        kind = "unit_extraction",
-        status = "done",
-        unit_id = ref["unit_id"],
+        kind="unit_extraction",
+        status="done",
+        unit_id=ref["unit_id"],
     )
     return {"extracted_units": [ref]}

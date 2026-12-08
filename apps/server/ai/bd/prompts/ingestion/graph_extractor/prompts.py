@@ -11,5 +11,5 @@ SYSTEM_PROMPT = (
 
 def get_system_prompt() -> str:
     return service.get_system_prompt(
-        "bd.ingestion.graph_extractor", SYSTEM_PROMPT
+        "coelhonexus.bd.ingestion.prompt.graph_extractor", SYSTEM_PROMPT
     )

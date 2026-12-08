@@ -1,4 +1,5 @@
 """Prepare chapter groups and load persisted learning-unit evidence."""
+
 from __future__ import annotations
 import domains
 
@@ -35,7 +36,9 @@ async def read_learning_units(
     async def load_source_artifact(key: str) -> None:
         artifact = json.loads(await storage.read_text(key))
         for lesson in artifact.get("lessons", []):
-            lesson_id = lesson.get("learning_unit_id") if isinstance(lesson, dict) else None
+            lesson_id = (
+                lesson.get("learning_unit_id") if isinstance(lesson, dict) else None
+            )
             if lesson_id in wanted:
                 records_by_id[lesson_id] = {
                     **lesson,
@@ -44,13 +47,17 @@ async def read_learning_units(
                 }
 
     for source_unit_id in dict.fromkeys(source_by_lesson.values()):
-        source_key = domains.bd.distill.ai.keys.learning_unit_key(book_id, run_id, source_unit_id)
+        source_key = domains.bd.distill.ai.keys.learning_unit_key(
+            book_id, run_id, source_unit_id
+        )
         loaded_source_keys.add(source_key)
         await load_source_artifact(source_key)
 
     missing_ids = wanted - records_by_id.keys()
     if missing_ids:
-        prefix = f"{domains.bd.distill.ai.keys.run_prefix(book_id, run_id)}learning-units/"
+        prefix = (
+            f"{domains.bd.distill.ai.keys.run_prefix(book_id, run_id)}learning-units/"
+        )
         for key in await storage.list(prefix):
             if key in loaded_source_keys:
                 continue
@@ -61,7 +68,9 @@ async def read_learning_units(
 
     if missing_ids:
         missing = ", ".join(sorted(missing_ids)[:5])
-        raise ValueError(f"chapter learning units have no persisted source artifact: {missing}")
+        raise ValueError(
+            f"chapter learning units have no persisted source artifact: {missing}"
+        )
     return [records_by_id[unit_id] for unit_id in requested_ids]
 
 
@@ -87,11 +96,15 @@ async def _write_chapter_input(
         section_path,
         first_page,
         last_page,
-        source_entry_id = source_entry_id,
-        chapter_order = chapter_order,
+        source_entry_id=source_entry_id,
+        chapter_order=chapter_order,
     )
-    chapter_id = domains.bd.distill.ai.domain.stable_id(structure_id, str(batch), *unit_ids)
-    input_key = domains.bd.distill.ai.keys.chapter_input_key(book_id, run_id, chapter_id)
+    chapter_id = domains.bd.distill.ai.domain.stable_id(
+        structure_id, str(batch), *unit_ids
+    )
+    input_key = domains.bd.distill.ai.keys.chapter_input_key(
+        book_id, run_id, chapter_id
+    )
     record = {
         "chapter_id": chapter_id,
         "structure_id": structure_id,
@@ -111,16 +124,28 @@ async def _write_chapter_input(
     if await storage.exists(input_key):
         existing = json.loads(await storage.read_text(input_key))
         legacy_record = {
-            key: value for key, value in record.items() if key not in {"unit_sources", "source_figures"}
+            key: value
+            for key, value in record.items()
+            if key not in {"unit_sources", "source_figures"}
         }
-        legacy_record_with_units = {key: value for key, value in record.items() if key != "source_figures"}
+        legacy_record_with_units = {
+            key: value for key, value in record.items() if key != "source_figures"
+        }
         if existing not in (record, legacy_record, legacy_record_with_units):
-            raise ValueError("an immutable chapter-input key has conflicting learning units")
+            raise ValueError(
+                "an immutable chapter-input key has conflicting learning units"
+            )
     else:
-        await storage.write(input_key, domains.bd.distill.ai.domain.json_body(record), content_type = domains.bd.distill.ai.params.JSON_TYPE)
+        await storage.write(
+            input_key,
+            domains.bd.distill.ai.domain.json_body(record),
+            content_type=domains.bd.distill.ai.params.JSON_TYPE,
+        )
     return {
         "chapter_id": chapter_id,
-        "artifact_key": domains.bd.distill.ai.keys.chapter_key(book_id, run_id, chapter_id),
+        "artifact_key": domains.bd.distill.ai.keys.chapter_key(
+            book_id, run_id, chapter_id
+        ),
         "section_path": list(section_path),
         "part_index": batch,
         "structure_id": structure_id,
@@ -147,14 +172,16 @@ async def prepare_chapters(
     for ref in completed_units:
         if on_unit_progress is not None:
             await on_unit_progress(ref["unit_id"], "running", total_units)
-        artifact_key = domains.bd.distill.ai.keys.learning_unit_key(state["book_id"], state["run_id"], ref["unit_id"])
+        artifact_key = domains.bd.distill.ai.keys.learning_unit_key(
+            state["book_id"], state["run_id"], ref["unit_id"]
+        )
         artifact = json.loads(await storage.read_text(artifact_key))
         unit_ids = [item["learning_unit_id"] for item in artifact.get("lessons", [])]
         if unit_ids:
             refs.append({**ref, "learning_unit_ids": unit_ids})
         if on_unit_progress is not None:
             await on_unit_progress(ref["unit_id"], "done", total_units)
-    refs.sort(key = lambda ref: (ref["page_number"], ref["char_start"], ref["unit_id"]))
+    refs.sort(key=lambda ref: (ref["page_number"], ref["char_start"], ref["unit_id"]))
     source_chapters = state.get("source_chapters", [])
     groups: list[dict[str, Any]] = []
     chapter_mapping_notes = list(state.get("chapter_mapping_notes", []))
@@ -177,9 +204,8 @@ async def prepare_chapters(
             ):
                 continue
             section_path = item.get("section_path")
-            if (
-                isinstance(section_path, list)
-                and all(isinstance(part, str) for part in section_path)
+            if isinstance(section_path, list) and all(
+                isinstance(part, str) for part in section_path
             ):
                 section_path = [part.strip() for part in section_path if part.strip()]
             else:
@@ -202,21 +228,27 @@ async def prepare_chapters(
             if (
                 type(end_char) is not int
                 or end_char < 0
-                or (first_page == last_page and start_char is not None and end_char <= start_char)
+                or (
+                    first_page == last_page
+                    and start_char is not None
+                    and end_char <= start_char
+                )
             ):
                 end_char = None
-            valid_source_chapters.append({
-                **item,
-                "title": title.strip(),
-                "first_page": first_page,
-                "last_page": last_page,
-                "section_path": section_path,
-                "source_entry_id": source_entry_id,
-                "parent_entry_id": parent_entry_id,
-                "chapter_order": chapter_order,
-                "start_char": start_char,
-                "end_char": end_char,
-            })
+            valid_source_chapters.append(
+                {
+                    **item,
+                    "title": title.strip(),
+                    "first_page": first_page,
+                    "last_page": last_page,
+                    "section_path": section_path,
+                    "source_entry_id": source_entry_id,
+                    "parent_entry_id": parent_entry_id,
+                    "chapter_order": chapter_order,
+                    "start_char": start_char,
+                    "end_char": end_char,
+                }
+            )
 
         # Structure extraction can split one continuous heading into adjacent
         # spans with different entry IDs. Merge touching spans by their full
@@ -224,7 +256,7 @@ async def prepare_chapters(
         coalesced_by_heading: dict[tuple[str, ...], list[dict[str, Any]]] = {}
         for chapter in sorted(
             valid_source_chapters,
-            key = lambda item: (
+            key=lambda item: (
                 item["first_page"],
                 item["start_char"] if item["start_char"] is not None else -1,
                 item["chapter_order"],
@@ -244,11 +276,14 @@ async def prepare_chapters(
             if ranges_touch:
                 if chapter["first_page"] == previous["first_page"]:
                     starts = [
-                        value for value in (previous["start_char"], chapter["start_char"])
+                        value
+                        for value in (previous["start_char"], chapter["start_char"])
                         if value is not None
                     ]
                     previous["start_char"] = min(starts) if starts else None
-                previous["first_page"] = min(previous["first_page"], chapter["first_page"])
+                previous["first_page"] = min(
+                    previous["first_page"], chapter["first_page"]
+                )
                 if chapter["last_page"] >= previous["last_page"]:
                     previous["end_char"] = chapter["end_char"]
                 previous["last_page"] = max(previous["last_page"], chapter["last_page"])
@@ -269,19 +304,26 @@ async def prepare_chapters(
         for chapter in coalesced_source_chapters:
             boundary_group_id = chapter.get("boundary_group_id")
             if isinstance(boundary_group_id, str) and boundary_group_id:
-                chapters_by_boundary_group.setdefault(boundary_group_id, []).append(chapter)
+                chapters_by_boundary_group.setdefault(boundary_group_id, []).append(
+                    chapter
+                )
 
         grouped_boundary_ids = set(chapters_by_boundary_group)
         planned_source_chapters = [
-            chapter for chapter in coalesced_source_chapters
+            chapter
+            for chapter in coalesced_source_chapters
             if chapter.get("boundary_group_id") not in grouped_boundary_ids
         ]
         for boundary_group_id, boundary_chapters in chapters_by_boundary_group.items():
-            boundary_chapters.sort(key = lambda item: (item["chapter_order"], item["title"].casefold()))
+            boundary_chapters.sort(
+                key=lambda item: (item["chapter_order"], item["title"].casefold())
+            )
             titles = list(dict.fromkeys(item["title"] for item in boundary_chapters))
             combined_title = " / ".join(titles)
             common_path = []
-            for path_parts in zip(*(item["section_path"] for item in boundary_chapters), strict = False):
+            for path_parts in zip(
+                *(item["section_path"] for item in boundary_chapters), strict=False
+            ):
                 if len({part.casefold() for part in path_parts}) != 1:
                     break
                 common_path.append(path_parts[0])
@@ -289,28 +331,38 @@ async def prepare_chapters(
             while common_path and common_path[-1].casefold() in title_keys:
                 common_path.pop()
             common_parent_ids = {item["parent_entry_id"] for item in boundary_chapters}
-            planned_source_chapters.append({
-                "title": combined_title,
-                "section_path": [*common_path, combined_title],
-                "first_page": min(item["first_page"] for item in boundary_chapters),
-                "last_page": max(item["last_page"] for item in boundary_chapters),
-                "source_entry_id": boundary_group_id,
-                "parent_entry_id": next(iter(common_parent_ids)) if len(common_parent_ids) == 1 else None,
-                "chapter_order": min(item["chapter_order"] for item in boundary_chapters),
-                "start_char": None,
-                "end_char": None,
-            })
+            planned_source_chapters.append(
+                {
+                    "title": combined_title,
+                    "section_path": [*common_path, combined_title],
+                    "first_page": min(item["first_page"] for item in boundary_chapters),
+                    "last_page": max(item["last_page"] for item in boundary_chapters),
+                    "source_entry_id": boundary_group_id,
+                    "parent_entry_id": next(iter(common_parent_ids))
+                    if len(common_parent_ids) == 1
+                    else None,
+                    "chapter_order": min(
+                        item["chapter_order"] for item in boundary_chapters
+                    ),
+                    "start_char": None,
+                    "end_char": None,
+                }
+            )
 
-        planned_source_chapters.sort(key = lambda item: (
-            item["first_page"],
-            item["start_char"] if item["start_char"] is not None else -1,
-            item["chapter_order"],
-            item["source_entry_id"] or item["title"].casefold(),
-        ))
+        planned_source_chapters.sort(
+            key=lambda item: (
+                item["first_page"],
+                item["start_char"] if item["start_char"] is not None else -1,
+                item["chapter_order"],
+                item["source_entry_id"] or item["title"].casefold(),
+            )
+        )
         for index, chapter in enumerate(planned_source_chapters[:-1]):
             next_chapter = planned_source_chapters[index + 1]
             if (
-                chapter["first_page"] <= next_chapter["first_page"] <= chapter["last_page"]
+                chapter["first_page"]
+                <= next_chapter["first_page"]
+                <= chapter["last_page"]
                 and next_chapter["first_page"] == chapter["last_page"]
                 and chapter["start_char"] is not None
                 and next_chapter["start_char"] is not None
@@ -323,7 +375,8 @@ async def prepare_chapters(
             first_page = chapter.get("first_page")
             last_page = chapter.get("last_page")
             selected_refs = [
-                ref for ref in refs
+                ref
+                for ref in refs
                 if (
                     first_page <= ref["page_number"] <= last_page
                     and ref["unit_id"] not in assigned_unit_ids
@@ -345,16 +398,18 @@ async def prepare_chapters(
                     "lessons and is omitted from the synthesized chapters."
                 )
                 continue
-            groups.append({
-                "title": title,
-                "first_page": first_page,
-                "last_page": last_page,
-                "section_path": chapter["section_path"],
-                "source_entry_id": chapter["source_entry_id"],
-                "parent_entry_id": chapter["parent_entry_id"],
-                "chapter_order": chapter["chapter_order"],
-                "refs": selected_refs,
-            })
+            groups.append(
+                {
+                    "title": title,
+                    "first_page": first_page,
+                    "last_page": last_page,
+                    "section_path": chapter["section_path"],
+                    "source_entry_id": chapter["source_entry_id"],
+                    "parent_entry_id": chapter["parent_entry_id"],
+                    "chapter_order": chapter["chapter_order"],
+                    "refs": selected_refs,
+                }
+            )
             assigned_unit_ids.update(ref["unit_id"] for ref in selected_refs)
 
     unassigned_by_root: dict[str, list[dict[str, Any]]] = {}
@@ -364,24 +419,33 @@ async def prepare_chapters(
         path = [item.strip() for item in ref.get("section_path", []) if item.strip()]
         title = path[0] if path else "Unassigned material"
         unassigned_by_root.setdefault(title, []).append(ref)
-    for chapter_order, (title, section_refs) in enumerate(sorted(
-        unassigned_by_root.items(), key = lambda item: min(ref["page_number"] for ref in item[1]),
-    ), start = len(groups)):
-        groups.append({
-            "title": title,
-            "first_page": min(ref["page_number"] for ref in section_refs),
-            "last_page": max(ref["page_number"] for ref in section_refs),
-            "section_path": [title],
-            "source_entry_id": None,
-            "parent_entry_id": None,
-            "chapter_order": chapter_order,
-            "refs": section_refs,
-        })
+    for chapter_order, (title, section_refs) in enumerate(
+        sorted(
+            unassigned_by_root.items(),
+            key=lambda item: min(ref["page_number"] for ref in item[1]),
+        ),
+        start=len(groups),
+    ):
+        groups.append(
+            {
+                "title": title,
+                "first_page": min(ref["page_number"] for ref in section_refs),
+                "last_page": max(ref["page_number"] for ref in section_refs),
+                "section_path": [title],
+                "source_entry_id": None,
+                "parent_entry_id": None,
+                "chapter_order": chapter_order,
+                "refs": section_refs,
+            }
+        )
 
     planned_groups = sorted(
         groups,
-        key = lambda item: (
-            item["first_page"], item["last_page"], item.get("chapter_order", 0), item["title"].casefold(),
+        key=lambda item: (
+            item["first_page"],
+            item["last_page"],
+            item.get("chapter_order", 0),
+            item["title"].casefold(),
         ),
     )
     structure_ids = [
@@ -390,17 +454,19 @@ async def prepare_chapters(
             group["section_path"],
             group["first_page"],
             group["last_page"],
-            source_entry_id = group.get("source_entry_id"),
-            chapter_order = group.get("chapter_order"),
+            source_entry_id=group.get("source_entry_id"),
+            chapter_order=group.get("chapter_order"),
         )
         for group in planned_groups
     ]
     if len(structure_ids) != len(set(structure_ids)):
-        raise ValueError("the prepared source chapters contain duplicate structural identities")
+        raise ValueError(
+            "the prepared source chapters contain duplicate structural identities"
+        )
 
     chapter_refs = []
     chapter_group_refs = []
-    for group, structure_id in zip(planned_groups, structure_ids, strict = True):
+    for group, structure_id in zip(planned_groups, structure_ids, strict=True):
         title = group["title"]
         section_path = tuple(group["section_path"])
         section_refs = group["refs"]
@@ -419,16 +485,35 @@ async def prepare_chapters(
             for unit_id in ref.get("learning_unit_ids", []):
                 selected.append(unit_id)
                 selected_refs_by_unit[unit_id] = ref
-                if len(selected) == domains.bd.distill.ai.params.MAX_CHAPTER_UNITS_PER_REQUEST:
-                    subsection_paths = domains.bd.distill.ai.synthesize.domain.subsection_paths(selected, selected_refs_by_unit)
+                if (
+                    len(selected)
+                    == domains.bd.distill.ai.params.MAX_CHAPTER_UNITS_PER_REQUEST
+                ):
+                    subsection_paths = (
+                        domains.bd.distill.ai.synthesize.domain.subsection_paths(
+                            selected, selected_refs_by_unit
+                        )
+                    )
                     chapter_ref = await _write_chapter_input(
-                        storage, state["book_id"], state["run_id"], title, section_path,
-                        group.get("source_entry_id"), group.get("parent_entry_id"), group["chapter_order"],
-                        group["first_page"], group["last_page"], subsection_paths, batch_index, selected,
+                        storage,
+                        state["book_id"],
+                        state["run_id"],
+                        title,
+                        section_path,
+                        group.get("source_entry_id"),
+                        group.get("parent_entry_id"),
+                        group["chapter_order"],
+                        group["first_page"],
+                        group["last_page"],
+                        subsection_paths,
+                        batch_index,
+                        selected,
                         [
                             {
                                 "learning_unit_id": unit_id,
-                                "source_unit_id": selected_refs_by_unit[unit_id]["unit_id"],
+                                "source_unit_id": selected_refs_by_unit[unit_id][
+                                    "unit_id"
+                                ],
                             }
                             for unit_id in selected
                         ],
@@ -440,11 +525,23 @@ async def prepare_chapters(
                     selected_refs_by_unit = {}
                     batch_index += 1
         if selected:
-            subsection_paths = domains.bd.distill.ai.synthesize.domain.subsection_paths(selected, selected_refs_by_unit)
+            subsection_paths = domains.bd.distill.ai.synthesize.domain.subsection_paths(
+                selected, selected_refs_by_unit
+            )
             chapter_ref = await _write_chapter_input(
-                storage, state["book_id"], state["run_id"], title, section_path,
-                group.get("source_entry_id"), group.get("parent_entry_id"), group["chapter_order"],
-                group["first_page"], group["last_page"], subsection_paths, batch_index, selected,
+                storage,
+                state["book_id"],
+                state["run_id"],
+                title,
+                section_path,
+                group.get("source_entry_id"),
+                group.get("parent_entry_id"),
+                group["chapter_order"],
+                group["first_page"],
+                group["last_page"],
+                subsection_paths,
+                batch_index,
+                selected,
                 [
                     {
                         "learning_unit_id": unit_id,
@@ -463,7 +560,6 @@ async def prepare_chapters(
             chapter_group_ref: dict[str, Any] = {
                 "structure_id": structure_id,
                 "title": title,
-                "structure_id": structure_id,
                 "source_entry_id": group.get("source_entry_id"),
                 "parent_entry_id": group.get("parent_entry_id"),
                 "chapter_order": group["chapter_order"],
@@ -474,7 +570,9 @@ async def prepare_chapters(
             }
             chapter_group_refs.append(chapter_group_ref)
     if not chapter_refs:
-        raise ValueError("no source-grounded learning units were extracted from the completed book")
+        raise ValueError(
+            "no source-grounded learning units were extracted from the completed book"
+        )
     return {
         "chapter_refs": chapter_refs,
         "chapter_group_refs": chapter_group_refs,
@@ -499,15 +597,13 @@ async def synthesize_chapter_batch(
 
     learning_units_by_id = None
     if pending_refs:
-        unit_ids = list(dict.fromkeys(
-            unit_id
-            for ref in pending_refs
-            for unit_id in ref["unit_ids"]
-        ))
+        unit_ids = list(
+            dict.fromkeys(
+                unit_id for ref in pending_refs for unit_id in ref["unit_ids"]
+            )
+        )
         unit_sources = [
-            source
-            for ref in pending_refs
-            for source in ref.get("unit_sources", [])
+            source for ref in pending_refs for source in ref.get("unit_sources", [])
         ]
         units = await read_learning_units(
             storage,
@@ -516,7 +612,7 @@ async def synthesize_chapter_batch(
             unit_ids,
             unit_sources,
         )
-        learning_units_by_id = dict(zip(unit_ids, units, strict = True))
+        learning_units_by_id = dict(zip(unit_ids, units, strict=True))
 
     synthesized = []
     for ref in chapter_batch:

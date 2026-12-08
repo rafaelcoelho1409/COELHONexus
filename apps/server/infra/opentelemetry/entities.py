@@ -6,6 +6,7 @@ instrument), and the log-dedup filter (a stateful entity with a real
 invariant — see DedupeRateLimitFilter). Neither belongs in service.py,
 which is I/O only.
 """
+
 from __future__ import annotations
 from . import domain, params
 
@@ -15,102 +16,117 @@ from dataclasses import dataclass
 from typing import Literal
 
 
-@dataclass(frozen = True, slots = True)
+@dataclass(frozen=True, slots=True)
 class MetricSpec:
     """`name` is the wire name that lands in Mimir."""
-    key:         str
-    name:        str
+
+    key: str
+    name: str
     description: str
-    kind:        Literal["counter", "histogram"]
-    unit:        str = ""
+    kind: Literal["counter", "histogram"]
+    unit: str = ""
 
 
 INSTRUMENTS: tuple[MetricSpec, ...] = (
     MetricSpec(
-        key         = "ycs_ask_run_duration",
-        name        = "ycs.ask_run_duration_seconds",
-        description = "End-to-end YCS Ask wall-clock duration",
-        kind        = "histogram",
-        unit        = "s",
+        key="ycs_ask_run_duration",
+        name="coelhonexus.ycs.ask.run.duration",
+        description="End-to-end YCS Ask wall-clock duration",
+        kind="histogram",
+        unit="s",
     ),
     MetricSpec(
-        key         = "ycs_ask_run_total",
-        name        = "ycs.ask_run_total",
-        description = "YCS Ask run count by route, mode, and outcome",
-        kind        = "counter",
+        key="ycs_ask_run_total",
+        name="coelhonexus.ycs.ask.runs",
+        description=(
+            "YCS Ask run count by coelhonexus.ycs.ask.route, .mode, and .outcome"
+        ),
+        kind="counter",
+        unit="{run}",
     ),
     MetricSpec(
-        key         = "ycs_retrieved_docs",
-        name        = "ycs.retrieved_docs",
-        description = "Documents retrieved before grading",
-        kind        = "histogram",
-        unit        = "1",
+        key="ycs_retrieved_docs",
+        name="coelhonexus.ycs.ask.documents.retrieved",
+        description="Documents retrieved before grading by YCS Ask route and mode",
+        kind="histogram",
+        unit="{document}",
     ),
     MetricSpec(
-        key         = "ycs_graded_docs",
-        name        = "ycs.graded_docs",
-        description = "Documents kept after grading",
-        kind        = "histogram",
-        unit        = "1",
+        key="ycs_graded_docs",
+        name="coelhonexus.ycs.ask.documents.graded",
+        description="Documents kept after grading by YCS Ask route and mode",
+        kind="histogram",
+        unit="{document}",
     ),
     MetricSpec(
-        key         = "ycs_rewrite_total",
-        name        = "ycs.rewrite_total",
-        description = "YCS query rewrite count",
-        kind        = "counter",
+        key="ycs_rewrite_total",
+        name="coelhonexus.ycs.ask.query.rewrites",
+        description="YCS query rewrite count by route and outcome",
+        kind="counter",
+        unit="{rewrite}",
     ),
     MetricSpec(
-        key         = "ycs_subquestion_total",
-        name        = "ycs.subquestion_total",
-        description = "YCS deep-mode sub-question outcomes",
-        kind        = "counter",
+        key="ycs_subquestion_total",
+        name="coelhonexus.ycs.ask.subquestions",
+        description="YCS deep-mode sub-question count by route and outcome",
+        kind="counter",
+        unit="{subquestion}",
     ),
     MetricSpec(
-        key         = "ycs_citation_count",
-        name        = "ycs.citation_count",
-        description = "Number of citations attached to YCS answers",
-        kind        = "histogram",
-        unit        = "1",
+        key="ycs_citation_count",
+        name="coelhonexus.ycs.ask.citations",
+        description="Citation count per YCS answer by route, mode, and outcome",
+        kind="histogram",
+        unit="{citation}",
     ),
     MetricSpec(
-        key         = "ycs_grounded_total",
-        name        = "ycs.grounded_total",
-        description = "Grounded YCS answers by route and mode",
-        kind        = "counter",
+        key="ycs_grounded_total",
+        name="coelhonexus.ycs.ask.grounded.answers",
+        description="Grounded YCS answers by route and mode",
+        kind="counter",
+        unit="{answer}",
     ),
     MetricSpec(
-        key         = "gen_ai_call_duration",
-        name        = "gen_ai.call_duration_seconds",
-        description = "LLM/embedding call wall-clock — labels: operation ∈ {chat, embedding}, model, outcome",
-        kind        = "histogram",
-        unit        = "s",
+        key="gen_ai_call_duration",
+        name="coelhonexus.ai.call.duration",
+        description=(
+            "LLM/embedding call duration with application operation and model attributes "
+            "plus the application outcome"
+        ),
+        kind="histogram",
+        unit="s",
     ),
     MetricSpec(
-        key         = "gen_ai_call_total",
-        name        = "gen_ai.call_total",
-        description = "LLM/embedding call count by operation, model, and outcome ∈ {ok, timeout, error}",
-        kind        = "counter",
+        key="gen_ai_call_total",
+        name="coelhonexus.ai.calls",
+        description="LLM/embedding call count by application operation, model, and outcome",
+        kind="counter",
+        unit="{call}",
     ),
     MetricSpec(
-        key         = "gen_ai_usage_tokens",
-        name        = "gen_ai.usage_tokens",
-        description = "Token usage per call — labels: operation, model, token_type ∈ {input, output}",
-        kind        = "histogram",
-        unit        = "1",
+        key="gen_ai_usage_tokens",
+        name="coelhonexus.ai.token.usage",
+        description="Token usage by operation, model, and token type ∈ {input, output}",
+        kind="histogram",
+        unit="{token}",
     ),
     MetricSpec(
-        key         = "ycs_ingest_run_duration",
-        name        = "ycs.ingest_run_duration_seconds",
-        description = ("YCS extract/ingest pipeline run duration — labels: kind ∈ "
-                       "{extract_videos, extract_channel, extract_playlist, embedding_migration}, outcome"),
-        kind        = "histogram",
-        unit        = "s",
+        key="ycs_ingest_run_duration",
+        name="coelhonexus.ycs.ingestion.run.duration",
+        description=(
+            "YCS extract/ingest run duration by coelhonexus.ycs.ingestion.kind "
+            "and .outcome; kind ∈ "
+            "{extract_videos, extract_channel, extract_playlist, embedding_migration}, outcome"
+        ),
+        kind="histogram",
+        unit="s",
     ),
     MetricSpec(
-        key         = "ycs_ingest_run_total",
-        name        = "ycs.ingest_run_total",
-        description = "YCS extract/ingest pipeline run count by kind and outcome ∈ {ok, error}",
-        kind        = "counter",
+        key="ycs_ingest_run_total",
+        name="coelhonexus.ycs.ingestion.runs",
+        description="YCS extract/ingest run count by kind and outcome ∈ {ok, error}",
+        kind="counter",
+        unit="{run}",
     ),
 )
 

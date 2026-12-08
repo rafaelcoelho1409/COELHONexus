@@ -1,4 +1,5 @@
 """YCS Ask's Qdrant source node."""
+
 from __future__ import annotations
 import domains
 from ....... import graphs
@@ -23,7 +24,7 @@ async def retrieve(
             state.get("channel_ids") or None,
             extra,
             frozenset(state.get("skipped_arms") or []),
-            scope_query = str(state.get("question") or query),
+            scope_query=str(state.get("question") or query),
         )
         return {"qdrant_results": result}
 

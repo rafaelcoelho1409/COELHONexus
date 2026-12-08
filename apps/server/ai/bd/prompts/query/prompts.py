@@ -10,4 +10,6 @@ SYSTEM_PROMPT = (
 
 
 def get_system_prompt() -> str:
-    return service.get_system_prompt("bd.query", SYSTEM_PROMPT)
+    return service.get_system_prompt(
+        "coelhonexus.bd.query.prompt.drafter", SYSTEM_PROMPT
+    )

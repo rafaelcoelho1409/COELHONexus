@@ -19,14 +19,16 @@ class YcsDoclingGraphServiceTests(unittest.IsolatedAsyncioTestCase):
                 {"id": "Alice", "type": "Person"},
                 {"id": "Acme", "type": "Organization"},
             ],
-            relationships=[{
-                "source_id": "Alice",
-                "source_type": "Person",
-                "target_id": "Acme",
-                "target_type": "Organization",
-                "type": "FOUNDED",
-                "properties": {"evidence": excerpt},
-            }],
+            relationships=[
+                {
+                    "source_id": "Alice",
+                    "source_type": "Person",
+                    "target_id": "Acme",
+                    "target_type": "Organization",
+                    "type": "FOUNDED",
+                    "properties": {"evidence": excerpt},
+                }
+            ],
             graph=None,
             provenance=None,
         )
@@ -58,14 +60,16 @@ class YcsDoclingGraphServiceTests(unittest.IsolatedAsyncioTestCase):
                     {"id": "Alice", "type": "Person"},
                     {"id": "Acme", "type": "Organization"},
                 ],
-                relationships=[{
-                    "source_id": "Alice",
-                    "source_type": "Person",
-                    "target_id": "Acme",
-                    "target_type": "Organization",
-                    "type": "FOUNDED",
-                    "properties": {"evidence": evidence},
-                }],
+                relationships=[
+                    {
+                        "source_id": "Alice",
+                        "source_type": "Person",
+                        "target_id": "Acme",
+                        "target_type": "Organization",
+                        "type": "FOUNDED",
+                        "properties": {"evidence": evidence},
+                    }
+                ],
                 graph=None,
                 provenance=None,
             )
@@ -73,10 +77,12 @@ class YcsDoclingGraphServiceTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(
             service.graph_extraction,
             "aextract_text",
-            new=AsyncMock(side_effect=[
-                extraction("Alice started the company."),
-                extraction(excerpt),
-            ]),
+            new=AsyncMock(
+                side_effect=[
+                    extraction("Alice started the company."),
+                    extraction(excerpt),
+                ]
+            ),
         ) as extract_text:
             result = await service.extract_graph_document(
                 GraphExtractorRuntime(model=object()),
@@ -87,7 +93,9 @@ class YcsDoclingGraphServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result.relationships), 1)
         self.assertEqual(result.relationships[0].properties["evidence"], excerpt)
 
-    async def test_retry_failure_keeps_first_pass_facts_that_pass_validation(self) -> None:
+    async def test_retry_failure_keeps_first_pass_facts_that_pass_validation(
+        self,
+    ) -> None:
         excerpt = "Alice founded Acme in 2020."
         document = Document(page_content=excerpt)
         extraction = GraphExtraction(
@@ -121,7 +129,9 @@ class YcsDoclingGraphServiceTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(
             service.graph_extraction,
             "aextract_text",
-            new=AsyncMock(side_effect=[extraction, RuntimeError("response length limit")]),
+            new=AsyncMock(
+                side_effect=[extraction, RuntimeError("response length limit")]
+            ),
         ):
             result = await service.extract_graph_document(
                 GraphExtractorRuntime(model=object()),

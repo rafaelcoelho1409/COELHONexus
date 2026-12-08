@@ -6,8 +6,8 @@ configured endpoint (`domains/settings/embeddings`), which owns its own
 connection details and resolves its own model/dimension live. Keeping a
 hardcoded model→dimension table here made no sense once the model is
 chosen dynamically by whatever endpoint is configured."""
-from __future__ import annotations
 
+from __future__ import annotations
 
 
 # Pacing tuned against NIM's ~40 RPM ceiling originally — the endpoint now

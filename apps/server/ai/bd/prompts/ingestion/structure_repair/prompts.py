@@ -11,5 +11,5 @@ SYSTEM_PROMPT = (
 
 def get_system_prompt() -> str:
     return service.get_system_prompt(
-        "bd.ingestion.structure_repair", SYSTEM_PROMPT
+        "coelhonexus.bd.ingestion.prompt.structure_repair", SYSTEM_PROMPT
     )

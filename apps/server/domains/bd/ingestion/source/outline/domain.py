@@ -1,22 +1,28 @@
 """Pure helpers (no I/O) — a book outline as a clean tree, and where a reader unit sits in it."""
+
 from __future__ import annotations
 from . import entities, params
 
 from collections import Counter
+from itertools import pairwise
 import re
 
 
-def entries_from_rows(rows: list[tuple[int, str, int | None]]) -> list[entities.OutlineEntry]:
+def entries_from_rows(
+    rows: list[tuple[int, str, int | None]],
+) -> list[entities.OutlineEntry]:
     """Entries from `(level, title, page_index)` rows as the PDF reader gives them: levels count from 0 and page indexes from 0.
     A bookmark that points nowhere has no page and is left out."""
     return [
-        entities.OutlineEntry(level = level + 1, title = title or "", page = page_index + 1)
+        entities.OutlineEntry(level=level + 1, title=title or "", page=page_index + 1)
         for level, title, page_index in rows
         if page_index is not None
     ]
 
 
-def normalize(entries: list[entities.OutlineEntry], n_pages: int) -> list[entities.OutlineEntry]:
+def normalize(
+    entries: list[entities.OutlineEntry], n_pages: int
+) -> list[entities.OutlineEntry]:
     """The outline a book can be trusted to have: no untitled or out-of-range entries, whitespace collapsed, and levels that start
     at 1 and never go more than one deeper than the entry before (a PDF that jumps from a chapter to a sub-sub-section gets the
     sub-section level). Document order is kept."""
@@ -27,7 +33,7 @@ def normalize(entries: list[entities.OutlineEntry], n_pages: int) -> list[entiti
         if not title or not 1 <= entry.page <= n_pages:
             continue
         level = max(1, min(entry.level, previous_level + 1))
-        candidate = entities.OutlineEntry(level = level, title = title, page = entry.page)
+        candidate = entities.OutlineEntry(level=level, title=title, page=entry.page)
         if out and out[-1] == candidate:
             continue
         out.append(candidate)
@@ -48,7 +54,9 @@ def section_path(entries: list[entities.OutlineEntry], page: int) -> list[str]:
     return [entry.title for entry in stack]
 
 
-def chapter_ranges(entries: list[entities.OutlineEntry], n_pages: int, level: int | None = None) -> list[dict]:
+def chapter_ranges(
+    entries: list[entities.OutlineEntry], n_pages: int, level: int | None = None
+) -> list[dict]:
     """The sections at `level` as page ranges: each runs to the page before the next one at that level or above, the last to the
     end of the book. Pages before the first section belong to none."""
     if level is None:
@@ -62,10 +70,13 @@ def chapter_ranges(entries: list[entities.OutlineEntry], n_pages: int, level: in
             if entry.title.strip()
         )
         repeated_parent_title, repeated_parent_count = (
-            repeated_parent_titles.most_common(1)[0] if repeated_parent_titles else ("", 0)
+            repeated_parent_titles.most_common(1)[0]
+            if repeated_parent_titles
+            else ("", 0)
         )
         repeated_parent_pages = {
-            entry.page for entry in top_level_entries
+            entry.page
+            for entry in top_level_entries
             if " ".join(entry.title.casefold().split()) == repeated_parent_title
         }
         recurring_parent_with_children = (
@@ -73,7 +84,13 @@ def chapter_ranges(entries: list[entities.OutlineEntry], n_pages: int, level: in
             and len(repeated_parent_pages) >= 3
             and repeated_parent_count * 5 >= top_level_count * 3
             and second_level_count * 2 >= repeated_parent_count
-            and len({" ".join(entry.title.casefold().split()) for entry in second_level_entries}) >= 3
+            and len(
+                {
+                    " ".join(entry.title.casefold().split())
+                    for entry in second_level_entries
+                }
+            )
+            >= 3
             and len({entry.page for entry in second_level_entries}) >= 3
         )
         explicit_chapters = []
@@ -97,10 +114,19 @@ def chapter_ranges(entries: list[entities.OutlineEntry], n_pages: int, level: in
             )
             if numbered is None:
                 continue
-            if numbered.group("kind") or numbered.group("separator").strip() in {".", ")", ":", "—", "–", "-"}:
+            if numbered.group("kind") or numbered.group("separator").strip() in {
+                ".",
+                ")",
+                ":",
+                "—",
+                "–",
+                "-",
+            }:
                 explicit_chapters.append(entry)
             else:
-                ambiguous_numbered.setdefault(entry.level, []).append((int(numbered.group("number")), entry))
+                ambiguous_numbered.setdefault(entry.level, []).append(
+                    (int(numbered.group("number")), entry)
+                )
 
         # A numeric prefix alone is not a chapter marker. Keep unpunctuated numbering only when
         # the outline itself establishes a numbered sequence.
@@ -109,7 +135,7 @@ def chapter_ranges(entries: list[entities.OutlineEntry], n_pages: int, level: in
             for number, entry in numbered_rows:
                 numbered_by_value.setdefault(number, entry)
             numbered_sequence = []
-            for expected_number in range(1, max(numbered_by_value, default = 0) + 1):
+            for expected_number in range(1, max(numbered_by_value, default=0) + 1):
                 entry = numbered_by_value.get(expected_number)
                 if entry is None:
                     break
@@ -119,7 +145,7 @@ def chapter_ranges(entries: list[entities.OutlineEntry], n_pages: int, level: in
 
         if explicit_chapters:
             # Sorting is stable, so same-page headings retain their source outline order.
-            explicit_chapters.sort(key = lambda entry: entry.page)
+            explicit_chapters.sort(key=lambda entry: entry.page)
             return [
                 {
                     "title": entry.title,
@@ -134,8 +160,13 @@ def chapter_ranges(entries: list[entities.OutlineEntry], n_pages: int, level: in
                 for index, entry in enumerate(explicit_chapters)
             ]
         part_levels = [
-            entry.level for entry in entries
-            if re.match(r"^part\s+(?:[ivxlcdm]+|\d+|one|two|three|four|five)\b", entry.title, re.IGNORECASE)
+            entry.level
+            for entry in entries
+            if re.match(
+                r"^part\s+(?:[ivxlcdm]+|\d+|one|two|three|four|five)\b",
+                entry.title,
+                re.IGNORECASE,
+            )
         ]
         if part_levels and second_level_count >= 2:
             level = min(part_levels) + 1
@@ -152,17 +183,35 @@ def chapter_ranges(entries: list[entities.OutlineEntry], n_pages: int, level: in
     for position, (_, entry) in enumerate(starts):
         if entry.level != level:
             continue
-        end = starts[position + 1][1].page - 1 if position + 1 < len(starts) else n_pages
-        ranges.append({"title": entry.title, "first_page": entry.page, "last_page": max(entry.page, end)})
+        end = (
+            starts[position + 1][1].page - 1 if position + 1 < len(starts) else n_pages
+        )
+        ranges.append(
+            {
+                "title": entry.title,
+                "first_page": entry.page,
+                "last_page": max(entry.page, end),
+            }
+        )
     return ranges
 
 
-def to_dicts(entries: list[entities.OutlineEntry] | tuple[entities.OutlineEntry, ...]) -> list[dict]:
-    return [{"level": entry.level, "title": entry.title, "page": entry.page} for entry in entries]
+def to_dicts(
+    entries: list[entities.OutlineEntry] | tuple[entities.OutlineEntry, ...],
+) -> list[dict]:
+    return [
+        {"level": entry.level, "title": entry.title, "page": entry.page}
+        for entry in entries
+    ]
 
 
 def from_dicts(rows: list[dict]) -> list[entities.OutlineEntry]:
-    return [entities.OutlineEntry(level = int(r["level"]), title = str(r["title"]), page = int(r["page"])) for r in rows]
+    return [
+        entities.OutlineEntry(
+            level=int(r["level"]), title=str(r["title"]), page=int(r["page"])
+        )
+        for r in rows
+    ]
 
 
 def assess_outline(
@@ -176,14 +225,22 @@ def assess_outline(
     fallback_reason: str | None = None,
 ) -> dict:
     """Describe whether extracted source structure has enough page-backed boundaries to trust."""
-    valid_entries = [entry for entry in entries if 1 <= entry.page <= n_units and entry.title.strip()]
-    expected = len(valid_entries) if source_entry_count is None else max(0, source_entry_count)
-    mapped = len(valid_entries) if mapped_entry_count is None else max(0, min(mapped_entry_count, expected))
+    valid_entries = [
+        entry for entry in entries if 1 <= entry.page <= n_units and entry.title.strip()
+    ]
+    expected = (
+        len(valid_entries) if source_entry_count is None else max(0, source_entry_count)
+    )
+    mapped = (
+        len(valid_entries)
+        if mapped_entry_count is None
+        else max(0, min(mapped_entry_count, expected))
+    )
     distinct_boundaries = len({entry.page for entry in valid_entries})
     chapters = chapter_ranges(valid_entries, n_units)
     chapter_count = len(chapters)
     issues = []
-    if any(left.page > right.page for left, right in zip(valid_entries, valid_entries[1:])):
+    if any(left.page > right.page for left, right in pairwise(valid_entries)):
         issues.append("source_outline_page_order_regresses")
     if expected == 0:
         issues.append("source_outline_missing")
@@ -245,16 +302,26 @@ def align_outline_to_headings(
     previous_page = 1
     for entry in entries:
         best = (0.0, entry.page)
-        for page in range(max(1, entry.page - max_page_distance), min(n_pages, entry.page + max_page_distance) + 1):
+        for page in range(
+            max(1, entry.page - max_page_distance),
+            min(n_pages, entry.page + max_page_distance) + 1,
+        ):
             for heading in headings_by_page.get(page, []):
-                score = _heading_match_score(_outline_tokens(entry.title), _outline_tokens(heading))
-                if score > best[0] or (score == best[0] and abs(page - entry.page) < abs(best[1] - entry.page)):
+                score = _heading_match_score(
+                    _outline_tokens(entry.title), _outline_tokens(heading)
+                )
+                if score > best[0] or (
+                    score == best[0]
+                    and abs(page - entry.page) < abs(best[1] - entry.page)
+                ):
                     best = (score, page)
         page = best[1] if best[0] >= 0.8 else entry.page
         if best[0] >= 0.8:
             matched += 1
         page = max(previous_page, page)
-        adjusted.append(entities.OutlineEntry(level = entry.level, title = entry.title, page = page))
+        adjusted.append(
+            entities.OutlineEntry(level=entry.level, title=entry.title, page=page)
+        )
         previous_page = page
     return normalize(adjusted, n_pages), matched
 

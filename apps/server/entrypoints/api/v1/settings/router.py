@@ -4,6 +4,7 @@ Raw keys travel browser→FastAPI once on save; responses carry only
 masked status (`has_key`/`source`/`last4`). Every mutation resets the
 corresponding pooled client so the change propagates to the next call.
 """
+
 from __future__ import annotations
 import asyncio
 
@@ -42,20 +43,26 @@ async def test_endpoint() -> JSONResponse:
     t0 = time.monotonic()
     try:
         text, meta = await domains.settings.chat.service.chat_text_async(
-            "Reply with exactly: OK", max_tokens=5, timeout_s=20.0,
+            "Reply with exactly: OK",
+            max_tokens=5,
+            timeout_s=20.0,
         )
-        return JSONResponse(content={
-            "ok": True,
-            "reply": (text or "").strip()[:80],
-            "latency_ms": int((time.monotonic() - t0) * 1000),
-            "model": (meta or {}).get("model"),
-        })
+        return JSONResponse(
+            content={
+                "ok": True,
+                "reply": (text or "").strip()[:80],
+                "latency_ms": int((time.monotonic() - t0) * 1000),
+                "model": (meta or {}).get("model"),
+            }
+        )
     except Exception as e:
-        return JSONResponse(content={
-            "ok": False,
-            "error": f"{type(e).__name__}: {str(e)[:200]}",
-            "latency_ms": int((time.monotonic() - t0) * 1000),
-        })
+        return JSONResponse(
+            content={
+                "ok": False,
+                "error": f"{type(e).__name__}: {str(e)[:200]}",
+                "latency_ms": int((time.monotonic() - t0) * 1000),
+            }
+        )
 
 
 @router.get("/embedding")
@@ -79,27 +86,31 @@ async def test_embedding() -> JSONResponse:
     t0 = time.monotonic()
     try:
         vector, meta = await domains.settings.embeddings.service.embed_probe_async()
-        return JSONResponse(content={
-            "ok": True,
-            "dimensions": len(vector),
-            "model": meta.get("model"),
-            "latency_ms": int((time.monotonic() - t0) * 1000),
-        })
+        return JSONResponse(
+            content={
+                "ok": True,
+                "dimensions": len(vector),
+                "model": meta.get("model"),
+                "latency_ms": int((time.monotonic() - t0) * 1000),
+            }
+        )
     except Exception as e:
-        return JSONResponse(content={
-            "ok": False,
-            "error": f"{type(e).__name__}: {str(e)[:200]}",
-            "latency_ms": int((time.monotonic() - t0) * 1000),
-        })
+        return JSONResponse(
+            content={
+                "ok": False,
+                "error": f"{type(e).__name__}: {str(e)[:200]}",
+                "latency_ms": int((time.monotonic() - t0) * 1000),
+            }
+        )
 
 
-@router.get("/search", response_model = schemas.SearchSettingsView)
+@router.get("/search", response_model=schemas.SearchSettingsView)
 async def get_search_settings() -> JSONResponse:
     result = await run_in_threadpool(domains.settings.search.service.read_settings_view)
-    return JSONResponse(content = result)
+    return JSONResponse(content=result)
 
 
-@router.put("/search/default", response_model = schemas.SearchSettingsView)
+@router.put("/search/default", response_model=schemas.SearchSettingsView)
 async def put_search_default(body: schemas.SearchDefaultBody) -> JSONResponse:
     try:
         result = await run_in_threadpool(
@@ -107,11 +118,11 @@ async def put_search_default(body: schemas.SearchDefaultBody) -> JSONResponse:
             body.provider_id,
         )
     except ValueError as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
-    return JSONResponse(content = result)
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return JSONResponse(content=result)
 
 
-@router.put("/search/{provider_id}", response_model = schemas.SearchSettingsView)
+@router.put("/search/{provider_id}", response_model=schemas.SearchSettingsView)
 async def put_search_provider(
     provider_id: schemas.SearchProviderId,
     body: schemas.SearchProviderBody,
@@ -123,18 +134,20 @@ async def put_search_provider(
             body.api_key,
         )
     except domains.settings.credentials.errors.UnmanagedKeyEnv as error:
-        raise HTTPException(status_code = 400, detail = str(error)) from error
+        raise HTTPException(status_code=400, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
-    return JSONResponse(content = result)
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return JSONResponse(content=result)
 
 
-@router.post("/search/{provider_id}/test", response_model = schemas.SearchTestResult)
+@router.post("/search/{provider_id}/test", response_model=schemas.SearchTestResult)
 async def test_search_provider(provider_id: schemas.SearchProviderId) -> JSONResponse:
-    credential_hash = domains.settings.search.service.credential_fingerprint(provider_id)
+    credential_hash = domains.settings.search.service.credential_fingerprint(
+        provider_id
+    )
     result = await asyncio.wait_for(
         domains.settings.search.service.test_provider(provider_id),
-        timeout = domains.settings.mcp.params.CLIENT_TIMEOUT_S + 2,
+        timeout=domains.settings.mcp.params.CLIENT_TIMEOUT_S + 2,
     )
     fingerprint = domains.settings.search.service.endpoint_fingerprint(provider_id)
     await run_in_threadpool(
@@ -144,4 +157,4 @@ async def test_search_provider(provider_id: schemas.SearchProviderId) -> JSONRes
         fingerprint,
         credential_hash,
     )
-    return JSONResponse(content = result)
+    return JSONResponse(content=result)

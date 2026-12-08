@@ -1,8 +1,9 @@
 """Prepare bounded YCS query variants before source fan-out."""
+
 from __future__ import annotations
 import domains
-from ....... import graphs
 from . import params
+from ....... import graphs
 
 
 def _normalize_queries(values: object) -> list[str]:
@@ -54,6 +55,4 @@ async def prepare_retrieval(state: dict) -> dict:
             "sub_results": [],
         }
 
-    return await graphs.ask.adaptive.progress.run_node(
-        "prepare_retrieval", execute
-    )
+    return await graphs.ask.adaptive.progress.run_node("prepare_retrieval", execute)

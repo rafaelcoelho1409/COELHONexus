@@ -69,14 +69,19 @@ def local_langfuse_catalog(file_input_type) -> dict[str, list]:
             if path == skill_path:
                 content = domain.with_langfuse_metadata(
                     content,
-                    name=name,
+                    name=domain.skill_metadata_name(
+                        content,
+                        skill_path.parent.name,
+                    ),
                     description=description,
                 )
             files.append(
                 file_input_type(path=relative_posix.as_posix(), content=content)
             )
         if not any(item.path == "SKILL.md" for item in files):
-            raise ValueError(f"Skill package for {agent_name} must have a root SKILL.md")
+            raise ValueError(
+                f"Skill package for {agent_name} must have a root SKILL.md"
+            )
         catalog[name] = files
     return catalog
 
@@ -87,7 +92,9 @@ def files_for(agent_name: str) -> dict[str, dict[str, str]]:
         raise FileNotFoundError(f"Book Distiller skill folder not found: {local_root}")
     local_skill_markdown = sorted(local_root.rglob("SKILL.md"))
     if not local_skill_markdown:
-        raise FileNotFoundError(f"no SKILL.md found for Book Distiller role: {agent_name}")
+        raise FileNotFoundError(
+            f"no SKILL.md found for Book Distiller role: {agent_name}"
+        )
     local_skill_path = local_skill_markdown[0]
     langfuse_name = domain.langfuse_name_for(agent_name)
     managed = domains.settings.observability.service.get_langfuse_skill_files(

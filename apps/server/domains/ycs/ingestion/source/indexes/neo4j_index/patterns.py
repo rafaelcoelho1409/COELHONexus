@@ -1,4 +1,5 @@
 """Pre-compiled patterns for the YCS Neo4j retrieval index."""
+
 from __future__ import annotations
 
 import re

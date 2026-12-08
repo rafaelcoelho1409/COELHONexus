@@ -1,5 +1,6 @@
 """langfuse domain — pure span-attribute encoders, the export span gate and
 OTLP string transforms (no I/O, deterministic)."""
+
 from __future__ import annotations
 from . import keys, params, patterns
 
@@ -12,21 +13,146 @@ from typing import Any
 
 # --- Export span gate ----------------------------------------------------------
 
+
 def has_genai_attrs(attributes: Mapping[str, object]) -> bool:
     """True if any attribute key is a `gen_ai.*` semconv name — LiteLLM /
     rotator LLM-call spans carry these."""
     return any(str(key).startswith("gen_ai.") for key in attributes)
 
 
-def is_mcp_transport_drop(name: str) -> bool:
-    """Explicit deny, checked before any allow rule — MCP client transport
-    spans + JSON-RPC protocol-level spans (see keys.MCP_TRANSPORT_DROPS)."""
+def sensitive_otel_attribute_names(
+    attributes: Mapping[str, object],
+) -> tuple[str, ...]:
+    """Return OTel attribute names that may contain prompt or response text."""
+    safe_io = {keys.TRACE_INPUT, keys.TRACE_OUTPUT, keys.OBS_INPUT, keys.OBS_OUTPUT}
+    prefixes = (
+        "gen_ai.input.",
+        "gen_ai.output.",
+        "gen_ai.prompt.",
+        "gen_ai.completion.",
+    )
+    sensitive = []
+    for key, value in attributes.items():
+        name = str(key).lower()
+        if name in safe_io:
+            try:
+                decoded = json.loads(str(value))
+            except (TypeError, ValueError):
+                sensitive.append(str(key))
+                continue
+            if sanitize_trace_data(decoded) != decoded:
+                sensitive.append(str(key))
+            continue
+        leaf = name.rsplit(".", 1)[-1].replace("-", "_")
+        if name in keys.SENSITIVE_OTEL_KEYS or leaf in keys.SENSITIVE_TRACE_KEYS:
+            sensitive.append(str(key))
+            continue
+        if name.startswith(prefixes):
+            sensitive.append(str(key))
+    return tuple(sensitive)
+
+
+def has_sensitive_otel_payload(attributes: Mapping[str, object]) -> bool:
+    """Return whether OTel attributes contain prompt, response, or exception text."""
+    return bool(sensitive_otel_attribute_names(attributes))
+
+
+def should_export_span(span: Any) -> bool:
+    """Reject sensitive OTel spans before they reach Langfuse's HTTP exporter."""
+    attributes = dict(getattr(span, "attributes", None) or {})
+    if has_sensitive_otel_payload(attributes):
+        return False
+    status = getattr(span, "status", None)
+    if getattr(status, "description", None):
+        return False
+    for event in getattr(span, "events", None) or ():
+        if str(getattr(event, "name", "")).lower() == "exception":
+            return False
+        event_attributes = dict(getattr(event, "attributes", None) or {})
+        if has_sensitive_otel_payload(event_attributes):
+            return False
+    return True
+
+
+def sanitize_trace_data(value: Any, *, key: str | None = None) -> Any:
+    """Keep safe trace metadata while redacting content-bearing and unknown text."""
+    normalized = key.lower().replace("-", "_") if isinstance(key, str) else None
+    if normalized in keys.SENSITIVE_TRACE_KEYS:
+        return "[redacted]"
+    if isinstance(value, Mapping):
+        return {
+            str(child_key): sanitize_trace_data(child, key=str(child_key))
+            for child_key, child in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [sanitize_trace_data(child, key=key) for child in value]
+    if isinstance(value, str):
+        return value if normalized in keys.SAFE_TRACE_STRING_KEYS else "[redacted]"
+    if value is None or type(value) in (int, float, bool):
+        return value
+    if hasattr(value, "model_dump"):
+        try:
+            return sanitize_trace_data(value.model_dump(mode="json"), key=key)
+        except Exception:
+            return "[redacted]"
+    return "[redacted]"
+
+
+def safe_annotation_text(value: str, *, cap: int) -> str:
+    """Allow short categorical annotations, not arbitrary user-facing prose."""
+    normalized = value.strip()
+    if not normalized or any(character.isspace() for character in normalized):
+        return "[redacted]"
+    if not all(
+        character.isascii() and (character.isalnum() or character in "._:=,-")
+        for character in normalized
+    ):
+        return "[redacted]"
+    return truncate(normalized, cap)
+
+
+def is_fastmcp_server_component(attributes: Mapping[str, object]) -> bool:
+    """Identify named FastMCP server tool and prompt spans for this app."""
+    if attributes.get(keys.FASTMCP_SERVER_NAME) != keys.FASTMCP_NEXUS_SERVER:
+        return False
+    method = attributes.get(keys.MCP_METHOD_NAME)
+    component_type = attributes.get(keys.FASTMCP_COMPONENT_TYPE)
+    is_tool = method == "tools/call" and component_type == "tool"
+    is_prompt = method == "prompts/get" and component_type == "prompt"
+    if not (is_tool or is_prompt):
+        return False
+    component_key = attributes.get(keys.FASTMCP_COMPONENT_KEY)
+    return (
+        isinstance(component_key, str)
+        and len(component_key) <= 80
+        and component_key.startswith(f"{component_type}:")
+        and all(
+            character.isascii()
+            and (character.isalnum() or character in "._:@,-")
+            for character in component_key
+        )
+    )
+
+
+def is_mcp_transport_drop(
+    name: str,
+    attributes: Mapping[str, object],
+) -> bool:
+    """Identify client and transport spans denied before general allow rules.
+
+    Only FastMCP server-side tool and prompt spans bypass the generic
+    `tools/call` and `prompts/get` denies; client and transport spans remain
+    dropped.
+    """
+    if is_fastmcp_server_component(attributes) and name.startswith(
+        ("tools/call", "prompts/get")
+    ):
+        return False
     return any(name.startswith(prefix) for prefix in keys.MCP_TRANSPORT_DROPS)
 
 
 def is_curated_keep(name: str, attributes: Mapping[str, object]) -> bool:
-    """True when domain code opted in explicitly, or the span name matches a
-    known domain/task-root prefix.
+    """Keep explicit domain spans, verified FastMCP components, and task roots.
 
     No `"rotator."` prefix here (removed 2026-09-22) — that matched spans
     the OLD internal `domains/llm/` gateway used to emit before it was
@@ -38,7 +164,8 @@ def is_curated_keep(name: str, attributes: Mapping[str, object]) -> bool:
     if attributes.get(keys.KEEP) is True:
         return True
     return (
-        name.startswith(("bd.", "ycs.", "mcp.tool."))
+        is_fastmcp_server_component(attributes)
+        or name.startswith(("coelhonexus.bd.", "coelhonexus.ycs.", "mcp.tool."))
         or any(name.startswith(prefix) for prefix in keys.CELERY_DOMAIN_PREFIXES)
     )
 
@@ -51,12 +178,15 @@ def should_keep_span(name: str, attributes: Mapping[str, object]) -> bool:
     probes, unknown spans) is dropped at the processor and exporter — see
     service.py:LangFuseFilterProcessor / LangFuseFilterExporter.
     """
-    if is_mcp_transport_drop(name):
+    if is_mcp_transport_drop(name, attributes):
+        return False
+    if has_sensitive_otel_payload(attributes):
         return False
     return is_curated_keep(name, attributes) or has_genai_attrs(attributes)
 
 
 # --- OTLP string transforms ----------------------------------------------------
+
 
 def basic_auth_header(public_key: str, secret_key: str) -> str:
     """HTTP Basic auth value for LangFuse's OTLP endpoint."""
@@ -136,5 +266,7 @@ def normalize_skill_files(result: Any) -> tuple[dict[str, str], int]:
             continue
         files[relative.as_posix()] = content
     if "SKILL.md" not in files or type(version) is not int:
-        raise ValueError("Langfuse skill version is missing SKILL.md or a numeric version")
+        raise ValueError(
+            "Langfuse skill version is missing SKILL.md or a numeric version"
+        )
     return files, version

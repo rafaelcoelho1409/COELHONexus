@@ -1,4 +1,5 @@
 """Read bounded front matter and persist evidence-grounded book metadata."""
+
 from __future__ import annotations
 import domains
 from . import domain
@@ -33,7 +34,9 @@ async def normalize_metadata(
     sources = []
     audits = {page["page"]: page for page in state["page_audits"]}
     remaining = domains.bd.ingestion.ai.params.MAX_METADATA_SOURCE_CHARS
-    for page_ref in state["source_page_refs"][:domains.bd.ingestion.ai.params.MAX_METADATA_SOURCE_PAGES]:
+    for page_ref in state["source_page_refs"][
+        : domains.bd.ingestion.ai.params.MAX_METADATA_SOURCE_PAGES
+    ]:
         markdown = read_page(page_ref["key"])
         if inspect.isawaitable(markdown):
             markdown = await markdown
@@ -41,7 +44,9 @@ async def normalize_metadata(
             continue
         expected_sha256 = audits[page_ref["page"]]["source_sha256"]
         if hashlib.sha256(markdown.encode("utf-8")).hexdigest() != expected_sha256:
-            raise ValueError(f"source page {page_ref['page']} changed before metadata normalization")
+            raise ValueError(
+                f"source page {page_ref['page']} changed before metadata normalization"
+            )
         excerpt = markdown[:remaining]
         if excerpt:
             sources.append({"page_number": page_ref["page"], "markdown": excerpt})
@@ -67,14 +72,26 @@ async def normalize_metadata(
         if not isinstance(run_id, str):
             raise TypeError("the ingestion run has no agentic_run_id")
         with domains.settings.llm_counter.service.llm_context(
-            ns = "bd", run_id = run_id, node_id = "metadata_normalizer",
+            ns="bd",
+            run_id=run_id,
+            node_id="metadata_normalizer",
         ):
-            response = await normalizer.ainvoke({"messages": [{
-                "role": "user",
-                "content": json.dumps(payload, ensure_ascii = False),
-            }], "files": skills.service.files_for("metadata_normalizer")}, config = {
-                "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
-            })
+            response = await normalizer.ainvoke(
+                {
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": json.dumps(payload, ensure_ascii=False),
+                        }
+                    ],
+                    "files": skills.service.files_for("metadata_normalizer"),
+                },
+                config={
+                    "callbacks": [
+                        domains.settings.llm_counter.service.LLMCounterCallback()
+                    ],
+                },
+            )
         proposal = domain.extract_proposal(response)
         domain.validate_proposal(proposal, sources, source_values)
         proposal_validated = True
@@ -85,17 +102,22 @@ async def normalize_metadata(
         proposal,
         source_metadata,
         sources,
-        proposal_validated = proposal_validated,
+        proposal_validated=proposal_validated,
     )
-    proposal_payload = proposal.model_dump(mode = "json") if proposal is not None else None
+    proposal_payload = (
+        proposal.model_dump(mode="json") if proposal is not None else None
+    )
     artifact = {
         **normalized_metadata,
         "proposal": proposal_payload,
         "errors": errors,
     }
-    content = json.dumps(artifact, ensure_ascii = False, separators = (",", ":"), sort_keys = True)
+    content = json.dumps(
+        artifact, ensure_ascii=False, separators=(",", ":"), sort_keys=True
+    )
     key = domains.bd.ingestion.source.storage.keys.agentic_book_metadata_key(
-        state["book_id"], state["agentic_run_id"],
+        state["book_id"],
+        state["agentic_run_id"],
     )
     result = write_artifact(key, content, "application/json")
     if inspect.isawaitable(result):

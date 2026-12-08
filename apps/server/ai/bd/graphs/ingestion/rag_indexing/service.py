@@ -1,4 +1,5 @@
 """Runtime helpers for the processed-book retrieval-index graph."""
+
 from __future__ import annotations
 from . import entities
 
@@ -33,9 +34,14 @@ async def run_index_node(
             cancelled = await context.cancel_check()
         except Exception:  # noqa: BLE001 — a failed cancel probe must not hide the original node error.
             cancelled = False
-        await context.progress_callback(node, "cancelled" if cancelled else "failed", None)
+        await context.progress_callback(
+            node, "cancelled" if cancelled else "failed", None
+        )
         if capture_failure and not cancelled:
-            logger.exception("[bd-retrieval-index] %s store failed; allowing its sibling store to finish", node)
+            logger.exception(
+                "[bd-retrieval-index] %s store failed; allowing its sibling store to finish",
+                node,
+            )
             return {
                 f"{node}_status": "failed",
                 f"{node}_error": type(error).__name__,

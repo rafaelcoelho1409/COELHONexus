@@ -5,6 +5,7 @@ clock. The `RecursiveCharacterTextSplitter` is itself synchronous +
 deterministic; `chunk_transcript` is just a metadata projection over
 its output.
 """
+
 from __future__ import annotations
 from . import params
 
@@ -20,11 +21,11 @@ def create_chunker(
     ladder. Caller threads it through `chunk_transcript` per transcript
     rather than reinstantiating."""
     return RecursiveCharacterTextSplitter(
-        chunk_size = chunk_size,
-        chunk_overlap = chunk_overlap,
-        separators = list(params.SEPARATORS),
-        length_function = len,
-        add_start_index = True,
+        chunk_size=chunk_size,
+        chunk_overlap=chunk_overlap,
+        separators=list(params.SEPARATORS),
+        length_function=len,
+        add_start_index=True,
     )
 
 
@@ -42,13 +43,14 @@ def chunk_transcript(
     documents = chunker.create_documents([content])
     return [
         Document(
-            page_content = document.page_content,
-            metadata = {
-                "video_id":     video_id,
-                "chunk_index":  i,
+            page_content=document.page_content,
+            metadata={
+                "video_id": video_id,
+                "chunk_index": i,
                 "total_chunks": len(documents),
                 "source_char_start": int(document.metadata.get("start_index", 0)),
-                "source_char_end": int(document.metadata.get("start_index", 0)) + len(document.page_content),
+                "source_char_end": int(document.metadata.get("start_index", 0))
+                + len(document.page_content),
                 **metadata,
             },
         )

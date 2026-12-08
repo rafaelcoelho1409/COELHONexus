@@ -1,4 +1,5 @@
 """Bounded rendering of original PDF pages for autonomous OCR-patch verification."""
+
 from __future__ import annotations
 from .. import params
 
@@ -40,14 +41,19 @@ class PdfPageImageReader:
 
     async def read_page(self, page_number: int) -> bytes | None:
         """Return a small JPEG page image, or None when visual evidence is unavailable."""
-        if type(page_number) is not int or not 1 <= page_number <= self._expected_page_count:
+        if (
+            type(page_number) is not int
+            or not 1 <= page_number <= self._expected_page_count
+        ):
             self._unavailable_reason = "source page number is outside the original PDF"
             return None
         if (
             self._source_size_bytes is not None
             and self._source_size_bytes > params.SOURCE_PDF_VERIFY_MAX_BYTES
         ):
-            self._unavailable_reason = "original PDF exceeds the visual-verification size limit"
+            self._unavailable_reason = (
+                "original PDF exceeds the visual-verification size limit"
+            )
             return None
 
         async with self._lock:
@@ -63,7 +69,9 @@ class PdfPageImageReader:
                     page_number - 1,
                 )
             except Exception as error:
-                self._unavailable_reason = f"PDF page rendering failed ({type(error).__name__})"
+                self._unavailable_reason = (
+                    f"PDF page rendering failed ({type(error).__name__})"
+                )
                 logger.warning(
                     f"[bd-page-evidence] page {page_number}: {self._unavailable_reason}",
                 )
@@ -81,7 +89,7 @@ class PdfPageImageReader:
                     if document is not None:
                         await loop.run_in_executor(executor, document.close)
                 finally:
-                    executor.shutdown(wait = True, cancel_futures = True)
+                    executor.shutdown(wait=True, cancel_futures=True)
 
     async def _ensure_open(self) -> None:
         if self._document is not None:
@@ -93,19 +101,27 @@ class PdfPageImageReader:
             self._unavailable_reason = "the original source is not a readable PDF"
             return
         if len(content) > params.SOURCE_PDF_VERIFY_MAX_BYTES:
-            self._unavailable_reason = "original PDF exceeds the visual-verification size limit"
+            self._unavailable_reason = (
+                "original PDF exceeds the visual-verification size limit"
+            )
             return
-        self._executor = ThreadPoolExecutor(max_workers = 1, thread_name_prefix = "bd-pdf-evidence")
+        self._executor = ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="bd-pdf-evidence"
+        )
         loop = asyncio.get_running_loop()
         try:
-            self._document = await loop.run_in_executor(self._executor, PdfDocument, content)
+            self._document = await loop.run_in_executor(
+                self._executor, PdfDocument, content
+            )
             page_count = await loop.run_in_executor(self._executor, len, self._document)
             if page_count != self._expected_page_count:
-                self._unavailable_reason = "original PDF page count does not match the extraction"
+                self._unavailable_reason = (
+                    "original PDF page count does not match the extraction"
+                )
                 document = self._document
                 self._document = None
                 await loop.run_in_executor(self._executor, document.close)
-                self._executor.shutdown(wait = True, cancel_futures = True)
+                self._executor.shutdown(wait=True, cancel_futures=True)
                 self._executor = None
         except Exception:
             executor, document = self._executor, self._document
@@ -120,7 +136,7 @@ class PdfPageImageReader:
                         f"[bd-page-evidence] PDF cleanup failed ({type(cleanup_error).__name__})",
                     )
                 finally:
-                    executor.shutdown(wait = True, cancel_futures = True)
+                    executor.shutdown(wait=True, cancel_futures=True)
             raise
 
     @staticmethod
@@ -130,19 +146,21 @@ class PdfPageImageReader:
         source_image = None
         image = None
         try:
-            bitmap = page.render(scale = params.SOURCE_PAGE_IMAGE_SCALE)
+            bitmap = page.render(scale=params.SOURCE_PAGE_IMAGE_SCALE)
             source_image = bitmap.to_pil()
             image = source_image.convert("RGB")
-            image.thumbnail((
-                params.SOURCE_PAGE_IMAGE_MAX_DIMENSION,
-                params.SOURCE_PAGE_IMAGE_MAX_DIMENSION,
-            ))
+            image.thumbnail(
+                (
+                    params.SOURCE_PAGE_IMAGE_MAX_DIMENSION,
+                    params.SOURCE_PAGE_IMAGE_MAX_DIMENSION,
+                )
+            )
             output = io.BytesIO()
             image.save(
                 output,
-                format = "JPEG",
-                quality = params.SOURCE_PAGE_IMAGE_JPEG_QUALITY,
-                optimize = True,
+                format="JPEG",
+                quality=params.SOURCE_PAGE_IMAGE_JPEG_QUALITY,
+                optimize=True,
             )
             return output.getvalue()
         finally:

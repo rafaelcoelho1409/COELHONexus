@@ -1,4 +1,5 @@
 """Read-only YCS Query backend and schema resources."""
+
 from __future__ import annotations
 from ... import tools
 

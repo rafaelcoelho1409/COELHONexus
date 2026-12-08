@@ -1,4 +1,5 @@
 """Idempotent, resumable Neo4j writes for processed-book graph records."""
+
 from __future__ import annotations
 import infra
 from . import domain, entities, params
@@ -31,38 +32,47 @@ async def write_graph(
         label = params.GRAPH_NODE_LABELS_BY_KIND.get(node.kind)
         if label is None:
             raise ValueError(f"Unsupported BD graph node kind: {node.kind}")
-        node_groups.setdefault(label, []).append({
-            "id": node.id,
-            "kind": node.kind,
-            "name": node.name,
-            "properties": node.properties,
-        })
+        node_groups.setdefault(label, []).append(
+            {
+                "id": node.id,
+                "kind": node.kind,
+                "name": node.name,
+                "properties": node.properties,
+            }
+        )
     edge_groups: dict[str, list[dict[str, Any]]] = {}
     for edge in edges:
-        relationship_type = domain.neo4j_relationship_type(edge.kind, semantic = edge.semantic)
+        relationship_type = domain.neo4j_relationship_type(
+            edge.kind, semantic=edge.semantic
+        )
         properties = dict(edge.properties)
         properties["citations"] = json.dumps(
             properties.get("citations", []),
-            ensure_ascii = False,
+            ensure_ascii=False,
         )
-        edge_groups.setdefault(relationship_type, []).append({
-            "id": edge.id,
-            "source_id": edge.source_id,
-            "target_id": edge.target_id,
-            "kind": edge.kind,
-            "properties": properties,
-        })
+        edge_groups.setdefault(relationship_type, []).append(
+            {
+                "id": edge.id,
+                "source_id": edge.source_id,
+                "target_id": edge.target_id,
+                "kind": edge.kind,
+                "properties": properties,
+            }
+        )
     if progress_callback is not None:
         await progress_callback("preparing_writes", 1, 1)
     async with infra.neo4j.service.session() as session:
         node_batch_count = sum(
-            (len(rows) + params.GRAPH_WRITE_BATCH_SIZE - 1) // params.GRAPH_WRITE_BATCH_SIZE
+            (len(rows) + params.GRAPH_WRITE_BATCH_SIZE - 1)
+            // params.GRAPH_WRITE_BATCH_SIZE
             for rows in node_groups.values()
         )
         if completed_node_batches > node_batch_count:
             completed_node_batches = 0
         if progress_callback is not None:
-            await progress_callback("writing_nodes", completed_node_batches, node_batch_count)
+            await progress_callback(
+                "writing_nodes", completed_node_batches, node_batch_count
+            )
         node_batch_index = completed_node_batches
         node_batch_ordinal = 0
         for label, node_rows in node_groups.items():
@@ -71,9 +81,13 @@ async def write_graph(
                     node_batch_ordinal += 1
                     continue
                 if cancel_check is not None and await cancel_check():
-                    raise RuntimeError("processed-book retrieval indexing was cancelled")
+                    raise RuntimeError(
+                        "processed-book retrieval indexing was cancelled"
+                    )
 
-                async def write_nodes(transaction, label = label, node_rows = node_rows, offset = offset):
+                async def write_nodes(
+                    transaction, label=label, node_rows=node_rows, offset=offset
+                ):
                     result = await transaction.run(
                         f"""
                         UNWIND $rows AS row
@@ -87,20 +101,24 @@ async def write_graph(
                             node.processed_book_revision = $revision
                         REMOVE node:BDNode
                         """,
-                        rows = node_rows[offset : offset + params.GRAPH_WRITE_BATCH_SIZE],
-                        book_id = book_id,
-                        agentic_run_id = agentic_run_id,
-                        revision = revision,
+                        rows=node_rows[offset : offset + params.GRAPH_WRITE_BATCH_SIZE],
+                        book_id=book_id,
+                        agentic_run_id=agentic_run_id,
+                        revision=revision,
                     )
                     await result.consume()
+
                 await session.execute_write(write_nodes)
                 node_batch_index += 1
                 node_batch_ordinal += 1
                 if progress_callback is not None:
-                    await progress_callback("writing_nodes", node_batch_index, node_batch_count)
+                    await progress_callback(
+                        "writing_nodes", node_batch_index, node_batch_count
+                    )
 
         edge_batch_count = sum(
-            (len(rows) + params.GRAPH_WRITE_BATCH_SIZE - 1) // params.GRAPH_WRITE_BATCH_SIZE
+            (len(rows) + params.GRAPH_WRITE_BATCH_SIZE - 1)
+            // params.GRAPH_WRITE_BATCH_SIZE
             for rows in edge_groups.values()
         )
         if completed_relationship_batches > edge_batch_count:
@@ -119,13 +137,15 @@ async def write_graph(
                     relationship_batch_ordinal += 1
                     continue
                 if cancel_check is not None and await cancel_check():
-                    raise RuntimeError("processed-book retrieval indexing was cancelled")
+                    raise RuntimeError(
+                        "processed-book retrieval indexing was cancelled"
+                    )
 
                 async def write_edges(
                     transaction,
-                    relationship_type = relationship_type,
-                    edge_rows = edge_rows,
-                    offset = offset,
+                    relationship_type=relationship_type,
+                    edge_rows=edge_rows,
+                    offset=offset,
                 ):
                     result = await transaction.run(
                         f"""
@@ -145,23 +165,27 @@ async def write_graph(
                             relationship.agentic_run_id = $agentic_run_id,
                             relationship.processed_book_revision = $revision
                         """,
-                        rows = edge_rows[offset : offset + params.GRAPH_WRITE_BATCH_SIZE],
-                        book_id = book_id,
-                        agentic_run_id = agentic_run_id,
-                        revision = revision,
+                        rows=edge_rows[offset : offset + params.GRAPH_WRITE_BATCH_SIZE],
+                        book_id=book_id,
+                        agentic_run_id=agentic_run_id,
+                        revision=revision,
                     )
                     await result.consume()
+
                 await session.execute_write(write_edges)
                 edge_batch_index += 1
                 relationship_batch_ordinal += 1
                 if progress_callback is not None:
-                    await progress_callback("writing_relationships", edge_batch_index, edge_batch_count)
+                    await progress_callback(
+                        "writing_relationships", edge_batch_index, edge_batch_count
+                    )
     return sum(map(len, node_groups.values())), sum(map(len, edge_groups.values()))
 
 
 async def delete_graph(book_id: str, agentic_run_id: str, revision: int) -> int:
     """Delete only graph records owned by one immutable processed-book revision."""
     async with infra.neo4j.service.session() as session:
+
         async def delete_nodes(transaction):
             result = await transaction.run(
                 """
@@ -173,18 +197,20 @@ async def delete_graph(book_id: str, agentic_run_id: str, revision: int) -> int:
                 FOREACH (node IN nodes | DETACH DELETE node)
                 RETURN deleted
                 """,
-                book_id = book_id,
-                agentic_run_id = agentic_run_id,
-                revision = revision,
+                book_id=book_id,
+                agentic_run_id=agentic_run_id,
+                revision=revision,
             )
             record = await result.single()
             return record["deleted"] if record else 0
+
         return await session.execute_write(delete_nodes)
 
 
 async def delete_book(book_id: str) -> int:
     """Delete all graph nodes for one book, including every historical run and revision."""
     async with infra.neo4j.service.session() as session:
+
         async def delete_nodes(transaction):
             result = await transaction.run(
                 """
@@ -194,8 +220,9 @@ async def delete_book(book_id: str) -> int:
                 FOREACH (node IN nodes | DETACH DELETE node)
                 RETURN deleted
                 """,
-                book_id = book_id,
+                book_id=book_id,
             )
             record = await result.single()
             return record["deleted"] if record else 0
+
         return await session.execute_write(delete_nodes)

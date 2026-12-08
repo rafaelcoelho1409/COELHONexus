@@ -1,4 +1,5 @@
 """Object-storage and Valkey keys for processed-book retrieval indexing."""
+
 from __future__ import annotations
 from .... import ingestion
 
@@ -47,7 +48,9 @@ def lock_key(book_id: str, agentic_run_id: str) -> str:
 
 
 def enqueue_lock_key(book_id: str, agentic_run_id: str) -> str:
-    return f"coelhonexus:bd:ingestion:retrieval-index-enqueue:{book_id}:{agentic_run_id}"
+    return (
+        f"coelhonexus:bd:ingestion:retrieval-index-enqueue:{book_id}:{agentic_run_id}"
+    )
 
 
 def cancel_key(book_id: str, agentic_run_id: str) -> str:

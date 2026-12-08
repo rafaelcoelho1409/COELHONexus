@@ -1,4 +1,5 @@
 """Validation and rendering for BD Distill workflow and retrieval prompts."""
+
 from __future__ import annotations
 import domains
 from . import prompts
@@ -14,8 +15,11 @@ def build_create_prompt(
         raise ValueError("book_id must be a safe path segment")
     if not idempotency_key or len(idempotency_key) > 160:
         raise ValueError("idempotency_key must contain between 1 and 160 characters")
-    if ingestion_ai_run_id is not None and not domains.bd.distill.domain.is_safe_segment(
-        ingestion_ai_run_id,
+    if (
+        ingestion_ai_run_id is not None
+        and not domains.bd.distill.domain.is_safe_segment(
+            ingestion_ai_run_id,
+        )
     ):
         raise ValueError("ingestion_ai_run_id must be a safe path segment")
     request = request.strip()
@@ -37,12 +41,12 @@ def build_create_prompt(
         "resource and answer the request from that report."
     )
     return prompts.PROMPT_TEMPLATE.format(
-        book_id = book_id,
-        request = request,
-        operation_instructions = operation_instructions,
-        run_resource_uri = f"bd://books/{book_id}/distill/runs/{{run_id}}",
-        report_resource_uri = f"bd://books/{book_id}/distill/runs/{{run_id}}/report",
-        retrieval_resource_uri = f"bd://books/{book_id}/distill/runs/{{run_id}}/retrieval",
+        book_id=book_id,
+        request=request,
+        operation_instructions=operation_instructions,
+        run_resource_uri=f"bd://books/{book_id}/distill/runs/{{run_id}}",
+        report_resource_uri=f"bd://books/{book_id}/distill/runs/{{run_id}}/report",
+        retrieval_resource_uri=f"bd://books/{book_id}/distill/runs/{{run_id}}/retrieval",
     )
 
 
@@ -64,12 +68,12 @@ def build_review_prompt(book_id: str, run_id: str, question: str) -> str:
         "source-specific results."
     )
     return prompts.PROMPT_TEMPLATE.format(
-        book_id = book_id,
-        request = question,
-        operation_instructions = operation_instructions,
-        run_resource_uri = f"bd://books/{book_id}/distill/runs/{run_id}",
-        report_resource_uri = f"bd://books/{book_id}/distill/runs/{run_id}/report",
-        retrieval_resource_uri = f"bd://books/{book_id}/distill/runs/{run_id}/retrieval",
+        book_id=book_id,
+        request=question,
+        operation_instructions=operation_instructions,
+        run_resource_uri=f"bd://books/{book_id}/distill/runs/{run_id}",
+        report_resource_uri=f"bd://books/{book_id}/distill/runs/{run_id}/report",
+        retrieval_resource_uri=f"bd://books/{book_id}/distill/runs/{run_id}/retrieval",
     )
 
 
@@ -114,10 +118,10 @@ def build_retrieval_prompt(
     }
     source_title, schema_uri, tool_name = source_details[source]
     return prompts.RETRIEVAL_PROMPT_TEMPLATE.format(
-        source = source_title,
-        schema_uri = schema_uri,
-        tool_name = tool_name,
-        book_id = book_id,
-        run_id = run_id,
-        request = request,
+        source=source_title,
+        schema_uri=schema_uri,
+        tool_name=tool_name,
+        book_id=book_id,
+        run_id=run_id,
+        request=request,
     )

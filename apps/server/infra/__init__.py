@@ -23,6 +23,7 @@ otherwise): its params read required env vars at module scope, so
 importing it must stay an explicit per-caller choice
 (`import infra.celery.service`, then `infra.celery.service.app`).
 """
+
 from __future__ import annotations
 from typing import TYPE_CHECKING
 import importlib
@@ -45,12 +46,12 @@ if TYPE_CHECKING:
 __all__ = [
     "elasticsearch",
     "langfuse",
-    "rustfs",
     "neo4j",
     "opentelemetry",
     "playwright",
     "postgres",
     "qdrant",
+    "rustfs",
     "valkey",
 ]
 

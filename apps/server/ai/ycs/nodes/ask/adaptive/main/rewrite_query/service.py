@@ -1,6 +1,6 @@
 """YCS transcript query rewrite adapter."""
+
 from __future__ import annotations
-import ai
 import domains
 
 
@@ -14,8 +14,7 @@ async def rewrite_queries(state: dict, llm, max_queries: int = 4) -> dict:
         *(state.get("queries") or []),
     ]
     previous_normalized = {
-        " ".join(str(query).split()).casefold()
-        for query in previous_queries
+        " ".join(str(query).split()).casefold() for query in previous_queries
     }
     queries: list[str] = []
     for value in state.get("retrieval_followup_queries") or []:
@@ -26,7 +25,9 @@ async def rewrite_queries(state: dict, llm, max_queries: int = 4) -> dict:
         question = " ".join(str(state["question"]).split())
         reasoning = " ".join(str(state.get("grading_reasoning") or "").split())
         detail = f" Focus on this evidence gap: {reasoning}" if reasoning else ""
-        query = f"Additional transcript evidence for: {question}{detail}"[:max_chars].strip()
+        query = f"Additional transcript evidence for: {question}{detail}"[
+            :max_chars
+        ].strip()
         if query.casefold() in previous_normalized:
             query = f"Further transcript evidence about: {question}"[:max_chars].strip()
         queries = [query]

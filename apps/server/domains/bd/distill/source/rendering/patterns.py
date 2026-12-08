@@ -1,4 +1,5 @@
 """Regular expressions used by the Learning Guide renderer."""
+
 from __future__ import annotations
 
 import re

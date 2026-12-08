@@ -1,4 +1,5 @@
 """Wire contracts for Book Distiller Distill lifecycle routes."""
+
 from __future__ import annotations
 
 from typing import Literal
@@ -11,7 +12,7 @@ class StartRequest(BaseModel):
 
 
 class GraphNode(BaseModel):
-    model_config = ConfigDict(extra = "forbid")
+    model_config = ConfigDict(extra="forbid")
 
     id: str
     label: str
@@ -20,7 +21,7 @@ class GraphNode(BaseModel):
 
 
 class GraphEdge(BaseModel):
-    model_config = ConfigDict(extra = "forbid")
+    model_config = ConfigDict(extra="forbid")
 
     source: str
     target: str
@@ -29,7 +30,7 @@ class GraphEdge(BaseModel):
 
 
 class GraphLevel(BaseModel):
-    model_config = ConfigDict(extra = "forbid")
+    model_config = ConfigDict(extra="forbid")
 
     id: str
     label: str
@@ -38,7 +39,7 @@ class GraphLevel(BaseModel):
 
 
 class GraphManifest(BaseModel):
-    model_config = ConfigDict(extra = "forbid")
+    model_config = ConfigDict(extra="forbid")
 
     workflow_version: str
     root_graph_id: str

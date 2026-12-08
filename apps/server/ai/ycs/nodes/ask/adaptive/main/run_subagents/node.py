@@ -1,4 +1,5 @@
 """Bounded YCS sub-question fan-out adapter."""
+
 from __future__ import annotations
 from . import params, service
 
@@ -14,7 +15,9 @@ def _get_subagent_semaphore() -> asyncio.Semaphore:
     if _subagent_semaphore is None:
         try:
             default_limit = params.SUBAGENT_CONCURRENCY
-            limit = max(1, int(os.getenv("KD_SUBAGENT_CONCURRENCY", str(default_limit))))
+            limit = max(
+                1, int(os.getenv("KD_SUBAGENT_CONCURRENCY", str(default_limit)))
+            )
         except ValueError:
             limit = max(1, params.SUBAGENT_CONCURRENCY)
         _subagent_semaphore = asyncio.Semaphore(limit)

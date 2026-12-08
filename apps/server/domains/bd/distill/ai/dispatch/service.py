@@ -1,4 +1,5 @@
 """Dispatch Distill lifecycle commands through the existing Celery worker."""
+
 from __future__ import annotations
 import infra
 from .. import service, task
@@ -34,8 +35,8 @@ async def start_run(
     try:
         manifest = await service.create_distill_run(
             book_id,
-            expected_ingestion_ai_run_id = ingestion_ai_run_id,
-            run_id = run_id,
+            expected_ingestion_ai_run_id=ingestion_ai_run_id,
+            run_id=run_id,
         )
     except ValueError:
         if run_id is None:
@@ -50,17 +51,17 @@ async def start_run(
         # Celery delivery. Failed runs can be resumed through the explicit command.
         return _command_result(existing)
 
-    return await _dispatch(manifest, action = "start")
+    return await _dispatch(manifest, action="start")
 
 
 async def resume_run(book_id: str, run_id: str) -> dict:
     manifest = await service.queue_resume(book_id, run_id)
-    return await _dispatch(manifest, action = "resume")
+    return await _dispatch(manifest, action="resume")
 
 
 async def replay_from_node(book_id: str, run_id: str, node_id: str) -> dict:
     manifest = await service.queue_node_replay(book_id, run_id, node_id)
-    return await _dispatch(manifest, action = "replay")
+    return await _dispatch(manifest, action="replay")
 
 
 async def cancel_run(book_id: str, run_id: str) -> dict:
@@ -90,7 +91,7 @@ async def _dispatch(manifest: dict, *, action: str) -> dict:
         return _command_result(manifest)
 
     try:
-        celery_task = task.run_distill.apply_async(args = (book_id, run_id))
+        celery_task = task.run_distill.apply_async(args=(book_id, run_id))
     except Exception as error:  # Persist failed dispatches for every caller.
         logger.exception(
             "[bd-distill] unable to queue %s for book_id=%s run_id=%s",

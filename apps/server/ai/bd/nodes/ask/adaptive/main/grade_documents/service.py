@@ -1,4 +1,5 @@
 """DeepAgent relevance grading and minimum-evidence gate for BD Ask."""
+
 from __future__ import annotations
 import logging
 import domains
@@ -31,7 +32,7 @@ async def grade_evidence(
 ) -> dict:
     documents = state.get("retrieved_evidence") or state.get("documents") or []
     previously_graded = state.get("graded_evidence") or []
-    domains.settings.llm_counter.service.set_node(node = "grade_documents")
+    domains.settings.llm_counter.service.set_node(node="grade_documents")
     if not documents:
         result = {
             "documents": previously_graded,
@@ -57,38 +58,41 @@ async def grade_evidence(
                 "question": state.get("question", ""),
                 "sub_questions": state.get("queries") or state.get("sub_questions", []),
                 "evidence": [
-                    {"id": item.get("id"), "text": item.get("text", "")[:1200], "source": item.get("source")}
+                    {
+                        "id": item.get("id"),
+                        "text": item.get("text", "")[:1200],
+                        "source": item.get("source"),
+                    }
                     for item in documents
                 ],
             },
-            skill_files = skills.service.files_for("ask_grader"),
+            skill_files=skills.service.files_for("ask_grader"),
         )
         relevant_by_id = {
-            str(item.get("id")): item
-            for item in documents
-            if item.get("id")
+            str(item.get("id")): item for item in documents if item.get("id")
         }
-        ranked_ids = list(dict.fromkeys(
-            str(item) for item in assessment.relevant_evidence_ids
-            if str(item) in relevant_by_id
-        ))
+        ranked_ids = list(
+            dict.fromkeys(
+                str(item)
+                for item in assessment.relevant_evidence_ids
+                if str(item) in relevant_by_id
+            )
+        )
         relevant = [relevant_by_id[item] for item in ranked_ids]
         if previously_graded:
-            relevant = domains.bd.ingestion.ai.retrieval_index.retrieval.service.fuse_evidence(
-                [previously_graded, relevant]
+            relevant = (
+                domains.bd.ingestion.ai.retrieval_index.retrieval.service.fuse_evidence(
+                    [previously_graded, relevant]
+                )
             )
             prior_ids = [
-                str(item.get("id"))
-                for item in previously_graded
-                if item.get("id")
+                str(item.get("id")) for item in previously_graded if item.get("id")
             ]
             rank_order = {}
             for item_id in [*ranked_ids, *prior_ids]:
                 rank_order.setdefault(item_id, len(rank_order))
             relevant.sort(
-                key=lambda item: rank_order.get(
-                    str(item.get("id")), len(rank_order)
-                )
+                key=lambda item: rank_order.get(str(item.get("id")), len(rank_order))
             )
         coverage = assessment.coverage
         reasoning = assessment.reasoning
@@ -138,7 +142,7 @@ async def grade_evidence(
             {**state, **result}
         )
         return result
-    except Exception as error:  # noqa: BLE001 — grading failures must route to the bounded query-rewrite fallback.
+    except Exception as error:
         logger.exception("BD Ask evidence grading failed")
         error_type = agents.ask.service.failure_type(error)
         # Keep evidence for a safe answer attempt, but never treat a failed judge as approval.

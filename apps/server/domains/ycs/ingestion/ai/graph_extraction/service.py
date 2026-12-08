@@ -2,6 +2,7 @@
 extraction → Neo4j (Imperative Shell). Thin Celery bridge lives in
 `task.py`; pure helpers (if any emerge) belong in `domain.py` (created
 on first need — no trigger holds yet)."""
+
 from __future__ import annotations
 import domains, infra
 from . import params
@@ -38,90 +39,101 @@ def _trace_result(result: dict[str, Any]) -> dict[str, Any]:
 
 
 async def ingest_async(
-    video_ids:       list[str] | None,
-    batch_size:      int,
+    video_ids: list[str] | None,
+    batch_size: int,
     skip_resolution: bool,
-    extract_id:      str | None,
+    extract_id: str | None,
     *,
-    task_id:         str,
-    progress_cb:     Callable[[dict[str, Any]], None],
+    task_id: str,
+    progress_cb: Callable[[dict[str, Any]], None],
 ) -> dict[str, Any]:
-    with infra.langfuse.service.session(
-        "ycs-ingest-neo4j",
-        session_id = task_id or "(no-request-id)",
-    ):
-        with infra.opentelemetry.service.get_tracer().start_as_current_span(
-            "ycs.ingest.neo4j.run",
-            attributes = {
+    with (
+        infra.langfuse.service.session(
+            "coelhonexus.ycs.ingestion.neo4j", session_id=task_id or "(no-request-id)"
+        ),
+        infra.opentelemetry.service.get_tracer().start_as_current_span(
+            "coelhonexus.ycs.ingestion.neo4j.index_video_entities",
+            attributes={
                 infra.langfuse.keys.KEEP: True,
                 infra.langfuse.keys.KIND: "workflow_root",
-                infra.langfuse.keys.TRACE_NAME: "ycs.ingest.neo4j.run",
-                infra.langfuse.keys.OBS_META_WORKFLOW: "ycs_ingest",
-                "ycs.ingest.kind": "neo4j",
-                "ycs.batch_size": int(batch_size),
-                "ycs.video_count": len(video_ids or []),
+                infra.langfuse.keys.TRACE_NAME: "coelhonexus.ycs.ingestion.neo4j.index_video_entities",
+                infra.langfuse.keys.OBS_META_WORKFLOW: "coelhonexus.ycs.ingestion.neo4j",
+                "coelhonexus.ycs.ingestion.neo4j.kind": "neo4j",
+                "coelhonexus.ycs.ingestion.neo4j.batch_size": int(batch_size),
+                "coelhonexus.ycs.ingestion.neo4j.video_count": len(video_ids or []),
             },
-        ):
-            infra.langfuse.service.set_current_span_langfuse_io(input_data = {
+        ),
+    ):
+        infra.langfuse.service.set_current_span_langfuse_io(
+            input_data={
                 "kind": "neo4j",
                 "video_count": len(video_ids or []),
                 "batch_size": batch_size,
                 "task_id": task_id or "",
-            })
-            infra.langfuse.service.set_current_span_langfuse_trace_metadata({
-                "pipeline": "ycs_ingest",
+            }
+        )
+        infra.langfuse.service.set_current_span_langfuse_trace_metadata(
+            {
+                "pipeline": "coelhonexus.ycs.ingestion.neo4j",
                 "kind": "neo4j",
                 "task_id": task_id or "",
                 "video_count": len(video_ids or []),
                 "batch_size": batch_size,
-            })
-            infra.langfuse.service.set_current_span_langfuse_observation_metadata({
+            }
+        )
+        infra.langfuse.service.set_current_span_langfuse_observation_metadata(
+            {
                 "kind": "neo4j",
                 "video_count": len(video_ids or []),
-            })
-            try:
-                result = await ingest_pipeline(
-                    video_ids,
-                    batch_size,
-                    skip_resolution,
-                    extract_id,
-                    progress_cb = progress_cb,
-                )
-            except Exception as e:
-                infra.langfuse.service.set_current_span_langfuse_io(output_data = {
+            }
+        )
+        try:
+            result = await ingest_pipeline(
+                video_ids,
+                batch_size,
+                skip_resolution,
+                extract_id,
+                progress_cb=progress_cb,
+            )
+        except Exception as e:
+            infra.langfuse.service.set_current_span_langfuse_io(
+                output_data={
                     "status": "failed",
                     "kind": "neo4j",
                     "task_id": task_id or "",
                     "error_type": type(e).__name__,
-                })
-                raise
-            finally:
-                # `ingest_to_neo4j` runs inside a Celery `asyncio.run()`
-                # boundary. Release its loop-local pooled transport before
-                # that loop closes; otherwise the shared client can retain
-                # stale loop resources across YCS ingestion tasks.
-                await domains.settings.chat.service.close_shared_http_client()
-            infra.langfuse.service.set_current_span_langfuse_io(output_data = {
+                }
+            )
+            raise
+        finally:
+            # `ingest_to_neo4j` runs inside a Celery `asyncio.run()`
+            # boundary. Release its loop-local pooled transport before
+            # that loop closes; otherwise the shared client can retain
+            # stale loop resources across YCS ingestion tasks.
+            await domains.settings.chat.service.close_shared_http_client()
+        infra.langfuse.service.set_current_span_langfuse_io(
+            output_data={
                 "status": "done" if not result.get("error") else "failed",
                 "kind": "neo4j",
                 "task_id": task_id or "",
                 **_trace_result(result),
-            })
-            return result
+            }
+        )
+        return result
 
 
 async def ingest_pipeline(
-    video_ids:       list[str] | None,
-    batch_size:      int,
+    video_ids: list[str] | None,
+    batch_size: int,
     skip_resolution: bool,
-    extract_id:      str | None,
+    extract_id: str | None,
     *,
-    progress_cb:     Callable[[dict[str, Any]], None],
+    progress_cb: Callable[[dict[str, Any]], None],
 ) -> dict[str, Any]:
     es = infra.elasticsearch.service.new_es()
     # Ingestion uses explicit graph operations and does not need APOC
     # schema reflection; keep startup bounded like BD Agentic RAG.
-    neo4j_graph = infra.neo4j.service.new_graph(refresh_schema = False)
+    neo4j_graph = infra.neo4j.service.new_graph(refresh_schema=False)
     # 2026-09-14: initialized up here (not where the client is
     # created below) so the `finally` can always reference them,
     # including the early `return {"error": ...}` path.
@@ -139,7 +151,9 @@ async def ingest_pipeline(
     # source of truth instead of maintaining synthetic pre-flight checks.
     try:
         progress_cb({"phase": "fetching"})
-        transcripts = await domains.ycs.ingestion.source.indexes.qdrant_index.service.fetch_transcripts_from_es(es, video_ids)
+        transcripts = await domains.ycs.ingestion.source.indexes.qdrant_index.service.fetch_transcripts_from_es(
+            es, video_ids
+        )
         all_video_ids = list({t["video_id"] for t in transcripts})
         # 2026-09-14: with chunked streaming dispatch (a chunk can
         # now carry several video_ids, not just one), a transcript
@@ -150,9 +164,7 @@ async def ingest_pipeline(
         # failure) in streaming mode, or the exactly-once finalize
         # counter never reaches its total and the run hangs waiting
         # on a video that will never report in.
-        missing_ids = [
-            vid for vid in (video_ids or []) if vid not in all_video_ids
-        ]
+        missing_ids = [vid for vid in (video_ids or []) if vid not in all_video_ids]
         if missing_ids and skip_resolution and extract_id:
             r = domains.ycs.ingestion.source.runtime.pipeline.service.build_valkey_client()
             try:
@@ -165,21 +177,33 @@ async def ingest_pipeline(
                     # least reports under the right group instead
                     # of double-counting a split video's total.
                     await domains.ycs.ingestion.source.runtime.pipeline.service.mark_video_or_partition_done(
-                        r, extract_id, "neo4j", vid, success = False,
-                        extra = {"error": "no transcript found in ES"},
-                        parent_video_id = domains.ycs.ingestion.source.domain.parent_video_id(vid),
+                        r,
+                        extract_id,
+                        "neo4j",
+                        vid,
+                        success=False,
+                        extra={"error": "no transcript found in ES"},
+                        parent_video_id=domains.ycs.ingestion.source.domain.parent_video_id(
+                            vid
+                        ),
                     )
-                    await domains.ycs.ingestion.source.runtime.pipeline.service.maybe_finalize(r, extract_id)
+                    await domains.ycs.ingestion.source.runtime.pipeline.service.maybe_finalize(
+                        r, extract_id
+                    )
             finally:
                 await r.close()
         if not transcripts:
             return {"error": "No transcripts found in ES"}
         total_videos = len(all_video_ids)
-        metadata_map = await domains.ycs.ingestion.source.indexes.qdrant_index.service.fetch_metadata_from_es(es, all_video_ids)
-        progress_cb({
-            "phase": "metadata_graph",
-            "total": total_videos,
-        })
+        metadata_map = await domains.ycs.ingestion.source.indexes.qdrant_index.service.fetch_metadata_from_es(
+            es, all_video_ids
+        )
+        progress_cb(
+            {
+                "phase": "metadata_graph",
+                "total": total_videos,
+            }
+        )
         # 2026-09-15: dedupe to PARENT video ids before building the
         # Video/Channel metadata graph — `all_video_ids` carries one
         # entry PER PARTITION for a split video (correct for
@@ -201,7 +225,9 @@ async def ingest_pipeline(
                 continue
             _seen_parents.add(parent)
             video_metadata.append({**metadata_map.get(vid, {}), "video_id": parent})
-        domains.ycs.ingestion.source.indexes.neo4j_index.service.build_video_metadata_graph(neo4j_graph, video_metadata)
+        domains.ycs.ingestion.source.indexes.neo4j_index.service.build_video_metadata_graph(
+            neo4j_graph, video_metadata
+        )
         # Cumulative progress adapter: segment-local callback restarts at 0/1; this keeps the bar advancing.
         completed_global: set[str] = set()
         try:
@@ -209,12 +235,10 @@ async def ingest_pipeline(
                 f"MATCH (d:Document:{domains.ycs.ingestion.source.indexes.neo4j_index.params.SOURCE_LABEL}) "
                 "WHERE d.video_id IN $video_ids "
                 "RETURN collect(DISTINCT d.video_id) AS processed_ids",
-                params = {"video_ids": all_video_ids},
+                params={"video_ids": all_video_ids},
             )
             if rows and rows[0].get("processed_ids"):
-                completed_global = {
-                    str(vid) for vid in rows[0]["processed_ids"] if vid
-                }
+                completed_global = {str(vid) for vid in rows[0]["processed_ids"] if vid}
         except Exception:
             completed_global = set()
 
@@ -247,7 +271,9 @@ async def ingest_pipeline(
             try:
                 t = loop.create_task(
                     domains.ycs.ingestion.source.runtime.pipeline.service.update_phase_preview(
-                        _preview_redis, extract_id, "neo4j",
+                        _preview_redis,
+                        extract_id,
+                        "neo4j",
                         _ordered(completed_global),
                     )
                 )
@@ -260,14 +286,10 @@ async def ingest_pipeline(
             phase = payload.get("phase")
             if phase == "extracting":
                 seg_completed = {
-                    str(vid)
-                    for vid in (payload.get("completed_ids") or [])
-                    if vid
+                    str(vid) for vid in (payload.get("completed_ids") or []) if vid
                 }
                 seg_failed = {
-                    str(vid)
-                    for vid in (payload.get("failed_ids") or [])
-                    if vid
+                    str(vid) for vid in (payload.get("failed_ids") or []) if vid
                 }
                 completed_global.update(seg_completed)
                 active_failed = {
@@ -296,11 +318,12 @@ async def ingest_pipeline(
                 progress_cb(meta)
                 return
             progress_cb(payload)
+
         # Celery workers are long-lived and Settings can change after a
         # worker starts. Refresh before constructing the model so this
         # run uses the current endpoint URL, model, and credential.
-        domains.settings.chat.service.refresh_endpoint(force = True)
-        llm = domains.settings.chat.service.build_chat_model(timeout_s = 650.0)
+        domains.settings.chat.service.refresh_endpoint(force=True)
+        llm = domains.settings.chat.service.build_chat_model(timeout_s=650.0)
         logger.info(
             f"[ingest_to_neo4j] videos={len(all_video_ids)}, "
             f"max_retry_passes={params.MAX_RETRY_PASSES}",
@@ -325,7 +348,9 @@ async def ingest_pipeline(
                 try:
                     _cr = domains.ycs.ingestion.source.runtime.pipeline.service.build_valkey_client()
                     try:
-                        if await domains.ycs.ingestion.source.runtime.pipeline.service.is_pipeline_cancelled(_cr, extract_id):
+                        if await domains.ycs.ingestion.source.runtime.pipeline.service.is_pipeline_cancelled(
+                            _cr, extract_id
+                        ):
                             logger.info(
                                 f"[ingest_to_neo4j] {extract_id}: "
                                 f"cancelled — stopping retry passes "
@@ -343,7 +368,9 @@ async def ingest_pipeline(
             if attempt > 0:
                 # Jittered backoff between passes: immediate retries hammer
                 # an already-exhausted free-tier pool.
-                _lo, _hi = domains.ycs.ingestion.source.indexes.neo4j_index.params.RETRY_PASS_BACKOFF_S
+                _lo, _hi = (
+                    domains.ycs.ingestion.source.indexes.neo4j_index.params.RETRY_PASS_BACKOFF_S
+                )
                 _sleep_s = _lo + random.uniform(0, _hi - _lo)
                 logger.info(
                     f"[ingest_to_neo4j] backing off {_sleep_s:.1f}s "
@@ -351,7 +378,8 @@ async def ingest_pipeline(
                 )
                 await asyncio.sleep(_sleep_s)
             pass_label = (
-                "First pass" if attempt == 0
+                "First pass"
+                if attempt == 0
                 else f"Retry pass {attempt}/{params.MAX_RETRY_PASSES}"
             )
             logger.info(
@@ -359,24 +387,24 @@ async def ingest_pipeline(
                 f"{len(pending_transcripts)} transcript(s)",
             )
             extraction_stats = await domains.ycs.ingestion.source.indexes.neo4j_index.service.extract_and_store_graph(
-                transcripts  = pending_transcripts,
-                metadata_map = metadata_map,
-                llm          = llm,
-                neo4j_graph  = neo4j_graph,
-                batch_size   = batch_size,
-                progress_cb  = _neo4j_progress,
+                transcripts=pending_transcripts,
+                metadata_map=metadata_map,
+                llm=llm,
+                neo4j_graph=neo4j_graph,
+                batch_size=batch_size,
+                progress_cb=_neo4j_progress,
                 # Resolution is a global Neo4j pass — run it ONCE
                 # after the retry loop, not per pass.
-                run_resolution = False,
-                extract_id     = extract_id,
+                run_resolution=False,
+                extract_id=extract_id,
             )
-            agg_nodes     += int(extraction_stats.get("nodes_created", 0) or 0)
-            agg_rels      += int(extraction_stats.get("relationships_created", 0) or 0)
+            agg_nodes += int(extraction_stats.get("nodes_created", 0) or 0)
+            agg_rels += int(extraction_stats.get("relationships_created", 0) or 0)
             agg_attempted += int(extraction_stats.get("documents_processed", 0) or 0)
             for _k, _v in (extraction_stats.get("error_breakdown") or {}).items():
                 agg_error_breakdown[_k] = agg_error_breakdown.get(_k, 0) + int(_v or 0)
             docs_processed = int(extraction_stats.get("documents_processed", 0) or 0)
-            nodes_created  = int(extraction_stats.get("nodes_created", 0) or 0)
+            nodes_created = int(extraction_stats.get("nodes_created", 0) or 0)
             if docs_processed > 0 and nodes_created == 0:
                 logger.warning(
                     f"[ingest_to_neo4j] {pass_label}: {docs_processed} "
@@ -400,17 +428,20 @@ async def ingest_pipeline(
                 # immediately: re-attempting won't heal those.
                 # Any success resets the streak (handled below —
                 # this branch only runs on zero successes).
-                _last_err = str(
-                    extraction_stats.get("last_batch_error") or ""
-                )
-                if domains.ycs.ingestion.source.indexes.neo4j_index.domain.is_infra_error(_last_err):
+                _last_err = str(extraction_stats.get("last_batch_error") or "")
+                if domains.ycs.ingestion.source.indexes.neo4j_index.domain.is_infra_error(
+                    _last_err
+                ):
                     # 2026-09-17: a pass with too few pending videos
                     # can't tell "provider is down" apart from "this
                     # one item got unlucky twice" — see
                     # domains.ycs.ingestion.source.indexes.neo4j_index.params.MIN_PENDING_FOR_INFRA_HALT's comment. Below the
                     # threshold, retry normally without touching the
                     # streak counter at all.
-                    if len(pending_transcripts) < domains.ycs.ingestion.source.indexes.neo4j_index.params.MIN_PENDING_FOR_INFRA_HALT:
+                    if (
+                        len(pending_transcripts)
+                        < domains.ycs.ingestion.source.indexes.neo4j_index.params.MIN_PENDING_FOR_INFRA_HALT
+                    ):
                         logger.warning(
                             f"[ingest_to_neo4j] {pass_label} produced 0 "
                             f"successes out of {len(pending_transcripts)} "
@@ -421,13 +452,15 @@ async def ingest_pipeline(
                         )
                         if attempt < params.MAX_RETRY_PASSES:
                             pending_transcripts = [
-                                t for t in transcripts
-                                if t["video_id"] in failed_ids
+                                t for t in transcripts if t["video_id"] in failed_ids
                             ]
                             continue
                     else:
                         consecutive_infra_passes += 1
-                        if consecutive_infra_passes >= domains.ycs.ingestion.source.indexes.neo4j_index.params.MAX_CONSECUTIVE_INFRA_PASSES:
+                        if (
+                            consecutive_infra_passes
+                            >= domains.ycs.ingestion.source.indexes.neo4j_index.params.MAX_CONSECUTIVE_INFRA_PASSES
+                        ):
                             logger.error(
                                 f"[ingest_to_neo4j] {pass_label} produced 0 "
                                 f"successes out of {len(pending_transcripts)} "
@@ -448,8 +481,7 @@ async def ingest_pipeline(
                         )
                         if attempt < params.MAX_RETRY_PASSES:
                             pending_transcripts = [
-                                t for t in transcripts
-                                if t["video_id"] in failed_ids
+                                t for t in transcripts if t["video_id"] in failed_ids
                             ]
                             continue
                 logger.error(
@@ -473,8 +505,7 @@ async def ingest_pipeline(
                     f"{failed_ids[:10]}"
                 )
                 pending_transcripts = [
-                    t for t in transcripts
-                    if t["video_id"] in failed_ids
+                    t for t in transcripts if t["video_id"] in failed_ids
                 ]
             else:
                 logger.error(
@@ -503,7 +534,8 @@ async def ingest_pipeline(
                 # `_scroll_transcripts`'s widened `_source`).
                 part_total_by_vid = {
                     t["video_id"]: t.get("part_total")
-                    for t in transcripts if isinstance(t, dict)
+                    for t in transcripts
+                    if isinstance(t, dict)
                 }
                 r = domains.ycs.ingestion.source.runtime.pipeline.service.build_valkey_client()
                 try:
@@ -524,23 +556,40 @@ async def ingest_pipeline(
                         # graph data is unaffected either way).
                         extra = (
                             {
-                                "nodes_created":         agg_nodes,
+                                "nodes_created": agg_nodes,
                                 "relationships_created": agg_rels,
-                                "error_breakdown":       agg_error_breakdown,
-                            } if i == 0 else {}
+                                "error_breakdown": agg_error_breakdown,
+                            }
+                            if i == 0
+                            else {}
                         )
-                        parent_vid = domains.ycs.ingestion.source.domain.parent_video_id(vid)
-                        finished, total = await domains.ycs.ingestion.source.runtime.pipeline.service.mark_video_or_partition_done(
-                            r, extract_id, "neo4j", vid,
-                            success = vid not in final_failed_ids,
-                            extra = extra,
-                            parent_video_id = parent_vid,
-                            part_total = part_total_by_vid.get(vid),
+                        parent_vid = (
+                            domains.ycs.ingestion.source.domain.parent_video_id(vid)
                         )
-                        if total is not None and finished is not None and finished >= total:
-                            async with domains.ycs.ingestion.source.runtime.pipeline.service.neo4j_resolution_guard(
-                                r, extract_id,
-                            ) as resolution_lock:
+                        (
+                            finished,
+                            total,
+                        ) = await domains.ycs.ingestion.source.runtime.pipeline.service.mark_video_or_partition_done(
+                            r,
+                            extract_id,
+                            "neo4j",
+                            vid,
+                            success=vid not in final_failed_ids,
+                            extra=extra,
+                            parent_video_id=parent_vid,
+                            part_total=part_total_by_vid.get(vid),
+                        )
+                        if (
+                            total is not None
+                            and finished is not None
+                            and finished >= total
+                        ):
+                            async with (
+                                domains.ycs.ingestion.source.runtime.pipeline.service.neo4j_resolution_guard(
+                                    r,
+                                    extract_id,
+                                ) as resolution_lock
+                            ):
                                 if not resolution_lock:
                                     logger.info(
                                         f"[ingest_to_neo4j] {extract_id}: entity "
@@ -551,10 +600,14 @@ async def ingest_pipeline(
                                     # reading totals and refreshes the marker
                                     # while a long resolution pass is running.
                                     phase_progress = await domains.ycs.ingestion.source.runtime.pipeline.service.get_phase_progress(
-                                        r, extract_id, "neo4j",
+                                        r,
+                                        extract_id,
+                                        "neo4j",
                                     )
                                     run_totals = phase_progress.get("result") or {}
-                                    run_nodes_created = run_totals.get("nodes_created", 0)
+                                    run_nodes_created = run_totals.get(
+                                        "nodes_created", 0
+                                    )
                                     if run_nodes_created > 0:
                                         logger.info(
                                             f"[ingest_to_neo4j] {extract_id}: last "
@@ -572,24 +625,32 @@ async def ingest_pipeline(
                                             "entity resolution"
                                         )
                                     await domains.ycs.ingestion.source.runtime.pipeline.service.update_video_extra(
-                                        r, extract_id, "neo4j", parent_vid,
+                                        r,
+                                        extract_id,
+                                        "neo4j",
+                                        parent_vid,
                                         {"entities_merged": agg_merged},
                                     )
-                        await domains.ycs.ingestion.source.runtime.pipeline.service.maybe_finalize(r, extract_id)
+                        await domains.ycs.ingestion.source.runtime.pipeline.service.maybe_finalize(
+                            r, extract_id
+                        )
                 finally:
                     await r.close()
         elif agg_nodes > 0:
             # Entity resolution — ONCE after all segments (previously ran per-segment, 4× redundant).
-            progress_cb({
-                "phase": "resolving",
-                "nodes": agg_nodes,
-                "rels":  agg_rels,
-            })
+            progress_cb(
+                {
+                    "phase": "resolving",
+                    "nodes": agg_nodes,
+                    "rels": agg_rels,
+                }
+            )
             logger.info("[ingest_to_neo4j] entity resolution starting")
-            agg_merged = await domains.ycs.ingestion.source.indexes.neo4j_index.service.resolve_entities(neo4j_graph)
+            agg_merged = await domains.ycs.ingestion.source.indexes.neo4j_index.service.resolve_entities(
+                neo4j_graph
+            )
             logger.info(
-                f"[ingest_to_neo4j] entity resolution: "
-                f"{agg_merged} nodes merged"
+                f"[ingest_to_neo4j] entity resolution: {agg_merged} nodes merged"
             )
         # 2026-09-13: build the result from `completed_global` (the
         # same cumulative set the live progress bar uses — updated by
@@ -604,21 +665,21 @@ async def ingest_pipeline(
         # the last pass's count).
         final_completed_ids = _ordered(completed_global)
         return {
-            "videos_processed":      len(all_video_ids),
-            "documents_processed":   agg_attempted,
-            "nodes_created":         agg_nodes,
+            "videos_processed": len(all_video_ids),
+            "documents_processed": agg_attempted,
+            "nodes_created": agg_nodes,
             "relationships_created": agg_rels,
-            "entities_merged":       agg_merged,
-            "videos_completed":      len(final_completed_ids),
-            "completed_video_ids":   final_completed_ids,
-            "videos_failed":         len(final_failed_ids),
-            "failed_video_ids":      final_failed_ids,
-            "last_batch_error":      extraction_stats.get("last_batch_error"),
-            "error_breakdown":       agg_error_breakdown,
+            "entities_merged": agg_merged,
+            "videos_completed": len(final_completed_ids),
+            "completed_video_ids": final_completed_ids,
+            "videos_failed": len(final_failed_ids),
+            "failed_video_ids": final_failed_ids,
+            "last_batch_error": extraction_stats.get("last_batch_error"),
+            "error_breakdown": agg_error_breakdown,
         }
     finally:
         if _preview_tasks:
-            await asyncio.gather(*_preview_tasks, return_exceptions = True)
+            await asyncio.gather(*_preview_tasks, return_exceptions=True)
         if _preview_redis is not None:
             try:
                 await _preview_redis.close()

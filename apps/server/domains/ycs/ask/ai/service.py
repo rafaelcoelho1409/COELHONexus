@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import ai
 import infra
 
 from . import entities
@@ -18,8 +19,6 @@ def build_runtime(
     checkpointer: Any | None = None,
 ) -> entities.AskRuntime:
     """Bind caller-provided dependencies to the shared adaptive Ask graph."""
-    import ai
-
     context = ai.ycs.graphs.ask.adaptive.entities.AskContext(
         retrievers=retrievers,
         model=model,
@@ -42,9 +41,9 @@ def record_ask_run(
     citation_count: int | None = None,
 ) -> None:
     attrs = {
-        "route": route or "unknown",
-        "mode": mode or "unknown",
-        "outcome": outcome or "unknown",
+        "coelhonexus.ycs.ask.route": route or "unknown",
+        "coelhonexus.ycs.ask.mode": mode or "unknown",
+        "coelhonexus.ycs.ask.outcome": outcome or "unknown",
     }
     try:
         if (
@@ -88,7 +87,10 @@ def record_retrieved_docs(*, route: str, mode: str, count: int) -> None:
         ) is not None:
             inst.record(
                 max(count, 0),
-                attributes={"route": route or "unknown", "mode": mode or "unknown"},
+                attributes={
+                    "coelhonexus.ycs.ask.route": route or "unknown",
+                    "coelhonexus.ycs.ask.mode": mode or "unknown",
+                },
             )
     except Exception:
         pass
@@ -102,8 +104,8 @@ def record_subquestion(*, route: str, outcome: str) -> None:
             inst.add(
                 1,
                 attributes={
-                    "route": route or "unknown",
-                    "outcome": outcome or "unknown",
+                    "coelhonexus.ycs.ask.route": route or "unknown",
+                    "coelhonexus.ycs.ask.outcome": outcome or "unknown",
                 },
             )
     except Exception:

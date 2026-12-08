@@ -11,13 +11,14 @@ need a DSN string), `init_checkpointer()` / `get_checkpointer()` /
 
 Connections are deliberately not cached: each operation opens one, uses it and
 closes it (the checkpointer owns its own pool)."""
+
 from __future__ import annotations
 import infra
 from . import domain, params
 
 import asyncio
 import logging
-from typing import Any, Optional
+from typing import Any
 
 import psycopg
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
@@ -32,11 +33,13 @@ logger = logging.getLogger(__name__)
 def check_configured() -> None:
     """Raise one error naming every missing Postgres env var."""
     missing = [
-        name for name, value in (
+        name
+        for name, value in (
             ("POSTGRES_HOST", params.HOST),
             ("POSTGRES_USER", params.USER),
             ("POSTGRES_DATABASE", params.DATABASE),
-        ) if not value
+        )
+        if not value
     ]
     if missing:
         raise RuntimeError(f"[postgres] missing env: {', '.join(missing)}")
@@ -51,15 +54,19 @@ def url() -> str:
     """Connection URL built from the `POSTGRES_*` env vars."""
     check_configured()
     return domain.build_url(
-        params.USER, params.PASSWORD, params.HOST, params.PORT, params.DATABASE,
+        params.USER,
+        params.PASSWORD,
+        params.HOST,
+        params.PORT,
+        params.DATABASE,
     )
 
 
 def connect(dsn: str | None = None, **kwargs):
     """Awaitable async connection to `dsn` (default: `url()`); `kwargs` go to psycopg. Use:
 
-        async with await infra.postgres.service.connect() as conn:
-            await conn.execute(...)
+    async with await infra.postgres.service.connect() as conn:
+        await conn.execute(...)
     """
     return psycopg.AsyncConnection.connect(dsn or url(), **kwargs)
 
@@ -88,9 +95,9 @@ def query_span(
 # LangGraph checkpointer — shared by persisted workflows
 # ---------------------------------------------------------------------------
 
-_saver: Optional[AsyncPostgresSaver] = None
-_pool: Optional[AsyncConnectionPool] = None
-_saver_loop: Optional[asyncio.AbstractEventLoop] = None
+_saver: AsyncPostgresSaver | None = None
+_pool: AsyncConnectionPool | None = None
+_saver_loop: asyncio.AbstractEventLoop | None = None
 
 
 async def _create_target_database(db_url: str) -> None:
@@ -101,7 +108,7 @@ async def _create_target_database(db_url: str) -> None:
         return
     # Rebuild the URL pointing at the admin DB; preserve user/pw/host/port.
     logger.info(f"[checkpointer] bootstrapping missing DB '{target_db}'")
-    async with await connect(domain.admin_url(db_url), autocommit = True) as conn:
+    async with await connect(domain.admin_url(db_url), autocommit=True) as conn:
         await conn.execute(f"CREATE DATABASE {domain.quote_identifier(target_db)}")
     logger.info(f"[checkpointer] DB '{target_db}' created")
 
@@ -148,14 +155,14 @@ async def init_checkpointer() -> AsyncPostgresSaver:
 
     # Same connection kwargs `AsyncPostgresSaver.from_conn_string` uses.
     _pool = AsyncConnectionPool(
-        conninfo = db_url,
-        min_size = params.POOL_MIN_SIZE,
-        max_size = params.POOL_MAX_SIZE,
-        kwargs = {"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
-        check = AsyncConnectionPool.check_connection,
-        open = False,
+        conninfo=db_url,
+        min_size=params.POOL_MIN_SIZE,
+        max_size=params.POOL_MAX_SIZE,
+        kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
+        check=AsyncConnectionPool.check_connection,
+        open=False,
     )
-    await _pool.open(wait = True, timeout = params.POOL_OPEN_TIMEOUT_S)
+    await _pool.open(wait=True, timeout=params.POOL_OPEN_TIMEOUT_S)
     _saver = AsyncPostgresSaver(_pool)
 
     await _saver.setup()
@@ -186,6 +193,14 @@ def get_checkpointer() -> AsyncPostgresSaver:
             "from FastAPI lifespan before any graph.compile()"
         )
     return _saver
+
+
+async def delete_checkpoint_thread(thread_id: str) -> None:
+    """Delete every saved checkpoint and pending write for one graph run."""
+    if not thread_id:
+        return
+    saver = await init_checkpointer()
+    await saver.adelete_thread(thread_id)
 
 
 async def checkpoint_before_node(
@@ -234,6 +249,17 @@ async def checkpoint_before_node(
 
 # Public surface for the rest of the code (the re-exports are intentional).
 __all__ = [
-    "AsyncPostgresSaver", "Jsonb", "checkpoint_before_node", "check_configured", "close_checkpointer", "connect",
-    "get_checkpointer", "init_checkpointer", "is_configured", "query_span", "span", "url",
+    "AsyncPostgresSaver",
+    "Jsonb",
+    "check_configured",
+    "checkpoint_before_node",
+    "close_checkpointer",
+    "connect",
+    "delete_checkpoint_thread",
+    "get_checkpointer",
+    "init_checkpointer",
+    "is_configured",
+    "query_span",
+    "span",
+    "url",
 ]

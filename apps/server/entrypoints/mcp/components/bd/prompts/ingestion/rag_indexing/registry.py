@@ -1,4 +1,5 @@
 """FastMCP registration boundary for BD RAG indexing prompts."""
+
 from __future__ import annotations
 from . import domain
 
@@ -12,10 +13,10 @@ def register_prompts(mcp: FastMCP) -> None:
     """Register the read-only RAG indexing diagnosis prompt."""
 
     @mcp.prompt(
-        name = "bd_diagnose_rag_index_run",
-        title = "Diagnose BD RAG Index Run",
-        description = "Diagnose indexing stages and recommend a safe replay point without executing it.",
-        tags = {"bd", "rag", "diagnostics"},
+        name="bd_diagnose_rag_index_run",
+        title="Diagnose BD RAG Index Run",
+        description="Diagnose indexing stages and recommend a safe replay point without executing it.",
+        tags={"bd", "rag", "diagnostics"},
     )
     def diagnose_index_run(book_id: str, agentic_run_id: str) -> str:
         """Guide an agent through a safe, read-only diagnosis of one indexing run.

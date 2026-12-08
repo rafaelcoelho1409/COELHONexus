@@ -1,4 +1,5 @@
 """Validate and render YCS Query prompts."""
+
 from __future__ import annotations
 from . import params, prompts
 

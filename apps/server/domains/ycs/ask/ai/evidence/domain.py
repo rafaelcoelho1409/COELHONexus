@@ -1,4 +1,5 @@
 """Pure YCS Ask evidence identity and transcript record projections."""
+
 from __future__ import annotations
 
 import hashlib
@@ -7,14 +8,16 @@ from types import MappingProxyType
 from typing import Any
 
 
-_SOURCE_ALIASES = MappingProxyType({
-    "es": "elasticsearch",
-    "elasticsearch": "elasticsearch",
-    "qdrant": "qdrant_hybrid",
-    "qdrant_hybrid": "qdrant_hybrid",
-    "neo4j": "neo4j_graph",
-    "neo4j_graph": "neo4j_graph",
-})
+_SOURCE_ALIASES = MappingProxyType(
+    {
+        "es": "elasticsearch",
+        "elasticsearch": "elasticsearch",
+        "qdrant": "qdrant_hybrid",
+        "qdrant_hybrid": "qdrant_hybrid",
+        "neo4j": "neo4j_graph",
+        "neo4j_graph": "neo4j_graph",
+    }
+)
 
 
 def retrieval_sources(document: Any) -> list[str]:
@@ -34,9 +37,7 @@ def retrieval_sources(document: Any) -> list[str]:
         if str(source or "").strip()
     }
     return sorted(
-        source
-        for source in sources
-        if source not in {"unknown", "youtube_transcript"}
+        source for source in sources if source not in {"unknown", "youtube_transcript"}
     )
 
 
@@ -60,9 +61,9 @@ def evidence_id(document: Any) -> str:
     }
     encoded = json.dumps(
         identity,
-        sort_keys = True,
-        ensure_ascii = False,
-        default = str,
+        sort_keys=True,
+        ensure_ascii=False,
+        default=str,
     )
     return f"ycs_{hashlib.sha256(encoded.encode('utf-8')).hexdigest()[:24]}"
 

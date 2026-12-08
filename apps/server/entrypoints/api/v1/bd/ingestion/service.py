@@ -1,4 +1,5 @@
 """HTTP orchestration for Book Distiller ingestion endpoints."""
+
 import ai, domains, infra
 import domains.bd.ingestion.ai.task
 import domains.bd.ingestion.source.task
@@ -27,19 +28,26 @@ async def upload_book(
     data = await _read_upload(file)
     try:
         gate = await domains.bd.ingestion.source.runtime.dispatch.service.accept_upload(
-            file.filename or "", data, refresh, auto_chain,
+            file.filename or "",
+            data,
+            refresh,
+            auto_chain,
         )
     except domains.bd.ingestion.source.errors.UnreadableBook as e:
-        raise HTTPException(status_code = 400, detail = str(e))
+        raise HTTPException(status_code=400, detail=str(e))
     return await _queue(gate, refresh)
 
 
-async def run_book(book_id: str, refresh: bool = False, auto_chain: bool = False) -> dict:
+async def run_book(
+    book_id: str, refresh: bool = False, auto_chain: bool = False
+) -> dict:
     """Start (or continue) the extraction of a stored book: the way to resume a cancelled or failed
     book, or with `refresh` to extract it again, without uploading it again. Same answers as the upload."""
-    gate = await domains.bd.ingestion.source.runtime.dispatch.service.accept_restart(book_id, refresh, auto_chain)
+    gate = await domains.bd.ingestion.source.runtime.dispatch.service.accept_restart(
+        book_id, refresh, auto_chain
+    )
     if gate is None:
-        raise HTTPException(status_code = 404, detail = f"book {book_id!r} not found")
+        raise HTTPException(status_code=404, detail=f"book {book_id!r} not found")
     return await _queue(gate, refresh)
 
 
@@ -51,7 +59,8 @@ async def list_books() -> list[dict]:
     async def _with_normalized_title(book: dict) -> dict:
         async with semaphore:
             metadata = await domains.bd.ingestion.ai.service.read_current_ingestion_ai_metadata(
-                book["book_id"], storage = storage,
+                book["book_id"],
+                storage=storage,
             )
         return {**book, "title": metadata["title"]} if metadata else book
 
@@ -59,32 +68,45 @@ async def list_books() -> list[dict]:
 
 
 async def list_active() -> dict:
-    return {"active": await domains.bd.ingestion.source.runtime.dispatch.service.read_active()}
+    return {
+        "active": await domains.bd.ingestion.source.runtime.dispatch.service.read_active()
+    }
 
 
 async def agentic_graph(response: Response) -> dict:
     """Return the compiled Book Distiller Ingestion graph without running its nodes."""
     response.headers["Cache-Control"] = "no-store"
-    graph = ai.bd.graphs.ingestion.book_processing.service.ingestion_graph(checkpointer = None)
+    graph = ai.bd.graphs.ingestion.book_processing.service.ingestion_graph(
+        checkpointer=None
+    )
     return {"graph_mermaid": ai.bd.graphs.service.mermaid_source(graph)}
 
 
 async def get_book(book_id: str) -> dict:
     """The manifest (outline, chapters, the pages extracted so far) and the run's progress."""
-    snapshot = await domains.bd.ingestion.source.runtime.dispatch.service.read_snapshot(book_id)
+    snapshot = await domains.bd.ingestion.source.runtime.dispatch.service.read_snapshot(
+        book_id
+    )
     if snapshot is None:
-        raise HTTPException(status_code = 404, detail = f"book {book_id!r} not found")
-    agentic_run = await domains.bd.ingestion.ai.service.read_current_ingestion_ai_run(book_id)
-    snapshot["agentic"] = await _agentic_status(agentic_run) if agentic_run is not None else None
+        raise HTTPException(status_code=404, detail=f"book {book_id!r} not found")
+    agentic_run = await domains.bd.ingestion.ai.service.read_current_ingestion_ai_run(
+        book_id
+    )
+    snapshot["agentic"] = (
+        await _agentic_status(agentic_run) if agentic_run is not None else None
+    )
     retrieval_index = (
         await domains.bd.ingestion.ai.retrieval_index.runs.service.read_index(
             book_id,
             agentic_run["agentic_run_id"],
         )
-        if agentic_run is not None else None
+        if agentic_run is not None
+        else None
     )
     snapshot["retrieval_index"] = retrieval_index
-    metadata = await domains.bd.ingestion.ai.service.read_current_ingestion_ai_metadata(book_id)
+    metadata = await domains.bd.ingestion.ai.service.read_current_ingestion_ai_metadata(
+        book_id
+    )
     if metadata is not None:
         snapshot["manifest"]["title"] = metadata["title"]
     return snapshot
@@ -95,117 +117,146 @@ async def start_agentic_run(book_id: str) -> dict:
     try:
         return await domains.bd.ingestion.ai.dispatch.service.start_run(book_id)
     except FileNotFoundError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except domains.bd.ingestion.ai.dispatch.service.IngestionDispatchError as error:
-        raise HTTPException(status_code = 503, detail = str(error)) from error
+        raise HTTPException(status_code=503, detail=str(error)) from error
 
 
 async def resume_agentic_run(book_id: str, agentic_run_id: str) -> dict:
     """Requeue a failed or cancelled candidate, preserving its source and LangGraph thread identity."""
     try:
         return await domains.bd.ingestion.ai.dispatch.service.resume_run(
-            book_id, agentic_run_id,
+            book_id,
+            agentic_run_id,
         )
     except FileNotFoundError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except domains.bd.ingestion.ai.dispatch.service.IngestionDispatchError as error:
-        raise HTTPException(status_code = 503, detail = str(error)) from error
+        raise HTTPException(status_code=503, detail=str(error)) from error
 
 
-async def replay_agentic_run_from_node(book_id: str, agentic_run_id: str, node_id: str) -> dict:
+async def replay_agentic_run_from_node(
+    book_id: str, agentic_run_id: str, node_id: str
+) -> dict:
     """Replay one node and its descendants from the persisted pre-node LangGraph checkpoint."""
     try:
         return await domains.bd.ingestion.ai.dispatch.service.replay_from_node(
-            book_id, agentic_run_id, node_id,
+            book_id,
+            agentic_run_id,
+            node_id,
         )
     except FileNotFoundError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except domains.bd.ingestion.ai.dispatch.service.IngestionDispatchError as error:
-        raise HTTPException(status_code = 503, detail = str(error)) from error
+        raise HTTPException(status_code=503, detail=str(error)) from error
 
 
 async def cancel_agentic_run(book_id: str, agentic_run_id: str) -> dict:
     """Request a cooperative Agentic AI stop at the next safe work or LLM-call boundary."""
     try:
-        return await domains.bd.ingestion.ai.service.cancel_ingestion_ai_run(book_id, agentic_run_id)
+        return await domains.bd.ingestion.ai.service.cancel_ingestion_ai_run(
+            book_id, agentic_run_id
+        )
     except FileNotFoundError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
 
 async def wipe_agentic_run(book_id: str, agentic_run_id: str) -> dict:
     """Delete one stopped/finished Agentic candidate without touching Docling extraction."""
     try:
-        return await domains.bd.ingestion.ai.service.wipe_ingestion_ai_run(book_id, agentic_run_id)
+        return await domains.bd.ingestion.ai.service.wipe_ingestion_ai_run(
+            book_id, agentic_run_id
+        )
     except FileNotFoundError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
 
 async def get_agentic_llm_counters(book_id: str, agentic_run_id: str) -> dict:
     manifest = await domains.bd.ingestion.ai.service.read_ingestion_ai_run(
-        book_id, agentic_run_id,
+        book_id,
+        agentic_run_id,
     )
     if manifest is None:
-        raise HTTPException(status_code = 404, detail = "Agentic ingestion run not found")
-    return await domains.settings.llm_counter.service.read_counters("bd", agentic_run_id)
+        raise HTTPException(status_code=404, detail="Agentic ingestion run not found")
+    return await domains.settings.llm_counter.service.read_counters(
+        "bd", agentic_run_id
+    )
 
 
 async def get_agentic_run(book_id: str, agentic_run_id: str) -> dict:
     """Read queued/running/completed candidate status from its durable RustFS manifest."""
     try:
         manifest = await domains.bd.ingestion.ai.service.read_ingestion_ai_run(
-            book_id, agentic_run_id,
+            book_id,
+            agentic_run_id,
         )
     except ValueError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
     if manifest is None:
-        raise HTTPException(status_code = 404, detail = "Agentic ingestion run not found")
+        raise HTTPException(status_code=404, detail="Agentic ingestion run not found")
     return await _agentic_status(manifest)
 
 
 async def get_retrieval_index(book_id: str, agentic_run_id: str) -> dict:
-    manifest = await domains.bd.ingestion.ai.retrieval_index.runs.service.read_index(book_id, agentic_run_id)
+    manifest = await domains.bd.ingestion.ai.retrieval_index.runs.service.read_index(
+        book_id, agentic_run_id
+    )
     if manifest is None:
-        raise HTTPException(status_code = 404, detail = "Processed-book retrieval index not found")
+        raise HTTPException(
+            status_code=404, detail="Processed-book retrieval index not found"
+        )
     return manifest
 
 
 async def get_retrieval_index_llm_counters(book_id: str, agentic_run_id: str) -> dict:
-    manifest = await domains.bd.ingestion.ai.retrieval_index.runs.service.read_index(book_id, agentic_run_id)
+    manifest = await domains.bd.ingestion.ai.retrieval_index.runs.service.read_index(
+        book_id, agentic_run_id
+    )
     if manifest is None:
-        raise HTTPException(status_code = 404, detail = "Processed-book retrieval index not found")
-    usage_run_id = domains.bd.ingestion.ai.retrieval_index.keys.usage_run_id(book_id, agentic_run_id)
+        raise HTTPException(
+            status_code=404, detail="Processed-book retrieval index not found"
+        )
+    usage_run_id = domains.bd.ingestion.ai.retrieval_index.keys.usage_run_id(
+        book_id, agentic_run_id
+    )
     return await domains.settings.llm_counter.service.read_counters("bd", usage_run_id)
 
 
 async def start_retrieval_index(book_id: str, agentic_run_id: str) -> dict:
     try:
-        return await domains.bd.ingestion.ai.retrieval_index.runs.service.queue_index(book_id, agentic_run_id)
+        return await domains.bd.ingestion.ai.retrieval_index.runs.service.queue_index(
+            book_id, agentic_run_id
+        )
     except FileNotFoundError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
 
 async def resume_retrieval_index(book_id: str, agentic_run_id: str) -> dict:
     try:
-        return await domains.bd.ingestion.ai.retrieval_index.runs.service.resume_index(book_id, agentic_run_id)
+        return await domains.bd.ingestion.ai.retrieval_index.runs.service.resume_index(
+            book_id, agentic_run_id
+        )
     except FileNotFoundError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
 
-async def replay_retrieval_index_node(book_id: str, agentic_run_id: str, node_id: str) -> dict:
+async def replay_retrieval_index_node(
+    book_id: str, agentic_run_id: str, node_id: str
+) -> dict:
     try:
         return await domains.bd.ingestion.ai.retrieval_index.replay.service.replay_index_node(
             book_id,
@@ -213,41 +264,54 @@ async def replay_retrieval_index_node(book_id: str, agentic_run_id: str, node_id
             node_id,
         )
     except FileNotFoundError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
 
 async def cancel_retrieval_index(book_id: str, agentic_run_id: str) -> dict:
     try:
-        return await domains.bd.ingestion.ai.retrieval_index.runs.service.request_cancel(book_id, agentic_run_id)
+        return (
+            await domains.bd.ingestion.ai.retrieval_index.runs.service.request_cancel(
+                book_id, agentic_run_id
+            )
+        )
     except FileNotFoundError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
 
 
 async def wipe_retrieval_index(book_id: str, agentic_run_id: str) -> dict:
     try:
-        return await domains.bd.ingestion.ai.retrieval_index.runs.service.wipe_index(book_id, agentic_run_id)
+        return await domains.bd.ingestion.ai.retrieval_index.runs.service.wipe_index(
+            book_id, agentic_run_id
+        )
     except FileNotFoundError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
 
 async def get_agentic_content_selection(book_id: str, agentic_run_id: str) -> dict:
-    manifest = await domains.bd.ingestion.ai.service.read_ingestion_ai_run(book_id, agentic_run_id)
+    manifest = await domains.bd.ingestion.ai.service.read_ingestion_ai_run(
+        book_id, agentic_run_id
+    )
     if manifest is None:
-        raise HTTPException(status_code = 404, detail = "Agentic ingestion run not found")
+        raise HTTPException(status_code=404, detail="Agentic ingestion run not found")
     if manifest["status"] != "done":
-        raise HTTPException(status_code = 409, detail = "Content selection is available after ingestion completes")
+        raise HTTPException(
+            status_code=409,
+            detail="Content selection is available after ingestion completes",
+        )
     try:
         selected = await domains.bd.ingestion.ai.service.ensure_selection(
-            book_id, agentic_run_id, ingestion_ai_run = manifest,
+            book_id,
+            agentic_run_id,
+            ingestion_ai_run=manifest,
         )
     except FileNotFoundError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
+        raise HTTPException(status_code=409, detail=str(error)) from error
     selection, _, digest = selected
     return _content_selection_response(selection, digest)
 
@@ -257,83 +321,98 @@ async def update_agentic_content_selection(
     agentic_run_id: str,
     body: schemas.ContentSelectionUpdate,
 ) -> dict:
-    manifest = await domains.bd.ingestion.ai.service.read_ingestion_ai_run(book_id, agentic_run_id)
+    manifest = await domains.bd.ingestion.ai.service.read_ingestion_ai_run(
+        book_id, agentic_run_id
+    )
     if manifest is None:
-        raise HTTPException(status_code = 404, detail = "Agentic ingestion run not found")
+        raise HTTPException(status_code=404, detail="Agentic ingestion run not found")
     if manifest["status"] != "done":
-        raise HTTPException(status_code = 409, detail = "Content selection can be reviewed after ingestion completes")
+        raise HTTPException(
+            status_code=409,
+            detail="Content selection can be reviewed after ingestion completes",
+        )
     try:
         await domains.bd.ingestion.ai.service.ensure_selection(
-            book_id, agentic_run_id, ingestion_ai_run = manifest,
+            book_id,
+            agentic_run_id,
+            ingestion_ai_run=manifest,
         )
         selection = await domains.bd.ingestion.ai.service.apply_overrides(
             book_id,
             agentic_run_id,
             [row.model_dump() for row in body.overrides],
-            expected_revision = body.expected_revision,
+            expected_revision=body.expected_revision,
         )
-        selected = await domains.bd.ingestion.ai.service.read_selection(book_id, agentic_run_id)
+        selected = await domains.bd.ingestion.ai.service.read_selection(
+            book_id, agentic_run_id
+        )
         if selected is None:
             raise RuntimeError("content selection disappeared after review")
         _, _, digest = selected
         return _content_selection_response(selection, digest)
     except FileNotFoundError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
 
 async def get_processed_book(book_id: str, agentic_run_id: str) -> dict:
     """Read selected pages with compact numbering and the canonical contents tree."""
     try:
-        async with infra.valkey.service.client() as redis:
-            async with redis.lock(
+        async with (
+            infra.valkey.service.client() as redis,
+            redis.lock(
                 domains.bd.ingestion.ai.progress.keys.book_mutation_lock_key(book_id),
-                timeout = 120,
-                blocking_timeout = 30,
-            ):
-                manifest = await domains.bd.ingestion.ai.service.read_ingestion_ai_run(
-                    book_id,
-                    agentic_run_id,
+                timeout=120,
+                blocking_timeout=30,
+            ),
+        ):
+            manifest = await domains.bd.ingestion.ai.service.read_ingestion_ai_run(
+                book_id,
+                agentic_run_id,
+            )
+            if manifest is None or manifest["status"] != "done":
+                raise HTTPException(
+                    status_code=404,
+                    detail="Completed Agentic ingestion run not found",
                 )
-                if manifest is None or manifest["status"] != "done":
-                    raise HTTPException(
-                        status_code = 404,
-                        detail = "Completed Agentic ingestion run not found",
-                    )
-                selection_result = await domains.bd.ingestion.ai.service.read_selection(
-                    book_id,
-                    agentic_run_id,
+            selection_result = await domains.bd.ingestion.ai.service.read_selection(
+                book_id,
+                agentic_run_id,
+            )
+            if selection_result is None:
+                raise HTTPException(
+                    status_code=409,
+                    detail="The processed page selection is not available",
                 )
-                if selection_result is None:
-                    raise HTTPException(
-                        status_code = 409,
-                        detail = "The processed page selection is not available",
-                    )
-                selection, selection_key, selection_sha256 = selection_result
-                processed, processed_key, processed_sha256 = (
-                    await domains.bd.ingestion.ai.processed_book.service.ensure_for_selection(
-                        book_id,
-                        agentic_run_id,
-                        selection,
-                        selection_key,
-                        selection_sha256,
-                        ingestion_ai_run = manifest,
-                    )
-                )
-                await domains.bd.ingestion.ai.processed_book.service.write_current_pointer(
-                    book_id,
-                    agentic_run_id,
-                    processed.selection_revision,
-                    processed_key,
-                    processed_sha256,
-                    infra.rustfs.service.get_storage(),
-                )
+            selection, selection_key, selection_sha256 = selection_result
+            (
+                processed,
+                processed_key,
+                processed_sha256,
+            ) = await domains.bd.ingestion.ai.processed_book.service.ensure_for_selection(
+                book_id,
+                agentic_run_id,
+                selection,
+                selection_key,
+                selection_sha256,
+                ingestion_ai_run=manifest,
+            )
+            await domains.bd.ingestion.ai.processed_book.service.write_current_pointer(
+                book_id,
+                agentic_run_id,
+                processed.selection_revision,
+                processed_key,
+                processed_sha256,
+                infra.rustfs.service.get_storage(),
+            )
     except infra.valkey.service.LockError as error:
-        raise HTTPException(status_code = 409, detail = "The book page selection is being updated") from error
+        raise HTTPException(
+            status_code=409, detail="The book page selection is being updated"
+        ) from error
     except (FileNotFoundError, ValueError) as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
-    return processed.model_dump(mode = "json")
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return processed.model_dump(mode="json")
 
 
 def _content_selection_response(selection, digest: str) -> dict:
@@ -344,33 +423,48 @@ def _content_selection_response(selection, digest: str) -> dict:
         "classifier_version": selection.classifier_version,
         "revision": selection.revision,
         "expected_page_count": selection.expected_page_count,
-        "included_page_count": sum(page.disposition == "include" for page in selection.pages),
-        "excluded_page_count": sum(page.disposition == "exclude" for page in selection.pages),
+        "included_page_count": sum(
+            page.disposition == "include" for page in selection.pages
+        ),
+        "excluded_page_count": sum(
+            page.disposition == "exclude" for page in selection.pages
+        ),
         "sha256": digest,
-        "pages": [page.model_dump(mode = "json") for page in selection.pages],
+        "pages": [page.model_dump(mode="json") for page in selection.pages],
     }
 
 
 async def get_agentic_run_page(book_id: str, agentic_run_id: str, page_no: int) -> dict:
     """Read the final processed page from one exact immutable ingestion run."""
     try:
-        manifest = await domains.bd.ingestion.ai.service.read_ingestion_ai_run(book_id, agentic_run_id)
+        manifest = await domains.bd.ingestion.ai.service.read_ingestion_ai_run(
+            book_id, agentic_run_id
+        )
     except ValueError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
     if manifest is None:
-        raise HTTPException(status_code = 404, detail = "Agentic ingestion run not found")
-    page = next((item for item in manifest["pages"] if item["page_number"] == page_no), None)
+        raise HTTPException(status_code=404, detail="Agentic ingestion run not found")
+    page = next(
+        (item for item in manifest["pages"] if item["page_number"] == page_no), None
+    )
     if page is None or page["status"] not in {"done", "review_required"}:
-        raise HTTPException(status_code = 404, detail = f"no normalized page {page_no} exists in this ingestion run")
+        raise HTTPException(
+            status_code=404,
+            detail=f"no normalized page {page_no} exists in this ingestion run",
+        )
     storage = infra.rustfs.service.get_storage()
     try:
         content_key = page.get("enriched_key") or page["normalized_key"]
         markdown = await storage.read_text(content_key)
     except FileNotFoundError as error:
-        raise HTTPException(status_code = 404, detail = f"page {page_no} artifact is missing") from error
+        raise HTTPException(
+            status_code=404, detail=f"page {page_no} artifact is missing"
+        ) from error
     expected_sha256 = page.get("enriched_sha256") or page["normalized_sha256"]
     if hashlib.sha256(markdown.encode("utf-8")).hexdigest() != expected_sha256:
-        raise HTTPException(status_code = 409, detail = f"page {page_no} failed its integrity check")
+        raise HTTPException(
+            status_code=409, detail=f"page {page_no} failed its integrity check"
+        )
     return {
         "book_id": book_id,
         "page": page_no,
@@ -383,10 +477,11 @@ async def get_agentic_run_page(book_id: str, agentic_run_id: str, page_no: int) 
 async def agentic_run_events(book_id: str, agentic_run_id: str) -> StreamingResponse:
     """Replay and stream graph-node and per-page progress for one candidate run."""
     manifest = await domains.bd.ingestion.ai.service.read_ingestion_ai_run(
-        book_id, agentic_run_id,
+        book_id,
+        agentic_run_id,
     )
     if manifest is None:
-        raise HTTPException(status_code = 404, detail = "Agentic ingestion run not found")
+        raise HTTPException(status_code=404, detail="Agentic ingestion run not found")
     done = object()
 
     async def _gen():
@@ -396,7 +491,8 @@ async def agentic_run_events(book_id: str, agentic_run_id: str) -> StreamingResp
         async def _pump():
             try:
                 async for event in domains.bd.ingestion.ai.progress.service.subscribe(
-                    book_id, agentic_run_id,
+                    book_id,
+                    agentic_run_id,
                 ):
                     await queue.put(event)
             except asyncio.CancelledError:
@@ -413,13 +509,15 @@ async def agentic_run_events(book_id: str, agentic_run_id: str) -> StreamingResp
         try:
             while True:
                 try:
-                    event = await asyncio.wait_for(queue.get(), timeout = params._SSE_HEARTBEAT_S)
-                except asyncio.TimeoutError:
+                    event = await asyncio.wait_for(
+                        queue.get(), timeout=params._SSE_HEARTBEAT_S
+                    )
+                except TimeoutError:
                     yield b": keepalive\n\n"
                     continue
                 if event is done:
                     return
-                yield f"data: {json.dumps(event, default = str)}\n\n".encode("utf-8")
+                yield f"data: {json.dumps(event, default=str)}\n\n".encode()
                 if event.get("kind") in {"run_done", "run_failed", "run_cancelled"}:
                     return
         except asyncio.CancelledError:
@@ -433,8 +531,8 @@ async def agentic_run_events(book_id: str, agentic_run_id: str) -> StreamingResp
 
     return StreamingResponse(
         _gen(),
-        media_type = "text/event-stream",
-        headers = {
+        media_type="text/event-stream",
+        headers={
             "Cache-Control": "no-cache, no-transform",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
@@ -449,13 +547,20 @@ async def get_page(
 ) -> dict:
     """The page as the reader shows it: the AI page when the current run has one, else the raw Docling page.
     `source` pins one side, so the reader can compare the raw page with the AI-processed one."""
-    markdown, content_source, converted_figures = await domains.bd.ingestion.ai.service.read_display_page(
-        book_id, page_no, storage = infra.rustfs.service.get_storage(), page_source = source,
+    (
+        markdown,
+        content_source,
+        converted_figures,
+    ) = await domains.bd.ingestion.ai.service.read_display_page(
+        book_id,
+        page_no,
+        storage=infra.rustfs.service.get_storage(),
+        page_source=source,
     )
     if markdown is None:
         raise HTTPException(
-            status_code = 404,
-            detail = (
+            status_code=404,
+            detail=(
                 f"page {page_no} of book {book_id!r} has no AI-processed version"
                 if source == "agentic"
                 else f"page {page_no} of book {book_id!r} is not extracted"
@@ -473,10 +578,15 @@ async def get_page(
 async def get_page_quality(book_id: str, page_no: int) -> dict:
     """What the current Agentic AI run found on this page (issues, fixes applied, what still needs a reviewer)."""
     quality = await domains.bd.ingestion.ai.service.read_page_quality(
-        book_id, page_no, storage = infra.rustfs.service.get_storage(),
+        book_id,
+        page_no,
+        storage=infra.rustfs.service.get_storage(),
     )
     if quality is None:
-        raise HTTPException(status_code = 404, detail = f"no Agentic AI result for page {page_no} of book {book_id!r}")
+        raise HTTPException(
+            status_code=404,
+            detail=f"no Agentic AI result for page {page_no} of book {book_id!r}",
+        )
     return quality
 
 
@@ -487,20 +597,27 @@ async def get_figure(
     expected_sha256: str | None = None,
 ) -> Response:
     png = await domains.bd.ingestion.source.storage.service.read_figure(
-        infra.rustfs.service.get_storage(), book_id, name, extraction_id,
+        infra.rustfs.service.get_storage(),
+        book_id,
+        name,
+        extraction_id,
     )
     if png is None:
-        raise HTTPException(status_code = 404, detail = f"figure {name!r} of book {book_id!r} not found")
+        raise HTTPException(
+            status_code=404, detail=f"figure {name!r} of book {book_id!r} not found"
+        )
     if expected_sha256 is not None and (
         len(expected_sha256) != 64
         or hashlib.sha256(png).hexdigest() != expected_sha256
         or not png.startswith(b"\x89PNG\r\n\x1a\n")
     ):
-        raise HTTPException(status_code = 409, detail = "source figure failed report integrity validation")
+        raise HTTPException(
+            status_code=409, detail="source figure failed report integrity validation"
+        )
     return Response(
-        content = png,
-        media_type = domains.bd.ingestion.source.extract.params.FIGURE_CONTENT_TYPE,
-        headers = {"Cache-Control": "no-cache"},
+        content=png,
+        media_type=domains.bd.ingestion.source.extract.params.FIGURE_CONTENT_TYPE,
+        headers={"Cache-Control": "no-cache"},
     )
 
 
@@ -515,12 +632,18 @@ async def book_events(book_id: str) -> StreamingResponse:
 
         async def _pump():
             try:
-                async for event in domains.bd.ingestion.source.runtime.progress.service.subscribe(book_id):
+                async for (
+                    event
+                ) in domains.bd.ingestion.source.runtime.progress.service.subscribe(
+                    book_id
+                ):
                     await queue.put(event)
             except asyncio.CancelledError:
                 pass
             except Exception as e:  # noqa: BLE001 — a dead pump ends the stream, not the server
-                logger.warning(f"[bd-events] {book_id}: pump crashed ({type(e).__name__}: {e})")
+                logger.warning(
+                    f"[bd-events] {book_id}: pump crashed ({type(e).__name__}: {e})"
+                )
             finally:
                 await queue.put(done)
 
@@ -528,13 +651,15 @@ async def book_events(book_id: str) -> StreamingResponse:
         try:
             while True:
                 try:
-                    event = await asyncio.wait_for(queue.get(), timeout = params._SSE_HEARTBEAT_S)
-                except asyncio.TimeoutError:
+                    event = await asyncio.wait_for(
+                        queue.get(), timeout=params._SSE_HEARTBEAT_S
+                    )
+                except TimeoutError:
                     yield b": keepalive\n\n"
                     continue
                 if event is done:
                     return
-                yield f"data: {json.dumps(event, default = str)}\n\n".encode("utf-8")
+                yield f"data: {json.dumps(event, default=str)}\n\n".encode()
         except asyncio.CancelledError:
             return
         finally:
@@ -546,8 +671,12 @@ async def book_events(book_id: str) -> StreamingResponse:
 
     return StreamingResponse(
         _gen(),
-        media_type = "text/event-stream",
-        headers = {"Cache-Control": "no-cache, no-transform", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 
@@ -559,23 +688,29 @@ async def cancel_book(book_id: str) -> dict:
 async def delete_book(book_id: str) -> dict:
     return await domains.bd.ingestion.source.runtime.dispatch.service.wipe_book(
         book_id,
-        delete_indexed_book = domains.bd.ingestion.source.indexes.service.delete_book,
-        has_active_index_run = domains.bd.ingestion.ai.retrieval_index.runs.service.has_active_index_run,
+        delete_indexed_book=domains.bd.ingestion.source.indexes.service.delete_book,
+        has_active_index_run=domains.bd.ingestion.ai.retrieval_index.runs.service.has_active_index_run,
     )
 
 
 async def wipe_extraction(book_id: str) -> dict:
     """Delete extracted and derived artifacts while preserving the uploaded source book."""
     try:
-        return await domains.bd.ingestion.source.runtime.dispatch.service.wipe_extraction(book_id)
+        return (
+            await domains.bd.ingestion.source.runtime.dispatch.service.wipe_extraction(
+                book_id
+            )
+        )
     except FileNotFoundError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
 
 def _pages_where(manifest: dict, keep) -> list[int]:
-    return sorted(page["page_number"] for page in manifest.get("pages", []) if keep(page))
+    return sorted(
+        page["page_number"] for page in manifest.get("pages", []) if keep(page)
+    )
 
 
 async def _agentic_status(manifest: dict) -> dict:
@@ -594,12 +729,17 @@ async def _agentic_status(manifest: dict) -> dict:
     if manifest.get("status") == "done":
         try:
             current = await domains.bd.ingestion.ai.service.read_selection(
-                manifest["book_id"], manifest["agentic_run_id"],
+                manifest["book_id"],
+                manifest["agentic_run_id"],
             )
             if current is not None:
                 selection, _, _ = current
-                selected_page_count = sum(page.disposition == "include" for page in selection.pages)
-                excluded_page_count = sum(page.disposition == "exclude" for page in selection.pages)
+                selected_page_count = sum(
+                    page.disposition == "include" for page in selection.pages
+                )
+                excluded_page_count = sum(
+                    page.disposition == "exclude" for page in selection.pages
+                )
                 selection_revision = selection.revision
                 content_selection_review_pages = [
                     page.page_number
@@ -632,13 +772,19 @@ async def _agentic_status(manifest: dict) -> dict:
         "processed_book_revision": manifest.get("processed_book_revision"),
         "contents_status": manifest.get("contents_status"),
         "review_page_count": manifest.get("review_page_count", 0),
-        "review_pages": _pages_where(manifest, lambda page: page["status"] == "review_required"),
+        "review_pages": _pages_where(
+            manifest, lambda page: page["status"] == "review_required"
+        ),
         "content_selection_review_count": len(content_selection_review_pages),
         "content_selection_review_pages": content_selection_review_pages,
         "unverified_page_count": manifest.get("unverified_page_count", 0),
         "unverified_pages": manifest.get("unverified_pages", []),
-        "discarded_pages": _pages_where(manifest, lambda page: page["delivery_disposition"] == "discarded_blank"),
-        "image_only_pages": _pages_where(manifest, lambda page: page["delivery_disposition"] == "image_only"),
+        "discarded_pages": _pages_where(
+            manifest, lambda page: page["delivery_disposition"] == "discarded_blank"
+        ),
+        "image_only_pages": _pages_where(
+            manifest, lambda page: page["delivery_disposition"] == "image_only"
+        ),
         "progress": progress,
         "created_at": manifest["created_at"],
         "updated_at": manifest["updated_at"],
@@ -653,12 +799,18 @@ async def _queue(gate: dict, refresh: bool) -> dict:
         return gate
     book_id, run_id = gate["book_id"], gate["run_id"]
     try:
-        task = domains.bd.ingestion.source.task.run_extraction.delay(book_id, run_id, refresh)
+        task = domains.bd.ingestion.source.task.run_extraction.delay(
+            book_id, run_id, refresh
+        )
         infra.opentelemetry.service.tag_celery_task(task.id)
     except Exception:
-        await domains.bd.ingestion.source.runtime.dispatch.service.release_run(book_id, run_id)
+        await domains.bd.ingestion.source.runtime.dispatch.service.release_run(
+            book_id, run_id
+        )
         raise
-    return domains.bd.ingestion.source.runtime.dispatch.domain.queued(book_id, run_id, gate["resumed"])
+    return domains.bd.ingestion.source.runtime.dispatch.domain.queued(
+        book_id, run_id, gate["resumed"]
+    )
 
 
 async def _read_upload(file: UploadFile) -> bytes:
@@ -669,6 +821,9 @@ async def _read_upload(file: UploadFile) -> bytes:
     while chunk := await file.read(params._UPLOAD_CHUNK_BYTES):
         size += len(chunk)
         if size > limit:
-            raise HTTPException(status_code = 413, detail = f"a book may be at most {limit // (1024 * 1024)} MB")
+            raise HTTPException(
+                status_code=413,
+                detail=f"a book may be at most {limit // (1024 * 1024)} MB",
+            )
         chunks.append(chunk)
     return b"".join(chunks)

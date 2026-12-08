@@ -1,4 +1,5 @@
 """Safe persistence and bounded connection checks for configured Search services."""
+
 from __future__ import annotations
 import domains
 from . import params
@@ -16,13 +17,13 @@ import httpx
 
 _PRIVATE_MCP_PROVIDER_ID = "coelho_search"
 _PRIVATE_MCP_PROVIDER = params.SearchProvider(
-    provider_id = _PRIVATE_MCP_PROVIDER_ID,
-    name = "Custom",
-    endpoint = None,
-    account_url = None,
-    key_env = "COELHO_SEARCH_API_KEY",
-    required_search_tools = (),
-    key_required = False,
+    provider_id=_PRIVATE_MCP_PROVIDER_ID,
+    name="Custom",
+    endpoint=None,
+    account_url=None,
+    key_env="COELHO_SEARCH_API_KEY",
+    required_search_tools=(),
+    key_required=False,
 )
 _MCP_PROVIDER_IDS = params.MCP_PROVIDER_IDS | frozenset({_PRIVATE_MCP_PROVIDER_ID})
 
@@ -51,12 +52,17 @@ def _validate_endpoint(value: str | None) -> str | None:
         trusted_internal_http = host.casefold() == "localhost"
         if host:
             try:
-                trusted_internal_http = trusted_internal_http or ipaddress.ip_address(host).is_loopback
-            except ValueError:
-                trusted_internal_http = trusted_internal_http or host.casefold().endswith(
-                    (".svc", ".svc.cluster.local")
+                trusted_internal_http = (
+                    trusted_internal_http or ipaddress.ip_address(host).is_loopback
                 )
-        secure = parsed.scheme == "https" or (parsed.scheme == "http" and trusted_internal_http)
+            except ValueError:
+                trusted_internal_http = (
+                    trusted_internal_http
+                    or host.casefold().endswith((".svc", ".svc.cluster.local"))
+                )
+        secure = parsed.scheme == "https" or (
+            parsed.scheme == "http" and trusted_internal_http
+        )
         if (
             not secure
             or not parsed.netloc
@@ -67,16 +73,20 @@ def _validate_endpoint(value: str | None) -> str | None:
             or parsed.fragment
         ):
             return None
-        parsed.port  # Validate malformed ports before returning the URL.
+        _ = parsed.port  # Validate malformed ports before returning the URL.
     except ValueError:
         return None
     return value.rstrip("/")
 
 
-def _endpoint(provider: params.SearchProvider, settings: dict[str, Any] | None = None) -> str | None:
+def _endpoint(
+    provider: params.SearchProvider, settings: dict[str, Any] | None = None
+) -> str | None:
     if provider.provider_id == _PRIVATE_MCP_PROVIDER_ID:
         if settings is None:
-            settings = domains.settings.credentials.service.get_store().read_settings() or {}
+            settings = (
+                domains.settings.credentials.service.get_store().read_settings() or {}
+            )
         record = _provider_records(settings).get(provider.provider_id)
         saved_endpoint = record.get("endpoint") if isinstance(record, dict) else None
         if isinstance(saved_endpoint, str) and saved_endpoint.strip():
@@ -100,7 +110,9 @@ def _safe_endpoint(value: str | None) -> str | None:
     return urlunsplit((parsed.scheme, host, parsed.path, "", ""))
 
 
-def endpoint_fingerprint(provider_id: str, settings: dict[str, Any] | None = None) -> str | None:
+def endpoint_fingerprint(
+    provider_id: str, settings: dict[str, Any] | None = None
+) -> str | None:
     endpoint = _endpoint(_provider(provider_id), settings)
     return hashlib.sha256(endpoint.encode("utf-8")).hexdigest() if endpoint else None
 
@@ -110,10 +122,12 @@ def credential_fingerprint(provider_id: str) -> str | None:
     credential = domains.settings.credentials.service.resolve_key(definition.key_env)
     if not credential:
         return None
-    return hashlib.sha256(f"{provider_id}\0{credential}".encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{provider_id}\0{credential}".encode()).hexdigest()
 
 
-def resolve_default_mcp_connection() -> domains.settings.mcp.entities.MCPConnection | None:
+def resolve_default_mcp_connection() -> (
+    domains.settings.mcp.entities.MCPConnection | None
+):
     """Return a tested, selected MCP connection for internal search callers only."""
     store = domains.settings.credentials.service.get_store()
     settings = store.read_settings() or {}
@@ -129,20 +143,23 @@ def resolve_default_mcp_connection() -> domains.settings.mcp.entities.MCPConnect
     if (
         not record.get("last_test_ok")
         or not _provider_check_is_current(provider_id, record)
-        or record.get("endpoint_fingerprint") != endpoint_fingerprint(provider_id, settings)
+        or record.get("endpoint_fingerprint")
+        != endpoint_fingerprint(provider_id, settings)
         or record.get("credential_fingerprint") != credential_fingerprint(provider_id)
         or (definition.key_required and not credential)
     ):
         return None
     headers = {"Authorization": f"Bearer {credential}"} if credential else {}
     return domains.settings.mcp.entities.MCPConnection(
-        provider_id = _runtime_provider_id(definition.provider_id),
-        endpoint = endpoint,
-        headers = headers,
+        provider_id=_runtime_provider_id(definition.provider_id),
+        endpoint=endpoint,
+        headers=headers,
     )
 
 
-async def resolve_default_mcp_connection_async() -> domains.settings.mcp.entities.MCPConnection | None:
+async def resolve_default_mcp_connection_async() -> (
+    domains.settings.mcp.entities.MCPConnection | None
+):
     """Resolve the selected MCP connection, upgrading only stale schema checks.
 
     Schema-aware checks were introduced after earlier connection records had
@@ -243,31 +260,42 @@ def read_settings_view() -> dict[str, Any]:
             and record.get("last_test_ok")
             and not _provider_check_is_current(definition.provider_id, record)
         ):
-            last_error = "Retest this MCP connection to validate its search tool schema."
-        providers.append({
-            "provider_id": definition.provider_id,
-            "name": definition.name,
-            "endpoint": _safe_endpoint(endpoint),
-            "account_url": definition.account_url,
-            "available": endpoint is not None,
-            "key_required": definition.key_required,
-            "has_key": status.has_key,
-            "key_source": status.source,
-            "key_last4": status.last4,
-            "connected": (
-                bool(record.get("last_test_ok"))
-                and _provider_check_is_current(definition.provider_id, record)
-                and endpoint is not None
-                and record.get("endpoint_fingerprint") == expected_fingerprint
-                and record.get("credential_fingerprint") == expected_credential_fingerprint
-                and (not definition.key_required or status.has_key)
-            ),
-            "last_checked_at": checked_at,
-            "tools": [tool for tool in tools if isinstance(tool, str)][:params.MAX_DISCOVERED_TOOLS],
-            "last_test_error": last_error[:200] if isinstance(last_error, str) else None,
-        })
+            last_error = (
+                "Retest this MCP connection to validate its search tool schema."
+            )
+        providers.append(
+            {
+                "provider_id": definition.provider_id,
+                "name": definition.name,
+                "endpoint": _safe_endpoint(endpoint),
+                "account_url": definition.account_url,
+                "available": endpoint is not None,
+                "key_required": definition.key_required,
+                "has_key": status.has_key,
+                "key_source": status.source,
+                "key_last4": status.last4,
+                "connected": (
+                    bool(record.get("last_test_ok"))
+                    and _provider_check_is_current(definition.provider_id, record)
+                    and endpoint is not None
+                    and record.get("endpoint_fingerprint") == expected_fingerprint
+                    and record.get("credential_fingerprint")
+                    == expected_credential_fingerprint
+                    and (not definition.key_required or status.has_key)
+                ),
+                "last_checked_at": checked_at,
+                "tools": [tool for tool in tools if isinstance(tool, str)][
+                    : params.MAX_DISCOVERED_TOOLS
+                ],
+                "last_test_error": last_error[:200]
+                if isinstance(last_error, str)
+                else None,
+            }
+        )
     default_provider = _records(settings).get("default_provider")
-    connected_ids = {provider["provider_id"] for provider in providers if provider["connected"]}
+    connected_ids = {
+        provider["provider_id"] for provider in providers if provider["connected"]
+    }
     if default_provider not in connected_ids:
         default_provider = None
     return {"default_provider": default_provider, "providers": providers}
@@ -318,10 +346,14 @@ def set_default_provider(provider_id: str | None) -> dict[str, Any]:
             or not record.get("last_test_ok")
             or not _provider_check_is_current(provider_id, record)
             or _endpoint(_provider(provider_id), settings) is None
-            or record.get("endpoint_fingerprint") != endpoint_fingerprint(provider_id, settings)
-            or record.get("credential_fingerprint") != credential_fingerprint(provider_id)
+            or record.get("endpoint_fingerprint")
+            != endpoint_fingerprint(provider_id, settings)
+            or record.get("credential_fingerprint")
+            != credential_fingerprint(provider_id)
         ):
-            raise ValueError("test this available search connection successfully before selecting it")
+            raise ValueError(
+                "test this available search connection successfully before selecting it"
+            )
     search_settings["default_provider"] = provider_id
     settings["search_mcp"] = search_settings
     store.write_settings(settings)
@@ -390,7 +422,7 @@ async def test_provider(provider_id: str) -> dict[str, Any]:
 
     try:
         request = _provider_probe(provider_id, endpoint, api_key)
-        async with httpx.AsyncClient(timeout = params.SEARCH_REQUEST_TIMEOUT_S) as client:
+        async with httpx.AsyncClient(timeout=params.SEARCH_REQUEST_TIMEOUT_S) as client:
             response = await client.request(**request)
         ok, error = _provider_probe_result(provider_id, response)
         return {
@@ -419,18 +451,21 @@ async def _test_mcp_provider(
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
     try:
         connection = domains.settings.mcp.entities.MCPConnection(
-            provider_id = _runtime_provider_id(provider_id),
-            endpoint = endpoint,
-            headers = headers,
+            provider_id=_runtime_provider_id(provider_id),
+            endpoint=endpoint,
+            headers=headers,
         )
         discovered = await domains.settings.mcp.service.list_tools(
             connection,
-            timeout_s = domains.settings.mcp.params.CLIENT_TIMEOUT_S,
+            timeout_s=domains.settings.mcp.params.CLIENT_TIMEOUT_S,
         )
-        tool_names = sorted({tool.name for tool in discovered if isinstance(tool.name, str)})
+        tool_names = sorted(
+            {tool.name for tool in discovered if isinstance(tool.name, str)}
+        )
         definition = _provider(provider_id)
         search_tools = [
-            tool for tool in discovered
+            tool
+            for tool in discovered
             if isinstance(getattr(tool, "name", None), str)
             and (
                 "search" in tool.name.casefold()
@@ -439,7 +474,11 @@ async def _test_mcp_provider(
             )
         ]
         selected_tool = next(
-            (tool for tool in search_tools if tool.name.casefold().endswith("web_search")),
+            (
+                tool
+                for tool in search_tools
+                if tool.name.casefold().endswith("web_search")
+            ),
             search_tools[0] if search_tools else None,
         )
         if not tool_names or selected_tool is None:
@@ -447,7 +486,7 @@ async def _test_mcp_provider(
                 "ok": False,
                 "provider_id": _runtime_provider_id(provider_id),
                 "latency_ms": int((time.monotonic() - started_at) * 1000),
-                "tools": tool_names[:params.MAX_DISCOVERED_TOOLS],
+                "tools": tool_names[: params.MAX_DISCOVERED_TOOLS],
                 "error": "The connection responded, but no supported search tool was found.",
             }
         arguments = domains.settings.search.domain.search_arguments(
@@ -460,14 +499,14 @@ async def _test_mcp_provider(
                 "ok": False,
                 "provider_id": _runtime_provider_id(provider_id),
                 "latency_ms": int((time.monotonic() - started_at) * 1000),
-                "tools": tool_names[:params.MAX_DISCOVERED_TOOLS],
+                "tools": tool_names[: params.MAX_DISCOVERED_TOOLS],
                 "error": "The search tool is available, but its input schema is not supported.",
             }
         return {
             "ok": True,
             "provider_id": _runtime_provider_id(provider_id),
             "latency_ms": int((time.monotonic() - started_at) * 1000),
-            "tools": tool_names[:params.MAX_DISCOVERED_TOOLS],
+            "tools": tool_names[: params.MAX_DISCOVERED_TOOLS],
             "error": None,
         }
     except Exception as error:  # noqa: BLE001 — report only the failure class; never expose request headers.
@@ -492,32 +531,38 @@ def _provider_probe(provider_id: str, endpoint: str, api_key: str) -> dict[str, 
             request["url"] = "https://api.you.com/v1/billing/account_balance"
             headers["X-API-Key"] = api_key
         else:
-            request.update({
-                "method": "POST",
-                "json": {"query": "COELHO Nexus connection check", "count": 1},
-            })
+            request.update(
+                {
+                    "method": "POST",
+                    "json": {"query": "COELHO Nexus connection check", "count": 1},
+                }
+            )
             headers["Content-Type"] = "application/json"
     elif provider_id == "exa":
-        request.update({
-            "method": "POST",
-            "json": {
-                "query": "COELHO Nexus connection check",
-                "type": "auto",
-                "numResults": 1,
-            },
-        })
+        request.update(
+            {
+                "method": "POST",
+                "json": {
+                    "query": "COELHO Nexus connection check",
+                    "type": "auto",
+                    "numResults": 1,
+                },
+            }
+        )
         headers["Authorization"] = f"Bearer {api_key}"
         headers["Content-Type"] = "application/json"
     elif provider_id == "geekflare":
-        request.update({
-            "method": "POST",
-            "json": {
-                "query": "COELHO Nexus connection check",
-                "limit": 1,
-                "source": "web",
-                "format": "json",
-            },
-        })
+        request.update(
+            {
+                "method": "POST",
+                "json": {
+                    "query": "COELHO Nexus connection check",
+                    "limit": 1,
+                    "source": "web",
+                    "format": "json",
+                },
+            }
+        )
         headers["x-api-key"] = api_key
         headers["Content-Type"] = "application/json"
     elif provider_id == "tavily":
@@ -525,21 +570,25 @@ def _provider_probe(provider_id: str, endpoint: str, api_key: str) -> dict[str, 
             request["url"] = "https://api.tavily.com/usage"
             headers["Authorization"] = f"Bearer {api_key}"
         else:
-            request.update({
-                "method": "POST",
-                "json": {
-                    "query": "COELHO Nexus connection check",
-                    "search_depth": "basic",
-                    "max_results": 1,
-                    "include_answer": False,
-                },
-            })
+            request.update(
+                {
+                    "method": "POST",
+                    "json": {
+                        "query": "COELHO Nexus connection check",
+                        "search_depth": "basic",
+                        "max_results": 1,
+                        "include_answer": False,
+                    },
+                }
+            )
             headers["X-Tavily-Access-Mode"] = "keyless"
             headers["Content-Type"] = "application/json"
     elif provider_id == "tinyfish":
-        request.update({
-            "params": {"query": "COELHO Nexus connection check", "results": 1},
-        })
+        request.update(
+            {
+                "params": {"query": "COELHO Nexus connection check", "results": 1},
+            }
+        )
         headers["X-API-Key"] = api_key
     elif provider_id == "firecrawl":
         request["url"] = "https://api.firecrawl.dev/v1/team/credit-usage"
@@ -559,7 +608,9 @@ def _provider_probe(provider_id: str, endpoint: str, api_key: str) -> dict[str, 
     return request
 
 
-def _provider_probe_result(provider_id: str, response: httpx.Response) -> tuple[bool, str | None]:
+def _provider_probe_result(
+    provider_id: str, response: httpx.Response
+) -> tuple[bool, str | None]:
     if not response.is_success:
         return False, f"Connection failed (HTTP {response.status_code})."
     try:
@@ -570,7 +621,10 @@ def _provider_probe_result(provider_id: str, response: httpx.Response) -> tuple[
         return False, "The service returned an unreadable response."
     if payload.get("error"):
         return False, "The service rejected the connection check."
-    if provider_id == "geekflare" and str(payload.get("apiStatus", "")).casefold() != "success":
+    if (
+        provider_id == "geekflare"
+        and str(payload.get("apiStatus", "")).casefold() != "success"
+    ):
         return False, "The service rejected the connection check."
     if provider_id == "firecrawl" and payload.get("success") is False:
         return False, "The service rejected the connection check."

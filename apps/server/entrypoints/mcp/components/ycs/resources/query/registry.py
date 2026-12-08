@@ -1,4 +1,5 @@
 """Register YCS Query catalog and live-schema resources."""
+
 from __future__ import annotations
 from . import resources
 

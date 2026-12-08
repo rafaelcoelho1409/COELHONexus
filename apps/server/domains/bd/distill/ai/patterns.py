@@ -1,4 +1,5 @@
 """Regular expressions and text-normalization tables for BD Distill."""
+
 from __future__ import annotations
 
 import re
@@ -7,19 +8,21 @@ import re
 _WHITESPACE_RE = re.compile(r"\s+")
 _SOFT_HYPHEN_RE = re.compile(r"[\u00ad\u200b\u200c\u200d\ufeff]")
 _LINE_HYPHEN_RE = re.compile(r"(?<=\w)-\s*\n\s*(?=\w)")
-_QUOTE_TRANSLATION = str.maketrans({
-    "‘": "'",
-    "’": "'",
-    "‛": "'",
-    "“": '"',
-    "”": '"',
-    "„": '"',
-    "‐": "-",
-    "‑": "-",
-    "‒": "-",
-    "–": "-",
-    "—": "-",
-})
+_QUOTE_TRANSLATION = str.maketrans(
+    {
+        "‘": "'",
+        "’": "'",
+        "‛": "'",
+        "“": '"',
+        "”": '"',
+        "„": '"',
+        "‐": "-",
+        "‑": "-",
+        "‒": "-",
+        "–": "-",
+        "—": "-",
+    }
+)
 _DISTILL_CHAPTER_HEADING = re.compile(r"^(?:chapter|appendix)\s+", re.IGNORECASE)
 _DISTILL_NUMBERED_CHAPTER_TITLE = re.compile(
     r"^(?:(?:chapter|strategy)\s+0*\d{1,3}(?:[.)]\s*|\s*[:—–-]\s*|\s+)"

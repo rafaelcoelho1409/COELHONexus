@@ -1,4 +1,5 @@
 """Regular expressions used by BD Distill synthesis rules."""
+
 from __future__ import annotations
 
 import re

@@ -1,4 +1,5 @@
 """Progress reporting shared by BD agentic graphs and their nodes."""
+
 from __future__ import annotations
 import asyncio
 
@@ -44,12 +45,12 @@ async def report_node_page_progress(
     """Report page-level work for a graph node through the standard progress stream."""
     await report(
         progress_callback,
-        kind = "node_page_progress",
-        node = node,
-        status = "running",
-        completed_count = completed_count,
-        total_count = total_count,
-        active_count = active_count,
+        kind="node_page_progress",
+        node=node,
+        status="running",
+        completed_count=completed_count,
+        total_count=total_count,
+        active_count=active_count,
     )
 
 
@@ -61,9 +62,9 @@ async def report_node_work_plan(
     """Report the total number of work items a graph node will process."""
     await report(
         progress_callback,
-        kind = "node_work_plan",
-        node = node,
-        total_count = total_count,
+        kind="node_work_plan",
+        node=node,
+        total_count=total_count,
     )
 
 
@@ -78,11 +79,11 @@ async def report_node_item_progress(
     """Report one page, unit, chapter, or batch entering or leaving node work."""
     await report(
         progress_callback,
-        kind = "node_item_progress",
-        node = node,
-        item_id = item_id,
-        status = status,
-        total_count = total_count,
+        kind="node_item_progress",
+        node=node,
+        item_id=item_id,
+        status=status,
+        total_count=total_count,
     )
 
 
@@ -94,9 +95,9 @@ async def report_node_activity(
     """Report the active subtask for a long-running graph node."""
     await report(
         progress_callback,
-        kind = "activity",
-        node = node,
-        current_task = current_task[:240],
+        kind="activity",
+        node=node,
+        current_task=current_task[:240],
     )
 
 
@@ -109,11 +110,15 @@ async def run_node(
 ) -> dict:
     """Run one graph node's work and report it as running, then done, or failed if it raises."""
     first_execution = True
-    execution_id, execution_attempt = _node_execution_identity() if controls is not None else (None, 1)
+    execution_id, execution_attempt = (
+        _node_execution_identity() if controls is not None else (None, 1)
+    )
     if controls is not None:
         async with controls.node_execution_lock:
             first_execution = controls.active_node_executions.get(node, 0) == 0
-            controls.active_node_executions[node] = controls.active_node_executions.get(node, 0) + 1
+            controls.active_node_executions[node] = (
+                controls.active_node_executions.get(node, 0) + 1
+            )
             failed_executions = controls.failed_node_executions.setdefault(node, set())
             if first_execution and execution_attempt == 1:
                 failed_executions.clear()
@@ -123,14 +128,14 @@ async def run_node(
                 controls.failed_node_executions.pop(node, None)
     if first_execution:
         try:
-            await report(progress_callback, kind = "node", node = node, status = "running")
+            await report(progress_callback, kind="node", node=node, status="running")
         except BaseException:
             await _finish_node_execution(
                 controls,
                 node,
                 execution_id,
-                failed = False,
-                cancelled = True,
+                failed=False,
+                cancelled=True,
             )
             raise
 
@@ -139,9 +144,9 @@ async def run_node(
             if first_execution and not cancelled:
                 await report(
                     progress_callback,
-                    kind = "node",
-                    node = node,
-                    status = "failed" if failed else "done",
+                    kind="node",
+                    node=node,
+                    status="failed" if failed else "done",
                 )
             return
         final_status = await _finish_node_execution(
@@ -152,7 +157,7 @@ async def run_node(
             cancelled,
         )
         if final_status is not None:
-            await report(progress_callback, kind = "node", node = node, status = final_status)
+            await report(progress_callback, kind="node", node=node, status=final_status)
 
     try:
         result = operation()
@@ -160,11 +165,11 @@ async def run_node(
             result = await result
     except BaseException as error:
         await finish(
-            failed = isinstance(error, Exception),
-            cancelled = not isinstance(error, Exception),
+            failed=isinstance(error, Exception),
+            cancelled=not isinstance(error, Exception),
         )
         raise
-    await finish(failed = False)
+    await finish(failed=False)
     return result
 
 

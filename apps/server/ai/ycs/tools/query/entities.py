@@ -1,4 +1,5 @@
 """Run-scoped context for schema-aware YCS Query tools."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -8,7 +9,7 @@ from typing import Any, Literal
 QueryBackend = Literal["elasticsearch", "qdrant", "neo4j"]
 
 
-@dataclass(slots = True)
+@dataclass(slots=True)
 class QuerySession:
     """Pin schema discovery and validation to the selected YCS backend."""
 

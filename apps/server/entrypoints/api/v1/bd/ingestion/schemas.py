@@ -1,4 +1,5 @@
 """HTTP shapes of Book Distiller ingestion — the contract the generated web client is built from."""
+
 from __future__ import annotations
 
 from typing import Any, Literal
@@ -59,7 +60,7 @@ class Manifest(BaseModel):
     error: str | None
     outline: list[OutlineEntry]
     chapters: list[ChapterRange]
-    outline_provenance: dict[str, Any] = Field(default_factory = dict)
+    outline_provenance: dict[str, Any] = Field(default_factory=dict)
     pages: list[PageEntry]
     created_at: float
     updated_at: float
@@ -90,9 +91,9 @@ class AgenticRunStatus(BaseModel):
     expected_page_count: int
     published_page_count: int
     quality_status: Literal["complete", "complete_with_review"] | None = None
-    quality_review_reasons: dict[str, int] = Field(default_factory = dict)
+    quality_review_reasons: dict[str, int] = Field(default_factory=dict)
     visual_failed_count: int = 0
-    visual_failed_pages: list[int] = Field(default_factory = list)
+    visual_failed_pages: list[int] = Field(default_factory=list)
     delivered_page_count: int = 0
     discarded_blank_page_count: int = 0
     selected_page_count: int = 0
@@ -189,16 +190,16 @@ class AgenticProgress(BaseModel):
     node_status: dict[str, str]
     audited_pages: list[int]
     processed_pages: list[int]
-    repaired_pages: list[int] = Field(default_factory = list)
+    repaired_pages: list[int] = Field(default_factory=list)
     active_audit_pages: list[int]
     active_repair_pages: list[int]
-    classified_pages: list[int] = Field(default_factory = list)
-    active_classification_pages: list[int] = Field(default_factory = list)
+    classified_pages: list[int] = Field(default_factory=list)
+    active_classification_pages: list[int] = Field(default_factory=list)
     visual_candidate_count: int = 0
     visual_completed_count: int = 0
     visual_converted_count: int = 0
     visual_failed_count: int = 0
-    node_page_progress: dict[str, AgenticNodePageProgress] = Field(default_factory = dict)
+    node_page_progress: dict[str, AgenticNodePageProgress] = Field(default_factory=dict)
     selected_page_count: int = 0
     excluded_page_count: int = 0
 
@@ -231,7 +232,7 @@ class ContentSelectionOverride(BaseModel):
 
 
 class ContentSelectionUpdate(BaseModel):
-    expected_revision: int = Field(gt = 0, strict = True)
+    expected_revision: int = Field(gt=0, strict=True)
     overrides: list[ContentSelectionOverride]
 
 
@@ -295,7 +296,7 @@ class PageBody(BaseModel):
     page: int
     markdown: str
     content_source: Literal["docling", "agentic"] = "docling"
-    converted_figures: list[str] = Field(default_factory = list)
+    converted_figures: list[str] = Field(default_factory=list)
 
 
 class PatchSuggestion(BaseModel):

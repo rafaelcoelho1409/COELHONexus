@@ -1,4 +1,5 @@
 """Shared source identity helpers for YCS ingestion."""
+
 from __future__ import annotations
 
 

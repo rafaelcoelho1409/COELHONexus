@@ -51,7 +51,7 @@
           "type": "prometheus",
           "uid": "mimir"
         },
-        "query": "label_values(ycs_ask_run_total, mode)",
+        "query": "label_values(coelhonexus_ycs_ask_runs_total, coelhonexus_ycs_ask_mode)",
         "includeAll": true,
         "multi": true,
         "current": {
@@ -78,8 +78,8 @@
       },
       "targets": [
         {
-          "expr": "sum by (outcome) (max_over_time(ycs_ask_run_total{mode=~\"$mode\"}[7d]))",
-          "legendFormat": "{{outcome}}"
+          "expr": "sum by (coelhonexus_ycs_ask_outcome) (max_over_time(coelhonexus_ycs_ask_runs_total{coelhonexus_ycs_ask_mode=~\"$mode\"}[7d]))",
+          "legendFormat": "{{coelhonexus_ycs_ask_outcome}}"
         }
       ]
     },
@@ -99,12 +99,12 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.50, sum by (le) (rate(ycs_ask_run_duration_seconds_bucket{mode=~\"$mode\"}[30m])))",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(coelhonexus_ycs_ask_run_duration_seconds_bucket{coelhonexus_ycs_ask_mode=~\"$mode\"}[30m])))",
           "exemplar": true,
           "legendFormat": "p50"
         },
         {
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(ycs_ask_run_duration_seconds_bucket{mode=~\"$mode\"}[30m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(coelhonexus_ycs_ask_run_duration_seconds_bucket{coelhonexus_ycs_ask_mode=~\"$mode\"}[30m])))",
           "exemplar": true,
           "legendFormat": "p95"
         }
@@ -131,7 +131,7 @@
       },
       "targets": [
         {
-          "expr": "sum(max_over_time(ycs_grounded_total{mode=~\"$mode\"}[7d]))",
+          "expr": "sum(max_over_time(coelhonexus_ycs_ask_grounded_answers_total{coelhonexus_ycs_ask_mode=~\"$mode\"}[7d]))",
           "legendFormat": "grounded"
         }
       ]
@@ -152,8 +152,8 @@
       },
       "targets": [
         {
-          "expr": "sum by (mode) (rate(ycs_retrieved_docs_sum[30m])) / sum by (mode) (rate(ycs_retrieved_docs_count[30m]))",
-          "legendFormat": "{{mode}}"
+          "expr": "sum by (coelhonexus_ycs_ask_mode) (rate(coelhonexus_ycs_ask_documents_retrieved_sum[30m])) / sum by (coelhonexus_ycs_ask_mode) (rate(coelhonexus_ycs_ask_documents_retrieved_count[30m]))",
+          "legendFormat": "{{coelhonexus_ycs_ask_mode}}"
         }
       ],
       "fieldConfig": {
@@ -178,8 +178,8 @@
       },
       "targets": [
         {
-          "expr": "sum by (mode) (rate(ycs_graded_docs_sum[30m])) / sum by (mode) (rate(ycs_graded_docs_count[30m]))",
-          "legendFormat": "{{mode}}"
+          "expr": "sum by (coelhonexus_ycs_ask_mode) (rate(coelhonexus_ycs_ask_documents_graded_sum[30m])) / sum by (coelhonexus_ycs_ask_mode) (rate(coelhonexus_ycs_ask_documents_graded_count[30m]))",
+          "legendFormat": "{{coelhonexus_ycs_ask_mode}}"
         }
       ],
       "fieldConfig": {
@@ -204,11 +204,11 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.50, sum by (le) (rate(ycs_citation_count_bucket{mode=~\"$mode\"}[30m])))",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(coelhonexus_ycs_ask_citations_bucket{coelhonexus_ycs_ask_mode=~\"$mode\"}[30m])))",
           "legendFormat": "p50"
         },
         {
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(ycs_citation_count_bucket{mode=~\"$mode\"}[30m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(coelhonexus_ycs_ask_citations_bucket{coelhonexus_ycs_ask_mode=~\"$mode\"}[30m])))",
           "legendFormat": "p95"
         }
       ],
@@ -234,7 +234,7 @@
       },
       "targets": [
         {
-          "expr": "sum(max_over_time(ycs_rewrite_total[7d]))",
+          "expr": "sum(max_over_time(coelhonexus_ycs_ask_query_rewrites_total[7d]))",
           "legendFormat": "rewrites"
         }
       ]
@@ -255,8 +255,8 @@
       },
       "targets": [
         {
-          "expr": "sum by (outcome) (max_over_time(ycs_subquestion_total[7d]))",
-          "legendFormat": "{{outcome}}"
+          "expr": "sum by (coelhonexus_ycs_ask_outcome) (max_over_time(coelhonexus_ycs_ask_subquestions_total[7d]))",
+          "legendFormat": "{{coelhonexus_ycs_ask_outcome}}"
         }
       ]
     },
@@ -276,7 +276,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (route, mode, outcome) (max_over_time(ycs_ask_run_total{mode=~\"$mode\"}[7d]))",
+          "expr": "sum by (coelhonexus_ycs_ask_route, coelhonexus_ycs_ask_mode, coelhonexus_ycs_ask_outcome) (max_over_time(coelhonexus_ycs_ask_runs_total{coelhonexus_ycs_ask_mode=~\"$mode\"}[7d]))",
           "format": "table",
           "instant": true
         }
@@ -407,7 +407,7 @@
       "id": 12,
       "type": "traces",
       "title": "YCS node spans (Tempo)",
-      "description": "ycs.node.* spans — per-RAG-node latency/failure breakdown (rewrite, classify, retrieve, grade, synthesize, ...). Click a row to open the full trace waterfall.",
+      "description": "coelhonexus.ycs.ask.node.* spans — per-RAG-node latency/failure breakdown (rewrite, classify, retrieve, grade, synthesize, ...). Click a row to open the full trace waterfall.",
       "datasource": {
         "type": "tempo",
         "uid": "tempo"
@@ -425,7 +425,7 @@
             "uid": "tempo"
           },
           "queryType": "traceql",
-          "query": "{ resource.service.name=~\"coelhonexus-server|coelhonexus-celery\" && name =~ \"ycs.node..+\" }",
+          "query": "{ resource.service.name=~\"coelhonexus-server|coelhonexus-celery\" && name =~ \"coelhonexus.ycs.ask.node..+\" }",
           "limit": 30,
           "refId": "A",
           "tableType": "spans"
@@ -465,7 +465,7 @@
       "id": 14,
       "type": "traces",
       "title": "YCS fan-out + rerank spans (Tempo)",
-      "description": "ycs.retriever.smart_fanout (the multi-backend fan-out parent span) and gen_ai.rerank (the flashrank cross-encoder step).",
+      "description": "coelhonexus.ycs.ask.retriever.fanout (the multi-backend fan-out parent span) and gen_ai.rerank (the flashrank cross-encoder step).",
       "datasource": {
         "type": "tempo",
         "uid": "tempo"
@@ -483,7 +483,7 @@
             "uid": "tempo"
           },
           "queryType": "traceql",
-          "query": "{ resource.service.name=~\"coelhonexus-server|coelhonexus-celery\" && name =~ \"ycs.retriever.smart_fanout|gen_ai.rerank\" }",
+          "query": "{ resource.service.name=~\"coelhonexus-server|coelhonexus-celery\" && name =~ \"coelhonexus.ycs.ask.retriever.fanout|gen_ai.rerank\" }",
           "limit": 30,
           "refId": "A",
           "tableType": "spans"

@@ -22,9 +22,9 @@ assert lf.params.OTLP_TIMEOUT_S == 7 and ot.params.OTLP_TIMEOUT_S == 11
 assert lf.domain.host_from_otlp_endpoint("http://h:3000/api/public/otel/") == "http://h:3000"
 assert lf.domain.host_from_otlp_endpoint("http://h:3000") == "http://h:3000"
 attrs = ot.service.build_resource().attributes
-assert attrs["service.name"] == "svc-x" and attrs["service.git_sha"] == "abc123", dict(attrs)
+assert attrs["service.name"] == "svc-x" and attrs["coelhonexus.build.git.sha"] == "abc123", dict(attrs)
 assert attrs["team"] == "a" and attrs["env"] == "b" and attrs["service.namespace"] == "coelhonexus", dict(attrs)
-assert "service.helm_chart_version" not in attrs
+assert "coelhonexus.build.helm.chart.version" not in attrs
 assert ot.service._bsp_kwargs() == {"max_queue_size": 999, "max_export_batch_size": 256, "schedule_delay_millis": 10000, "export_timeout_millis": 30000}
 assert lf.service.add_exporter(TracerProvider()) is True
 assert ot.service.add_alloy_exporter(TracerProvider()) is True

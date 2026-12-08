@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 
 
 _PIPELINE_ROOT_SPANS: dict[str, str] = {
-    "ycs": "ycs.ask.run",
+    "ycs": "coelhonexus.ycs.ask.run",
 }
 
 _GENAI_SPAN_NAME = "gen_ai.chat"

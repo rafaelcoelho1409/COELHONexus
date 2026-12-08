@@ -78,6 +78,8 @@ export type AskTurnActions = {
   onRegenerate: (index: number) => void;
   /** Ask a failed turn's question again — no confirmation, there is no answer to lose. */
   onRetry: (index: number) => void;
+  /** Continue a turn from its last persisted graph checkpoint. */
+  onResume: (index: number) => void;
   onBranch: (index: number) => void;
   onFollowup: (question: string) => void;
 };
@@ -146,7 +148,12 @@ function AskTurnViewBase({
         {turn.stalled ? (
           <p role="alert" className="m-0 flex flex-wrap items-center gap-x-2 text-sm">
             <StatusBadge tone="failed" label={STALLED_SUBTITLE} />
-            <span className="text-muted-foreground">Regenerate to ask again.</span>
+            <span className="text-muted-foreground">Resume the saved run or retry to start again.</span>
+            {turn.turnId != null ? (
+              <Button variant="ghost" size="lg" onClick={() => actions.onResume(index)} disabled={busy}>
+                Resume
+              </Button>
+            ) : null}
           </p>
         ) : null}
         {failure ? (
@@ -163,6 +170,12 @@ function AskTurnViewBase({
               <RefreshCw aria-hidden data-icon="inline-start" />
               Retry
             </Button>
+            {turn.turnId != null && !turn.stalled ? (
+              <Button variant="outline" size="lg" onClick={() => actions.onResume(index)} disabled={busy}>
+                <RefreshCw aria-hidden data-icon="inline-start" />
+                Resume
+              </Button>
+            ) : null}
           </div>
         ) : null}
 

@@ -1,4 +1,5 @@
 """Ingestion graph entities — what the nodes of one run need."""
+
 from __future__ import annotations
 from .... import graphs
 
@@ -54,7 +55,7 @@ class IngestionPageAuditResult(TypedDict):
     structured_output_fallback: NotRequired[bool]
 
 
-class IngestionPageResult(TypedDict, total = False):
+class IngestionPageResult(TypedDict, total=False):
     """Compact page result safe to keep in graph checkpoints."""
 
     page: int
@@ -115,7 +116,7 @@ class SpecialistInvoker(Protocol):
     ) -> dict[str, Any]: ...
 
 
-@dataclass(frozen = True, slots = True)
+@dataclass(frozen=True, slots=True)
 class IngestionDependencies:
     """Runtime inputs for graph nodes: page and artifact access, agents, and progress reporting."""
 

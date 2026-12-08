@@ -1,4 +1,5 @@
 """Stable passage-splitting policy shared by lexical and vector indexes."""
+
 from __future__ import annotations
 
 CHUNK_SIZE = 2000

@@ -1,4 +1,5 @@
 """Specialist dispatch, safe patching, and page artifact persistence."""
+
 from __future__ import annotations
 import domains
 from . import domain
@@ -53,6 +54,7 @@ class BookIndex:
     async def _all(self) -> dict[int, str]:
         async with self._lock:
             if self._pages is None:
+
                 async def read(key: str) -> str:
                     text = self._read_page(key)
                     if inspect.isawaitable(text):
@@ -60,7 +62,9 @@ class BookIndex:
                     return text if isinstance(text, str) else ""
 
                 numbers = sorted(self._keys)
-                texts = await asyncio.gather(*(read(self._keys[number]) for number in numbers))
+                texts = await asyncio.gather(
+                    *(read(self._keys[number]) for number in numbers)
+                )
                 self._pages = dict(zip(numbers, texts))
             return self._pages
 
@@ -69,8 +73,8 @@ class BookIndex:
         return domain.count_variants(
             "\n".join(pages[number] for number in sorted(pages)),
             variants,
-            max_variants = domains.bd.ingestion.ai.params.MAX_TERM_VARIANTS,
-            max_chars = domains.bd.ingestion.ai.params.MAX_TERM_CHARS,
+            max_variants=domains.bd.ingestion.ai.params.MAX_TERM_VARIANTS,
+            max_chars=domains.bd.ingestion.ai.params.MAX_TERM_CHARS,
         )
 
     async def page_edges(self, page_number: int, lines: int) -> str:
@@ -85,9 +89,20 @@ class BookIndex:
             if number not in pages:
                 parts.append(f"{label} page: none")
                 continue
-            shown = domain.edge_lines(pages[number], lines, from_end = from_end, max_chars = params.EDGE_LINE_CHARS)
-            heading = f"{label} page ({number}), {'last' if from_end else 'first'} lines:"
-            parts.append("\n".join([heading, *shown]) if shown else f"{label} page ({number}): empty")
+            shown = domain.edge_lines(
+                pages[number],
+                lines,
+                from_end=from_end,
+                max_chars=params.EDGE_LINE_CHARS,
+            )
+            heading = (
+                f"{label} page ({number}), {'last' if from_end else 'first'} lines:"
+            )
+            parts.append(
+                "\n".join([heading, *shown])
+                if shown
+                else f"{label} page ({number}): empty"
+            )
         return "\n\n".join(parts)
 
 
@@ -98,24 +113,36 @@ async def verify_source_patches(
     page_number: int,
     run_id: str,
     verifier: PatchVerifier | None,
-    read_source_page_image: graphs.ingestion.book_processing.entities.SourcePageImageReader | None,
+    read_source_page_image: graphs.ingestion.book_processing.entities.SourcePageImageReader
+    | None,
 ) -> tuple[set[str], dict[str, str], list[dict[str, object]], list[str], int]:
     """Record advisory source-image evidence without gating automatic proposal application."""
     candidates = domain.source_verification_candidates(markdown, proposals)
     if not candidates:
         return set(), {}, [], [], 0
 
-    def unavailable(reason: str) -> tuple[set[str], dict[str, str], list[dict[str, object]], list[str], int]:
-        return set(), {}, [{
-            "issue_id": proposal.issue_id,
-            "status": "unavailable",
-            "reason": reason,
-        } for proposal in candidates], [
-            (
-                f"{len(candidates)} text patch candidate(s) could not be image-verified; "
-                "verification does not block automatic application."
-            ),
-        ], len(candidates)
+    def unavailable(
+        reason: str,
+    ) -> tuple[set[str], dict[str, str], list[dict[str, object]], list[str], int]:
+        return (
+            set(),
+            {},
+            [
+                {
+                    "issue_id": proposal.issue_id,
+                    "status": "unavailable",
+                    "reason": reason,
+                }
+                for proposal in candidates
+            ],
+            [
+                (
+                    f"{len(candidates)} text patch candidate(s) could not be image-verified; "
+                    "verification does not block automatic application."
+                ),
+            ],
+            len(candidates),
+        )
 
     if verifier is None or read_source_page_image is None:
         return unavailable("visual verifier or source-page renderer is unavailable")
@@ -125,12 +152,16 @@ async def verify_source_patches(
         if inspect.isawaitable(image_result):
             image_result = await image_result
     except Exception as error:  # noqa: BLE001 — image-read failures preserve text repair and flag manual review.
-        return unavailable(f"original page image could not be read ({type(error).__name__})")
+        return unavailable(
+            f"original page image could not be read ({type(error).__name__})"
+        )
     if not isinstance(image_result, bytes) or not image_result:
         return unavailable("original page image could not be rendered")
 
     image_sha256 = hashlib.sha256(image_result).hexdigest()
-    image_url = "data:image/jpeg;base64," + base64.b64encode(image_result).decode("ascii")
+    image_url = "data:image/jpeg;base64," + base64.b64encode(image_result).decode(
+        "ascii"
+    )
 
     class InvalidVerifierResponse(ValueError):
         """The verifier returned a structurally valid but mismatched batch."""
@@ -138,10 +169,12 @@ async def verify_source_patches(
     def validation_reason(error: ValidationError) -> str:
         """Expose schema locations without putting book text or model input in artifacts."""
         try:
-            locations = sorted({
-                ".".join(str(part) for part in item.get("loc", ())) or "response"
-                for item in error.errors(include_input = False)
-            })
+            locations = sorted(
+                {
+                    ".".join(str(part) for part in item.get("loc", ())) or "response"
+                    for item in error.errors(include_input=False)
+                }
+            )
         except TypeError:
             locations = []
         suffix = f" at {', '.join(locations[:4])}" if locations else ""
@@ -171,7 +204,7 @@ async def verify_source_patches(
             "source_sha256": hashlib.sha256(markdown.encode("utf-8")).hexdigest(),
             "patches": [verification_item(proposal) for proposal in batch_candidates],
         }
-        request_text = json.dumps(payload, ensure_ascii = False)
+        request_text = json.dumps(payload, ensure_ascii=False)
         if format_retry:
             expected_ids = [proposal.issue_id for proposal in batch_candidates]
             request_text += (
@@ -179,21 +212,35 @@ async def verify_source_patches(
                 "return exactly one JSON object with a `verifications` array. Each item must contain `issue_id`, "
                 "`verdict` (`confirmed`, `contradicted`, or `uncertain`), `source_reading`, `line_break_hyphen` "
                 "(boolean), and `reason`. Include these exact issue IDs once each: "
-                f"{json.dumps(expected_ids, ensure_ascii = False)}. Do not add prose or omit any field."
+                f"{json.dumps(expected_ids, ensure_ascii=False)}. Do not add prose or omit any field."
             )
         with domains.settings.llm_counter.service.llm_context(
-            ns = "bd", run_id = run_id, node_id = "text_patch_verifier",
+            ns="bd",
+            run_id=run_id,
+            node_id="text_patch_verifier",
         ):
             # The Rotator receives text and the source image together and routes the multimodal request.
-            response = await verifier.ainvoke({
-                "messages": [HumanMessage(content = [
-                    {"type": "text", "text": request_text},
-                    {"type": "image_url", "image_url": {"url": image_url, "detail": "high"}},
-                ])],
-                "files": skills.service.files_for("text_patch_verifier"),
-            }, config = {
-                "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
-            })
+            response = await verifier.ainvoke(
+                {
+                    "messages": [
+                        HumanMessage(
+                            content=[
+                                {"type": "text", "text": request_text},
+                                {
+                                    "type": "image_url",
+                                    "image_url": {"url": image_url, "detail": "high"},
+                                },
+                            ]
+                        )
+                    ],
+                    "files": skills.service.files_for("text_patch_verifier"),
+                },
+                config={
+                    "callbacks": [
+                        domains.settings.llm_counter.service.LLMCounterCallback()
+                    ],
+                },
+            )
         try:
             batch = domain.extract_patch_verification_response(response)
         except ValidationError:
@@ -203,27 +250,40 @@ async def verify_source_patches(
         checks = {check.issue_id: check for check in batch.verifications}
         expected_ids = {proposal.issue_id for proposal in batch_candidates}
         if len(checks) != len(batch.verifications) or set(checks) != expected_ids:
-            raise InvalidVerifierResponse("visual verifier returned an incomplete or mismatched result")
+            raise InvalidVerifierResponse(
+                "visual verifier returned an incomplete or mismatched result"
+            )
         return checks
 
     checks: dict[str, agents.schemas.PatchVerification] = {}
     failed_checks: dict[str, str] = {}
 
-    async def verify_with_recovery(batch_candidates: list[agents.schemas.PatchProposal]) -> None:
+    async def verify_with_recovery(
+        batch_candidates: list[agents.schemas.PatchProposal],
+    ) -> None:
         format_error: ValidationError | InvalidVerifierResponse | None = None
         try:
-            for attempt in range(agents.ingestion.text_patch_verifier.params.FORMAT_RETRIES + 1):
+            for attempt in range(
+                agents.ingestion.text_patch_verifier.params.FORMAT_RETRIES + 1
+            ):
                 try:
-                    checks.update(await verify_batch(batch_candidates, format_retry = attempt > 0))
+                    checks.update(
+                        await verify_batch(batch_candidates, format_retry=attempt > 0)
+                    )
                     return
                 except (ValidationError, InvalidVerifierResponse) as error:
                     format_error = error
-                    if attempt < agents.ingestion.text_patch_verifier.params.FORMAT_RETRIES:
+                    if (
+                        attempt
+                        < agents.ingestion.text_patch_verifier.params.FORMAT_RETRIES
+                    ):
                         logger.warning(
                             "[bd-page-repair] retrying malformed visual verifier response page=%d batch_size=%d reason=%s",
                             page_number,
                             len(batch_candidates),
-                            validation_reason(error) if isinstance(error, ValidationError) else str(error),
+                            validation_reason(error)
+                            if isinstance(error, ValidationError)
+                            else str(error),
                         )
         except Exception as error:
             logger.exception(
@@ -233,7 +293,9 @@ async def verify_source_patches(
                 type(error).__name__,
             )
             reason = f"visual verifier failed ({type(error).__name__})"
-            failed_checks.update({proposal.issue_id: reason for proposal in batch_candidates})
+            failed_checks.update(
+                {proposal.issue_id: reason for proposal in batch_candidates}
+            )
             return
 
         if format_error is not None:
@@ -257,11 +319,13 @@ async def verify_source_patches(
     results = []
     for proposal in candidates:
         if proposal.issue_id in failed_checks:
-            results.append({
-                "issue_id": proposal.issue_id,
-                "status": "unavailable",
-                "reason": failed_checks[proposal.issue_id],
-            })
+            results.append(
+                {
+                    "issue_id": proposal.issue_id,
+                    "status": "unavailable",
+                    "reason": failed_checks[proposal.issue_id],
+                }
+            )
             continue
         check = checks[proposal.issue_id]
         target_focus, replacement_focus = domain.patch_verification_focus(proposal)
@@ -307,18 +371,20 @@ async def verify_source_patches(
         else:
             status = "uncertain"
             reason = check.reason
-        results.append({
-            "issue_id": proposal.issue_id,
-            "status": status,
-            "source_reading": check.source_reading,
-            "source_verdict": check.verdict.value,
-            "target_focus": target_focus,
-            "replacement_focus": replacement_focus,
-            "candidate_replacement": proposal.replacement,
-            "applied_replacement": verified_replacements.get(proposal.issue_id),
-            "reason": reason,
-            "source_image_sha256": image_sha256,
-        })
+        results.append(
+            {
+                "issue_id": proposal.issue_id,
+                "status": status,
+                "source_reading": check.source_reading,
+                "source_verdict": check.verdict.value,
+                "target_focus": target_focus,
+                "replacement_focus": replacement_focus,
+                "candidate_replacement": proposal.replacement,
+                "applied_replacement": verified_replacements.get(proposal.issue_id),
+                "reason": reason,
+                "source_image_sha256": image_sha256,
+            }
+        )
 
     unavailable_count = len(failed_checks)
     not_confirmed = len(candidates) - len(verified_issue_ids)
@@ -334,7 +400,13 @@ async def verify_source_patches(
             f"{rejected_count} text patch candidate(s) were not confirmed by the image verifier; "
             "validated proposals remain eligible for automatic application."
         )
-    return verified_issue_ids, verified_replacements, results, warnings, unavailable_count
+    return (
+        verified_issue_ids,
+        verified_replacements,
+        results,
+        warnings,
+        unavailable_count,
+    )
 
 
 async def repair_pages(
@@ -342,21 +414,26 @@ async def repair_pages(
     read_page: PageReader,
     write_artifact: ArtifactWriter,
     specialists: dict[str, Specialist],
-    progress_callback = None,
+    progress_callback=None,
     patch_verifier: PatchVerifier | None = None,
-    read_source_page_image: graphs.ingestion.book_processing.entities.SourcePageImageReader | None = None,
+    read_source_page_image: graphs.ingestion.book_processing.entities.SourcePageImageReader
+    | None = None,
 ) -> dict:
     """Run bounded specialists, automatically apply validated proposals, and persist every page."""
     page_refs = state["page_refs"]
     audits = {page["page"]: page for page in state["page_audits"]}
     selection = state.get("content_selection")
-    if not isinstance(selection, list) or len(selection) != state.get("expected_page_count"):
+    if not isinstance(selection, list) or len(selection) != state.get(
+        "expected_page_count"
+    ):
         raise ValueError("page repair requires a complete early content selection")
     selection_by_page = {page["page_number"]: page for page in selection}
     work_by_page: dict[int, list[dict[str, object]]] = {}
     for item in state.get("work_items", []):
         work_by_page.setdefault(item["page"], []).append(item)
-    semaphore = asyncio.Semaphore(domains.bd.ingestion.ai.params.PAGE_REPAIR_CONCURRENCY)
+    semaphore = asyncio.Semaphore(
+        domains.bd.ingestion.ai.params.PAGE_REPAIR_CONCURRENCY
+    )
     book = BookIndex(read_page, page_refs)
 
     async def run_specialist(
@@ -372,11 +449,16 @@ async def repair_pages(
         source_context = domains.bd.ingestion.ai.inventory.domain.build_repair_context(
             markdown,
             list(assigned.values()),
-            per_issue_chars = domains.bd.ingestion.ai.params.REPAIR_CONTEXT_CHARS_PER_ISSUE,
-            max_chars = domains.bd.ingestion.ai.params.MAX_REPAIR_CONTEXT_CHARS,
+            per_issue_chars=domains.bd.ingestion.ai.params.REPAIR_CONTEXT_CHARS_PER_ISSUE,
+            max_chars=domains.bd.ingestion.ai.params.MAX_REPAIR_CONTEXT_CHARS,
         )
         if not source_context:
-            return [], f"{role}: assigned issue evidence was not found in the source page", 0, 0
+            return (
+                [],
+                f"{role}: assigned issue evidence was not found in the source page",
+                0,
+                0,
+            )
         payload = {
             "task": (
                 "Correct every assigned issue with one or more minimal patches within the supplied source context. "
@@ -387,66 +469,99 @@ async def repair_pages(
             "role": role,
             "markdown": source_context,
             "required_issue_ids": assigned_ids,
-            "assigned_issues": [{
-                "issue_id": issue.issue_id,
-                "code": issue.code.value,
-                "severity": issue.severity.value,
-                "description": issue.description,
-                "evidence_excerpts": [evidence.excerpt for evidence in issue.evidence],
-            } for issue in assigned.values()],
+            "assigned_issues": [
+                {
+                    "issue_id": issue.issue_id,
+                    "code": issue.code.value,
+                    "severity": issue.severity.value,
+                    "description": issue.description,
+                    "evidence_excerpts": [
+                        evidence.excerpt for evidence in issue.evidence
+                    ],
+                }
+                for issue in assigned.values()
+            ],
         }
         run_id = state.get("agentic_run_id")
         if not isinstance(run_id, str):
-            return [], f"{role}: the ingestion run has no agentic_run_id", len(source_context), 0
+            return (
+                [],
+                f"{role}: the ingestion run has no agentic_run_id",
+                len(source_context),
+                0,
+            )
         node_id = "structure_repair" if role == "structure" else "text_repair"
         skill_role = "structure_repair" if role == "structure" else role
         specialist_context = domains.bd.ingestion.ai.entities.SpecialistContext(
-            check_patch = lambda issue_id, risk, target_text, replacement, confidence: domain.check_draft(
-                issue_id = issue_id,
-                risk = agents.schemas.PatchRisk(risk),
-                target_text = target_text,
-                replacement = replacement,
-                confidence = confidence,
-                markdown = markdown,
-                page_number = page_number,
-                source_sha256 = source_sha256,
-                assigned_issues = assigned,
-                role = agents.schemas.SpecialistRole(role),
+            check_patch=lambda issue_id, risk, target_text, replacement, confidence: (
+                domain.check_draft(
+                    issue_id=issue_id,
+                    risk=agents.schemas.PatchRisk(risk),
+                    target_text=target_text,
+                    replacement=replacement,
+                    confidence=confidence,
+                    markdown=markdown,
+                    page_number=page_number,
+                    source_sha256=source_sha256,
+                    assigned_issues=assigned,
+                    role=agents.schemas.SpecialistRole(role),
+                )
             ),
-            term_counts = book.term_counts,
-            page_edges = book.page_edges,
+            term_counts=book.term_counts,
+            page_edges=book.page_edges,
         )
         last_error = ""
         attempts = 0
         for attempt in range(1, domains.bd.ingestion.ai.params.SPECIALIST_ATTEMPTS + 1):
             attempts = attempt
-            request = payload if not last_error else {
-                **payload,
-                "previous_attempt_rejected": last_error,
-                "response_contract": (
-                    "Return PatchDraftBatch JSON with a `proposals` array and include at least one proposal for "
-                    "every required_issue_ids entry; copy target_text verbatim from `markdown`."
-                )
-                + (" You ran out of turns: call `check_patches` once at most, then answer." if "model-call limit" in last_error else ""),
-            }
+            request = (
+                payload
+                if not last_error
+                else {
+                    **payload,
+                    "previous_attempt_rejected": last_error,
+                    "response_contract": (
+                        "Return PatchDraftBatch JSON with a `proposals` array and include at least one proposal for "
+                        "every required_issue_ids entry; copy target_text verbatim from `markdown`."
+                    )
+                    + (
+                        " You ran out of turns: call `check_patches` once at most, then answer."
+                        if "model-call limit" in last_error
+                        else ""
+                    ),
+                }
+            )
             try:
                 with domains.settings.llm_counter.service.llm_context(
-                    ns = "bd", run_id = run_id, node_id = node_id,
+                    ns="bd",
+                    run_id=run_id,
+                    node_id=node_id,
                 ):
-                    response = await specialists[role].ainvoke({"messages": [{
-                        "role": "user",
-                        "content": json.dumps(request, ensure_ascii = False),
-                    }], "files": skills.service.files_for(skill_role)}, config = {
-                        "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
-                    }, context = specialist_context)
-                structured = domain.extract_patch_response(response, role = role)
+                    response = await specialists[role].ainvoke(
+                        {
+                            "messages": [
+                                {
+                                    "role": "user",
+                                    "content": json.dumps(request, ensure_ascii=False),
+                                }
+                            ],
+                            "files": skills.service.files_for(skill_role),
+                        },
+                        config={
+                            "callbacks": [
+                                domains.settings.llm_counter.service.LLMCounterCallback()
+                            ],
+                        },
+                        context=specialist_context,
+                    )
+                structured = domain.extract_patch_response(response, role=role)
                 proposals = domain.validate_proposals(
                     structured,
-                    page_number = page_number,
-                    source_sha256 = source_sha256,
-                    markdown = markdown,
-                    assigned_issues = assigned,
-                    role = agents.schemas.SpecialistRole(role),
+                    page_number=page_number,
+                    source_sha256=source_sha256,
+                    markdown=markdown,
+                    assigned_issues=assigned,
+                    role=agents.schemas.SpecialistRole(role),
                 )
                 proposed_issue_ids = {proposal.issue_id for proposal in proposals}
                 missing_issue_ids = set(assigned_ids) - proposed_issue_ids
@@ -460,37 +575,47 @@ async def repair_pages(
                 last_error = str(error)[:300]
         return [], f"{role}: {last_error}", len(source_context) * attempts, attempts
 
-    async def process(page_ref: graphs.ingestion.book_processing.entities.IngestionPageReference) -> dict:
+    async def process(
+        page_ref: graphs.ingestion.book_processing.entities.IngestionPageReference,
+    ) -> dict:
         async with semaphore:
             page_number = page_ref["page"]
             markdown = read_page(page_ref["source_key"])
             if inspect.isawaitable(markdown):
                 markdown = await markdown
             if not isinstance(markdown, str):
-                raise TypeError(f"page {page_number} could not be read as Markdown text")
+                raise TypeError(
+                    f"page {page_number} could not be read as Markdown text"
+                )
             source_sha256 = hashlib.sha256(markdown.encode("utf-8")).hexdigest()
             if source_sha256 != page_ref["source_sha256"]:
-                raise ValueError(f"source page {page_number} changed after its quality audit")
-            assessment, assessment_warnings = main.audit_batch.domain.sanitize_assessment(
-                audits[page_number]["assessment"],
-                page_number = page_number,
-                pictures = page_ref["pictures"],
-                markdown = markdown,
+                raise ValueError(
+                    f"source page {page_number} changed after its quality audit"
+                )
+            assessment, assessment_warnings = (
+                main.audit_batch.domain.sanitize_assessment(
+                    audits[page_number]["assessment"],
+                    page_number=page_number,
+                    pictures=page_ref["pictures"],
+                    markdown=markdown,
+                )
             )
             audit_record = {
                 **audits[page_number],
-                "assessment": assessment.model_dump(mode = "json"),
+                "assessment": assessment.model_dump(mode="json"),
             }
             selected = selection_by_page.get(page_number)
             if selected is None:
-                raise ValueError(f"source page {page_number} has no early content-selection result")
+                raise ValueError(
+                    f"source page {page_number} has no early content-selection result"
+                )
             repair_skipped = selected.get("disposition") == "exclude"
             await graphs.service.report(
                 progress_callback,
-                kind = "page_repair",
-                page = page_number,
-                status = "running",
-                repair_skipped = repair_skipped,
+                kind="page_repair",
+                page=page_number,
+                status="running",
+                repair_skipped=repair_skipped,
             )
             issue_list = assessment.issues
             issues = {issue.issue_id: issue for issue in issue_list}
@@ -503,18 +628,29 @@ async def repair_pages(
             assigned_items = []
             for item in work_by_page.get(page_number, []):
                 remaining_refs = [
-                    reference for reference in item["issue_refs"]
+                    reference
+                    for reference in item["issue_refs"]
                     if reference["issue_id"] in issues
                     and reference["issue_id"] not in mechanically_resolved
                 ]
                 if remaining_refs:
                     assigned_items.append({**item, "issue_refs": remaining_refs})
-            responses = [] if repair_skipped else await asyncio.gather(*(
-                run_specialist(item, markdown, page_number, source_sha256, issues)
-                for item in assigned_items
-            ))
+            responses = (
+                []
+                if repair_skipped
+                else await asyncio.gather(
+                    *(
+                        run_specialist(
+                            item, markdown, page_number, source_sha256, issues
+                        )
+                        for item in assigned_items
+                    )
+                )
+            )
             proposals = [proposal for batch, _, _, _ in responses for proposal in batch]
-            audit_warnings = list(audit_record.get("warnings", [])) + assessment_warnings
+            audit_warnings = (
+                list(audit_record.get("warnings", [])) + assessment_warnings
+            )
             errors = [error for _, error, _, _ in responses if error]
             (
                 source_verified_ids,
@@ -522,24 +658,26 @@ async def repair_pages(
                 source_verification_results,
                 source_verification_warnings,
                 source_verification_unavailable_count,
-            ) = (
-                await verify_source_patches(
-                    proposals,
-                    markdown = markdown,
-                    page_number = page_number,
-                    run_id = state["agentic_run_id"],
-                    verifier = patch_verifier,
-                    read_source_page_image = read_source_page_image,
-                )
+            ) = await verify_source_patches(
+                proposals,
+                markdown=markdown,
+                page_number=page_number,
+                run_id=state["agentic_run_id"],
+                verifier=patch_verifier,
+                read_source_page_image=read_source_page_image,
             )
             if source_verified_replacements:
                 proposals = [
-                    proposal.model_copy(update = {
-                        "replacement": source_verified_replacements[proposal.issue_id],
-                        "rationale": (
-                            f"{proposal.rationale} The exact source-page reading supplied the applied punctuation and spacing."
-                        ),
-                    })
+                    proposal.model_copy(
+                        update={
+                            "replacement": source_verified_replacements[
+                                proposal.issue_id
+                            ],
+                            "rationale": (
+                                f"{proposal.rationale} The exact source-page reading supplied the applied punctuation and spacing."
+                            ),
+                        }
+                    )
                     if proposal.issue_id in source_verified_replacements
                     else proposal
                     for proposal in proposals
@@ -569,22 +707,24 @@ async def repair_pages(
 
             represented = {proposal.issue_id for proposal in proposals}
             assigned_ids = {
-                ref["issue_id"]
-                for item in assigned_items
-                for ref in item["issue_refs"]
+                ref["issue_id"] for item in assigned_items for ref in item["issue_refs"]
             }
             unresolved = (assigned_ids - represented) | set(proposal_reviews)
             unsupported = set(issues) - assigned_ids - set(mechanical_ids)
             review_ids = [] if repair_skipped else sorted(unresolved | unsupported)
             normalized_hash = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
             assessment_content = json.dumps(
-                audit_record["assessment"], ensure_ascii = False,
-                separators = (",", ":"), sort_keys = True,
+                audit_record["assessment"],
+                ensure_ascii=False,
+                separators=(",", ":"),
+                sort_keys=True,
             )
             proposal_payload = {
                 "page_number": page_number,
                 "source_sha256": source_sha256,
-                "proposals": [proposal.model_dump(mode = "json") for proposal in proposals],
+                "proposals": [
+                    proposal.model_dump(mode="json") for proposal in proposals
+                ],
                 "auto_applied_issue_ids": auto_applied,
                 "review_required_issue_ids": review_ids,
                 "mechanical_fixes": mechanical_counts,
@@ -592,21 +732,45 @@ async def repair_pages(
                 "errors": errors,
                 "source_verification_results": source_verification_results,
                 "repair_skipped_reason": (
-                    "page excluded by the pre-repair content selection" if repair_skipped else ""
+                    "page excluded by the pre-repair content selection"
+                    if repair_skipped
+                    else ""
                 ),
             }
             proposal_content = json.dumps(
-                proposal_payload, ensure_ascii = False, separators = (",", ":"), sort_keys = True,
+                proposal_payload,
+                ensure_ascii=False,
+                separators=(",", ":"),
+                sort_keys=True,
             )
-            await _write(write_artifact, page_ref["normalized_key"], normalized, "text/markdown; charset=utf-8")
-            await _write(write_artifact, page_ref["assessment_key"], assessment_content, "application/json")
-            await _write(write_artifact, page_ref["patch_proposals_key"], proposal_content, "application/json")
+            await _write(
+                write_artifact,
+                page_ref["normalized_key"],
+                normalized,
+                "text/markdown; charset=utf-8",
+            )
+            await _write(
+                write_artifact,
+                page_ref["assessment_key"],
+                assessment_content,
+                "application/json",
+            )
+            await _write(
+                write_artifact,
+                page_ref["patch_proposals_key"],
+                proposal_content,
+                "application/json",
+            )
             result = {
                 "page": page_number,
                 "source_sha256": source_sha256,
                 "normalized_sha256": normalized_hash,
-                "assessment_sha256": hashlib.sha256(assessment_content.encode("utf-8")).hexdigest(),
-                "patch_proposals_sha256": hashlib.sha256(proposal_content.encode("utf-8")).hexdigest(),
+                "assessment_sha256": hashlib.sha256(
+                    assessment_content.encode("utf-8")
+                ).hexdigest(),
+                "patch_proposals_sha256": hashlib.sha256(
+                    proposal_content.encode("utf-8")
+                ).hexdigest(),
                 "normalized_key": page_ref["normalized_key"],
                 "assessment_key": page_ref["assessment_key"],
                 "patch_proposals_key": page_ref["patch_proposals_key"],
@@ -621,7 +785,9 @@ async def repair_pages(
                     if audit_record["assessment"].get("page_kind") == "image_only"
                     else "include"
                 ),
-                "repair_context_chars": sum(context_chars for _, _, context_chars, _ in responses),
+                "repair_context_chars": sum(
+                    context_chars for _, _, context_chars, _ in responses
+                ),
                 "repair_call_count": sum(attempts for _, _, _, attempts in responses),
                 "mechanical_fix_counts": mechanical_counts,
                 "audit_warnings": audit_warnings,
@@ -633,7 +799,9 @@ async def repair_pages(
                 "content_disposition": selected["disposition"],
                 "content_decision_source": selected["decision_source"],
                 "repair_skipped_reason": (
-                    "page excluded by the pre-repair content selection" if repair_skipped else ""
+                    "page excluded by the pre-repair content selection"
+                    if repair_skipped
+                    else ""
                 ),
                 "source_verified_issue_ids": sorted(source_verified_ids),
                 "source_verification_results": source_verification_results,
@@ -641,24 +809,30 @@ async def repair_pages(
             }
             await graphs.service.report(
                 progress_callback,
-                kind = "page_repair",
-                page = page_number,
-                status = "done",
-                repair_skipped = repair_skipped,
+                kind="page_repair",
+                page=page_number,
+                status="done",
+                repair_skipped=repair_skipped,
             )
             return result
 
-    page_results = await _gather_cancel_on_failure(process(page_ref) for page_ref in page_refs)
+    page_results = await _gather_cancel_on_failure(
+        process(page_ref) for page_ref in page_refs
+    )
     return {"page_results": page_results}
 
 
-async def _write(writer: ArtifactWriter, key: str, content: str, content_type: str) -> None:
+async def _write(
+    writer: ArtifactWriter, key: str, content: str, content_type: str
+) -> None:
     result = writer(key, content, content_type)
     if inspect.isawaitable(result):
         await result
 
 
-async def _gather_cancel_on_failure(awaitables: Iterable[Coroutine[Any, Any, Any]]) -> list[Any]:
+async def _gather_cancel_on_failure(
+    awaitables: Iterable[Coroutine[Any, Any, Any]],
+) -> list[Any]:
     tasks = [asyncio.create_task(awaitable) for awaitable in awaitables]
     try:
         return await asyncio.gather(*tasks)
@@ -666,5 +840,5 @@ async def _gather_cancel_on_failure(awaitables: Iterable[Coroutine[Any, Any, Any
         for task in tasks:
             if not task.done():
                 task.cancel()
-        await asyncio.gather(*tasks, return_exceptions = True)
+        await asyncio.gather(*tasks, return_exceptions=True)
         raise

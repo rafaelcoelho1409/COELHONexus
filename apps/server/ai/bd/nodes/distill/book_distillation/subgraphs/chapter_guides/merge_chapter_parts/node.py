@@ -1,4 +1,5 @@
 """Thin LangGraph shell for deterministic chapter-part merging and completeness checks."""
+
 from __future__ import annotations
 from . import service
 from ....... import graphs
@@ -27,13 +28,13 @@ async def merge_chapter_parts(
                 "merge_chapter_parts",
                 chapter["chapter_id"],
                 "done",
-                total_count = total_count,
+                total_count=total_count,
             )
             await graphs.service.report(
                 dependencies.progress_callback,
-                kind = "chapter_guide",
-                status = "done",
-                chapter_id = chapter["chapter_id"],
+                kind="chapter_guide",
+                status="done",
+                chapter_id=chapter["chapter_id"],
             )
         return result
 
@@ -41,5 +42,5 @@ async def merge_chapter_parts(
         dependencies.progress_callback,
         "merge_chapter_parts",
         execute,
-        controls = dependencies.controls,
+        controls=dependencies.controls,
     )

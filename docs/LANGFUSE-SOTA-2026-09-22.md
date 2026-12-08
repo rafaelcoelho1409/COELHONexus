@@ -1,57 +1,54 @@
 # LangFuse SOTA + rollout plan — 2026-09-22 (reorg landed same day, §§2/4/5 current)
 
 Scope: `apps/server/` — `infra/langfuse/`, `infra/opentelemetry/` (export path),
-`api/v1/` + `domains/{ycs,settings}` (consumers). SDK: `langfuse>=3,<4`
-(OTel-native v3). SOTA sourced directly from current Langfuse docs (v3/v4
-SDK, prompt-management-at-scale, evaluation core concepts).
+`entrypoints/` + `domains/{ycs,settings}` (consumers). The server currently
+locks Langfuse Python SDK 5.2.0 (`langfuse>=5,<6`).
 
 ## 1. Architecture (as built)
 
 Two planes, one rule (**fail-soft, never raise**):
 
 - **Trace plane (OTel):** spans → `infra/langfuse/service.py:add_exporter`
-  (attached by `infra.opentelemetry.service.init_otel`) → HTTP OTLP to LangFuse v3
-  `/api/public/otel`. `coelho.langfuse.keep` gates export
+  (attached by `infra.opentelemetry.service.init_otel`) → HTTP OTLP to Langfuse
+  `/api/public/otel`. `coelhonexus.langfuse.keep` gates export
   (`infra/langfuse/domain.py:should_keep_span`). No SDK involved.
-- **SDK plane (`infra/langfuse/`):** everything OTel can't do — sessions,
-  scores, prompts, evals. Final tree (§2-conformant, verified 2026-09-22):
-  `service.py` (I/O shell: client, session, record_score, flag_for_review,
-  build_langchain_callback) · `spans.py` (current-span setters, §4-blessed)
-  · `domain.py` (pure encoders) · `keys.py` (`langfuse.*` namespace) ·
-  `params.py` · `patterns.py` · `prompts.py` (managed-prompt fetch) ·
-  `evals/{datasets/{uploader,runner},judges/{service,domain,params,patterns,prompts}}`.
+- **SDK plane (`infra/langfuse/`):** sessions, scores, prompt/skill assets,
+  dataset experiments, and feature-specific tracing. `service.py` owns SDK
+  access and current-span operations; `features/bd/` owns BD enrichment;
+  `evals/datasets/` owns fixture synchronization and experiment execution;
+  `evals/judges/` owns injectable rubric judges.
 - Env: `LANGFUSE_HOST` (or derived from `LANGFUSE_OTLP_ENDPOINT`),
   `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`. Helm: `k8s/helm/values.yaml`.
-- `settings/runtime/observability/spans.py` wraps the ONLY external LLM
+- `domains/settings/observability/service.py` wraps the outbound LLM calls
   connection with `gen_ai.*` spans (model + usage tokens → cost tracking).
 
 ## 2. Package inventory (post-reorg)
 
 | Module | Role | Status |
 |---|---|---|
-| `service.py` | I/O shell: client, sessions, scores, review flags, callbacks | ok |
-| `spans.py` | Current-span setters (kept — dissolving would contaminate `domain` or bloat `service`) | ok |
+| `service.py` | Client, sessions, scores, review flags, callbacks, current-span setters, SDK lifecycle | ok |
 | `keys.py` / `params.py` / `patterns.py` / `domain.py` | Namespace / tunables / regex / pure encoders | ok |
 | `prompts.py` | Managed fetch, 60s TTL + `_MISS`, local fallback, override decorator | ok |
-| `evals/datasets/` | `uploader` (CLI) + `runner` (harness); fixtures `k8s/helm/files/langfuse/ycs` → `/etc/langfuse-fixtures/` mounts | ok, offline-only |
-| `evals/judges/` | `service` (incl. 3 LLM judges + choke point) · `domain` (renders, parser, novelty) · `params` · `patterns` · `prompts` (rubric catalog) | ok except §4.1 (single line) |
+| `evals/datasets/` | Stable-ID fixture uploader + hosted dataset experiment runner; YCS relevance gate | shipped |
+| `evals/judges/` | Injectable rubric judges; judge failures remain distinct from low scores | shipped |
 
 ## 3. Consumer map (complete 2026-09-22)
 
 - `api/v1/`: ONLY `ycs/agents/router.py` — 4 `session("ycs")` roots
   (`ycs.ask.run`, `ycs.ask.stream.run`, 2 nested) + full I/O/meta stamping
-  via `infra.langfuse.service.*` + `infra.langfuse.spans.*`.
+  via `infra.langfuse.service.*`.
 - YCS: extract ×3 roots, neo4j/qdrant ingest roots, embedding-migration
   root; pipeline dispatch + transcript spans keep-flagged; RAG node
   decorators + shared I/O encoders (`runtime/observability/`).
 - Settings: chat/embedding `gen_ai.*` spans — inherited by every feature.
-- NOT wired: `build_langchain_callback`, datasets uploader/runner, judges,
-  `prompts.invalidate_cache` (no runtime callers).
+- LangChain callbacks are used by YCS Ask and the YCS Ask MCP tool. The
+  dataset runner calls the YCS relevance judge; startup asset seeding
+  invalidates managed-prompt and skill caches after publishing.
 
 ## 4. Known defects (fix before scaling usage)
 
-1. `evals/judges/service.py::run_rubric_judge` does lazy `import domains`
-   (single line — the S8 injection point). infra→domains inversion.
+1. Fixed 2026-12-08: the judge receives its chat function from the operational
+   caller; `infra/langfuse/evals/judges` no longer imports `domains`.
 2. WITHDRAWN 2026-09-23: the reported import cycle was stale bytecode, not a live
    cycle — traceback line numbers referenced a previous `service.py`
    (with a `metrics` import that no longer exists); after clearing
@@ -71,10 +68,8 @@ Two planes, one rule (**fail-soft, never raise**):
   nodes + grader. `query/service.py` streaming builder = follow-up.
 - **S7** ✅ `ycs.grader.keep_rate`,
   POST `/feedback` + `AskFeedbackRequest` + `trace_id` in `/search` response.
-- **S8** ✅ `chat_fn` injection (judges score without `domains`);
-  the withdrawn import-cycle report was stale bytecode; uploader/runner wiring verified
-  write-free. REAL UPLOAD left for live env (re-runs duplicate items —
-  no source IDs; dedupe strategy before scheduling).
+- **S8** ✅ `chat_fn` injection; dataset upload uses stable fixture IDs;
+  the experiment runner records item and aggregate relevance scores.
 - **S9** ▶ runbook below (process, not code — all code prerequisites landed
   in S8).
 
@@ -82,11 +77,10 @@ Two planes, one rule (**fail-soft, never raise**):
 
 ```bash
 # inside the server image (fixtures mounted at /etc/langfuse-fixtures):
-python -m infra.langfuse.evals.datasets.uploader \
-  /etc/langfuse-fixtures/ycs/qa_pairs ycs.qa_pairs.v1
+PYTHONPATH=/app python /app/scripts/observability/bootstrap_datasets.py
+PYTHONPATH=/app python /app/scripts/observability/run_ragas_relevance_eval.py \
+  --min-average 3.5 --min-items 5
 ```
-Then run the YCS Ask nightly dataset evaluation with `ragas_relevance`
-(inject `chat_fn` — no `domains` import needed).
 Promote prompts by moving the `production` label only after the
 experiment beats baseline; configure online eval rules + score/cost
 alerts in the LangFuse UI (no code — UI objects).

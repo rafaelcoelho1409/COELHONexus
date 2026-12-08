@@ -1,4 +1,5 @@
 """Book-scoped question answering over one published Distill run."""
+
 from __future__ import annotations
 
 import importlib

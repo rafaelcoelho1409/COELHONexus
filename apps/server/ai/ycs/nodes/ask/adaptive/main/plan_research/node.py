@@ -1,4 +1,5 @@
 """YCS deep-research planning adapter."""
+
 from __future__ import annotations
 from . import service
 from ...... import nodes, graphs
@@ -11,6 +12,7 @@ async def plan_research(
     runtime: Runtime[graphs.ask.adaptive.entities.AskContext],
 ) -> dict:
     """Resolve YCS transcript context and build its bounded research plan."""
+
     async def execute() -> dict:
         context = runtime.context
         prepared = await nodes.ask.adaptive.main.prepare.node.prepare(

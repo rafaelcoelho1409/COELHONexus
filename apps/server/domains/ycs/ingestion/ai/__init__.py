@@ -1,4 +1,5 @@
 """AI workflows and task entrypoints for YCS ingestion."""
+
 from __future__ import annotations
 
 import importlib

@@ -1,4 +1,5 @@
 """Compile page classification, repair planning, and page repair."""
+
 from __future__ import annotations
 from ... import entities, states
 from ...... import nodes
@@ -10,7 +11,7 @@ def content_repair_graph():
     """Compile the sequential content classification and repair workflow."""
     workflow = StateGraph(
         states.IngestionRunState,
-        context_schema = entities.IngestionDependencies,
+        context_schema=entities.IngestionDependencies,
     )
     workflow.add_node(
         "classify_content",

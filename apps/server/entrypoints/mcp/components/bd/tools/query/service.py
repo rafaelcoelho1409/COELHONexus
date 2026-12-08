@@ -1,4 +1,5 @@
 """Shared FastMCP adapters for BD Query schema, drafting, validation, and runs."""
+
 from __future__ import annotations
 import domains
 from . import params, schemas
@@ -108,7 +109,7 @@ async def draft_query(
     )
     if result.get("validation_error") is not None:
         result["validation_error"] = str(result["validation_error"])[
-            :params.MAX_VALIDATION_ERROR_CHARS
+            : params.MAX_VALIDATION_ERROR_CHARS
         ]
     return schemas.QueryDraft.model_validate(result)
 
@@ -116,11 +117,15 @@ async def draft_query(
 async def validate_query(backend: str, query_text: str) -> schemas.QueryValidation:
     query = domains.bd.query.source
     schema = await query.service.query_schema(backend)
-    valid, error = await query.service.validate_query(backend, query_text, schema=schema)
+    valid, error = await query.service.validate_query(
+        backend, query_text, schema=schema
+    )
     return schemas.QueryValidation(
         backend=backend,
         valid=valid,
-        validation_error=(error[:params.MAX_VALIDATION_ERROR_CHARS] if error else None),
+        validation_error=(
+            error[: params.MAX_VALIDATION_ERROR_CHARS] if error else None
+        ),
         schema_fingerprint=query.domain.schema_fingerprint(schema),
     )
 
@@ -131,11 +136,13 @@ async def run_query(backend: str, query_text: str) -> schemas.QueryRunResult:
         query_text,
     )
     notes = response.get("notes")
-    return schemas.QueryRunResult.model_validate({
-        **response,
-        "truncated": any(
-            "truncated" in note.lower()
-            for note in notes
-            if isinstance(note, str)
-        ) if isinstance(notes, list) else False,
-    })
+    return schemas.QueryRunResult.model_validate(
+        {
+            **response,
+            "truncated": any(
+                "truncated" in note.lower() for note in notes if isinstance(note, str)
+            )
+            if isinstance(notes, list)
+            else False,
+        }
+    )

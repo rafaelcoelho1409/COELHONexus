@@ -1,4 +1,5 @@
 """Deterministic graph-state rules for retrieval-index node replay."""
+
 from __future__ import annotations
 from .. import params
 
@@ -21,8 +22,7 @@ def replay_state(
     for downstream_node in params.REPLAY_DESCENDANTS[node_id]:
         updated.update(params.NODE_OUTPUT_DEFAULTS[downstream_node])
     if node_id in {"qdrant", "neo4j"} and all(
-        updated.get(f"{store}_status") != "done"
-        for store in ("qdrant", "neo4j")
+        updated.get(f"{store}_status") != "done" for store in ("qdrant", "neo4j")
     ):
         # If both stores are incomplete, re-run them in the graph's normal fan-out.
         # That lets the sibling cancelled by the earlier failure recover in the same replay.

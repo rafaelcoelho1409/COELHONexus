@@ -1,4 +1,5 @@
 """State contract for YCS Ask's parallel retrieval subgraph."""
+
 from __future__ import annotations
 
 from typing import TypedDict
@@ -6,7 +7,7 @@ from typing import TypedDict
 from langchain_core.documents import Document
 
 
-class RetrievalState(TypedDict, total = False):
+class RetrievalState(TypedDict, total=False):
     question: str
     thread_id: str
     route: str

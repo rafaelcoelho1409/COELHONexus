@@ -1,4 +1,5 @@
 """Extract transcript entities and write the Neo4j knowledge graph."""
+
 from __future__ import annotations
 import domains
 from .... import graphs
@@ -22,24 +23,37 @@ async def extract_graph(
     if not extract_id or not video_ids:
         return {"neo4j_result": {"processed_ids": [], "failed_ids": []}}
 
-    batch_size = min(len(video_ids), domains.ycs.ingestion.source.indexes.neo4j_index.params.EXTRACT_CONCURRENCY)
+    batch_size = min(
+        len(video_ids),
+        domains.ycs.ingestion.source.indexes.neo4j_index.params.EXTRACT_CONCURRENCY,
+    )
     async with context.neo4j_semaphore:
         if context.cancel_check and await context.cancel_check():
-            return {"neo4j_result": {"processed_ids": [], "failed_ids": [], "cancelled_ids": video_ids}}
+            return {
+                "neo4j_result": {
+                    "processed_ids": [],
+                    "failed_ids": [],
+                    "cancelled_ids": video_ids,
+                }
+            }
         try:
-            result = await domains.ycs.ingestion.ai.graph_extraction.service.ingest_async(
-                video_ids,
-                batch_size,
-                True,
-                extract_id,
-                task_id = context.run_id or extract_id,
-                progress_cb = lambda _payload: None,
+            result = (
+                await domains.ycs.ingestion.ai.graph_extraction.service.ingest_async(
+                    video_ids,
+                    batch_size,
+                    True,
+                    extract_id,
+                    task_id=context.run_id or extract_id,
+                    progress_cb=lambda _payload: None,
+                )
             )
             return {"neo4j_result": result}
         except Exception as error:
             redis = domains.ycs.ingestion.source.runtime.pipeline.service.build_valkey_client()
-            part_totals = domains.ycs.ingestion.source.runtime.pipeline.domain.partition_totals(
-                state.get("transcript_docs", []),
+            part_totals = (
+                domains.ycs.ingestion.source.runtime.pipeline.domain.partition_totals(
+                    state.get("transcript_docs", []),
+                )
             )
             try:
                 for video_id in video_ids:

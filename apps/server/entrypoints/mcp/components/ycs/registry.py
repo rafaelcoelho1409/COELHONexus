@@ -1,4 +1,5 @@
 """Register FastMCP capabilities owned by the YCS domain."""
+
 from __future__ import annotations
 from . import prompts, resources, tools
 

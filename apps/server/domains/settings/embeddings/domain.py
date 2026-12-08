@@ -1,4 +1,5 @@
 """embeddings — pure helpers (no I/O, no network, deterministic)."""
+
 from __future__ import annotations
 
 

@@ -1,4 +1,5 @@
 """Transcript-grounded answer policy for YCS Ask."""
+
 from ... import service
 
 from pathlib import Path
@@ -10,4 +11,4 @@ SYSTEM_PROMPT = (
 
 
 def get_system_prompt() -> str:
-    return service.get_system_prompt("ycs.ask.answer", SYSTEM_PROMPT)
+    return service.get_system_prompt("coelhonexus.ycs.ask.prompt.answer", SYSTEM_PROMPT)

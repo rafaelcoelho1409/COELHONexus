@@ -1,4 +1,5 @@
 """Celery entry point for resumable Book Distiller Distill runs."""
+
 from __future__ import annotations
 import domains
 import infra.celery
@@ -28,12 +29,12 @@ def _terminal_task_result(manifest: dict) -> dict | None:
 
 
 @infra.celery.service.app.task(
-    name = params.TASK_NAME,
-    bind = True,
-    acks_late = True,
-    reject_on_worker_lost = True,
-    track_started = True,
-    max_retries = None,
+    name=params.TASK_NAME,
+    bind=True,
+    acks_late=True,
+    reject_on_worker_lost=True,
+    track_started=True,
+    max_retries=None,
 )
 def run_distill(self, book_id: str, run_id: str) -> dict:
     """Run one pinned Distill graph with the shared Postgres checkpointer."""
@@ -51,7 +52,7 @@ def run_distill(self, book_id: str, run_id: str) -> dict:
             result = await service.run_distill(
                 book_id,
                 run_id,
-                checkpointer = infra.postgres.service.get_checkpointer(),
+                checkpointer=infra.postgres.service.get_checkpointer(),
             )
             return {
                 "book_id": book_id,
@@ -65,7 +66,9 @@ def run_distill(self, book_id: str, run_id: str) -> dict:
             try:
                 await service.mark_failed(book_id, run_id, error)
             except Exception:
-                logger.exception("[bd-distill-task] unable to persist failure for %s", run_id)
+                logger.exception(
+                    "[bd-distill-task] unable to persist failure for %s", run_id
+                )
             raise
         finally:
             try:
@@ -102,7 +105,9 @@ def run_distill(self, book_id: str, run_id: str) -> dict:
                     current_owner,
                 )
                 manifest = await service.read_run(book_id, run_id)
-                terminal_result = _terminal_task_result(manifest) if manifest is not None else None
+                terminal_result = (
+                    _terminal_task_result(manifest) if manifest is not None else None
+                )
                 if terminal_result is not None:
                     return terminal_result
                 return {"execution_lock_busy": True, "owner": current_owner}
@@ -140,11 +145,11 @@ def run_distill(self, book_id: str, run_id: str) -> dict:
             try:
                 done, _ = await asyncio.wait(
                     (run_task, lost_task),
-                    return_when = asyncio.FIRST_COMPLETED,
+                    return_when=asyncio.FIRST_COMPLETED,
                 )
                 if lost_task in done and lease_lost.is_set() and not run_task.done():
                     run_task.cancel()
-                    await asyncio.gather(run_task, return_exceptions = True)
+                    await asyncio.gather(run_task, return_exceptions=True)
                     current_owner = await redis.get(lease_key)
                     if isinstance(current_owner, bytes):
                         current_owner = current_owner.decode()
@@ -160,10 +165,20 @@ def run_distill(self, book_id: str, run_id: str) -> dict:
                         await service.mark_failed(
                             book_id,
                             run_id,
-                            RuntimeError("Distill execution lease renewal failed; the checkpoint can be resumed."),
+                            RuntimeError(
+                                "Distill execution lease renewal failed; the checkpoint can be resumed."
+                            ),
                         )
-                        return {"book_id": book_id, "run_id": run_id, "status": "failed"}
-                    return {"book_id": book_id, "run_id": run_id, "status": "lease_lost"}
+                        return {
+                            "book_id": book_id,
+                            "run_id": run_id,
+                            "status": "failed",
+                        }
+                    return {
+                        "book_id": book_id,
+                        "run_id": run_id,
+                        "status": "lease_lost",
+                    }
                 return await run_task
             finally:
                 lost_task.cancel()
@@ -177,5 +192,5 @@ def run_distill(self, book_id: str, run_id: str) -> dict:
 
     result = asyncio.run(execute_with_lease())
     if result.get("execution_lock_busy"):
-        raise self.retry(countdown = params.RUN_EXECUTION_LOCK_RETRY_S, max_retries = None)
+        raise self.retry(countdown=params.RUN_EXECUTION_LOCK_RETRY_S, max_retries=None)
     return result

@@ -6,6 +6,7 @@ Two consumer flavors:
 
 Mirror of `infra/qdrant/` shape. See `docs/CODE-CONVENTIONS.md` §8 +
 `docs/YCS-PORT-PLAN-2026-06-06.md` Wave 2."""
+
 from . import domain, params, service
 
 

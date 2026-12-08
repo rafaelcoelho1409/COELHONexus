@@ -1,4 +1,5 @@
 """Fuse transcript source rankings while keeping web evidence separately cited."""
+
 from __future__ import annotations
 from . import service
 from ....... import graphs

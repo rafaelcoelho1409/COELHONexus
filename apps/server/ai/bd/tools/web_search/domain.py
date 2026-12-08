@@ -1,4 +1,5 @@
 """Deterministic query, MCP argument, and external-source normalization rules."""
+
 from __future__ import annotations
 import domains
 
@@ -13,7 +14,9 @@ def search_arguments(tool: Any, query: str, session_id: str) -> dict[str, Any] |
     return domains.settings.search.domain.search_arguments(tool, query, session_id)
 
 
-def source_read_arguments(tool: Any, source_url: str, session_id: str, max_chars: int) -> dict[str, Any] | None:
+def source_read_arguments(
+    tool: Any, source_url: str, session_id: str, max_chars: int
+) -> dict[str, Any] | None:
     """Build a source-read call using only parameters declared by the connected MCP tool."""
     return domains.settings.search.domain.source_read_arguments(
         tool,
@@ -47,8 +50,14 @@ def normalize_source_text(raw: Any, max_chars: int) -> str:
             return
         if isinstance(value, dict):
             for key in (
-                "text", "content", "body", "markdown", "page_content", "result",
-                "structured_content", "structuredContent",
+                "text",
+                "content",
+                "body",
+                "markdown",
+                "page_content",
+                "result",
+                "structured_content",
+                "structuredContent",
             ):
                 if key in value:
                     visit(value[key], depth + 1)
@@ -64,7 +73,9 @@ def normalize_source_text(raw: Any, max_chars: int) -> str:
             visit(page_content, depth + 1)
 
     visit(raw)
-    return "\n".join(dict.fromkeys(fragment for fragment in fragments if fragment))[:max_chars]
+    return "\n".join(dict.fromkeys(fragment for fragment in fragments if fragment))[
+        :max_chars
+    ]
 
 
 def normalize_sources(
@@ -111,16 +122,29 @@ def normalize_sources(
         if isinstance(snippet, list):
             snippet = " ".join(item for item in snippet if isinstance(item, str))
         if isinstance(url, str) and isinstance(title, str) and isinstance(snippet, str):
-            candidates.append({
-                "url": url.strip(),
-                "title": title.strip(),
-                "snippet": snippet.strip(),
-                "publisher": value.get("publisher") or value.get("domain") or value.get("site_name"),
-                "published_at": value.get("published_at") or value.get("published_date") or value.get("publish_date") or value.get("date"),
-            })
+            candidates.append(
+                {
+                    "url": url.strip(),
+                    "title": title.strip(),
+                    "snippet": snippet.strip(),
+                    "publisher": value.get("publisher")
+                    or value.get("domain")
+                    or value.get("site_name"),
+                    "published_at": value.get("published_at")
+                    or value.get("published_date")
+                    or value.get("publish_date")
+                    or value.get("date"),
+                }
+            )
         for key in (
-            "results", "sources", "items", "data", "content",
-            "structured_content", "structuredContent", "text",
+            "results",
+            "sources",
+            "items",
+            "data",
+            "content",
+            "structured_content",
+            "structuredContent",
+            "text",
         ):
             nested = value.get(key)
             if isinstance(nested, (dict, list)) or (
@@ -144,18 +168,26 @@ def normalize_sources(
         ):
             continue
         seen_urls.add(item["url"])
-        source_id = hashlib.sha256(f"{provider_id}\0{item['url']}".encode()).hexdigest()[:24]
-        sources.append({
-            "source_id": source_id,
-            "provider_id": provider_id,
-            "title": item["title"][:240],
-            "url": item["url"][:2048],
-            "snippet": item["snippet"][:1200],
-            "query": query[:400],
-            "publisher": item["publisher"][:160] if isinstance(item["publisher"], str) else None,
-            "published_at": item["published_at"][:80] if isinstance(item["published_at"], str) else None,
-            "accessed_at": accessed_at,
-        })
+        source_id = hashlib.sha256(
+            f"{provider_id}\0{item['url']}".encode()
+        ).hexdigest()[:24]
+        sources.append(
+            {
+                "source_id": source_id,
+                "provider_id": provider_id,
+                "title": item["title"][:240],
+                "url": item["url"][:2048],
+                "snippet": item["snippet"][:1200],
+                "query": query[:400],
+                "publisher": item["publisher"][:160]
+                if isinstance(item["publisher"], str)
+                else None,
+                "published_at": item["published_at"][:80]
+                if isinstance(item["published_at"], str)
+                else None,
+                "accessed_at": accessed_at,
+            }
+        )
         if len(sources) >= limit:
             break
     return sources
@@ -194,25 +226,32 @@ def sources_from_retrieval_evidence(
             continue
         source_query = citation.get("query")
         parsed = urlsplit(url)
-        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+        if (
+            parsed.scheme != "https"
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+        ):
             continue
         seen_ids.add(source_id)
-        sources.append({
-            "source_id": source_id,
-            "provider_id": provider_id,
-            "title": title[:240],
-            "url": url[:2048],
-            "snippet": snippet[:1200],
-            "query": (
-                source_query[:400]
-                if isinstance(source_query, str) and source_query.strip()
-                else query[:400]
-            ),
-            "publisher": citation.get("chapter"),
-            "published_at": citation.get("published_at"),
-            "accessed_at": citation.get("accessed_at"),
-            "chapter_ids": citation.get("chapter_ids", []),
-        })
+        sources.append(
+            {
+                "source_id": source_id,
+                "provider_id": provider_id,
+                "title": title[:240],
+                "url": url[:2048],
+                "snippet": snippet[:1200],
+                "query": (
+                    source_query[:400]
+                    if isinstance(source_query, str) and source_query.strip()
+                    else query[:400]
+                ),
+                "publisher": citation.get("chapter"),
+                "published_at": citation.get("published_at"),
+                "accessed_at": citation.get("accessed_at"),
+                "chapter_ids": citation.get("chapter_ids", []),
+            }
+        )
         if len(sources) >= limit:
             break
     return sources
@@ -224,28 +263,35 @@ def to_retrieval_evidence(sources: list[dict[str, Any]]) -> list[dict[str, Any]]
     for rank, item in enumerate(sources):
         source_id = item.get("source_id")
         url = item.get("url")
-        if not isinstance(source_id, str) or not source_id or not isinstance(url, str) or not url:
+        if (
+            not isinstance(source_id, str)
+            or not source_id
+            or not isinstance(url, str)
+            or not url
+        ):
             continue
         snippet = str(item.get("snippet") or "")
-        evidence.append({
-            "id": f"external:{source_id}",
-            "text": snippet[:3000],
-            "score": float(len(sources) - rank),
-            "source": "external_search",
-            "citation": {
-                "title": str(item.get("title") or "External search source"),
-                "url": url,
-                "book_id": "",
-                "page": None,
-                "chapter": str(item.get("publisher") or ""),
-                "section": "External search",
-                "snippet": snippet[:1000],
+        evidence.append(
+            {
+                "id": f"external:{source_id}",
+                "text": snippet[:3000],
+                "score": float(len(sources) - rank),
                 "source": "external_search",
-                "provider_id": item.get("provider_id"),
-                "query": item.get("query"),
-                "published_at": item.get("published_at"),
-                "accessed_at": item.get("accessed_at"),
-                "chapter_ids": item.get("chapter_ids", []),
-            },
-        })
+                "citation": {
+                    "title": str(item.get("title") or "External search source"),
+                    "url": url,
+                    "book_id": "",
+                    "page": None,
+                    "chapter": str(item.get("publisher") or ""),
+                    "section": "External search",
+                    "snippet": snippet[:1000],
+                    "source": "external_search",
+                    "provider_id": item.get("provider_id"),
+                    "query": item.get("query"),
+                    "published_at": item.get("published_at"),
+                    "accessed_at": item.get("accessed_at"),
+                    "chapter_ids": item.get("chapter_ids", []),
+                },
+            }
+        )
     return evidence

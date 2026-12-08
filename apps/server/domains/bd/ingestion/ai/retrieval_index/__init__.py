@@ -1,4 +1,5 @@
 """AI workflow lifecycle for indexing processed BD books."""
+
 from __future__ import annotations
 
 import importlib

@@ -1,4 +1,5 @@
 """Pure helpers (no I/O) — what the start gate and the run answer with."""
+
 from __future__ import annotations
 
 
@@ -7,7 +8,11 @@ def needs_run(manifest: dict | None) -> bool:
     if not manifest:
         return True
     n_pages = manifest.get("n_pages", 0)
-    return not (manifest.get("status") == "done" and n_pages > 0 and len(manifest.get("pages", [])) >= n_pages)
+    return not (
+        manifest.get("status") == "done"
+        and n_pages > 0
+        and len(manifest.get("pages", [])) >= n_pages
+    )
 
 
 def reserved(run_id: str) -> dict:
@@ -15,7 +20,12 @@ def reserved(run_id: str) -> dict:
 
 
 def queued(book_id: str, run_id: str, resumed: bool) -> dict:
-    return {"status": "queued", "book_id": book_id, "run_id": run_id, "resumed": resumed}
+    return {
+        "status": "queued",
+        "book_id": book_id,
+        "run_id": run_id,
+        "resumed": resumed,
+    }
 
 
 def cached(book_id: str) -> dict:
@@ -30,9 +40,17 @@ def cancel_requested(book_id: str) -> dict:
     return {"book_id": book_id, "status": "cancel_requested"}
 
 
-def result(book_id: str, run_id: str, status: str, pages: int, error: str | None = None) -> dict:
+def result(
+    book_id: str, run_id: str, status: str, pages: int, error: str | None = None
+) -> dict:
     """The Celery task's return value."""
-    return {"book_id": book_id, "run_id": run_id, "status": status, "pages": pages, "error": error}
+    return {
+        "book_id": book_id,
+        "run_id": run_id,
+        "status": status,
+        "pages": pages,
+        "error": error,
+    }
 
 
 def error_text(error: Exception) -> str:

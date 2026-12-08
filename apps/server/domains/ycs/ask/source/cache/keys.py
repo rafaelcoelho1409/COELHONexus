@@ -1,6 +1,7 @@
 """ycs/ask/cache — Valkey key builder (pure).
 Per `docs/CODE-CONVENTIONS.md` §2, key-builder functions belong in
 `keys.py` — they're storage path helpers, not loose constants."""
+
 from __future__ import annotations
 from . import params
 

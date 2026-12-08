@@ -8,6 +8,7 @@ class DoclingConfig:
     """What the extractor asks of Docling. Born-digital books need no OCR (it triples the time and can only hurt a clean text layer);
     flip `ocr` for a scan. The enrichments Docling runs with a vision model (figure descriptions, formulas as LaTeX, chart tables)
     stay off: they are a later stage that reads the structured output kept in the store."""
+
     ocr: bool = False
     table_structure: bool = True
     heading_hierarchy: bool = True

@@ -1,4 +1,5 @@
 """Thin LangGraph shell for selective chapter-level coverage review."""
+
 from __future__ import annotations
 import domains
 from . import service
@@ -25,7 +26,9 @@ async def review_chapter_coverage(
             "review_chapter_coverage",
             total_count,
         )
-        semaphore = asyncio.Semaphore(domains.bd.distill.ai.params.COVERAGE_REVIEW_CONCURRENCY)
+        semaphore = asyncio.Semaphore(
+            domains.bd.distill.ai.params.COVERAGE_REVIEW_CONCURRENCY
+        )
 
         async def review_one(chapter: domains.bd.distill.ai.entities.LogicalChapterRef):
             async with semaphore:
@@ -34,7 +37,7 @@ async def review_chapter_coverage(
                     "review_chapter_coverage",
                     chapter["chapter_id"],
                     "running",
-                    total_count = total_count,
+                    total_count=total_count,
                 )
                 result = await service.review_chapter_coverage(
                     dependencies,
@@ -45,7 +48,7 @@ async def review_chapter_coverage(
                     "review_chapter_coverage",
                     chapter["chapter_id"],
                     "done",
-                    total_count = total_count,
+                    total_count=total_count,
                 )
                 return result["reviewed_chapters"][0]
 
@@ -56,5 +59,5 @@ async def review_chapter_coverage(
         dependencies.progress_callback,
         "review_chapter_coverage",
         execute,
-        controls = dependencies.controls,
+        controls=dependencies.controls,
     )

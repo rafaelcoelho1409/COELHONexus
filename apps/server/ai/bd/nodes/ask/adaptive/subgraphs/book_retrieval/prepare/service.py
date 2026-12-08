@@ -1,4 +1,5 @@
 """Prepare bounded Ask queries for parallel indexed retrieval."""
+
 from __future__ import annotations
 from .. import service
 

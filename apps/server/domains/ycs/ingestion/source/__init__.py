@@ -1,4 +1,5 @@
 """Source extraction, processing, and index adapters for YCS ingestion."""
+
 from __future__ import annotations
 
 import importlib

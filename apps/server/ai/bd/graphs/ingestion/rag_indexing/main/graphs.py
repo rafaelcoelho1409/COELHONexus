@@ -1,4 +1,5 @@
 """Compile the post-publication retrieval-index graph for a processed book."""
+
 from __future__ import annotations
 import domains
 from .. import entities, states
@@ -13,15 +14,20 @@ def retrieval_index_graph(checkpointer: Any | None = None):
     """Compile the full-text, vector, and knowledge-graph indexing workflow."""
     workflow = StateGraph(
         states.ProcessedBookIndexState,
-        context_schema = entities.ProcessedBookIndexDependencies,
+        context_schema=entities.ProcessedBookIndexDependencies,
     )
+
     def add_node(name, action):
         workflow.add_node(
             name,
             domains.settings.observability.service.trace_bd_node(
-                "ingestion", "rag_indexing", name, action,
+                "ingestion",
+                "rag_indexing",
+                name,
+                action,
             ),
         )
+
     add_node(
         "pin_sources",
         nodes.ingestion.rag_indexing.main.pin_sources.node.pin_sources,
@@ -52,19 +58,25 @@ def retrieval_index_graph(checkpointer: Any | None = None):
     workflow.add_edge(["qdrant", "neo4j"], "publish_retrieval_index")
     workflow.add_conditional_edges(
         "qdrant",
-        lambda state: domains.bd.ingestion.ai.retrieval_index.domain.publish_after_replayed_store(
-            state,
-            "qdrant",
+        lambda state: (
+            domains.bd.ingestion.ai.retrieval_index.domain.publish_after_replayed_store(
+                state,
+                "qdrant",
+            )
         ),
         ["publish_retrieval_index"],
     )
     workflow.add_conditional_edges(
         "neo4j",
-        lambda state: domains.bd.ingestion.ai.retrieval_index.domain.publish_after_replayed_store(
-            state,
-            "neo4j",
+        lambda state: (
+            domains.bd.ingestion.ai.retrieval_index.domain.publish_after_replayed_store(
+                state,
+                "neo4j",
+            )
         ),
         ["publish_retrieval_index"],
     )
     workflow.add_edge("publish_retrieval_index", END)
-    return workflow.compile(checkpointer = checkpointer, name = "bd_ingestion_retrieval_index")
+    return workflow.compile(
+        checkpointer=checkpointer, name="bd_ingestion_retrieval_index"
+    )

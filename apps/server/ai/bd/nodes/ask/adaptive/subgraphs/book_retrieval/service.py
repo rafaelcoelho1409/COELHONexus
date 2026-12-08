@@ -1,4 +1,5 @@
 """Ask-specific orchestration for bounded source retrieval tools."""
+
 from __future__ import annotations
 import domains
 from . import params
@@ -19,11 +20,13 @@ def normalize_queries(values: Any) -> list[str]:
     if not isinstance(values, list):
         return []
     queries = [
-        " ".join(str(value).split())[:params.MAX_QUERY_CHARS]
+        " ".join(str(value).split())[: params.MAX_QUERY_CHARS]
         for value in values
         if str(value).strip()
     ]
-    return list(dict.fromkeys(query for query in queries if query))[:params.MAX_QUERIES]
+    return list(dict.fromkeys(query for query in queries if query))[
+        : params.MAX_QUERIES
+    ]
 
 
 async def execute_source(
@@ -37,9 +40,9 @@ async def execute_source(
     async def retrieve_one(query: str) -> dict[str, Any]:
         started = time.monotonic()
         session = tools.retrieval.entities.RetrievalSession(
-            book_id = context.book_id,
-            run_id = context.run_id,
-            source = source,
+            book_id=context.book_id,
+            run_id=context.run_id,
+            source=source,
         )
         try:
             neo4j_intent = None
@@ -51,10 +54,10 @@ async def execute_source(
                 tools.retrieval.service.call_source_tool(
                     session,
                     query,
-                    source = source,
-                    neo4j_intent = neo4j_intent,
+                    source=source,
+                    neo4j_intent=neo4j_intent,
                 ),
-                timeout = params.SOURCE_TIMEOUT_S,
+                timeout=params.SOURCE_TIMEOUT_S,
             )
         except asyncio.CancelledError:
             raise
@@ -81,9 +84,15 @@ async def execute_source(
                 "duration_ms": int((time.monotonic() - started) * 1000),
             }
 
-        evidence = domains.bd.ingestion.ai.retrieval_index.retrieval.service.fuse_evidence(session.ranked_lists)
-        status = "complete" if evidence else (
-            session.statuses[-1] if session.statuses else "no_results"
+        evidence = (
+            domains.bd.ingestion.ai.retrieval_index.retrieval.service.fuse_evidence(
+                session.ranked_lists
+            )
+        )
+        status = (
+            "complete"
+            if evidence
+            else (session.statuses[-1] if session.statuses else "no_results")
         )
         return {
             "query": query,

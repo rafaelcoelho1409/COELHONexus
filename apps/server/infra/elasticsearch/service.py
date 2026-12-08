@@ -11,12 +11,12 @@ singleton, Celery tasks open their own client with `new_es()`, and the
 points to one configured versioned physical index.
 
 Index names are defined in `keys.py`; their mappings are in `schemas.py`."""
+
 from __future__ import annotations
 import infra
 from . import domain, params
 
 import logging
-from typing import Optional
 
 from elasticsearch import AsyncElasticsearch
 
@@ -24,7 +24,7 @@ from elasticsearch import AsyncElasticsearch
 logger = logging.getLogger(__name__)
 
 
-_client: Optional[AsyncElasticsearch] = None
+_client: AsyncElasticsearch | None = None
 
 
 def new_es() -> AsyncElasticsearch:
@@ -34,11 +34,11 @@ def new_es() -> AsyncElasticsearch:
     async client's connection pool is bound to the loop that opened it, so the
     process singleton from `get_es()` cannot be shared across tasks."""
     return AsyncElasticsearch(
-        hosts = [params.ES_HOST],
-        basic_auth = domain.basic_auth(params.ES_USERNAME, params.ES_PASSWORD),
-        verify_certs = params.ES_VERIFY_CERTS,
-        ca_certs = params.ES_CA_CERTS,
-        request_timeout = params.TIMEOUT_S,
+        hosts=[params.ES_HOST],
+        basic_auth=domain.basic_auth(params.ES_USERNAME, params.ES_PASSWORD),
+        verify_certs=params.ES_VERIFY_CERTS,
+        ca_certs=params.ES_CA_CERTS,
+        request_timeout=params.TIMEOUT_S,
     )
 
 
@@ -77,9 +77,7 @@ async def ensure_indexes() -> dict:
                 "created": False,
                 "error": f"{type(e).__name__}: {e}",
             }
-            logger.warning(
-                f"[elasticsearch] ensure_index {index!r} failed: {e}"
-            )
+            logger.warning(f"[elasticsearch] ensure_index {index!r} failed: {e}")
     return results
 
 
@@ -92,10 +90,12 @@ async def ensure_index(es: AsyncElasticsearch, index: str, mapping: dict) -> dic
     """
     physical_index = domain.keys.PHYSICAL_INDEX_BY_ALIAS.get(index)
     if not physical_index:
-        raise ValueError(f"Elasticsearch alias {index!r} has no configured physical index")
+        raise ValueError(
+            f"Elasticsearch alias {index!r} has no configured physical index"
+        )
 
-    if await es.indices.exists_alias(name = index):
-        aliases = await es.indices.get_alias(name = index)
+    if await es.indices.exists_alias(name=index):
+        aliases = await es.indices.get_alias(name=index)
         if set(aliases) != {physical_index}:
             raise RuntimeError(
                 f"Elasticsearch alias {index!r} targets {sorted(aliases)!r}; "
@@ -104,35 +104,41 @@ async def ensure_index(es: AsyncElasticsearch, index: str, mapping: dict) -> dic
         alias_config = aliases[physical_index].get("aliases", {}).get(index, {})
         if alias_config.get("is_write_index") is not True:
             await es.indices.put_alias(
-                index = physical_index,
-                name = index,
-                is_write_index = True,
+                index=physical_index,
+                name=index,
+                is_write_index=True,
             )
-        return {"created": False, "reason": "alias exists", "physical_index": physical_index}
+        return {
+            "created": False,
+            "reason": "alias exists",
+            "physical_index": physical_index,
+        }
 
-    if await es.indices.exists(index = index):
+    if await es.indices.exists(index=index):
         raise RuntimeError(
             f"Elasticsearch name {index!r} is an existing concrete index; migrate it before alias creation"
         )
 
     created = False
-    if not await es.indices.exists(index = physical_index):
+    if not await es.indices.exists(index=physical_index):
         try:
             await es.indices.create(
-                index = physical_index,
-                mappings = mapping["mappings"],
-                settings = mapping["settings"],
+                index=physical_index,
+                mappings=mapping["mappings"],
+                settings=mapping["settings"],
             )
             created = True
         except Exception:
-            if not await es.indices.exists(index = physical_index):
+            if not await es.indices.exists(index=physical_index):
                 raise
 
     try:
-        await es.indices.put_alias(index = physical_index, name = index, is_write_index = True)
+        await es.indices.put_alias(
+            index=physical_index, name=index, is_write_index=True
+        )
     except Exception:
         # Concurrent application/worker startup can race to attach the same alias.
-        if not await es.indices.exists_alias(name = index):
+        if not await es.indices.exists_alias(name=index):
             raise
     logger.info(
         f"[elasticsearch] {'created' if created else 'attached'} alias {index!r} "

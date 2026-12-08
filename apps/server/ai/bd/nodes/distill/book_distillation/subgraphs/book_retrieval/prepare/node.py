@@ -1,4 +1,5 @@
 """Prepare Distill retrieval state as a thin LangGraph node."""
+
 from __future__ import annotations
 from . import service
 from ....... import graphs
@@ -23,7 +24,7 @@ async def prepare_retrieval(
             "prepare_retrieval",
             "chapter-search-plan",
             "running",
-            total_count = 1,
+            total_count=1,
         )
         result = await service.prepare_retrieval(state, dependencies)
         await graphs.service.report_node_item_progress(
@@ -31,7 +32,7 @@ async def prepare_retrieval(
             "prepare_retrieval",
             "chapter-search-plan",
             "done",
-            total_count = 1,
+            total_count=1,
         )
         return result
 

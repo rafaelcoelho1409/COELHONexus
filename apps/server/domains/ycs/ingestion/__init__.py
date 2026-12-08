@@ -1,4 +1,5 @@
 """YCS ingestion feature, split between AI workflows and source services."""
+
 from __future__ import annotations
 
 import importlib

@@ -15,12 +15,14 @@ BOOK_SYNTHESIS_OUTPUT_ITEMS = {
     "cross_chapter_connections": "Cross-chapter connection",
     "limitations": "Limitation",
 }
-BOOK_CITATION_FIELDS = frozenset({
-    "central_thesis_learning_unit_ids",
-    "learning_unit_ids",
-    "overview_learning_unit_ids",
-    "recommendation_learning_unit_ids",
-})
+BOOK_CITATION_FIELDS = frozenset(
+    {
+        "central_thesis_learning_unit_ids",
+        "learning_unit_ids",
+        "overview_learning_unit_ids",
+        "recommendation_learning_unit_ids",
+    }
+)
 # Chapter synthesis can return a large structured guide. Keep one chapter request
 # in flight per run; the shared Chat adapter also enforces a cross-worker limit.
 CHAPTER_SYNTHESIS_CONCURRENCY = 1
@@ -39,7 +41,11 @@ BOOK_AGENT_RESPONSE_ATTEMPTS = 4
 DECISION_BRIEF_OUTPUT_ATTEMPTS = 2
 BOOK_SYNTHESIS_MAX_TOKENS = 3800
 BOOK_SYNTHESIS_TIMEOUT_S = 240.0
-RESEARCH_ENABLED = os.environ.get("BD_DISTILL_RESEARCH_ENABLED", "true").casefold() in {"1", "true", "yes"}
+RESEARCH_ENABLED = os.environ.get("BD_DISTILL_RESEARCH_ENABLED", "true").casefold() in {
+    "1",
+    "true",
+    "yes",
+}
 RESEARCH_VISUAL_FINDINGS_PER_CHAPTER = 4
 # Keep LLM fan-out bounded; high parallelism caused repeated upstream 504s on long book runs.
 GRAPH_CONCURRENCY = 4
@@ -88,7 +94,11 @@ RETRIEVAL_CONTEXT_RESULT_FIELDS = (
     "neo4j_result",
     "web_search_result",
 )
-RETRIEVAL_CONTEXT_RESULT_SUMMARY_FIELDS = ("evidence", "source_status", "source_queries")
+RETRIEVAL_CONTEXT_RESULT_SUMMARY_FIELDS = (
+    "evidence",
+    "source_status",
+    "source_queries",
+)
 RETRIEVAL_CONTEXT_PERSISTED_FIELDS = (
     RETRIEVAL_CONTEXT_RESULT_FIELDS + RETRIEVAL_CONTEXT_RESULT_SUMMARY_FIELDS
 )
@@ -103,14 +113,16 @@ LEGACY_GRAPH_NODE_ID_ALIASES = {
     "report_pipeline": "prepare_retrieval",
     "fuse_evidence": "persist_search_results",
 }
-REPORT_STAGE_NODES = frozenset({
-    "prepare_retrieval",
-    "web_search",
-    "persist_search_results",
-    "synthesize_book",
-    "research_context",
-    "write_decision_brief",
-})
+REPORT_STAGE_NODES = frozenset(
+    {
+        "prepare_retrieval",
+        "web_search",
+        "persist_search_results",
+        "synthesize_book",
+        "research_context",
+        "write_decision_brief",
+    }
+)
 PARALLEL_STAGE_REPLAY_NODES = REPORT_STAGE_NODES | {"build_chapter_visuals"}
 
 # Nodes exposed by the root LangGraph. The leaf stages live inside their subgraphs.
@@ -139,7 +151,11 @@ SUBGRAPH_NODE_MEMBERS = {
         "merge_chapter_parts",
         "review_chapter_coverage",
     ),
-    "book_retrieval": ("prepare_retrieval", *RETRIEVAL_SOURCE_NODES, "persist_search_results"),
+    "book_retrieval": (
+        "prepare_retrieval",
+        *RETRIEVAL_SOURCE_NODES,
+        "persist_search_results",
+    ),
     "book_report": (
         "synthesize_book",
         "research_context",
@@ -295,5 +311,5 @@ REPLAY_PREDECESSORS = {
     )
     for node in GRAPH_NODES
 }
-TASK_NAME = "domains.bd.distill.task.run_distill"
+TASK_NAME = "coelhonexus.bd.distillation.run_book_distillation"
 TERMINAL_STATUSES = frozenset({"done", "failed", "cancelled"})

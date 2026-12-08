@@ -1,6 +1,8 @@
 """One-shot YCS Ask invocation using the API's adaptive graph and retrievers."""
+
 from __future__ import annotations
 import ai, domains, infra
+from ai.ycs.nodes.ask.adaptive.main.generate import service as fallback_service
 from . import params, schemas
 
 import asyncio
@@ -35,7 +37,9 @@ async def ask(
         not item or len(item) > params.MAX_SUB_QUESTION_CHARS
         for item in normalized_sub_questions
     ):
-        raise ValueError("sub_questions contains an empty or oversized research question")
+        raise ValueError(
+            "sub_questions contains an empty or oversized research question"
+        )
 
     try:
         llm = domains.settings.chat.service.build_chat_model(timeout_s=600.0)
@@ -113,11 +117,6 @@ async def ask(
     config = {
         "configurable": {"thread_id": run_id, "max_retries": 3},
         "recursion_limit": 100,
-        "callbacks": [
-            callback
-            for callback in (infra.langfuse.service.build_langchain_callback(),)
-            if callback is not None
-        ],
     }
     timeout_s = params.ASK_DEADLINE_S.get(mode or "", params.ASK_DEADLINE_DEFAULT_S)
 
@@ -125,71 +124,85 @@ async def ask(
     started = time.monotonic()
     deadline_hit = False
     try:
-        with infra.langfuse.service.session(
-            "ycs",
-            session_id=run_id,
-            user_id=(normalized_channels or ["default"])[0],
-            channel_id=(normalized_channels or ["default"])[0],
-        ), infra.opentelemetry.service.get_tracer().start_as_current_span(
-            "ycs.ask.mcp",
-            attributes={
-                infra.langfuse.keys.KEEP: True,
-                infra.langfuse.keys.KIND: "workflow_root",
-                infra.langfuse.keys.TRACE_NAME: "ycs.ask.mcp",
-                "ycs.route": "search",
-                "ycs.thread_id": run_id,
-                "ycs.question_chars": len(normalized_question),
-                "ycs.force_mode": mode or "",
-                "ycs.channel_count": len(normalized_channels),
-                infra.langfuse.keys.OBS_META_WORKFLOW: "ycs_ask",
-            },
+        with (
+            infra.langfuse.service.session(
+                "coelhonexus.ycs.ask",
+                session_id=run_id,
+                user_id=(normalized_channels or ["default"])[0],
+                channel_id=(normalized_channels or ["default"])[0],
+            ),
+            infra.opentelemetry.service.get_tracer().start_as_current_span(
+                "coelhonexus.ycs.ask.mcp",
+                attributes={
+                    infra.langfuse.keys.KEEP: True,
+                    infra.langfuse.keys.KIND: "workflow_root",
+                    infra.langfuse.keys.TRACE_NAME: "coelhonexus.ycs.ask.mcp",
+                    "coelhonexus.ycs.ask.route": "search",
+                    "coelhonexus.ycs.ask.thread_id": run_id,
+                    "coelhonexus.ycs.ask.question.chars": len(normalized_question),
+                    "coelhonexus.ycs.ask.force_mode": mode or "",
+                    "coelhonexus.ycs.ask.channel.count": len(normalized_channels),
+                    infra.langfuse.keys.OBS_META_WORKFLOW: "coelhonexus.ycs.ask",
+                },
+            ),
+            domains.settings.observability.service.langfuse_asset_scope("ycs"),
+            domains.settings.observability.service.langfuse_callback_scope(
+                config,
+                app="ycs",
+                feature="ask",
+            ) as invocation_config,
         ):
-            with domains.settings.observability.service.langfuse_asset_scope("ycs"):
-                try:
-                    result = await asyncio.wait_for(
-                        runtime.graph.ainvoke(
-                            initial_state,
-                            config=config,
-                            context=runtime.context,
-                        ),
-                        timeout=timeout_s,
-                    )
-                except asyncio.TimeoutError:
-                    deadline_hit = True
-                    fallback = await asyncio.wait_for(
-                        ai.ycs.agents.ask.answer.fallback_answer.service.fallback_answer(
-                            {
-                                "question": normalized_question,
-                                "conversation_history": [],
-                                "pre_grade_documents": [],
-                                "documents": [],
-                            },
-                            llm,
-                        ),
-                        timeout=70.0,
-                    )
-                    result = {
-                        "generation": fallback.get("generation", ""),
-                        "mode": mode or "standard",
-                        "citations": fallback.get("citations", []),
-                        "grounded": False,
-                        "retrieval_sources": [],
-                        "retry_count": 0,
-                        "search_query": normalized_question,
-                        "sub_questions": normalized_sub_questions,
-                        "confidence_score": 0.0,
-                    }
+            try:
+                result = await asyncio.wait_for(
+                    runtime.graph.ainvoke(
+                        initial_state,
+                        config=invocation_config,
+                        context=runtime.context,
+                    ),
+                    timeout=timeout_s,
+                )
+            except TimeoutError:
+                deadline_hit = True
+                fallback = await asyncio.wait_for(
+                    fallback_service.fallback_answer(
+                        {
+                            "question": normalized_question,
+                            "conversation_history": [],
+                            "pre_grade_documents": [],
+                            "documents": [],
+                        },
+                        llm,
+                    ),
+                    timeout=70.0,
+                )
+                result = {
+                    "generation": fallback.get("generation", ""),
+                    "mode": mode or "standard",
+                    "citations": fallback.get("citations", []),
+                    "grounded": False,
+                    "retrieval_sources": [],
+                    "retry_count": 0,
+                    "search_query": normalized_question,
+                    "sub_questions": normalized_sub_questions,
+                    "confidence_score": 0.0,
+                }
         if not isinstance(result, dict):
             raise TypeError("the adaptive YCS Ask graph returned an invalid result")
         try:
-            usage = await domains.settings.llm_counter.service.read_counters("ycs", run_id)
+            usage = await domains.settings.llm_counter.service.read_counters(
+                "ycs", run_id
+            )
         except Exception:
             usage = {"total": {}, "by_model": {}}
         selected_mode = result.get("mode")
         ask_result = schemas.AskResult(
             answer=str(result.get("generation") or ""),
-            mode=selected_mode if selected_mode in {"fast", "standard", "deep"} else "standard",
-            citations=result.get("citations") if isinstance(result.get("citations"), list) else [],
+            mode=selected_mode
+            if selected_mode in {"fast", "standard", "deep"}
+            else "standard",
+            citations=result.get("citations")
+            if isinstance(result.get("citations"), list)
+            else [],
             grounded=bool(result.get("grounded")),
             retrieval_sources=(
                 result.get("retrieval_sources")

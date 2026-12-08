@@ -1,4 +1,5 @@
 """Write a separate, source-cited decision brief from the whole-book synthesis."""
+
 from __future__ import annotations
 import domains
 from ....... import graphs, skills
@@ -25,15 +26,17 @@ async def write_decision_brief(
         "write_decision_brief",
         "decision_brief",
         "running",
-        total_count = 1,
+        total_count=1,
     )
     await graphs.service.report(
         dependencies.progress_callback,
-        kind = "activity",
-        node = "write_decision_brief",
-        current_task = "Writing source-cited recommendations",
+        kind="activity",
+        node="write_decision_brief",
+        current_task="Writing source-cited recommendations",
     )
-    decision_key = domains.bd.distill.ai.keys.decision_brief_key(state["book_id"], state["run_id"])
+    decision_key = domains.bd.distill.ai.keys.decision_brief_key(
+        state["book_id"], state["run_id"]
+    )
     if await dependencies.storage.exists(decision_key):
         domains.bd.distill.ai.schemas.DecisionBriefOutput.model_validate_json(
             await dependencies.storage.read_text(decision_key),
@@ -43,7 +46,7 @@ async def write_decision_brief(
             "write_decision_brief",
             "decision_brief",
             "done",
-            total_count = 1,
+            total_count=1,
         )
         return {"decision_brief_key": decision_key}
 
@@ -65,8 +68,8 @@ async def write_decision_brief(
         dependencies,
         decision_key,
         domains.bd.distill.ai.schemas.DecisionBriefOutput(
-            decision_brief = decision,
-            error_type = error_type,
+            decision_brief=decision,
+            error_type=error_type,
         ),
     )
     await graphs.service.report_node_item_progress(
@@ -74,7 +77,7 @@ async def write_decision_brief(
         "write_decision_brief",
         "decision_brief",
         "done",
-        total_count = 1,
+        total_count=1,
     )
     return {"decision_brief_key": decision_key}
 
@@ -86,8 +89,8 @@ async def _save_decision_brief(
 ) -> None:
     await dependencies.storage.write(
         decision_key,
-        domains.bd.distill.ai.domain.json_body(output.model_dump(mode = "json")),
-        content_type = domains.bd.distill.ai.params.JSON_TYPE,
+        domains.bd.distill.ai.domain.json_body(output.model_dump(mode="json")),
+        content_type=domains.bd.distill.ai.params.JSON_TYPE,
     )
 
 
@@ -96,17 +99,33 @@ async def _write_decision_brief(
     state: dict[str, Any],
 ) -> domains.bd.distill.ai.schemas.BookDecisionBrief | None:
     """Write a cited brief without mutating the whole-book synthesis artifact."""
-    synthesis_record = json.loads(await dependencies.storage.read_text(state["book_synthesis_key"]))
-    synthesis = domains.bd.distill.ai.schemas.BookSynthesis.model_validate(synthesis_record["synthesis"])
-    synthesis = synthesis.model_copy(update = {"decision_brief": None})
-    allowed_ids = list(dict.fromkeys(
-        [*synthesis.central_thesis_learning_unit_ids]
-        + [unit_id for item in [*synthesis.key_takeaways, *synthesis.cross_chapter_connections, *synthesis.limitations]
-           for unit_id in item.learning_unit_ids]
-    ))
+    synthesis_record = json.loads(
+        await dependencies.storage.read_text(state["book_synthesis_key"])
+    )
+    synthesis = domains.bd.distill.ai.schemas.BookSynthesis.model_validate(
+        synthesis_record["synthesis"]
+    )
+    synthesis = synthesis.model_copy(update={"decision_brief": None})
+    allowed_ids = list(
+        dict.fromkeys(
+            [*synthesis.central_thesis_learning_unit_ids]
+            + [
+                unit_id
+                for item in [
+                    *synthesis.key_takeaways,
+                    *synthesis.cross_chapter_connections,
+                    *synthesis.limitations,
+                ]
+                for unit_id in item.learning_unit_ids
+            ]
+        )
+    )
     allowed_id_set = set(allowed_ids)
     if not allowed_ids:
-        logger.info("[bd-distill] no cited whole-book evidence is available for a decision brief run=%s", state["run_id"])
+        logger.info(
+            "[bd-distill] no cited whole-book evidence is available for a decision brief run=%s",
+            state["run_id"],
+        )
         return None
     chapter_refs = domains.bd.distill.ai.entities.merge_unique_chapter_refs(
         [],
@@ -118,18 +137,27 @@ async def _write_decision_brief(
         for source in ref.get("unit_sources", [])
         if source.get("learning_unit_id") in allowed_id_set
     ]
-    research_key = state.get("research_context_key") or domains.bd.distill.ai.keys.research_context_key(
-        state["book_id"], state["run_id"],
+    research_key = state.get(
+        "research_context_key"
+    ) or domains.bd.distill.ai.keys.research_context_key(
+        state["book_id"],
+        state["run_id"],
     )
     if await dependencies.storage.exists(research_key):
-        research_context = domains.bd.distill.ai.schemas.ResearchContext.model_validate_json(
-            await dependencies.storage.read_text(research_key),
+        research_context = (
+            domains.bd.distill.ai.schemas.ResearchContext.model_validate_json(
+                await dependencies.storage.read_text(research_key),
+            )
         )
     else:
-        research_context = domains.bd.distill.ai.schemas.ResearchContext(status = "disabled")
+        research_context = domains.bd.distill.ai.schemas.ResearchContext(
+            status="disabled"
+        )
     source_by_id = {source.source_id: source for source in research_context.sources}
     full_text_source_ids = {
-        source.source_id for source in research_context.sources if source.full_text_sha256 is not None
+        source.source_id
+        for source in research_context.sources
+        if source.full_text_sha256 is not None
     }
     usable_external_ids = {
         quote.source_id
@@ -145,7 +173,7 @@ async def _write_decision_brief(
         unit_sources,
     )
     payload = {
-        "book_synthesis": synthesis.model_dump(mode = "json"),
+        "book_synthesis": synthesis.model_dump(mode="json"),
         "allowed_learning_unit_ids": allowed_ids,
         "learning_units": units,
         "research_context": {
@@ -161,7 +189,7 @@ async def _write_decision_brief(
                 for source_id in sorted(usable_external_ids)
             ],
             "findings": [
-                finding.model_dump(mode = "json")
+                finding.model_dump(mode="json")
                 for finding in research_context.findings
                 if set(finding.source_ids) <= usable_external_ids
             ],
@@ -181,27 +209,45 @@ async def _write_decision_brief(
                 validation_issue=validation_issue[:700],
             )
         with domains.settings.llm_counter.service.llm_context(
-            ns = "bd", run_id = state["run_id"], node_id = "decision_brief_writer", stage = "distill",
+            ns="bd",
+            run_id=state["run_id"],
+            node_id="decision_brief_writer",
+            stage="distill",
         ):
             result = await domains.settings.chat.service.resilient_ainvoke(
-                lambda: dependencies.decision_brief_writer.ainvoke({
-                    "messages": [{
-                        "role": "user",
-                        "content": json.dumps(attempt_payload, ensure_ascii = False),
-                    }],
-                    "files": skills.service.files_for("distill_decision_brief_writer"),
-                }, config = {
-                    "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
-                }),
-                attempts = domains.bd.distill.ai.params.AGENT_CALL_ATTEMPTS,
-                wait_base_s = domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
+                lambda attempt_payload=attempt_payload: (
+                    dependencies.decision_brief_writer.ainvoke(
+                        {
+                            "messages": [
+                                {
+                                    "role": "user",
+                                    "content": json.dumps(
+                                        attempt_payload, ensure_ascii=False
+                                    ),
+                                }
+                            ],
+                            "files": skills.service.files_for(
+                                "distill_decision_brief_writer"
+                            ),
+                        },
+                        config={
+                            "callbacks": [
+                                domains.settings.llm_counter.service.LLMCounterCallback()
+                            ],
+                        },
+                    )
+                ),
+                attempts=domains.bd.distill.ai.params.AGENT_CALL_ATTEMPTS,
+                wait_base_s=domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
             )
         output = domains.bd.distill.ai.domain.structured_model_from_agent_result(
             result,
             domains.bd.distill.ai.schemas.DecisionBriefOutput,
         )
         if not isinstance(output, domains.bd.distill.ai.schemas.DecisionBriefOutput):
-            validation_issue = "The response was not a valid DecisionBriefOutput object."
+            validation_issue = (
+                "The response was not a valid DecisionBriefOutput object."
+            )
             continue
         decision = output.decision_brief
         if decision is None:
@@ -235,4 +281,6 @@ async def _write_decision_brief(
             state["run_id"],
         )
         return None
-    raise TypeError("decision-brief DeepAgent returned no valid DecisionBriefOutput after bounded repair")
+    raise TypeError(
+        "decision-brief DeepAgent returned no valid DecisionBriefOutput after bounded repair"
+    )

@@ -1,4 +1,5 @@
 """Register the one-shot adaptive YCS Ask tool."""
+
 from __future__ import annotations
 from . import params, schemas, tools
 
@@ -27,16 +28,28 @@ def register_tools(mcp: FastMCP) -> None:
         timeout=params.ASK_TIMEOUT_S,
     )
     async def ask(
-        question: Annotated[str, Field(min_length=1, max_length=params.MAX_QUESTION_CHARS)],
+        question: Annotated[
+            str, Field(min_length=1, max_length=params.MAX_QUESTION_CHARS)
+        ],
         mode: schemas.AskMode | None = None,
         channel_ids: Annotated[
-            list[Annotated[str, Field(min_length=1, max_length=params.MAX_CHANNEL_ID_CHARS)]],
+            list[
+                Annotated[
+                    str, Field(min_length=1, max_length=params.MAX_CHANNEL_ID_CHARS)
+                ]
+            ],
             Field(max_length=params.MAX_CHANNEL_IDS),
-        ] | None = None,
+        ]
+        | None = None,
         sub_questions: Annotated[
-            list[Annotated[str, Field(min_length=1, max_length=params.MAX_SUB_QUESTION_CHARS)]],
+            list[
+                Annotated[
+                    str, Field(min_length=1, max_length=params.MAX_SUB_QUESTION_CHARS)
+                ]
+            ],
             Field(max_length=params.MAX_SUB_QUESTIONS),
-        ] | None = None,
+        ]
+        | None = None,
     ) -> schemas.AskResult:
         """Run one YCS adaptive RAG turn without creating conversation history.
 

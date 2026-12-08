@@ -1,4 +1,5 @@
 """Verify candidate lessons in bounded unit batches."""
+
 from __future__ import annotations
 import domains
 from . import service
@@ -8,7 +9,9 @@ from langgraph.runtime import Runtime
 from langgraph.types import Send
 
 
-def dispatch_units(state: graphs.distill.book_distillation.states.DistillRunState) -> list[Send] | str:
+def dispatch_units(
+    state: graphs.distill.book_distillation.states.DistillRunState,
+) -> list[Send] | str:
     """Fan out extracted units for independent evidence verification."""
     refs = state.get("extracted_units", [])
     if not refs:
@@ -16,7 +19,7 @@ def dispatch_units(state: graphs.distill.book_distillation.states.DistillRunStat
     size = domains.bd.distill.ai.params.FANOUT_UNIT_BATCH_SIZE
     identity = domains.bd.distill.ai.domain.graph_identity(state)
     return [
-        Send("verify_unit", {**identity, "unit_batch": refs[index:index + size]})
+        Send("verify_unit", {**identity, "unit_batch": refs[index : index + size]})
         for index in range(0, len(refs), size)
     ]
 
@@ -36,7 +39,9 @@ async def verify_unit(
                 ref["unit_id"],
                 "running",
             )
-            output = await service.verify_unit(dependencies, {**graph_state, "unit_ref": ref})
+            output = await service.verify_unit(
+                dependencies, {**graph_state, "unit_ref": ref}
+            )
             await graphs.service.report_node_item_progress(
                 dependencies.progress_callback,
                 "verify_unit",
@@ -50,5 +55,5 @@ async def verify_unit(
         dependencies.progress_callback,
         "verify_unit",
         execute,
-        controls = dependencies.controls,
+        controls=dependencies.controls,
     )

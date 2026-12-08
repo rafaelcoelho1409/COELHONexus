@@ -1,4 +1,5 @@
 """Stable structured output for one-shot BD Ask calls."""
+
 from __future__ import annotations
 from ... import ingestion
 

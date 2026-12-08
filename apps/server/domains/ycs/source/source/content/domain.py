@@ -10,6 +10,7 @@ What lives here:
 - `pick_best_thumbnail` — chooses the highest-resolution thumbnail
 - `normalize_search_entry` — projects raw yt-dlp dict → VideoSnippet shape
 """
+
 from __future__ import annotations
 from . import params, patterns
 
@@ -90,9 +91,7 @@ def effective_fetch_count(max_results: int, conditions: list[str]) -> int:
     """Inflate the yt-dlp fetch count by `FETCH_MULTIPLIER_FILTERED` when
     any post-filter is set, so the final list still hits `max_results`
     after rejections."""
-    return (
-        max_results * params.FETCH_MULTIPLIER_FILTERED if conditions else max_results
-    )
+    return max_results * params.FETCH_MULTIPLIER_FILTERED if conditions else max_results
 
 
 # YouTube search-URL `sp` filter codes — proto-encoded, base64-formatted
@@ -291,8 +290,8 @@ def pick_best_thumbnail(thumbnails: list[dict] | None) -> str:
         return ""
     best = max(
         thumbnails,
-        key = lambda t: (t.get("height") or 0) * (t.get("width") or 0),
-        default = None,
+        key=lambda t: (t.get("height") or 0) * (t.get("width") or 0),
+        default=None,
     )
     return _absolutize_thumbnail_url((best or {}).get("url", "") or "")
 
@@ -353,22 +352,23 @@ def normalize_search_entry(entry: dict) -> dict:
     elif kind == "playlist":
         default_url = f"https://www.youtube.com/playlist?list={vid}"
     return {
-        "id":              vid,
-        "kind":            kind,
-        "title":           entry.get("title"),
-        "url":             entry.get("url") or default_url,
-        "duration":        entry.get("duration"),
+        "id": vid,
+        "kind": kind,
+        "title": entry.get("title"),
+        "url": entry.get("url") or default_url,
+        "duration": entry.get("duration"),
         "duration_string": entry.get("duration_string"),
-        "view_count":      entry.get("view_count"),
-        "like_count":      entry.get("like_count"),
-        "channel":         entry.get("channel"),
-        "channel_id":      entry.get("channel_id"),
-        "channel_url":     entry.get("channel_url"),
-        "thumbnail":       _absolutize_thumbnail_url(entry.get("thumbnail") or "") or pick_best_thumbnail(entry.get("thumbnails")),
-        "description":     entry.get("description"),
-        "upload_date":     entry.get("upload_date"),
-        "timestamp":         entry.get("timestamp"),
+        "view_count": entry.get("view_count"),
+        "like_count": entry.get("like_count"),
+        "channel": entry.get("channel"),
+        "channel_id": entry.get("channel_id"),
+        "channel_url": entry.get("channel_url"),
+        "thumbnail": _absolutize_thumbnail_url(entry.get("thumbnail") or "")
+        or pick_best_thumbnail(entry.get("thumbnails")),
+        "description": entry.get("description"),
+        "upload_date": entry.get("upload_date"),
+        "timestamp": entry.get("timestamp"),
         "release_timestamp": entry.get("release_timestamp"),
-        "live_status":     entry.get("live_status"),
-        "availability":    entry.get("availability"),
+        "live_status": entry.get("live_status"),
+        "availability": entry.get("availability"),
     }

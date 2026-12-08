@@ -8,6 +8,7 @@ Module-only re-exports like every other package — the Celery app
 itself is reached dotted (`infra.celery.service.app`), including the
 `@infra.celery.service.app.task(...)` decorators in task modules.
 """
+
 from . import domain, keys, params, service
 
 

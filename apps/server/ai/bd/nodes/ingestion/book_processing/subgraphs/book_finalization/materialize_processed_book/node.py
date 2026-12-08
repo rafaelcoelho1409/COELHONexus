@@ -1,4 +1,5 @@
 """Thin LangGraph wrapper for selected-page materialization."""
+
 from __future__ import annotations
 import domains
 from ....... import graphs
@@ -25,11 +26,13 @@ async def materialize_processed_book(
     return await graphs.service.run_node(
         runtime.context.progress_callback,
         "materialize_processed_book",
-        lambda: domains.bd.ingestion.ai.processed_book.service.materialize_processed_book(
-            graph_state,
-            runtime.context.read_page,
-            runtime.context.write_artifact,
-            runtime.context.artifact_exists,
-            report_page_progress,
+        lambda: (
+            domains.bd.ingestion.ai.processed_book.service.materialize_processed_book(
+                graph_state,
+                runtime.context.read_page,
+                runtime.context.write_artifact,
+                runtime.context.artifact_exists,
+                report_page_progress,
+            )
         ),
     )

@@ -1,4 +1,5 @@
 """Book-scoped Ask API routes."""
+
 from __future__ import annotations
 import domains
 from . import schemas, service
@@ -12,16 +13,20 @@ from fastapi.responses import StreamingResponse
 router = APIRouter()
 SafeThreadId = Annotated[
     str,
-    Path(min_length = 1, max_length = 128, pattern = domains.bd.ask.patterns.SAFE_SEGMENT_PATTERN),
+    Path(
+        min_length=1,
+        max_length=128,
+        pattern=domains.bd.ask.patterns.SAFE_SEGMENT_PATTERN,
+    ),
 ]
 
 
 @router.get("/threads")
 async def get_threads(
     book_id: str = Query(
-        min_length = 1,
-        max_length = 128,
-        pattern = domains.bd.ask.patterns.SAFE_SEGMENT_PATTERN,
+        min_length=1,
+        max_length=128,
+        pattern=domains.bd.ask.patterns.SAFE_SEGMENT_PATTERN,
     ),
 ) -> dict:
     return await service.get_threads(book_id)
@@ -38,7 +43,9 @@ async def get_usage(thread_id: SafeThreadId) -> dict:
 
 
 @router.post("/threads/{thread_id}/branch")
-async def branch_thread(thread_id: SafeThreadId, payload: schemas.BranchRequest) -> dict:
+async def branch_thread(
+    thread_id: SafeThreadId, payload: schemas.BranchRequest
+) -> dict:
     return await service.branch_thread(thread_id, payload)
 
 
@@ -50,6 +57,11 @@ async def delete_thread(thread_id: SafeThreadId) -> dict:
 @router.post("/turns/{turn_id}/cancel")
 async def cancel_turn(turn_id: int) -> dict:
     return await service.cancel_turn(turn_id)
+
+
+@router.post("/turns/{turn_id}/resume")
+async def resume_turn(turn_id: int) -> StreamingResponse:
+    return await service.resume_turn(turn_id)
 
 
 @router.post("/search/stream")

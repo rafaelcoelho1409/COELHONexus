@@ -1,4 +1,5 @@
 """Thin LangGraph node for per-figure vision enrichment."""
+
 from __future__ import annotations
 from . import service
 from ...... import graphs

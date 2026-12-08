@@ -1,4 +1,5 @@
 """Validate inputs and render the adaptive YCS Ask prompt."""
+
 from __future__ import annotations
 import ai
 from . import prompts
@@ -32,7 +33,9 @@ def build_ask_prompt(
     if len(questions) > MAX_SUB_QUESTIONS or any(
         not item or len(item) > MAX_SUB_QUESTION_CHARS for item in questions
     ):
-        raise ValueError("sub_questions contains an empty or oversized research question")
+        raise ValueError(
+            "sub_questions contains an empty or oversized research question"
+        )
     if mode not in (None, "fast", "standard", "deep"):
         raise ValueError("mode must be fast, standard, deep, or omitted")
     return prompts.PROMPT_TEMPLATE.format(

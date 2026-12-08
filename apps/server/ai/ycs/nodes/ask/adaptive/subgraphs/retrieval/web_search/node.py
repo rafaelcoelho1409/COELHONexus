@@ -1,4 +1,5 @@
 """Optional external-search source node for YCS Ask."""
+
 from __future__ import annotations
 from .... import main
 from ....... import graphs
@@ -17,7 +18,9 @@ def _status(raw_status: str) -> str:
 
 async def retrieve(state: dict) -> dict:
     async def execute() -> dict:
-        if state.get("route") != "external_search" and not state.get("use_external_search"):
+        if state.get("route") != "external_search" and not state.get(
+            "use_external_search"
+        ):
             return {
                 "external_search_status": "not_requested",
                 "web_search_result": {"status": "skipped", "source": "web_search"},
@@ -30,7 +33,9 @@ async def retrieve(state: dict) -> dict:
             "web_search_result": {
                 "status": _status(raw_status),
                 "source": "web_search",
-                "query": str(state.get("external_search_query") or state.get("question") or ""),
+                "query": str(
+                    state.get("external_search_query") or state.get("question") or ""
+                ),
                 "citation_count": len(result.get("external_search_citations") or []),
             },
         }

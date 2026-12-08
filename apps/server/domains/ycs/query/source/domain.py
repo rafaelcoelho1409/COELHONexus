@@ -2,6 +2,7 @@
 
 Store calls and orchestration live in `source/indexes/` and `source/service.py`.
 These helpers define the YCS query contract and normalize store responses."""
+
 from __future__ import annotations
 import infra
 from . import entities, errors, params, patterns
@@ -18,10 +19,10 @@ def schema_fingerprint(schema: dict[str, Any]) -> str:
     """Return a stable identifier for a backend schema snapshot."""
     encoded = json.dumps(
         schema,
-        ensure_ascii = False,
-        sort_keys = True,
-        separators = (",", ":"),
-        default = str,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
     )
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
@@ -33,7 +34,7 @@ def _snippet(text: str | None) -> str:
     text = str(text).strip()
     if len(text) <= params.SNIPPET_CHARS:
         return text
-    return text[:params.SNIPPET_CHARS].rstrip() + "…"
+    return text[: params.SNIPPET_CHARS].rstrip() + "…"
 
 
 # Elasticsearch — YCS metadata + canonical transcriptions. Elasticsearch
@@ -48,7 +49,7 @@ def project_es_hit(hit: dict[str, Any], app: str = params.APP_YCS) -> dict[str, 
     `title` + `webpage_url`; the transcriptions index carries the
     `content` + a `video_id` foreign key. Title falls back to the
     video_id so transcript hits don't render with an empty title."""
-    src   = hit.get("_source", {}) or {}
+    src = hit.get("_source", {}) or {}
     physical_index = hit.get("_index", "")
     index = infra.elasticsearch.keys.ALIAS_BY_PHYSICAL_INDEX.get(
         physical_index,
@@ -59,59 +60,69 @@ def project_es_hit(hit: dict[str, Any], app: str = params.APP_YCS) -> dict[str, 
 
     if index == infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS:
         video_id = src.get("video_id") or hit_id.split("_")[0]
-        title    = f"Transcript · {video_id} ({src.get('lang') or 'n/a'})"
-        snippet  = _snippet(src.get("content"))
-        url      = f"https://www.youtube.com/watch?v={video_id}" if video_id else ""
+        title = f"Transcript · {video_id} ({src.get('lang') or 'n/a'})"
+        snippet = _snippet(src.get("content"))
+        url = f"https://www.youtube.com/watch?v={video_id}" if video_id else ""
     else:
         # Metadata index (or any future index that follows its shape).
-        title   = src.get("title") or hit_id
+        title = src.get("title") or hit_id
         snippet = _snippet(src.get("description"))
-        url     = src.get("webpage_url") or ""
+        url = src.get("webpage_url") or ""
 
     return {
-        "kind":    params.BACKEND_ES,
-        "app":     app,
-        "id":      hit_id,
-        "title":   title,
+        "kind": params.BACKEND_ES,
+        "app": app,
+        "id": hit_id,
+        "title": title,
         "snippet": snippet,
-        "score":   float(score) if isinstance(score, (int, float)) else None,
-        "url":     url,
-        "extra":   {
-            "index":   index,
+        "score": float(score) if isinstance(score, (int, float)) else None,
+        "url": url,
+        "extra": {
+            "index": index,
             "_source": src,
         },
     }
 
 
-# Qdrant — YCS (`coelhonexus-ycs-rag` alias).
+# Qdrant — YCS (`coelhonexus-ycs-ingestion` alias).
 def project_qdrant_point(point: Any, app: str) -> dict[str, Any]:
     """Qdrant point (ScoredPoint or Record) → `QueryHit` dict.
 
     YCS payload: `content / video_id / title / channel / webpage_url`."""
-    payload = (getattr(point, "payload", None) or {}) if not isinstance(point, dict) else point.get("payload", {})
-    pid     = str(getattr(point, "id", "") if not isinstance(point, dict) else point.get("id", ""))
-    score   = getattr(point, "score", None) if not isinstance(point, dict) else point.get("score")
+    payload = (
+        (getattr(point, "payload", None) or {})
+        if not isinstance(point, dict)
+        else point.get("payload", {})
+    )
+    pid = str(
+        getattr(point, "id", "") if not isinstance(point, dict) else point.get("id", "")
+    )
+    score = (
+        getattr(point, "score", None)
+        if not isinstance(point, dict)
+        else point.get("score")
+    )
 
-    # YCS — coelhonexus-ycs-rag collection alias
+    # YCS — coelhonexus-ycs-ingestion collection alias
     video_id = payload.get("video_id") or ""
-    chunk    = payload.get("chunk_index")
-    title    = payload.get("title") or video_id
+    chunk = payload.get("chunk_index")
+    title = payload.get("title") or video_id
     if chunk is not None and video_id:
         title = f"{title}  · chunk {chunk}"
-    snippet  = _snippet(payload.get("content"))
-    url      = payload.get("webpage_url") or (
+    snippet = _snippet(payload.get("content"))
+    url = payload.get("webpage_url") or (
         f"https://www.youtube.com/watch?v={video_id}" if video_id else ""
     )
 
     return {
-        "kind":    params.BACKEND_QDRANT,
-        "app":     app,
-        "id":      pid,
-        "title":   title,
+        "kind": params.BACKEND_QDRANT,
+        "app": app,
+        "id": pid,
+        "title": title,
         "snippet": snippet,
-        "score":   float(score) if isinstance(score, (int, float)) else None,
-        "url":     url,
-        "extra":   {"payload": payload},
+        "score": float(score) if isinstance(score, (int, float)) else None,
+        "url": url,
+        "extra": {"payload": payload},
     }
 
 
@@ -123,23 +134,23 @@ def project_neo4j_row(row: dict[str, Any], app: str) -> dict[str, Any]:
 
     Expected row shape (built by service-side Cypher):
       `{label, key, title, snippet, url, properties}`."""
-    label      = row.get("label") or ""
-    key        = str(row.get("key") or "")
-    title      = row.get("title") or key
-    snippet    = _snippet(row.get("snippet"))
-    url        = row.get("url") or ""
+    label = row.get("label") or ""
+    key = str(row.get("key") or "")
+    title = row.get("title") or key
+    snippet = _snippet(row.get("snippet"))
+    url = row.get("url") or ""
     properties = row.get("properties") or {}
 
     return {
-        "kind":    params.BACKEND_NEO4J,
-        "app":     app,
-        "id":      f"{label}:{key}" if label else key,
-        "title":   title,
+        "kind": params.BACKEND_NEO4J,
+        "app": app,
+        "id": f"{label}:{key}" if label else key,
+        "title": title,
         "snippet": snippet,
-        "score":   None,
-        "url":     url,
-        "extra":   {
-            "label":      label,
+        "score": None,
+        "url": url,
+        "extra": {
+            "label": label,
             "properties": properties,
         },
     }
@@ -183,15 +194,17 @@ def declared_es_schema() -> dict[str, Any]:
     return {
         "indices": {
             infra.elasticsearch.keys.INDEX_METADATA: {
-                "mappings":     infra.elasticsearch.schemas.METADATA_MAPPING["mappings"],
-                "doc_count":    0,
-                "samples":      [],
+                "mappings": infra.elasticsearch.schemas.METADATA_MAPPING["mappings"],
+                "doc_count": 0,
+                "samples": [],
                 "field_values": {},
             },
             infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS: {
-                "mappings":     infra.elasticsearch.schemas.TRANSCRIPTIONS_MAPPING["mappings"],
-                "doc_count":    0,
-                "samples":      [],
+                "mappings": infra.elasticsearch.schemas.TRANSCRIPTIONS_MAPPING[
+                    "mappings"
+                ],
+                "doc_count": 0,
+                "samples": [],
                 "field_values": {},
             },
         },
@@ -211,28 +224,30 @@ def declared_qdrant_schema() -> dict[str, Any]:
     renderer surfaces this so the LLM stops generating bogus
     `match_text` / `match: {text: ...}` filters."""
     return {
-        "collections": [{
-            "name":           ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION,
-            "points_count":   0,
-            "vectors_config": {
-                "dense":  {"size": 2048, "distance": "Cosine"},
-                "sparse": {"distance": "BM25 (sparse)"},
-            },
-            "payload_schema": {
-                # `channel_id` + `video_id` are the indexed keys
-                # ingestion sets up at bootstrap; everything else is
-                # in the payload but unindexed.
-                "channel_id": {"data_type": "keyword"},
-                "video_id":   {"data_type": "keyword"},
-            },
-            "observed_payload_keys": list(params.QDRANT_EXPECTED_PAYLOAD_KEYS),
-            # Fields with a TEXT payload index — required for
-            # `match: {text: ...}`. YCS ingestion creates none today;
-            # for full-text search on transcripts the user should
-            # switch to the Elasticsearch backend.
-            "text_indexed_fields":   [],
-            "samples":               [],
-        }],
+        "collections": [
+            {
+                "name": ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION,
+                "points_count": 0,
+                "vectors_config": {
+                    "dense": {"size": 2048, "distance": "Cosine"},
+                    "sparse": {"distance": "BM25 (sparse)"},
+                },
+                "payload_schema": {
+                    # `channel_id` + `video_id` are the indexed keys
+                    # ingestion sets up at bootstrap; everything else is
+                    # in the payload but unindexed.
+                    "channel_id": {"data_type": "keyword"},
+                    "video_id": {"data_type": "keyword"},
+                },
+                "observed_payload_keys": list(params.QDRANT_EXPECTED_PAYLOAD_KEYS),
+                # Fields with a TEXT payload index — required for
+                # `match: {text: ...}`. YCS ingestion creates none today;
+                # for full-text search on transcripts the user should
+                # switch to the Elasticsearch backend.
+                "text_indexed_fields": [],
+                "samples": [],
+            }
+        ],
     }
 
 
@@ -251,14 +266,14 @@ def declared_neo4j_schema() -> dict[str, Any]:
         "relationship_types": ["MENTIONS", "BELONGS_TO"],
         "node_properties": {
             "Video": [
-                {"name": "id",          "types": ["String"]},
-                {"name": "title",       "types": ["String"]},
-                {"name": "channel_id",  "types": ["String"]},
+                {"name": "id", "types": ["String"]},
+                {"name": "title", "types": ["String"]},
+                {"name": "channel_id", "types": ["String"]},
                 {"name": "upload_date", "types": ["String"]},
                 {"name": "webpage_url", "types": ["String"]},
             ],
             "Channel": [
-                {"name": "id",   "types": ["String"]},
+                {"name": "id", "types": ["String"]},
                 {"name": "name", "types": ["String"]},
             ],
             "Document": [
@@ -266,10 +281,10 @@ def declared_neo4j_schema() -> dict[str, Any]:
                 # `text` and our YCS code stamps `.video_id`
                 # explicitly so re-ingest can skip processed videos.
                 {"name": "video_id", "types": ["String"]},
-                {"name": "text",     "types": ["String"]},
+                {"name": "text", "types": ["String"]},
             ],
             "__Entity__": [
-                {"name": "id",          "types": ["String"]},
+                {"name": "id", "types": ["String"]},
                 {"name": "description", "types": ["String"]},
             ],
         },
@@ -280,8 +295,20 @@ def declared_neo4j_schema() -> dict[str, Any]:
         # the graph extractor creates inter-entity rels with
         # type names derived from the LLM's output).
         "relationship_patterns": [
-            {"src": "Document", "rel": "MENTIONS",   "dst": "__Entity__", "count": None, "declared": True},
-            {"src": "Video",    "rel": "BELONGS_TO", "dst": "Channel",    "count": None, "declared": True},
+            {
+                "src": "Document",
+                "rel": "MENTIONS",
+                "dst": "__Entity__",
+                "count": None,
+                "declared": True,
+            },
+            {
+                "src": "Video",
+                "rel": "BELONGS_TO",
+                "dst": "Channel",
+                "count": None,
+                "declared": True,
+            },
         ],
         "node_samples": {},
     }
@@ -334,7 +361,9 @@ def assert_cypher_readonly(query: str) -> None:
         )
     limit_match = patterns.CYPHER_LIMIT_VALUE.search(scan)
     if limit_match is None:
-        raise errors.QueryNotAllowed("Neo4j queries must include an explicit numeric LIMIT.")
+        raise errors.QueryNotAllowed(
+            "Neo4j queries must include an explicit numeric LIMIT."
+        )
 
 
 def parse_es_body(text: str) -> entities.ParsedESBody:
@@ -354,11 +383,12 @@ def parse_es_body(text: str) -> entities.ParsedESBody:
     try:
         body = json.loads(text)
     except json.JSONDecodeError as e:
-        raise errors.QueryNotAllowed(f"Invalid JSON: {e.msg} at line {e.lineno} col {e.colno}")
+        raise errors.QueryNotAllowed(
+            f"Invalid JSON: {e.msg} at line {e.lineno} col {e.colno}"
+        )
     if not isinstance(body, dict):
         raise errors.QueryNotAllowed(
-            "Elasticsearch body must be a JSON object (got "
-            f"{type(body).__name__}).",
+            f"Elasticsearch body must be a JSON object (got {type(body).__name__}).",
         )
     # Refuse the obvious write shapes — `delete_by_query` and
     # `update_by_query` use the same JSON body but a different URL; the
@@ -377,11 +407,13 @@ def parse_es_body(text: str) -> entities.ParsedESBody:
         try:
             n = int(body["size"])
         except (TypeError, ValueError):
-            raise errors.QueryNotAllowed(f"`size` must be an integer, got {body['size']!r}.")
+            raise errors.QueryNotAllowed(
+                f"`size` must be an integer, got {body['size']!r}."
+            )
         if n < 0:
             raise errors.QueryNotAllowed("`size` must be >= 0.")
 
-    return entities.ParsedESBody(body = body, synth_size = synth)
+    return entities.ParsedESBody(body=body, synth_size=synth)
 
 
 def parse_qdrant_body(text: str) -> entities.ParsedQdrantOp:
@@ -399,7 +431,9 @@ def parse_qdrant_body(text: str) -> entities.ParsedQdrantOp:
     try:
         body = json.loads(text)
     except json.JSONDecodeError as e:
-        raise errors.QueryNotAllowed(f"Invalid JSON: {e.msg} at line {e.lineno} col {e.colno}")
+        raise errors.QueryNotAllowed(
+            f"Invalid JSON: {e.msg} at line {e.lineno} col {e.colno}"
+        )
     if not isinstance(body, dict):
         raise errors.QueryNotAllowed(
             f"Qdrant body must be a JSON object (got {type(body).__name__}).",
@@ -431,13 +465,17 @@ def parse_qdrant_body(text: str) -> entities.ParsedQdrantOp:
                 "`query_text` is only supported by Qdrant search operations.",
             )
         if not isinstance(query_text, str) or not query_text.strip():
-            raise errors.QueryNotAllowed("`query_text` must contain natural-language search text.")
+            raise errors.QueryNotAllowed(
+                "`query_text` must contain natural-language search text."
+            )
         if len(query_text) > params.MAX_QDRANT_QUERY_TEXT_CHARS:
             raise errors.QueryNotAllowed(
                 f"`query_text` exceeds {params.MAX_QDRANT_QUERY_TEXT_CHARS} characters.",
             )
         if "query_vector" in body or "query" in body:
-            raise errors.QueryNotAllowed("Use `query_text` or a vector query, not both.")
+            raise errors.QueryNotAllowed(
+                "Use `query_text` or a vector query, not both."
+            )
 
     # Validate `limit` for point-returning operations, and preserve the
     # default when the caller omits it.
@@ -451,7 +489,7 @@ def parse_qdrant_body(text: str) -> entities.ParsedQdrantOp:
             raise errors.QueryNotAllowed("`limit` must be >= 1.")
         body["limit"] = n
 
-    return entities.ParsedQdrantOp(op = op, body = body)
+    return entities.ParsedQdrantOp(op=op, body=body)
 
 
 def check_with_safety(text: str, *, backend: str) -> tuple[bool, str | None]:
@@ -483,12 +521,12 @@ def unsupported_response(backend: str, app: str, q: str) -> dict[str, Any]:
     schema instance itself, so this stays free of the schemas import
     for callers that only want the raw shape."""
     return {
-        "backend":   backend,
-        "app":       app,
+        "backend": backend,
+        "app": app,
         "supported": False,
         "namespace": "",
-        "q":         q,
-        "hits":      [],
+        "q": q,
+        "hits": [],
     }
 
 
@@ -497,9 +535,9 @@ def raw_disallowed_response(backend: str, app: str, msg: str) -> dict[str, Any]:
     `ok=False` so the editor's error band lights up."""
     return {
         "backend": backend,
-        "app":     app,
-        "ok":      False,
-        "error":   msg,
+        "app": app,
+        "ok": False,
+        "error": msg,
     }
 
 
@@ -525,8 +563,10 @@ def translate_qdrant_body(body: dict[str, Any], operation: str) -> dict[str, Any
         if isinstance(qv, dict) and "name" in qv and "vector" in qv:
             using, query = qv["name"], qv["vector"]
         elif (
-            isinstance(qv, list) and len(qv) == 2
-            and isinstance(qv[0], str) and isinstance(qv[1], list)
+            isinstance(qv, list)
+            and len(qv) == 2
+            and isinstance(qv[0], str)
+            and isinstance(qv[1], list)
         ):
             using, query = qv
         out["query"] = query
@@ -550,8 +590,8 @@ def _extract_balanced_json(s: str) -> str:
         return s
     depth = 0
     in_str = False
-    esc    = False
-    for i, ch in enumerate(s[start:], start = start):
+    esc = False
+    for i, ch in enumerate(s[start:], start=start):
         if in_str:
             if esc:
                 esc = False
@@ -568,7 +608,7 @@ def _extract_balanced_json(s: str) -> str:
         elif ch == "}":
             depth -= 1
             if depth == 0:
-                return s[start: i + 1]
+                return s[start : i + 1]
     return s
 
 
@@ -612,7 +652,7 @@ def extract_cypher(s: str) -> str:
     #    to avoid grabbing prose words.
     m = patterns.CYPHER_QUERY_START.search(s)
     if m:
-        return s[m.start():].strip()
+        return s[m.start() :].strip()
     # 4. Give up — let safety speak.
     return s
 
@@ -643,6 +683,7 @@ def _format_cypher(s: str) -> str:
 
     # 1. Protect strings + comments.
     placeholders: list[str] = []
+
     def _protect(match: Match[str]) -> str:
         placeholders.append(match.group(0))
         return f"\x00P{len(placeholders) - 1}\x00"
@@ -711,7 +752,7 @@ def post_clean(text: str, *, backend: str) -> str:
         # ensure_ascii=False so unicode survives the round-trip;
         # indent=2 matches the scaffold templates in editor.js so the
         # editor renders cleanly after replacement.
-        return json.dumps(obj, indent = 2, ensure_ascii = False)
+        return json.dumps(obj, indent=2, ensure_ascii=False)
 
     if backend == params.BACKEND_NEO4J:
         return _format_cypher(extract_cypher(s))
@@ -735,14 +776,16 @@ def merge_es_schema(declared: dict[str, Any], live: dict[str, Any]) -> dict[str,
             continue
         if idx.get("mappings"):
             cur["mappings"] = idx["mappings"]
-        cur["doc_count"]    = idx.get("doc_count", cur.get("doc_count", 0))
-        cur["samples"]      = idx.get("samples")      or cur.get("samples", [])
+        cur["doc_count"] = idx.get("doc_count", cur.get("doc_count", 0))
+        cur["samples"] = idx.get("samples") or cur.get("samples", [])
         cur["field_values"] = idx.get("field_values") or cur.get("field_values", {})
         out["indices"][name] = cur
     return out
 
 
-def merge_qdrant_schema(declared: dict[str, Any], live: dict[str, Any]) -> dict[str, Any]:
+def merge_qdrant_schema(
+    declared: dict[str, Any], live: dict[str, Any]
+) -> dict[str, Any]:
     """Per-collection overlay. Declared payload-key list is the floor
     (union with whatever the live scroll observed). Live vectors_config
     + samples + points_count overlay. `text_indexed_fields` is derived
@@ -750,9 +793,9 @@ def merge_qdrant_schema(declared: dict[str, Any], live: dict[str, Any]) -> dict[
     can add to it if a field has a text index in production that the
     declared floor doesn't list."""
     declared_cols = {c["name"]: c for c in (declared.get("collections") or [])}
-    live_cols     = {c["name"]: c for c in (live.get("collections")     or [])}
+    live_cols = {c["name"]: c for c in (live.get("collections") or [])}
     out_cols: list[dict[str, Any]] = []
-    for name in (set(declared_cols) | set(live_cols)):
+    for name in set(declared_cols) | set(live_cols):
         d = declared_cols.get(name, {})
         l = live_cols.get(name, {})
         if l.get("error"):
@@ -767,8 +810,8 @@ def merge_qdrant_schema(declared: dict[str, Any], live: dict[str, Any]) -> dict[
             if dt.startswith("text"):
                 text_idx.add(field)
         merged = {
-            "name":           name,
-            "points_count":   l.get("points_count", d.get("points_count", 0)),
+            "name": name,
+            "points_count": l.get("points_count", d.get("points_count", 0)),
             "vectors_config": l.get("vectors_config") or d.get("vectors_config"),
             "payload_schema": l.get("payload_schema") or d.get("payload_schema") or {},
             "observed_payload_keys": sorted(
@@ -782,7 +825,9 @@ def merge_qdrant_schema(declared: dict[str, Any], live: dict[str, Any]) -> dict[
     return {"collections": out_cols}
 
 
-def merge_neo4j_schema(declared: dict[str, Any], live: dict[str, Any]) -> dict[str, Any]:
+def merge_neo4j_schema(
+    declared: dict[str, Any], live: dict[str, Any]
+) -> dict[str, Any]:
     """Union of labels + rel types; union of properties per label; merge
     of relationship_patterns marking declared-but-unobserved with
     `count=null`, declared-AND-observed with the live count, and
@@ -794,35 +839,40 @@ def merge_neo4j_schema(declared: dict[str, Any], live: dict[str, Any]) -> dict[s
         return out
 
     labels = sorted(set(declared.get("labels") or []) | set(live.get("labels") or []))
-    rels   = sorted(
+    rels = sorted(
         set(declared.get("relationship_types") or [])
         | set(live.get("relationship_types") or [])
     )
 
     node_props: dict[str, list[dict[str, Any]]] = {}
-    for source in (declared.get("node_properties") or {}, live.get("node_properties") or {}):
+    for source in (
+        declared.get("node_properties") or {},
+        live.get("node_properties") or {},
+    ):
         for label, props in source.items():
             current = {p["name"]: p for p in node_props.get(label, [])}
-            for p in (props or []):
+            for p in props or []:
                 # live overrides declared on property types (schema drift is real)
                 current[p["name"]] = p
             node_props[label] = list(current.values())
 
     # Live count takes precedence; declared-only entries keep count=None to signal structurally valid but empty.
     pat: dict[tuple[str, str, str], dict[str, Any]] = {}
-    for p in (declared.get("relationship_patterns") or []):
+    for p in declared.get("relationship_patterns") or []:
         key = (p.get("src", ""), p.get("rel", ""), p.get("dst", ""))
         pat[key] = {**p, "declared": True}
-    for p in (live.get("relationship_patterns") or []):
+    for p in live.get("relationship_patterns") or []:
         key = (p.get("src", ""), p.get("rel", ""), p.get("dst", ""))
         if key in pat:
             pat[key] = {**pat[key], "count": p.get("count"), "observed": True}
         else:
             pat[key] = {**p, "observed": True}
+
     def _pat_sort(p: dict[str, Any]):
         c = p.get("count")
         return (-(c if c is not None else -1), p.get("src", ""), p.get("rel", ""))
-    rel_patterns = sorted(pat.values(), key = _pat_sort)
+
+    rel_patterns = sorted(pat.values(), key=_pat_sort)
 
     node_samples: dict[str, list[dict[str, Any]]] = {}
     for source in (declared.get("node_samples") or {}, live.get("node_samples") or {}):
@@ -833,11 +883,11 @@ def merge_neo4j_schema(declared: dict[str, Any], live: dict[str, Any]) -> dict[s
                 node_samples[label] = []
 
     out: dict[str, Any] = {
-        "labels":                labels,
-        "relationship_types":    rels,
-        "node_properties":       node_props,
+        "labels": labels,
+        "relationship_types": rels,
+        "node_properties": node_props,
         "relationship_patterns": rel_patterns,
-        "node_samples":          node_samples,
+        "node_samples": node_samples,
     }
     if live.get("error"):
         out["error"] = live["error"]
@@ -867,30 +917,38 @@ def neo4j_value(v, *, Node, Rel, Path):
         return v
     if isinstance(v, Node):
         return {
-            "_kind":      "node",
-            "id":         v.element_id,
-            "labels":     list(v.labels),
-            "properties": {k: neo4j_value(x, Node = Node, Rel = Rel, Path = Path) for k, x in dict(v).items()},
+            "_kind": "node",
+            "id": v.element_id,
+            "labels": list(v.labels),
+            "properties": {
+                k: neo4j_value(x, Node=Node, Rel=Rel, Path=Path)
+                for k, x in dict(v).items()
+            },
         }
     if isinstance(v, Rel):
         return {
-            "_kind":      "relationship",
-            "id":         v.element_id,
-            "type":       v.type,
-            "start":      v.start_node.element_id if v.start_node else None,
-            "end":        v.end_node.element_id   if v.end_node   else None,
-            "properties": {k: neo4j_value(x, Node = Node, Rel = Rel, Path = Path) for k, x in dict(v).items()},
+            "_kind": "relationship",
+            "id": v.element_id,
+            "type": v.type,
+            "start": v.start_node.element_id if v.start_node else None,
+            "end": v.end_node.element_id if v.end_node else None,
+            "properties": {
+                k: neo4j_value(x, Node=Node, Rel=Rel, Path=Path)
+                for k, x in dict(v).items()
+            },
         }
     if isinstance(v, Path):
         return {
             "_kind": "path",
-            "nodes": [neo4j_value(n, Node = Node, Rel = Rel, Path = Path) for n in v.nodes],
-            "rels":  [neo4j_value(r, Node = Node, Rel = Rel, Path = Path) for r in v.relationships],
+            "nodes": [neo4j_value(n, Node=Node, Rel=Rel, Path=Path) for n in v.nodes],
+            "rels": [
+                neo4j_value(r, Node=Node, Rel=Rel, Path=Path) for r in v.relationships
+            ],
         }
     if isinstance(v, (list, tuple)):
-        return [neo4j_value(x, Node = Node, Rel = Rel, Path = Path) for x in v]
+        return [neo4j_value(x, Node=Node, Rel=Rel, Path=Path) for x in v]
     if isinstance(v, dict):
-        return {k: neo4j_value(x, Node = Node, Rel = Rel, Path = Path) for k, x in v.items()}
+        return {k: neo4j_value(x, Node=Node, Rel=Rel, Path=Path) for k, x in v.items()}
     return str(v)
 
 
@@ -903,19 +961,27 @@ def neo4j_jsonify(row: dict) -> dict:
     for k, v in row.items():
         out[k] = neo4j_value(
             v,
-            Node = infra.neo4j.service.Node,
-            Rel  = infra.neo4j.service.Relationship,
-            Path = infra.neo4j.service.Path,
+            Node=infra.neo4j.service.Node,
+            Rel=infra.neo4j.service.Relationship,
+            Path=infra.neo4j.service.Path,
         )
     return out
 
 
 def is_supported(app: str, backend: str) -> bool:
     """True when the (app, backend) pair has data we can query."""
-    return params.APP_BACKENDS.get(app, {}).get(backend, entities.AppNamespace(False)).available
+    return (
+        params.APP_BACKENDS.get(app, {})
+        .get(backend, entities.AppNamespace(False))
+        .available
+    )
 
 
 def namespace_label(app: str, backend: str) -> str:
     """Human-readable label for the (app, backend) target — used in the
     response's `namespace` field. Empty when unsupported."""
-    return params.APP_BACKENDS.get(app, {}).get(backend, entities.AppNamespace(False)).label
+    return (
+        params.APP_BACKENDS.get(app, {})
+        .get(backend, entities.AppNamespace(False))
+        .label
+    )

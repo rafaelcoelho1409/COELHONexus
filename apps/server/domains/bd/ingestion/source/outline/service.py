@@ -1,4 +1,5 @@
 """Reads a PDF's page count, title and bookmarks before page extraction."""
+
 from __future__ import annotations
 from . import domain, entities
 
@@ -12,12 +13,18 @@ def inspect_pdf(pdf_path: str) -> entities.PdfInfo:
         n_pages = len(pdf)
         rows = []
         for bookmark in pdf.get_toc():
-            rows.append((bookmark.level, _bookmark_title(bookmark), _bookmark_page_index(bookmark)))
+            rows.append(
+                (
+                    bookmark.level,
+                    _bookmark_title(bookmark),
+                    _bookmark_page_index(bookmark),
+                )
+            )
         title = " ".join(str((pdf.get_metadata_dict() or {}).get("Title", "")).split())
     finally:
         pdf.close()
     outline = domain.normalize(domain.entries_from_rows(rows), n_pages)
-    return entities.PdfInfo(n_pages = n_pages, title = title, outline = tuple(outline))
+    return entities.PdfInfo(n_pages=n_pages, title=title, outline=tuple(outline))
 
 
 def _bookmark_title(bookmark) -> str:

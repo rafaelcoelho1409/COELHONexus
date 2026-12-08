@@ -14,14 +14,16 @@ class BdDoclingGraphExtractionTests(unittest.IsolatedAsyncioTestCase):
                 {"id": "Alice", "type": "Person"},
                 {"id": "Acme", "type": "Organization"},
             ],
-            relationships=[{
-                "source_id": "Alice",
-                "source_type": "Person",
-                "target_id": "Acme",
-                "target_type": "Organization",
-                "type": "FOUNDED",
-                "properties": {"evidence": excerpt},
-            }],
+            relationships=[
+                {
+                    "source_id": "Alice",
+                    "source_type": "Person",
+                    "target_id": "Acme",
+                    "target_type": "Organization",
+                    "type": "FOUNDED",
+                    "properties": {"evidence": excerpt},
+                }
+            ],
         )
         calls = 0
 
@@ -32,12 +34,14 @@ class BdDoclingGraphExtractionTests(unittest.IsolatedAsyncioTestCase):
                 raise RuntimeError("LengthFinishReasonError: response length limit")
             return extraction
 
-        rows = [{
-            "processed_page_number": 1,
-            "source_page_number": 1,
-            "section_path": ["History"],
-            "content": excerpt + (" More source text." * 200),
-        }]
+        rows = [
+            {
+                "processed_page_number": 1,
+                "source_page_number": 1,
+                "section_path": ["History"],
+                "content": excerpt + (" More source text." * 200),
+            }
+        ]
         result = await service.extract_graph_facts(
             extract,
             rows,

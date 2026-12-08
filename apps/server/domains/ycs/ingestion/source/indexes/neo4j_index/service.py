@@ -10,6 +10,7 @@ Public API:
   get_graph_stats(neo4j_graph) → dict
   build_video_metadata_graph(neo4j_graph, videos)
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -26,11 +27,11 @@ from langchain_core.documents import Document
 from rapidfuzz import fuzz
 
 import infra
-from ai.ycs.prompts.ingestion.graph_extractor import prompts
+from ai.ycs.prompts.ingestion.schema_discovery import prompts
 
 from ...... import settings
 from ..... import ingestion
-from ....ai.graph_extraction import documents
+from ....ai.graph_extraction import documents as graph_documents
 from . import config, domain, params, schemas
 
 
@@ -59,7 +60,9 @@ async def _embed_ids_for_resolution(ids: list[str]) -> dict[str, list[float]]:
     if not ids:
         return {}
     try:
-        vecs = await ingestion.source.embeddings.service.create_dense_embeddings().aembed_documents(ids)
+        vecs = await ingestion.source.embeddings.service.create_dense_embeddings().aembed_documents(
+            ids
+        )
     except Exception as e:  # noqa: BLE001 - embedding is best-effort; fuzzy matching remains available.
         logger.warning(
             f"[ycs:graph:resolve] embedding endpoint call failed; falling "
@@ -72,8 +75,13 @@ async def _embed_ids_for_resolution(ids: list[str]) -> dict[str, list[float]]:
 
 logger = logging.getLogger(__name__)
 
+
 async def _acquire_extract_slot(
-    redis: Any, key: str, limit: int, lease_s: float, poll_s: float = 0.5,
+    redis: Any,
+    key: str,
+    limit: int,
+    lease_s: float,
+    poll_s: float = 0.5,
 ) -> str:
     """Distributed counting semaphore (Valkey-sorted-set fair-semaphore
     pattern) — blocks until one of `limit` global slots is free, across
@@ -135,10 +143,12 @@ def _write_graph_document(
         properties = getattr(node, "properties", None)
         node_properties = dict(properties) if isinstance(properties, dict) else {}
         node_properties.pop("id", None)
-        entities_by_type.setdefault(entity_type, []).append({
-            "id": node_id,
-            "properties": node_properties,
-        })
+        entities_by_type.setdefault(entity_type, []).append(
+            {
+                "id": node_id,
+                "properties": node_properties,
+            }
+        )
 
     if not entities_by_type:
         raise ValueError("YCS graph document contains no writable entities")
@@ -151,7 +161,7 @@ def _write_graph_document(
             f"SET e:{_cypher_identifier(entity_type)}:"
             f"{_cypher_identifier(params.PROJECT_LABEL)}:"
             f"{_cypher_identifier(params.SOURCE_LABEL)}",
-            params = {"rows": rows},
+            params={"rows": rows},
         )
 
     relationships_by_type: dict[str, list[dict[str, Any]]] = {}
@@ -169,11 +179,13 @@ def _write_graph_document(
             fallback="RELATED_TO",
         )
         properties = getattr(relationship, "properties", None)
-        relationships_by_type.setdefault(relationship_type, []).append({
-            "source_id": source_id,
-            "target_id": target_id,
-            "properties": dict(properties) if isinstance(properties, dict) else {},
-        })
+        relationships_by_type.setdefault(relationship_type, []).append(
+            {
+                "source_id": source_id,
+                "target_id": target_id,
+                "properties": dict(properties) if isinstance(properties, dict) else {},
+            }
+        )
 
     for relationship_type, rows in relationships_by_type.items():
         neo4j_graph.query(
@@ -182,7 +194,7 @@ def _write_graph_document(
             "MATCH (target:__Entity__ {id: row.target_id}) "
             f"MERGE (source)-[r:{_cypher_identifier(relationship_type)}]->(target) "
             "SET r += row.properties",
-            params = {"rows": rows},
+            params={"rows": rows},
         )
 
     source_document = getattr(graph_document, "source", None)
@@ -199,11 +211,13 @@ def _write_graph_document(
         "id": hashlib.sha256(content.encode("utf-8")).hexdigest(),
         "text": content,
     }
-    entity_ids = list(dict.fromkeys(
-        domain.coerce_entity_id(getattr(node, "id", None)).strip()
-        for node in graph_document.nodes or []
-        if domain.coerce_entity_id(getattr(node, "id", None)).strip()
-    ))
+    entity_ids = list(
+        dict.fromkeys(
+            domain.coerce_entity_id(getattr(node, "id", None)).strip()
+            for node in graph_document.nodes or []
+            if domain.coerce_entity_id(getattr(node, "id", None)).strip()
+        )
+    )
     neo4j_graph.query(
         "MERGE (d:Document {id: $document_id}) "
         "SET d += $document_properties "
@@ -213,7 +227,7 @@ def _write_graph_document(
         "UNWIND $entity_ids AS entity_id "
         "MATCH (e:__Entity__ {id: entity_id}) "
         "MERGE (d)-[:MENTIONS]->(e)",
-        params = {
+        params={
             "document_id": document_properties["id"],
             "document_properties": document_properties,
             "entity_ids": entity_ids,
@@ -223,7 +237,10 @@ def _write_graph_document(
 
 @asynccontextmanager
 async def _distributed_extract_slot(
-    redis: Any, key: str, limit: int, lease_s: float,
+    redis: Any,
+    key: str,
+    limit: int,
+    lease_s: float,
 ) -> AsyncIterator[None]:
     token = await _acquire_extract_slot(redis, key, limit, lease_s)
     try:
@@ -284,8 +301,9 @@ async def extract_and_store_graph(
     # One reusable Docling Graph extraction runtime per Celery task. The
     # surrounding streaming pool, retry loop, and Neo4j writes remain
     # the existing run shell.
-    graph_extractor = documents.graph_extractor_runtime(
-        llm, run_id = extract_id,
+    graph_extractor = graph_documents.graph_extractor_runtime(
+        llm,
+        run_id=extract_id,
     )
     concurrency = (
         batch_size if batch_size and batch_size > 1 else params.EXTRACT_CONCURRENCY
@@ -330,8 +348,7 @@ async def extract_and_store_graph(
             vid = row.get("vid")
             if not vid or vid not in current_fingerprints:
                 continue
-            if ((row.get("sha"), row.get("ver"))
-                    == current_fingerprints[vid]):
+            if (row.get("sha"), row.get("ver")) == current_fingerprints[vid]:
                 already_processed.add(vid)
             else:
                 stale_ids.append(vid)
@@ -367,13 +384,13 @@ async def extract_and_store_graph(
         sha, ver = current_fingerprints.get(vid, ("", params.EXTRACT_PROMPT_VERSION))
         doc_metadata: dict[str, Any] = {
             "video_id": vid,
-            "title":    meta.get("title", ""),
-            "channel":  meta.get("channel", ""),
+            "title": meta.get("title", ""),
+            "channel": meta.get("channel", ""),
             "channel_id": meta.get("channel_id", ""),
             # Fingerprint — written onto the Document node via
             # include_source (`SET d += metadata`), read back by
             # the skip check above on re-runs.
-            "transcript_sha":         sha,
+            "transcript_sha": sha,
             "extract_prompt_version": ver,
         }
         # 2026-09-14: long-video partitioning — carried onto the
@@ -387,7 +404,7 @@ async def extract_and_store_graph(
             doc_metadata["part_index"] = transcript.get("part_index")
             doc_metadata["part_total"] = transcript.get("part_total")
         documents.append(
-            Document(page_content = content, metadata = doc_metadata),
+            Document(page_content=content, metadata=doc_metadata),
         )
 
     logger.info(
@@ -401,19 +418,21 @@ async def extract_and_store_graph(
     # and Phase 2's granularity. `current_batch`/`total_batches` keep
     # their keys for JS compat — batch ≡ video now.
     completed_ids: list[str] = []
-    failed_ids:    list[str] = []
+    failed_ids: list[str] = []
     if progress_cb:
-        progress_cb({
-            "phase":         "extracting",
-            "current":       0,
-            "total":         len(documents),
-            "current_batch": 0,
-            "total_batches": len(documents),
-            "nodes":         0,
-            "rels":          0,
-            "completed_ids": list(completed_ids),
-            "failed_ids":    list(failed_ids),
-        })
+        progress_cb(
+            {
+                "phase": "extracting",
+                "current": 0,
+                "total": len(documents),
+                "current_batch": 0,
+                "total_batches": len(documents),
+                "nodes": 0,
+                "rels": 0,
+                "completed_ids": list(completed_ids),
+                "failed_ids": list(failed_ids),
+            }
+        )
 
     # Track the LAST per-video error so the silent-zero guard downstream
     # can surface the actual LLM error body in the log (otherwise the
@@ -452,15 +471,18 @@ async def extract_and_store_graph(
         # what params.EXTRACT_CONCURRENCY was actually configured to
         # (observed live: a 2-video leftover chunk capped the run
         # to 2 concurrent slots even with params.EXTRACT_CONCURRENCY=3).
-        async with sem, _distributed_extract_slot(
-            redis_client,
-            params.NEO4J_EXTRACT_SEM_KEY,
-            params.EXTRACT_CONCURRENCY,
-            params.NEO4J_EXTRACT_SEM_LEASE_S,
+        async with (
+            sem,
+            _distributed_extract_slot(
+                redis_client,
+                params.NEO4J_EXTRACT_SEM_KEY,
+                params.EXTRACT_CONCURRENCY,
+                params.NEO4J_EXTRACT_SEM_LEASE_S,
+            ),
         ):
             graph_document = await asyncio.wait_for(
-                documents.extract_graph_document(graph_extractor, doc),
-                timeout = params.GRAPH_BATCH_TIMEOUT_S,
+                graph_documents.extract_graph_document(graph_extractor, doc),
+                timeout=params.GRAPH_BATCH_TIMEOUT_S,
             )
             return [graph_document]
 
@@ -475,7 +497,9 @@ async def extract_and_store_graph(
     def _merge_evidence(target: Any, incoming: Any) -> None:
         target_properties = getattr(target, "properties", None)
         incoming_properties = getattr(incoming, "properties", None)
-        if not isinstance(target_properties, dict) or not isinstance(incoming_properties, dict):
+        if not isinstance(target_properties, dict) or not isinstance(
+            incoming_properties, dict
+        ):
             return
         evidence: list[str] = []
         for properties in (target_properties, incoming_properties):
@@ -513,7 +537,8 @@ async def extract_and_store_graph(
                     getattr(getattr(relationship, "target", None), "id", None),
                 )
                 relationship.type = domain.sanitize_neo4j_label(
-                    relationship.type, fallback = "RELATED_TO",
+                    relationship.type,
+                    fallback="RELATED_TO",
                 )
                 key = (source_id, relationship.type.casefold(), target_id)
                 if source_id and target_id:
@@ -549,7 +574,7 @@ async def extract_and_store_graph(
                 raise
             parts = domain.graph_chunks(
                 content,
-                chunk_size = max(config.GRAPH_CHUNK.min_split_chars, len(content) // 2),
+                chunk_size=max(config.GRAPH_CHUNK.min_split_chars, len(content) // 2),
             )
             if len(parts) < 2:
                 raise
@@ -562,13 +587,13 @@ async def extract_and_store_graph(
             split_results: list[Any] = []
             for part in parts:
                 segment = Document(
-                    page_content = part,
-                    metadata = dict(doc.metadata),
+                    page_content=part,
+                    metadata=dict(doc.metadata),
                 )
                 result = await _extract_with_split(
                     segment,
-                    source = source,
-                    depth = depth + 1,
+                    source=source,
+                    depth=depth + 1,
                 )
                 if result is not None:
                     split_results.append(result)
@@ -581,7 +606,9 @@ async def extract_and_store_graph(
         vid = doc.metadata.get("video_id", "") if isinstance(doc.metadata, dict) else ""
         if extract_id:
             settings.llm_counter.service.set_context(
-                ns = "ycs", run_id = extract_id, node_id = vid,
+                ns="ycs",
+                run_id=extract_id,
+                node_id=vid,
             )
         try:
             content_chunks = domain.graph_chunks(doc.page_content or "")
@@ -590,12 +617,12 @@ async def extract_and_store_graph(
                 f"bounded transcript chunk(s)"
             )
             graph_documents: list[Any] = []
-            for index, content in enumerate(content_chunks, start = 1):
+            for index, content in enumerate(content_chunks, start=1):
                 segment = Document(
-                    page_content = content,
-                    metadata = dict(doc.metadata),
+                    page_content=content,
+                    metadata=dict(doc.metadata),
                 )
-                graph_document = await _extract_with_split(segment, source = doc)
+                graph_document = await _extract_with_split(segment, source=doc)
                 if graph_document is not None:
                     graph_documents.append(graph_document)
                 logger.info(
@@ -628,7 +655,7 @@ async def extract_and_store_graph(
                     "CREATE CONSTRAINT IF NOT EXISTS "
                     "FOR (e:__Entity__) REQUIRE e.id IS UNIQUE",
                 ),
-                timeout = params.WRITE_TIMEOUT_S,
+                timeout=params.WRITE_TIMEOUT_S,
             )
         pool = [asyncio.create_task(_extract_one(doc)) for doc in documents]
         for fut in asyncio.as_completed(pool):
@@ -637,9 +664,7 @@ async def extract_and_store_graph(
             if err is not None:
                 last_batch_error = err
                 _record_error(err)
-                logger.warning(
-                    f"[ycs:graph] {vid} failed: {err}. Continuing."
-                )
+                logger.warning(f"[ycs:graph] {vid} failed: {err}. Continuing.")
                 if vid and vid not in failed_ids:
                     failed_ids.append(vid)
             elif gdoc is None or (not gdoc.nodes and not gdoc.relationships):
@@ -648,9 +673,7 @@ async def extract_and_store_graph(
                 # would permanently mark this video done and the re-run
                 # entity-dense; an empty result is a model failure, not
                 # a property of the video.
-                last_batch_error = (
-                    f"silent-zero: model returned no entities for {vid}"
-                )
+                last_batch_error = f"silent-zero: model returned no entities for {vid}"
                 _record_error(last_batch_error)
                 logger.warning(
                     f"[ycs:graph] {vid}: clean response but 0 entities — "
@@ -672,9 +695,10 @@ async def extract_and_store_graph(
                     if node.id:
                         clean_nodes.append(node)
                 gdoc.nodes = clean_nodes
-                for rel in (gdoc.relationships or []):
+                for rel in gdoc.relationships or []:
                     rel.type = domain.sanitize_neo4j_label(
-                        rel.type, fallback = "RELATED_TO",
+                        rel.type,
+                        fallback="RELATED_TO",
                     )
                 # Quality gates (diagnostic only — never fail a video
                 # here; thin-but-real graphs must still land):
@@ -682,7 +706,8 @@ async def extract_and_store_graph(
                 # video's node set; thin = suspiciously few entities.
                 _node_ids = {n.id for n in gdoc.nodes if n.id}
                 _orphans = sum(
-                    1 for r in (gdoc.relationships or [])
+                    1
+                    for r in (gdoc.relationships or [])
                     if getattr(getattr(r, "source", None), "id", None) not in _node_ids
                     or getattr(getattr(r, "target", None), "id", None) not in _node_ids
                 )
@@ -693,7 +718,8 @@ async def extract_and_store_graph(
                         f"({len(gdoc.nodes)} nodes)"
                     )
                     gdoc.relationships = [
-                        r for r in (gdoc.relationships or [])
+                        r
+                        for r in (gdoc.relationships or [])
                         if getattr(getattr(r, "source", None), "id", None) in _node_ids
                         and getattr(getattr(r, "target", None), "id", None) in _node_ids
                     ]
@@ -715,7 +741,7 @@ async def extract_and_store_graph(
                             neo4j_graph,
                             gdoc,
                         ),
-                        timeout = params.WRITE_TIMEOUT_S,
+                        timeout=params.WRITE_TIMEOUT_S,
                     )
                 except Exception as write_err:  # noqa: BLE001 - capture provider and driver write failures for retry reporting.
                     # 2026-09-14: widened 200->500 — the 200-char cut
@@ -737,22 +763,26 @@ async def extract_and_store_graph(
                         meta = metadata_map.get(vid, {}) if vid else {}
                         if not isinstance(meta, dict):
                             meta = {}
-                        progress_cb({
-                            "phase":         "extracting",
-                            "current":       total_processed,
-                            "total":         len(documents),
-                            "current_batch": total_processed,
-                            "total_batches": len(documents),
-                            "nodes":         total_nodes,
-                            "rels":          total_relationships,
-                            "completed_ids": list(completed_ids),
-                            "failed_ids":    list(failed_ids),
-                            "current_item": {
-                                "id":      vid,
-                                "title":   meta.get("title", ""),
-                                "channel": meta.get("channel", ""),
-                            } if vid else None,
-                        })
+                        progress_cb(
+                            {
+                                "phase": "extracting",
+                                "current": total_processed,
+                                "total": len(documents),
+                                "current_batch": total_processed,
+                                "total_batches": len(documents),
+                                "nodes": total_nodes,
+                                "rels": total_relationships,
+                                "completed_ids": list(completed_ids),
+                                "failed_ids": list(failed_ids),
+                                "current_item": {
+                                    "id": vid,
+                                    "title": meta.get("title", ""),
+                                    "channel": meta.get("channel", ""),
+                                }
+                                if vid
+                                else None,
+                            }
+                        )
                     continue
                 total_nodes += len(gdoc.nodes)
                 total_relationships += len(gdoc.relationships or [])
@@ -771,28 +801,32 @@ async def extract_and_store_graph(
                 meta = metadata_map.get(vid, {}) if vid else {}
                 if not isinstance(meta, dict):
                     meta = {}
-                progress_cb({
-                    "phase":         "extracting",
-                    "current":       total_processed,
-                    "total":         len(documents),
-                    "current_batch": total_processed,
-                    "total_batches": len(documents),
-                    "nodes":         total_nodes,
-                    "rels":          total_relationships,
-                    "completed_ids": list(completed_ids),
-                    "failed_ids":    list(failed_ids),
-                    "current_item": {
-                        "id":      vid,
-                        "title":   meta.get("title", ""),
-                        "channel": meta.get("channel", ""),
-                    } if vid else None,
-                })
+                progress_cb(
+                    {
+                        "phase": "extracting",
+                        "current": total_processed,
+                        "total": len(documents),
+                        "current_batch": total_processed,
+                        "total_batches": len(documents),
+                        "nodes": total_nodes,
+                        "rels": total_relationships,
+                        "completed_ids": list(completed_ids),
+                        "failed_ids": list(failed_ids),
+                        "current_item": {
+                            "id": vid,
+                            "title": meta.get("title", ""),
+                            "channel": meta.get("channel", ""),
+                        }
+                        if vid
+                        else None,
+                    }
+                )
     finally:
         # in-flight videos stay untagged and retry on the next segment.
         for t in pool:
             if not t.done():
                 t.cancel()
-        await asyncio.gather(*pool, return_exceptions = True)
+        await asyncio.gather(*pool, return_exceptions=True)
         try:
             await redis_client.close()
         except Exception:  # noqa: BLE001, S110 - closing a failed client must not hide the indexing result.
@@ -805,41 +839,42 @@ async def extract_and_store_graph(
     resolved = 0
     if run_resolution:
         if progress_cb:
-            progress_cb({
-                "phase":   "resolving",
-                "current": len(documents),
-                "total":   len(documents),
-                "nodes":   total_nodes,
-                "rels":    total_relationships,
-            })
+            progress_cb(
+                {
+                    "phase": "resolving",
+                    "current": len(documents),
+                    "total": len(documents),
+                    "nodes": total_nodes,
+                    "rels": total_relationships,
+                }
+            )
         logger.info("[ycs:graph] entity resolution starting")
         resolved = await resolve_entities(neo4j_graph)
         logger.info(f"[ycs:graph] entity resolution: {resolved} nodes merged")
 
     return {
-        "documents_processed":   total_processed,
-        "nodes_created":         total_nodes,
+        "documents_processed": total_processed,
+        "nodes_created": total_nodes,
         "relationships_created": total_relationships,
-        "entities_merged":       resolved,
+        "entities_merged": resolved,
         # Per-video outcome counts — `videos_failed > 0`
         # drives neo4j_task's residual-retry loop: failed videos are
         # untagged, so calling this function again (same transcripts,
         # different arm) retries exactly them.
-        "videos_completed":      len(completed_ids),
-        "completed_video_ids":   list(completed_ids),
-        "videos_failed":         len(failed_ids),
-        "failed_video_ids":      list(failed_ids),
+        "videos_completed": len(completed_ids),
+        "completed_video_ids": list(completed_ids),
+        "videos_failed": len(failed_ids),
+        "failed_video_ids": list(failed_ids),
         # Surface the most-recent per-video LLM exception so the
         # neo4j_task's silent-zero guard can log the body (otherwise
         # the user only sees "0 nodes" with no diagnostic). None when
         # every extraction succeeded. `error_breakdown` histograms
         # failure KINDS across the batch; `thin_video_ids`
         # flags suspiciously-small-but-kept graphs for tuning.
-        "last_batch_error":      last_batch_error,
-        "error_breakdown":       dict(error_breakdown),
-        "thin_video_ids":        list(thin_video_ids),
+        "last_batch_error": last_batch_error,
+        "error_breakdown": dict(error_breakdown),
+        "thin_video_ids": list(thin_video_ids),
     }
-
 
 
 async def resolve_entities(neo4j_graph: infra.neo4j.service.Neo4jGraph) -> int:
@@ -889,7 +924,8 @@ async def resolve_entities(neo4j_graph: infra.neo4j.service.Neo4jGraph) -> int:
             lbls = row.get("lbls") or []
             candidates = (
                 [str(x) for x in raw if isinstance(x, str) and x.strip()]
-                if isinstance(raw, (list, tuple)) else []
+                if isinstance(raw, (list, tuple))
+                else []
             )
             if not candidates:
                 n_skip += 1
@@ -910,7 +946,7 @@ async def resolve_entities(neo4j_graph: infra.neo4j.service.Neo4jGraph) -> int:
                         "CALL apoc.refactor.mergeNodes([twin, broken], "
                         "  {properties: 'discard', mergeRels: true}) "
                         "YIELD node RETURN node.id AS kept",
-                        params = {"nid": nid, "cand": cand, "lbls": lbls},
+                        params={"nid": nid, "cand": cand, "lbls": lbls},
                     )
                     if res:
                         merged_into = cand
@@ -928,12 +964,11 @@ async def resolve_entities(neo4j_graph: infra.neo4j.service.Neo4jGraph) -> int:
             try:
                 neo4j_graph.query(
                     "MATCH (n) WHERE elementId(n) = $nid SET n.id = $s",
-                    params = {"nid": nid, "s": candidates[0]},
+                    params={"nid": nid, "s": candidates[0]},
                 )
                 n_set += 1
                 logger.info(
-                    f"[ycs:graph:resolve] heal-set {raw} → "
-                    f"{candidates[0]!r} (no twin)"
+                    f"[ycs:graph:resolve] heal-set {raw} → {candidates[0]!r} (no twin)"
                 )
             except Exception as e:  # noqa: BLE001 - record the per-entity repair failure and continue.
                 n_skip += 1
@@ -947,9 +982,7 @@ async def resolve_entities(neo4j_graph: infra.neo4j.service.Neo4jGraph) -> int:
                 f"merged={n_merged} set={n_set} skipped={n_skip}"
             )
     except Exception as e:  # noqa: BLE001 - entity repair is best-effort after successful indexing.
-        logger.warning(
-            f"[ycs:graph:resolve] list-typed id heal failed: {e}"
-        )
+        logger.warning(f"[ycs:graph:resolve] list-typed id heal failed: {e}")
 
     # Python-side normalize (vs Cypher trim()) — trim() blows up on historical StringArray ids.
     try:
@@ -971,11 +1004,10 @@ async def resolve_entities(neo4j_graph: infra.neo4j.service.Neo4jGraph) -> int:
                 "UNWIND $updates AS u "
                 "MATCH (n) WHERE elementId(n) = u.nid "
                 "SET n.id = u.new_id",
-                params = {"updates": updates},
+                params={"updates": updates},
             )
         logger.info(
-            f"[ycs:graph:resolve] normalized {len(updates)} ids "
-            f"(scanned {len(rows)})"
+            f"[ycs:graph:resolve] normalized {len(updates)} ids (scanned {len(rows)})"
         )
     except Exception as e:  # noqa: BLE001 - normalization must not prevent the remaining repair passes.
         logger.warning(f"[ycs:graph:resolve] normalize failed: {e}")
@@ -1038,7 +1070,7 @@ async def resolve_entities(neo4j_graph: infra.neo4j.service.Neo4jGraph) -> int:
             for i, id1 in enumerate(ids):
                 if id1 in already_merged:
                     continue
-                for id2 in ids[i + 1:]:
+                for id2 in ids[i + 1 :]:
                     if id2 in already_merged:
                         continue
                     # Deterministic canonical-form check: BGE-M3 cosine is unreliable on short strings (0.81 < 0.85 cutoff).
@@ -1052,7 +1084,7 @@ async def resolve_entities(neo4j_graph: infra.neo4j.service.Neo4jGraph) -> int:
                                 "  {properties: 'discard', mergeRels: true}) "
                                 "YIELD node "
                                 "RETURN node",
-                                params = {
+                                params={
                                     "canonical": canonical,
                                     "duplicate": duplicate,
                                 },
@@ -1091,7 +1123,7 @@ async def resolve_entities(neo4j_graph: infra.neo4j.service.Neo4jGraph) -> int:
                             "  {properties: 'discard', mergeRels: true}) "
                             "YIELD node "
                             "RETURN node",
-                            params = {
+                            params={
                                 "canonical": canonical,
                                 "duplicate": duplicate,
                             },
@@ -1110,26 +1142,26 @@ async def resolve_entities(neo4j_graph: infra.neo4j.service.Neo4jGraph) -> int:
     return merged_count
 
 
-
 async def discover_schema(
-    sample_transcripts: list[str], llm: Any,
+    sample_transcripts: list[str],
+    llm: Any,
 ) -> dict:
     """LLM-suggested allowed_nodes/allowed_relationships from sample transcripts (AutoSchemaKG-style, optional)."""
     samples = "\n\n---\n\n".join(
-        sample_transcripts[:params.SCHEMA_DISCOVERY_SAMPLE_COUNT]
+        sample_transcripts[: params.SCHEMA_DISCOVERY_SAMPLE_COUNT]
     )
     chain = prompts.schema_discovery_prompt() | llm.with_structured_output(
-        schemas.SchemaDiscovery, method = "function_calling",
+        schemas.SchemaDiscovery,
+        method="function_calling",
     )
     result = await chain.ainvoke(
-        {"samples": samples[:params.SCHEMA_DISCOVERY_SAMPLE_CHAR_CAP]},
+        {"samples": samples[: params.SCHEMA_DISCOVERY_SAMPLE_CHAR_CAP]},
     )
     return {
-        "allowed_nodes":          result.allowed_nodes,
-        "allowed_relationships":  result.allowed_relationships,
-        "instructions":           result.extraction_focus,
+        "allowed_nodes": result.allowed_nodes,
+        "allowed_relationships": result.allowed_relationships,
+        "instructions": result.extraction_focus,
     }
-
 
 
 async def get_graph_stats(neo4j_graph: infra.neo4j.service.Neo4jGraph) -> dict:
@@ -1151,9 +1183,9 @@ async def get_graph_stats(neo4j_graph: infra.neo4j.service.Neo4jGraph) -> dict:
     )
     rels_by_type = {row["type"]: row["count"] for row in rels_result}
     return {
-        "total_nodes":           sum(nodes_by_label.values()),
-        "total_relationships":   sum(rels_by_type.values()),
-        "nodes_by_label":        nodes_by_label,
+        "total_nodes": sum(nodes_by_label.values()),
+        "total_relationships": sum(rels_by_type.values()),
+        "nodes_by_label": nodes_by_label,
         "relationships_by_type": rels_by_type,
     }
 
@@ -1174,9 +1206,9 @@ def build_video_metadata_graph(
             "SET v.title = $title, "
             "    v.upload_date = $upload_date, "
             "    v.webpage_url = $webpage_url",
-            params = {
-                "id":          video.get("video_id", ""),
-                "title":       video.get("title", ""),
+            params={
+                "id": video.get("video_id", ""),
+                "title": video.get("title", ""),
                 "upload_date": video.get("upload_date", ""),
                 "webpage_url": video.get("webpage_url", ""),
             },
@@ -1190,17 +1222,17 @@ def build_video_metadata_graph(
                 "WITH c "
                 f"MATCH (v:Video:{params.SOURCE_LABEL} {{id: $video_id}}) "
                 "MERGE (v)-[:BELONGS_TO]->(c)",
-                params = {
-                    "channel_id":   channel_id,
+                params={
+                    "channel_id": channel_id,
                     "channel_name": channel,
-                    "video_id":     video.get("video_id", ""),
+                    "video_id": video.get("video_id", ""),
                 },
             )
 
 
 def delete_documents_for_videos(
     neo4j_graph: infra.neo4j.service.Neo4jGraph,
-    video_ids:   list[str],
+    video_ids: list[str],
 ) -> dict[str, int]:
     """Best-effort delete of Phase-3 Document nodes (per-video transcript
     holders) + the Video metadata nodes for the supplied `video_ids`,
@@ -1234,8 +1266,8 @@ def delete_documents_for_videos(
     if not video_ids:
         return {
             "documents_deleted": 0,
-            "videos_deleted":    0,
-            "entities_swept":    0,
+            "videos_deleted": 0,
+            "entities_swept": 0,
         }
     out: dict[str, Any] = {}
 
@@ -1248,7 +1280,7 @@ def delete_documents_for_videos(
             f"MATCH (d:Document:{params.SOURCE_LABEL})-[:MENTIONS]->(e:__Entity__:{params.SOURCE_LABEL}) "
             "WHERE d.video_id IN $vids OR d.parent_video_id IN $vids "
             "RETURN collect(DISTINCT elementId(e)) AS ids",
-            params = {"vids": list(video_ids)},
+            params={"vids": list(video_ids)},
         )
         candidate_ids = list(cand[0]["ids"]) if cand and cand[0].get("ids") else []
     except Exception as e:  # noqa: BLE001 - report store failures through the wipe result.
@@ -1264,14 +1296,14 @@ def delete_documents_for_videos(
             "WITH d, count(d) AS _ "
             "DETACH DELETE d "
             "RETURN count(*) AS deleted",
-            params = {"vids": list(video_ids)},
+            params={"vids": list(video_ids)},
         )
         n_docs = int(doc_result[0]["deleted"]) if doc_result else 0
         out["documents_deleted"] = n_docs
         logger.info(f"[ycs:graph:wipe] deleted {n_docs} Document node(s)")
     except Exception as e:  # noqa: BLE001 - report store failures through the wipe result.
         out["documents_deleted"] = 0
-        out["documents_error"]   = str(e)[:200]
+        out["documents_error"] = str(e)[:200]
         logger.warning(
             f"[ycs:graph:wipe] Document delete failed: "
             f"{type(e).__name__}: {str(e)[:200]}"
@@ -1281,17 +1313,16 @@ def delete_documents_for_videos(
             f"MATCH (v:Video:{params.SOURCE_LABEL}) WHERE v.id IN $vids "
             "DETACH DELETE v "
             "RETURN count(*) AS deleted",
-            params = {"vids": list(video_ids)},
+            params={"vids": list(video_ids)},
         )
         n_vids = int(vid_result[0]["deleted"]) if vid_result else 0
         out["videos_deleted"] = n_vids
         logger.info(f"[ycs:graph:wipe] deleted {n_vids} Video node(s)")
     except Exception as e:  # noqa: BLE001 - report store failures through the wipe result.
         out["videos_deleted"] = 0
-        out["videos_error"]   = str(e)[:200]
+        out["videos_error"] = str(e)[:200]
         logger.warning(
-            f"[ycs:graph:wipe] Video delete failed: "
-            f"{type(e).__name__}: {str(e)[:200]}"
+            f"[ycs:graph:wipe] Video delete failed: {type(e).__name__}: {str(e)[:200]}"
         )
 
     # Scoped orphan sweep: only the candidates collected above that
@@ -1307,7 +1338,7 @@ def delete_documents_for_videos(
                 "AND NOT EXISTS { MATCH (:Document)-[:MENTIONS]->(e) } "
                 "DETACH DELETE e "
                 "RETURN count(*) AS swept",
-                params = {"ids": candidate_ids},
+                params={"ids": candidate_ids},
             )
             n_swept = int(sweep[0]["swept"]) if sweep else 0
             logger.info(

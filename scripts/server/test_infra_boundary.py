@@ -28,7 +28,8 @@ RULES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "langfuse": (
         ("langfuse",),
         ('environ["LANGFUSE_', 'environ.get("LANGFUSE_', 'getenv("LANGFUSE_',
-         '"coelho.langfuse.', '"langfuse.', "'coelho.langfuse.", "'langfuse."),
+         '"coelho.langfuse.', '"coelhonexus.langfuse.', '"langfuse.',
+         "'coelho.langfuse.", "'coelhonexus.langfuse.", "'langfuse."),
     ),
     "rustfs": (
         ("aioboto3", "aiobotocore", "boto3", "botocore"),
@@ -42,7 +43,8 @@ RULES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     ),
     "opentelemetry": (
         ("opentelemetry",),
-        ('environ["OTEL_', 'environ.get("OTEL_', 'getenv("OTEL_', '"celery.task_id"'),
+        ('environ["OTEL_', 'environ.get("OTEL_', 'getenv("OTEL_',
+         '"celery.task_id"', '"coelhonexus.celery.task.id"'),
     ),
     "playwright": (
         ("playwright", "crawl4ai"),

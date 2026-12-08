@@ -1,10 +1,11 @@
 """Transient, book-scoped state for one adaptive BD Ask run."""
+
 from __future__ import annotations
 
 from typing import TypedDict
 
 
-class AdaptiveAskState(TypedDict, total = False):
+class AdaptiveAskState(TypedDict, total=False):
     question: str
     thread_id: str
     turn_id: str

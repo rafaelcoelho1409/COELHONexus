@@ -1,4 +1,5 @@
 """Register YCS Ask and Query tool features."""
+
 from __future__ import annotations
 from . import ask, query
 

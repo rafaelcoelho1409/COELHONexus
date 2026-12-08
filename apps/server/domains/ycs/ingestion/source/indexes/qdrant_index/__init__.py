@@ -1,4 +1,5 @@
 """Qdrant ingestion, maintenance, and task adapters."""
+
 from __future__ import annotations
 
 import importlib

@@ -1,4 +1,5 @@
 """Run graph extraction and validate transcript-grounded facts."""
+
 from __future__ import annotations
 
 import logging
@@ -50,7 +51,9 @@ def _entity_evidence(name: str, transcript: str) -> str:
     return transcript[start:end].strip()[:800]
 
 
-def _graph_document_from_extraction(extraction: Any, source_document: Document) -> GraphDocument:
+def _graph_document_from_extraction(
+    extraction: Any, source_document: Document
+) -> GraphDocument:
     """Adapt validated Docling Graph facts into the existing Neo4j writer type."""
     entities_by_id: dict[str, Node] = {}
 
@@ -61,7 +64,11 @@ def _graph_document_from_extraction(extraction: Any, source_document: Document) 
             node = Node(
                 id=entity_id,
                 type=entity_type or "Entity",
-                properties={"evidence": _entity_evidence(entity_id, source_document.page_content or "")},
+                properties={
+                    "evidence": _entity_evidence(
+                        entity_id, source_document.page_content or ""
+                    )
+                },
             )
             entities_by_id[key] = node
         return node
@@ -74,12 +81,14 @@ def _graph_document_from_extraction(extraction: Any, source_document: Document) 
         source_node = get_node(fact["source_id"], fact.get("source_type") or "Entity")
         target_node = get_node(fact["target_id"], fact.get("target_type") or "Entity")
         properties = fact.get("properties") or {}
-        relationships.append(Relationship(
-            source=source_node,
-            target=target_node,
-            type=fact["type"],
-            properties={"evidence": str(properties.get("evidence") or "")},
-        ))
+        relationships.append(
+            Relationship(
+                source=source_node,
+                target=target_node,
+                type=fact["type"],
+                properties={"evidence": str(properties.get("evidence") or "")},
+            )
+        )
 
     return GraphDocument(
         nodes=list(entities_by_id.values()),
@@ -99,7 +108,7 @@ async def _process(
         extractor = runtime.extractor
         if extractor is None:
             instructions = ai.ycs.prompts.service.get_system_prompt(
-                "ycs.rag.graph_extractor",
+                "coelhonexus.ycs.ingestion.prompt.graph_extractor",
                 ai.ycs.prompts.ingestion.graph_extractor.prompts.SYSTEM_PROMPT,
             )
             extractor = graph_extraction.GraphExtractionAgent(
@@ -134,11 +143,10 @@ def _validated_graph_document(
     nodes, relations, issues = neo4j_index.domain.validate_graph_candidates(
         candidate,
         source_document.page_content or "",
-        require_evidence = require_evidence,
+        require_evidence=require_evidence,
     )
     source_nodes = {
-        str(getattr(item, "id", "")).casefold(): item
-        for item in candidate.nodes or []
+        str(getattr(item, "id", "")).casefold(): item for item in candidate.nodes or []
     }
     nodes_by_id: dict[str, Node] = {}
     for item in nodes:
@@ -166,16 +174,18 @@ def _validated_graph_document(
         )
         original = source_relationships.get(key)
         properties = getattr(original, "properties", {}) or {}
-        accepted_relationships.append(Relationship(
-            source=nodes_by_id[key[0]],
-            target=nodes_by_id[key[2]],
-            type=relation["type"],
-            properties={"evidence": properties.get("evidence", "")},
-        ))
+        accepted_relationships.append(
+            Relationship(
+                source=nodes_by_id[key[0]],
+                target=nodes_by_id[key[2]],
+                type=relation["type"],
+                properties={"evidence": properties.get("evidence", "")},
+            )
+        )
     return GraphDocument(
-        nodes = list(nodes_by_id.values()),
-        relationships = accepted_relationships,
-        source = source_document,
+        nodes=list(nodes_by_id.values()),
+        relationships=accepted_relationships,
+        source=source_document,
     ), issues
 
 
@@ -189,7 +199,7 @@ async def extract_graph_document(
     accepted, issues = _validated_graph_document(
         candidate,
         document,
-        require_evidence = True,
+        require_evidence=True,
     )
     if issues:
         feedback = (
@@ -201,7 +211,7 @@ async def extract_graph_document(
             retry_extraction = await _process(
                 runtime,
                 document,
-                additional_instructions = (
+                additional_instructions=(
                     "Correct the prior unsupported candidates using only exact "
                     "transcript evidence. Every fact must include a short excerpt "
                     "copied verbatim from the transcript; include entities only "
@@ -219,11 +229,10 @@ async def extract_graph_document(
         retried, retry_issues = _validated_graph_document(
             retry_candidate,
             document,
-            require_evidence = True,
+            require_evidence=True,
         )
-        if (
-            len(retried.nodes) + len(retried.relationships)
-            > len(accepted.nodes) + len(accepted.relationships)
+        if len(retried.nodes) + len(retried.relationships) > len(accepted.nodes) + len(
+            accepted.relationships
         ):
             accepted = retried
         if retry_issues:

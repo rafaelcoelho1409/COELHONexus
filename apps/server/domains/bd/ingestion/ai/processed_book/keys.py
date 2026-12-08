@@ -1,4 +1,5 @@
 """Stable identifiers for entries in the canonical processed-book contents."""
+
 from __future__ import annotations
 
 CONTENTS_ENTRY_ID_PREFIX = "contents-"

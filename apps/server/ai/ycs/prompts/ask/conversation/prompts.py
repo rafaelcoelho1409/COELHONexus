@@ -1,4 +1,5 @@
 """Corpus-free YCS Ask conversation prompt."""
+
 from ... import service
 
 from pathlib import Path
@@ -10,4 +11,6 @@ SYSTEM_PROMPT = (
 
 
 def get_system_prompt() -> str:
-    return service.get_system_prompt("ycs.ask.conversation", SYSTEM_PROMPT)
+    return service.get_system_prompt(
+        "coelhonexus.ycs.ask.prompt.conversation", SYSTEM_PROMPT
+    )

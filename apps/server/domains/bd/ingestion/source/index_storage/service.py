@@ -1,4 +1,5 @@
 """Read pinned processed-book source rows for retrieval-store adapters."""
+
 from __future__ import annotations
 import infra
 from . import domain

@@ -24,6 +24,14 @@ export function askStreamUrl(): string {
   return client.buildUrl({ url: "/api/v1/bd/agents/search/stream" });
 }
 
+/** Absolute URL for resuming one interrupted, checkpointed Ask turn. */
+export function resumeAskTurnUrl(turnId: number): string {
+  return client.buildUrl({
+    url: "/api/v1/bd/agents/turns/{turn_id}/resume",
+    path: { turn_id: turnId },
+  });
+}
+
 export async function fetchThreadList(bookId: string): Promise<ThreadSummary[]> {
   const result = await client.request({
     method: "GET",

@@ -16,6 +16,7 @@ exact failure mode that silently broke every Qdrant ingestion run for
 weeks after NIM retired the previously-hardcoded model on 2026-08-25.
 Dimension is learned from the real endpoint response, never hardcoded —
 no provider publishes it in a models listing."""
+
 from __future__ import annotations
 import domains, infra
 from . import domain, errors, params
@@ -23,7 +24,6 @@ from . import domain, errors, params
 import asyncio
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from typing import Optional
 
 from langchain_core.embeddings import Embeddings
 
@@ -41,7 +41,9 @@ logger = logging.getLogger(__name__)
 # thread) is safe regardless of whether the CALLING thread already has one
 # running — asyncio.run()/run_until_complete() would raise in that case,
 # a separate thread never has that conflict.
-_bridge_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="ycs-embed-bridge")
+_bridge_executor = ThreadPoolExecutor(
+    max_workers=4, thread_name_prefix="ycs-embed-bridge"
+)
 
 
 def _run_async_sync(coro):
@@ -82,7 +84,10 @@ class ExternalEmbeddings(Embeddings):
         last_err: Exception | None = None
         for attempt in range(params.PROBE_RETRY_ATTEMPTS):
             try:
-                vector, meta = await domains.settings.embeddings.service.embed_probe_async()
+                (
+                    vector,
+                    meta,
+                ) = await domains.settings.embeddings.service.embed_probe_async()
                 self._record([vector] if vector else [], meta.get("deployment"))
                 return self.dimensions or 0, self.last_model or ""
             except Exception as e:
@@ -110,7 +115,10 @@ class ExternalEmbeddings(Embeddings):
         for i in range(0, len(texts), params.BATCH_SIZE):
             batch = texts[i : i + params.BATCH_SIZE]
             try:
-                vectors, model = await domains.settings.embeddings.service.embed_texts_async(batch)
+                (
+                    vectors,
+                    model,
+                ) = await domains.settings.embeddings.service.embed_texts_async(batch)
             except Exception as e:
                 raise errors.EmbeddingAPIError(0, f"{type(e).__name__}: {e}") from e
             self._record(vectors, model)
@@ -125,7 +133,9 @@ class ExternalEmbeddings(Embeddings):
             raise errors.EmbeddingEmptyQueryError("query text was empty")
         vectors = await self.aembed_documents([text])
         if not vectors:
-            raise errors.EmbeddingAPIError(0, "embedding endpoint returned no result for query")
+            raise errors.EmbeddingAPIError(
+                0, "embedding endpoint returned no result for query"
+            )
         return vectors[0]
 
     # --- sync (LangChain ABC compliance, for callers we don't control) ---
@@ -137,7 +147,7 @@ class ExternalEmbeddings(Embeddings):
         return _run_async_sync(self.aembed_query(text))
 
 
-_dense: Optional[ExternalEmbeddings] = None
+_dense: ExternalEmbeddings | None = None
 
 
 def create_dense_embeddings() -> ExternalEmbeddings:
@@ -162,7 +172,7 @@ async def get_embedding_info() -> tuple[int, str]:
     return await dense.probe()
 
 
-_sparse: Optional[infra.qdrant.service.FastEmbedSparse] = None
+_sparse: infra.qdrant.service.FastEmbedSparse | None = None
 
 
 def create_sparse_embeddings() -> infra.qdrant.service.FastEmbedSparse:
@@ -175,5 +185,7 @@ def create_sparse_embeddings() -> infra.qdrant.service.FastEmbedSparse:
     stateless across calls."""
     global _sparse
     if _sparse is None:
-        _sparse = infra.qdrant.service.FastEmbedSparse(model_name = params.SPARSE_MODEL_NAME)
+        _sparse = infra.qdrant.service.FastEmbedSparse(
+            model_name=params.SPARSE_MODEL_NAME
+        )
     return _sparse

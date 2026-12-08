@@ -1,4 +1,5 @@
 """Stable structural labels and relationship types for the BD graph projection."""
+
 from __future__ import annotations
 
 GRAPH_BATCH_CHARS = 18000

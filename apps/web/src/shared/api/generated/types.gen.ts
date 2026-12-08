@@ -4074,6 +4074,34 @@ export type PostBdAgentsTurnsTurnIdCancelResponses = {
 
 export type PostBdAgentsTurnsTurnIdCancelResponse = PostBdAgentsTurnsTurnIdCancelResponses[keyof PostBdAgentsTurnsTurnIdCancelResponses];
 
+export type PostBdAgentsTurnsTurnIdResumeData = {
+    body?: never;
+    path: {
+        /**
+         * Turn Id
+         */
+        turn_id: number;
+    };
+    query?: never;
+    url: '/api/v1/bd/agents/turns/{turn_id}/resume';
+};
+
+export type PostBdAgentsTurnsTurnIdResumeErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostBdAgentsTurnsTurnIdResumeError = PostBdAgentsTurnsTurnIdResumeErrors[keyof PostBdAgentsTurnsTurnIdResumeErrors];
+
+export type PostBdAgentsTurnsTurnIdResumeResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
 export type GetBdAgentsUsageThreadIdData = {
     body?: never;
     path: {
@@ -6251,6 +6279,34 @@ export type PostYcsAskTurnsTurnIdCancelResponses = {
 };
 
 export type PostYcsAskTurnsTurnIdCancelResponse = PostYcsAskTurnsTurnIdCancelResponses[keyof PostYcsAskTurnsTurnIdCancelResponses];
+
+export type PostYcsAskTurnsTurnIdResumeData = {
+    body?: never;
+    path: {
+        /**
+         * Turn Id
+         */
+        turn_id: number;
+    };
+    query?: never;
+    url: '/api/v1/ycs/ask/turns/{turn_id}/resume';
+};
+
+export type PostYcsAskTurnsTurnIdResumeErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostYcsAskTurnsTurnIdResumeError = PostYcsAskTurnsTurnIdResumeErrors[keyof PostYcsAskTurnsTurnIdResumeErrors];
+
+export type PostYcsAskTurnsTurnIdResumeResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
 
 export type GetYcsAskUsageThreadIdData = {
     body?: never;

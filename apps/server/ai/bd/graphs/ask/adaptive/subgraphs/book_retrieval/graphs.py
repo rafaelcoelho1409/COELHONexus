@@ -1,4 +1,5 @@
 """Compile Ask's shared indexed and optional external retrieval workflow."""
+
 from __future__ import annotations
 from . import states
 from ... import entities
@@ -11,7 +12,7 @@ def book_retrieval_graph():
     """Compile Ask's shared indexed and optional external retrieval workflow."""
     workflow = StateGraph(
         states.BookRetrievalState,
-        context_schema = entities.AskContext,
+        context_schema=entities.AskContext,
     )
     workflow.add_node(
         "prepare_retrieval",

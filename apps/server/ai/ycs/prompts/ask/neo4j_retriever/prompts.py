@@ -1,4 +1,5 @@
 """YCS Ask Neo4j graph retrieval prompt."""
+
 from ... import service
 
 from pathlib import Path
@@ -11,5 +12,5 @@ SYSTEM_PROMPT = (
 
 def get_system_prompt() -> str:
     return service.get_system_prompt(
-        "ycs.ask.neo4j_retriever", SYSTEM_PROMPT
+        "coelhonexus.ycs.ask.prompt.neo4j_retriever", SYSTEM_PROMPT
     )

@@ -1,11 +1,12 @@
 """Typed artifact references and runtime contexts for BD Distill."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, NotRequired, TypedDict, cast
 
 
-@dataclass(frozen = True, slots = True)
+@dataclass(frozen=True, slots=True)
 class DistillRetrievalContext:
     """Runtime identity and accounting data passed to Distill source retrievers."""
 
@@ -55,9 +56,14 @@ def merge_unique_unit_refs(left: list[UnitRef], right: list[UnitRef]) -> list[Un
             merged_by_id[unit_id] = ref
             continue
         merged = cast(UnitRef, {**previous, **ref})
-        learning_unit_ids = list(dict.fromkeys(
-            [*previous.get("learning_unit_ids", []), *ref.get("learning_unit_ids", [])]
-        ))
+        learning_unit_ids = list(
+            dict.fromkeys(
+                [
+                    *previous.get("learning_unit_ids", []),
+                    *ref.get("learning_unit_ids", []),
+                ]
+            )
+        )
         if learning_unit_ids:
             merged["learning_unit_ids"] = learning_unit_ids
         merged_by_id[unit_id] = merged
@@ -143,7 +149,9 @@ def merge_unique_chapter_refs(
                 "chapter_order",
             )
         ):
-            raise ValueError(f"chapter {chapter_id!r} has conflicting artifact references")
+            raise ValueError(
+                f"chapter {chapter_id!r} has conflicting artifact references"
+            )
         merged_by_id[chapter_id] = cast(ChapterRef, {**previous, **ref})
     return list(merged_by_id.values())
 
@@ -157,7 +165,9 @@ def merge_unique_logical_chapter_refs(
     for ref in (*left, *right):
         chapter_id = ref.get("chapter_id")
         if not isinstance(chapter_id, str) or not chapter_id:
-            raise ValueError("logical chapter references must have a non-empty chapter_id")
+            raise ValueError(
+                "logical chapter references must have a non-empty chapter_id"
+            )
         previous = merged_by_id.get(chapter_id)
         if previous is None:
             merged_by_id[chapter_id] = ref
@@ -173,6 +183,8 @@ def merge_unique_logical_chapter_refs(
                 "chapter_order",
             )
         ):
-            raise ValueError(f"logical chapter {chapter_id!r} has conflicting references")
+            raise ValueError(
+                f"logical chapter {chapter_id!r} has conflicting references"
+            )
         merged_by_id[chapter_id] = cast(LogicalChapterRef, {**previous, **ref})
     return list(merged_by_id.values())

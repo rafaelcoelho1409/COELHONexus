@@ -1,4 +1,5 @@
 """HTTP orchestration for the YCS Query workbench."""
+
 from __future__ import annotations
 import domains
 from . import schemas
@@ -21,11 +22,11 @@ async def run_simple_query(
 ) -> dict:
     return await domains.ycs.query.source.service.query_simple(
         backend,
-        app = payload.app,
-        query = payload.q,
-        limit = payload.limit,
-        offset = payload.offset,
-        request = request,
+        app=payload.app,
+        query=payload.q,
+        limit=payload.limit,
+        offset=payload.offset,
+        request=request,
     )
 
 
@@ -36,17 +37,19 @@ async def run_raw_query(
 ) -> dict:
     return await domains.ycs.query.source.service.run_raw_query(
         backend,
-        app = payload.app,
-        body_text = payload.body,
-        request = request,
+        app=payload.app,
+        body_text=payload.body,
+        request=request,
     )
 
 
-async def get_schema(backend: schemas.BackendLiteral, request: Request, *, refresh: bool) -> dict:
+async def get_schema(
+    backend: schemas.BackendLiteral, request: Request, *, refresh: bool
+) -> dict:
     schema = await domains.ycs.query.source.service.query_schema(
         backend,
-        request = request,
-        refresh = refresh,
+        request=request,
+        refresh=refresh,
     )
     return {
         "backend": backend,
@@ -62,23 +65,23 @@ def generate_query(
     request: Request,
 ) -> StreamingResponse:
     if not payload.prompt.strip():
-        raise HTTPException(status_code = 400, detail = "`prompt` is required.")
+        raise HTTPException(status_code=400, detail="`prompt` is required.")
     usage_id = uuid.uuid4().hex
 
     async def event_source():
         async for frame in domains.ycs.query.ai.service.generate_query_stream(
-            backend = backend,
-            user_prompt = payload.prompt,
-            previous = payload.previous,
-            request = request,
-            usage_id = usage_id,
+            backend=backend,
+            user_prompt=payload.prompt,
+            previous=payload.previous,
+            request=request,
+            usage_id=usage_id,
         ):
             yield f"data: {frame['data']}\n\n"
 
     return StreamingResponse(
         event_source(),
-        media_type = "text/event-stream",
-        headers = {"Cache-Control": "no-cache", "Connection": "keep-alive"},
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "Connection": "keep-alive"},
     )
 
 
@@ -91,12 +94,11 @@ async def list_history(
 ) -> dict:
     pg_url = getattr(request.app.state, "pg_url", None)
     if not pg_url:
-        raise HTTPException(status_code = 503, detail = "Postgres is not initialized.")
+        raise HTTPException(status_code=503, detail="Postgres is not initialized.")
     items = await domains.ycs.query.source.service.list_query_history_entries(
         pg_url,
-        app = app or "ycs",
-        backend = backend,
-        limit = max(1, min(limit, 200)),
+        backend=backend,
+        limit=max(1, min(limit, 200)),
     )
     return {"items": items, "total": len(items)}
 
@@ -104,16 +106,15 @@ async def list_history(
 async def save_history(request: Request, payload: schemas.SaveHistoryRequest) -> dict:
     pg_url = getattr(request.app.state, "pg_url", None)
     if not pg_url:
-        raise HTTPException(status_code = 503, detail = "Postgres is not initialized.")
+        raise HTTPException(status_code=503, detail="Postgres is not initialized.")
     if not payload.body.strip():
-        raise HTTPException(status_code = 400, detail = "`body` is required.")
+        raise HTTPException(status_code=400, detail="`body` is required.")
     entry_id = await domains.ycs.query.source.service.save_query_history_entry(
         pg_url,
-        backend = payload.backend,
-        app = payload.app,
-        body = payload.body,
-        prompt = payload.prompt,
-        favorite = payload.favorite,
+        backend=payload.backend,
+        body=payload.body,
+        prompt=payload.prompt,
+        favorite=payload.favorite,
     )
     return {"id": entry_id}
 
@@ -121,10 +122,9 @@ async def save_history(request: Request, payload: schemas.SaveHistoryRequest) ->
 async def delete_history(request: Request, entry_id: int) -> dict:
     pg_url = getattr(request.app.state, "pg_url", None)
     if not pg_url:
-        raise HTTPException(status_code = 503, detail = "Postgres is not initialized.")
+        raise HTTPException(status_code=503, detail="Postgres is not initialized.")
     deleted = await domains.ycs.query.source.service.delete_query_history_entry(
         pg_url,
         entry_id,
-        app = "ycs",
     )
     return {"deleted": deleted}

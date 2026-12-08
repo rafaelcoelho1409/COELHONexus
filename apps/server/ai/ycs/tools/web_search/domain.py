@@ -1,11 +1,11 @@
 """Normalize and format results returned by the YCS web-search provider."""
+
 from __future__ import annotations
+from . import params
 
 import json
 from typing import Any
 from urllib.parse import urlsplit
-
-from . import params
 
 
 def extract_result_items(raw: Any) -> list[dict[str, Any]]:
@@ -30,7 +30,7 @@ def extract_result_items(raw: Any) -> list[dict[str, Any]]:
 def format_web_search_results(raw: Any) -> str:
     """Render bounded result excerpts for the YCS Ask evidence context."""
     parts: list[str] = []
-    for item in extract_result_items(raw)[:params.MAX_RESULTS]:
+    for item in extract_result_items(raw)[: params.MAX_RESULTS]:
         title = item.get("title") or item.get("name") or ""
         url = item.get("url") or item.get("link") or ""
         excerpts = item.get("excerpts")
@@ -45,7 +45,7 @@ def format_web_search_results(raw: Any) -> str:
                 or excerpts
                 or ""
             )
-        excerpt = excerpt[:params.EXCERPT_CHAR_CAP]
+        excerpt = excerpt[: params.EXCERPT_CHAR_CAP]
         header = f"[{title}]({url})" if (title or url) else ""
         block = f"{header}\n{excerpt}".strip()
         if block:
@@ -57,7 +57,7 @@ def format_web_search_citations(raw: Any) -> list[dict[str, str]]:
     """Project safe, linkable external results into the YCS source-card shape."""
     citations: list[dict[str, str]] = []
     seen_urls: set[str] = set()
-    for item in extract_result_items(raw)[:params.MAX_RESULTS]:
+    for item in extract_result_items(raw)[: params.MAX_RESULTS]:
         title = str(item.get("title") or item.get("name") or "").strip()
         url = str(item.get("url") or item.get("link") or "").strip()
         try:
@@ -81,15 +81,17 @@ def format_web_search_citations(raw: Any) -> list[dict[str, str]]:
                 or excerpts
                 or ""
             )
-        snippet = " ".join(snippet.split())[:params.EXCERPT_CHAR_CAP]
+        snippet = " ".join(snippet.split())[: params.EXCERPT_CHAR_CAP]
         if not title and not snippet:
             continue
-        citations.append({
-            "title": title or parsed_url.netloc,
-            "url": url,
-            "video_id": "",
-            "channel": "",
-            "snippet": snippet,
-            "source": "web_search",
-        })
+        citations.append(
+            {
+                "title": title or parsed_url.netloc,
+                "url": url,
+                "video_id": "",
+                "channel": "",
+                "snippet": snippet,
+                "source": "web_search",
+            }
+        )
     return citations

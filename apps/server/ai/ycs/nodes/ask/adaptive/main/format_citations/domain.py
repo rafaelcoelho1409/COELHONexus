@@ -1,4 +1,5 @@
 """YCS video citation projection from transcript retrieval state."""
+
 from __future__ import annotations
 import domains
 from . import params
@@ -24,17 +25,19 @@ def format_evidence_citations(documents: list) -> list[dict]:
         if not video_id or video_id in seen_videos:
             continue
         seen_videos.add(video_id)
-        citations.append({
-            "video_id": video_id,
-            "title": metadata.get("title", ""),
-            "channel": metadata.get("channel", ""),
-            "url": metadata.get("webpage_url", ""),
-            "source": metadata.get("source", ""),
-            "snippet": _citation_snippet(document)[:params.CITE_SNIPPET_CHAR_CAP],
-            "matched_sources": domains.ycs.ask.ai.evidence.domain.retrieval_sources(
-                document
-            ),
-        })
+        citations.append(
+            {
+                "video_id": video_id,
+                "title": metadata.get("title", ""),
+                "channel": metadata.get("channel", ""),
+                "url": metadata.get("webpage_url", ""),
+                "source": metadata.get("source", ""),
+                "snippet": _citation_snippet(document)[: params.CITE_SNIPPET_CHAR_CAP],
+                "matched_sources": domains.ycs.ask.ai.evidence.domain.retrieval_sources(
+                    document
+                ),
+            }
+        )
     return citations
 
 
@@ -47,9 +50,9 @@ def _citation_snippet(document) -> str:
 
 
 def _format_structured_citations(state: dict) -> dict:
-    requested_order = list(dict.fromkeys(
-        str(item) for item in state.get("evidence_ids") or []
-    ))
+    requested_order = list(
+        dict.fromkeys(str(item) for item in state.get("evidence_ids") or [])
+    )
     requested = set(requested_order)
     documents = list(state.get("documents") or [])
     if state.get("generation_used_pre_grade_candidates"):
@@ -61,7 +64,8 @@ def _format_structured_citations(state: dict) -> dict:
             if domains.ycs.ask.ai.evidence.domain.evidence_id(document) in requested
         ]
     selected = [
-        item for item in documents
+        item
+        for item in documents
         if (
             state.get("grounded") is True
             and domains.ycs.ask.ai.evidence.domain.evidence_id(item) in requested
@@ -84,9 +88,7 @@ def _format_structured_citations(state: dict) -> dict:
         video_by_evidence_id[item_id] = video_id
         if not video_id:
             continue
-        matched_sources = domains.ycs.ask.ai.evidence.domain.retrieval_sources(
-            document
-        )
+        matched_sources = domains.ycs.ask.ai.evidence.domain.retrieval_sources(document)
         if video_id in seen_videos:
             existing = citation_by_video[video_id]
             existing["matched_sources"] = sorted(
@@ -127,7 +129,10 @@ def _format_structured_citations(state: dict) -> dict:
             if canonical_video_id != citation_video_id:
                 citation = {**citation, "video_id": canonical_video_id}
         source_key = str(
-            citation.get("video_id") or citation.get("url") or citation.get("title") or ""
+            citation.get("video_id")
+            or citation.get("url")
+            or citation.get("title")
+            or ""
         )
         if not source_key or source_key in seen_sources:
             continue
@@ -138,7 +143,7 @@ def _format_structured_citations(state: dict) -> dict:
         raw_markers = match.group(0)
         trailing_space = re.search(r"[ \t]*$", raw_markers)
         suffix = trailing_space.group(0) if trailing_space else ""
-        marker_text = raw_markers[:-len(suffix)] if suffix else raw_markers
+        marker_text = raw_markers[: -len(suffix)] if suffix else raw_markers
         ids: list[str] = []
         for marker in re.findall(r"\[\[([^\]\n]{1,200})\]\]", marker_text):
             ids.extend(item.strip() for item in marker.split(","))
@@ -155,7 +160,9 @@ def _format_structured_citations(state: dict) -> dict:
                 titles_by_video.setdefault(video_id, title)
 
         titles = [title or "this video" for title in titles_by_video.values()]
-        rendered = " " + " ".join(f"[Video: {title}]" for title in titles) if titles else ""
+        rendered = (
+            " " + " ".join(f"[Video: {title}]" for title in titles) if titles else ""
+        )
         return rendered + suffix
 
     answer = re.sub(
@@ -165,7 +172,8 @@ def _format_structured_citations(state: dict) -> dict:
     ).strip()
     if state.get("generation_error_type"):
         return {
-            "generation": answer or (
+            "generation": answer
+            or (
                 "Error generating answer: the configured language model could not "
                 "complete this response. Please retry."
             ),
@@ -191,9 +199,7 @@ def _format_structured_citations(state: dict) -> dict:
         selected = []
     if not is_external_search and state.get("grounded") is not True:
         if state.get("generation_claims"):
-            answer = (
-                "I could not verify a direct answer from the retrieved video transcripts."
-            )
+            answer = "I could not verify a direct answer from the retrieved video transcripts."
         elif answer:
             normalized_answer = answer.casefold()
             has_disclosure = any(
@@ -246,7 +252,9 @@ def _format_structured_citations(state: dict) -> dict:
                 "\n\nThe retrieved transcript evidence covers only part of this question; "
                 "these supported points may not be exhaustive."
             )
-        elif state.get("retrieval_coverage") == "unknown" or state.get("grading_error_type"):
+        elif state.get("retrieval_coverage") == "unknown" or state.get(
+            "grading_error_type"
+        ):
             answer += (
                 "\n\nThe answer claims were checked against their cited video passages, "
                 "but evidence coverage could not be assessed, so this summary may be incomplete."

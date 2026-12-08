@@ -1,4 +1,5 @@
 """YCS Docling Graph agent for transcript knowledge-graph extraction."""
+
 from __future__ import annotations
 import domains
 from . import params, service
@@ -8,20 +9,14 @@ from typing import Any
 
 
 def graph_model(model: Any, *, run_id: str | None = None) -> Any:
-    """Attach Langfuse tracing and per-run token attribution to the chat model."""
-    langfuse_callback = domains.settings.observability.service.build_langfuse_callback()
-    callbacks = [langfuse_callback] if langfuse_callback is not None else []
-    if run_id:
-        callbacks.append(
-            domains.settings.llm_counter.service.LLMCounterCallback(
-                emit_otel_span=langfuse_callback is None,
-            )
-        )
-    if not callbacks:
+    """Attach per-run token attribution; the ingestion graph supplies tracing."""
+    if not run_id:
         return model
     return model.with_config(
         config={
-            "callbacks": callbacks,
+            "callbacks": [
+                domains.settings.llm_counter.service.LLMCounterCallback()
+            ],
         },
     )
 
@@ -36,7 +31,7 @@ def graph_extractor(
     configured_model = graph_model(model, run_id=run_id)
     with domains.settings.observability.service.langfuse_asset_scope("ycs"):
         instructions = prompts.service.get_system_prompt(
-            "ycs.rag.graph_extractor",
+            "coelhonexus.ycs.ingestion.prompt.graph_extractor",
             prompts.ingestion.graph_extractor.prompts.SYSTEM_PROMPT,
         )
     return service.GraphExtractionAgent(

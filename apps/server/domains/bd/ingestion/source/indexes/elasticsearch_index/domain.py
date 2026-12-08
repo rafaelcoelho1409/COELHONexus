@@ -1,4 +1,5 @@
 """Stable book and page identifiers for the shared full-text index."""
+
 from __future__ import annotations
 
 import hashlib
@@ -16,7 +17,7 @@ def page_document_id(
     page_number: int,
 ) -> str:
     """Return a collision-safe Elasticsearch ID for one versioned book page."""
-    identity = f"coelhonexus:bd:page:{book_id}:{agentic_run_id}:{revision}:{page_number}"
+    identity = (
+        f"coelhonexus:bd:page:{book_id}:{agentic_run_id}:{revision}:{page_number}"
+    )
     return hashlib.sha256(identity.encode("utf-8")).hexdigest()
-
-

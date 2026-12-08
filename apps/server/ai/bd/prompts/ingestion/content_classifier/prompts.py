@@ -11,5 +11,5 @@ SYSTEM_PROMPT = (
 
 def get_system_prompt() -> str:
     return service.get_system_prompt(
-        "bd.ingestion.content_classifier", SYSTEM_PROMPT
+        "coelhonexus.bd.ingestion.prompt.content_classifier", SYSTEM_PROMPT
     )

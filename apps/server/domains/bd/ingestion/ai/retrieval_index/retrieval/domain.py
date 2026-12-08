@@ -1,4 +1,5 @@
 """Deterministic ranking and fusion rules for BD retrieval evidence."""
+
 from __future__ import annotations
 from . import params
 
@@ -27,8 +28,7 @@ def _backend_scores(item: dict[str, Any], source: str) -> dict[str, list[float]]
         for name, values in scores.items():
             if isinstance(values, list):
                 normalized[str(name)] = [
-                    float(value) for value in values
-                    if isinstance(value, (int, float))
+                    float(value) for value in values if isinstance(value, (int, float))
                 ]
             elif isinstance(values, (int, float)):
                 normalized[str(name)] = [float(values)]
@@ -53,10 +53,12 @@ def build_rerank_passages(
         citation = item.get("citation") or {}
         title = str(citation.get("title") or "").strip()
         text = str(item.get("text") or "").strip()
-        passages.append({
-            "id": index,
-            "text": f"{title}\n{text}"[:char_cap],
-        })
+        passages.append(
+            {
+                "id": index,
+                "text": f"{title}\n{text}"[:char_cap],
+            }
+        )
     return passages
 
 
@@ -69,7 +71,7 @@ def apply_rerank_results(
     """Apply cross-encoder scores while retaining evidence outside the ranked head."""
     ordered: list[dict[str, Any]] = []
     seen: set[int] = set()
-    for rank, result in enumerate(results[:top_k], start = 1):
+    for rank, result in enumerate(results[:top_k], start=1):
         try:
             index = int(result["id"])
             score = float(result["score"])
@@ -114,7 +116,7 @@ def fuse_evidence(
                 pass
         if weight == 0:
             continue
-        for rank, item in enumerate(ranked, start = 1):
+        for rank, item in enumerate(ranked, start=1):
             identity = _identity(item)
             if not identity:
                 continue
@@ -148,8 +150,8 @@ def fuse_evidence(
 
     ordered = sorted(
         fused.items(),
-        key = lambda pair: (-pair[1]["score"], pair[0]),
-    )[:params.MAX_MERGED_EVIDENCE if limit is None else max(1, min(int(limit), 500))]
+        key=lambda pair: (-pair[1]["score"], pair[0]),
+    )[: params.MAX_MERGED_EVIDENCE if limit is None else max(1, min(int(limit), 500))]
     evidence = []
     for _, value in ordered:
         item = value["item"]

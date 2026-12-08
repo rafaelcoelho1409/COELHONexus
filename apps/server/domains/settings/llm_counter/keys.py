@@ -1,4 +1,5 @@
 """Valkey / RustFS key builders for the shared LLM-usage counters."""
+
 from __future__ import annotations
 
 from urllib.parse import quote

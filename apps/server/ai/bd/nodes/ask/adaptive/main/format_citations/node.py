@@ -1,4 +1,5 @@
 """LangGraph node wrapper for citation formatting."""
+
 from __future__ import annotations
 from . import domain
 from ...... import graphs

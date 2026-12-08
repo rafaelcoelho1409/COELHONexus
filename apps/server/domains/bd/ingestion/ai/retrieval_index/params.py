@@ -1,4 +1,5 @@
 """Operational limits and identifiers for the Agentic RAG workflow."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -16,8 +17,8 @@ RUN_LOCK_RENEW_S = 45
 RUN_LOCK_RETRY_S = 10
 CANCEL_FLAG_TTL_S = 86400
 STALE_JOB_AFTER_S = 1800
-# Keep the registered Celery ID stable across the domain-module move.
-TASK_NAME = "domains.bd.ingestion.ai.retrieval_index.task.index_processed_book"
+# Stable Celery ID, independent of the Python module path.
+TASK_NAME = "coelhonexus.bd.ingestion.indexing.index_book_revision"
 NODE_ORDER = (
     "pin_sources",
     "elasticsearch",

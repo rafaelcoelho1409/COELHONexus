@@ -1,4 +1,5 @@
 """External source integrations and shared source-index contracts for YCS."""
+
 from __future__ import annotations
 
 import importlib

@@ -1,4 +1,5 @@
 """Book-evidence answer generation for BD Ask."""
+
 from __future__ import annotations
 import domains
 from ...... import agents, graphs, skills
@@ -23,16 +24,19 @@ def _render_supported_claims(answer, documents: list[dict], claim_limit: int):
     generation_claims: list[dict[str, list[str] | str]] = []
     for claim in answer.claims[:claim_limit]:
         text = claim.text.strip()
-        claim_ids = list(dict.fromkeys(
-            str(item) for item in claim.evidence_ids
-            if str(item) in available_ids
-        ))
+        claim_ids = list(
+            dict.fromkeys(
+                str(item) for item in claim.evidence_ids if str(item) in available_ids
+            )
+        )
         if not text or not claim_ids:
             continue
         new_ids = [item for item in claim_ids if item not in evidence_ids]
         if len(evidence_ids) + len(new_ids) > 12:
-            new_ids = new_ids[:12 - len(evidence_ids)]
-            claim_ids = [item for item in claim_ids if item in evidence_ids or item in new_ids]
+            new_ids = new_ids[: 12 - len(evidence_ids)]
+            claim_ids = [
+                item for item in claim_ids if item in evidence_ids or item in new_ids
+            ]
         if not claim_ids:
             continue
         evidence_ids.extend(new_ids)
@@ -69,8 +73,7 @@ def _render_sub_answers(
         if isinstance(item, dict) and item.get("id")
     }
     by_question = {
-        " ".join(facet.question.split()).casefold(): facet
-        for facet in facets
+        " ".join(facet.question.split()).casefold(): facet for facet in facets
     }
     rendered = []
     for question in questions:
@@ -80,8 +83,12 @@ def _render_sub_answers(
             for evidence_id in (facet.evidence_ids if facet else [])
             if str(evidence_id) in available_ids
         }
-        answer = (facet.answer.strip() if facet else "") if supported_ids else (
-            "The retrieved passages did not establish a reliable answer to this sub-question."
+        answer = (
+            (facet.answer.strip() if facet else "")
+            if supported_ids
+            else (
+                "The retrieved passages did not establish a reliable answer to this sub-question."
+            )
         )
         supporting = [
             item
@@ -102,18 +109,22 @@ def _render_sub_answers(
             for item in supporting[:3]
             if item.get("text")
         )
-        sources = sorted({
-            str(source)
-            for item in supporting
-            for source in (item.get("matched_sources") or [item.get("source")])
-            if source
-        })
-        rendered.append({
-            "sub_question": question,
-            "answer": answer,
-            "evidence_preview": evidence_preview,
-            "retrieval_sources": sources,
-        })
+        sources = sorted(
+            {
+                str(source)
+                for item in supporting
+                for source in (item.get("matched_sources") or [item.get("source")])
+                if source
+            }
+        )
+        rendered.append(
+            {
+                "sub_question": question,
+                "answer": answer,
+                "evidence_preview": evidence_preview,
+                "retrieval_sources": sources,
+            }
+        )
     return rendered
 
 
@@ -121,7 +132,9 @@ async def generate_answer(
     state: dict,
     runtime: Runtime[graphs.ask.adaptive.entities.AskContext],
 ) -> dict:
-    domains.settings.llm_counter.service.set_node(node = "generate" if state.get("mode") != "deep" else "synthesize")
+    domains.settings.llm_counter.service.set_node(
+        node="generate" if state.get("mode") != "deep" else "synthesize"
+    )
     if state.get("grading_error_type"):
         return {
             "generation": (
@@ -192,9 +205,9 @@ async def generate_answer(
             runtime.context.answerer,
             agents.ask.schemas.EvidenceAnswer,
             payload,
-            skill_files = skills.service.files_for("ask_answerer"),
+            skill_files=skills.service.files_for("ask_answerer"),
         )
-    except Exception as error:  # noqa: BLE001 — return a safe state when generation is unavailable.
+    except Exception as error:
         logger.exception("BD Ask answer generation failed")
         return {
             "generation": "",
@@ -243,7 +256,7 @@ async def generate_answer(
                 runtime.context.answerer,
                 agents.ask.schemas.EvidenceAnswer,
                 recovery_payload,
-                skill_files = skills.service.files_for("ask_answerer"),
+                skill_files=skills.service.files_for("ask_answerer"),
             )
             if answer.sub_answers:
                 facet_answers = answer.sub_answers
@@ -252,7 +265,7 @@ async def generate_answer(
                 documents,
                 min(claim_limit, 4),
             )
-        except Exception:  # noqa: BLE001 — retain the safe abstention after a failed recovery.
+        except Exception:
             logger.exception("BD Ask answer recovery failed")
     if not rendered_claims:
         generation = (

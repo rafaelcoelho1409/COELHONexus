@@ -1,9 +1,9 @@
 """YCS query operations for this retrieval backend."""
+
 from __future__ import annotations
 import infra
 from . import patterns
 from ... import domain, errors, params
-from ..... import ask
 
 import logging
 import time
@@ -69,7 +69,11 @@ def _raw_disallowed(backend: str, app: str, message: str) -> dict[str, Any]:
 
 
 async def query_simple(
-    *, app: str, q: str, limit: int, request: Request,
+    *,
+    app: str,
+    q: str,
+    limit: int,
+    request: Request,
 ) -> dict[str, Any]:
     """Cypher search over the app's labels.
 
@@ -90,7 +94,7 @@ async def query_simple(
     t0 = time.monotonic()
     try:
         with infra.neo4j.service.query_span(
-            operation = "search" if raw_q else "browse",
+            operation="search" if raw_q else "browse",
         ):
             async with infra.neo4j.service.session() as session:
                 result = await session.run(cypher, cypher_params)
@@ -98,20 +102,29 @@ async def query_simple(
     except Exception as e:  # noqa: BLE001
         logger.warning(f"[ycs:query:neo4j] cypher failed: {type(e).__name__}: {e}")
         return _envelope(
-            params.BACKEND_NEO4J, app, q, hits = [], total = 0, t0 = t0,
-            error = f"{type(e).__name__}: {str(e)[:200]}",
+            params.BACKEND_NEO4J,
+            app,
+            q,
+            hits=[],
+            total=0,
+            t0=t0,
+            error=f"{type(e).__name__}: {str(e)[:200]}",
         )
 
-    hits = [domain.project_neo4j_row(r, app = app) for r in records]
-    return _envelope(params.BACKEND_NEO4J, app, q, hits, total = len(hits), t0 = t0)
+    hits = [domain.project_neo4j_row(r, app=app) for r in records]
+    return _envelope(params.BACKEND_NEO4J, app, q, hits, total=len(hits), t0=t0)
 
 
 async def run_raw_query(
-    *, app: str, body_text: str, request: Request | None = None,
+    *,
+    app: str,
+    body_text: str,
+    request: Request | None = None,
 ) -> dict[str, Any]:
     if not domain.is_supported(app, params.BACKEND_NEO4J):
         return _raw_disallowed(
-            params.BACKEND_NEO4J, app,
+            params.BACKEND_NEO4J,
+            app,
             f"{app!r} has no presence in Neo4j.",
         )
     try:
@@ -122,9 +135,11 @@ async def run_raw_query(
     t0 = time.monotonic()
     try:
         with infra.neo4j.service.query_span(
-            operation = "raw_cypher",
+            operation="raw_cypher",
         ):
-            async with infra.neo4j.service.session(default_access_mode = "READ") as session:
+            async with infra.neo4j.service.session(
+                default_access_mode="READ"
+            ) as session:
                 result = await session.run(body_text)
                 records = []
                 truncated = False
@@ -136,8 +151,11 @@ async def run_raw_query(
     except Exception as e:  # noqa: BLE001
         logger.warning(f"[ycs:query:raw_neo4j] failed: {type(e).__name__}: {e}")
         return _raw_envelope(
-            params.BACKEND_NEO4J, app, t0, ok = False,
-            error = f"{type(e).__name__}: {str(e)[:400]}",
+            params.BACKEND_NEO4J,
+            app,
+            t0,
+            ok=False,
+            error=f"{type(e).__name__}: {str(e)[:400]}",
         )
 
     projected: list[dict[str, Any]] = []
@@ -153,20 +171,24 @@ async def run_raw_query(
             bits.append(f"{k}={s[:60]}")
             if len(bits) >= 2:
                 break
-        projected.append({
-            "summary": "  ".join(bits) if bits else "(empty row)",
-            "raw":     domain.neo4j_jsonify(r),
-        })
+        projected.append(
+            {
+                "summary": "  ".join(bits) if bits else "(empty row)",
+                "raw": domain.neo4j_jsonify(r),
+            }
+        )
     notes = (
         [f"Result rows were capped at {params.MAX_RAW_RESULT_HITS}."]
         if truncated
         else []
     )
     return _raw_envelope(
-        params.BACKEND_NEO4J, app, t0,
-        hits  = projected,
-        total = len(projected),
-        notes = notes,
+        params.BACKEND_NEO4J,
+        app,
+        t0,
+        hits=projected,
+        total=len(projected),
+        notes=notes,
     )
 
 
@@ -196,9 +218,11 @@ async def _build_neo4j_schema_live() -> dict[str, Any]:
     }
     try:
         with infra.neo4j.service.query_span(
-            operation = "schema_introspect",
+            operation="schema_introspect",
         ):
-            async with infra.neo4j.service.session(default_access_mode = "READ") as session:
+            async with infra.neo4j.service.session(
+                default_access_mode="READ"
+            ) as session:
                 r = await session.run(patterns.SCHEMA_CYPHER_LABELS)
                 row = await r.single()
                 out["labels"] = list(row["labels"]) if row else []
@@ -211,15 +235,17 @@ async def _build_neo4j_schema_live() -> dict[str, Any]:
                 props_by_label: dict[str, list[dict[str, Any]]] = {}
                 async for row in r:
                     labels = list(row["nodeLabels"] or [])
-                    name   = row["propertyName"]
-                    types  = list(row["propertyTypes"] or [])
+                    name = row["propertyName"]
+                    types = list(row["propertyTypes"] or [])
                     if not name:
                         continue
                     for lab in labels:
-                        props_by_label.setdefault(lab, []).append({
-                            "name":  name,
-                            "types": types,
-                        })
+                        props_by_label.setdefault(lab, []).append(
+                            {
+                                "name": name,
+                                "types": types,
+                            }
+                        )
                 out["node_properties"] = props_by_label
 
                 # Real connectivity — frequency-ranked. This is the
@@ -229,12 +255,14 @@ async def _build_neo4j_schema_live() -> dict[str, Any]:
                 try:
                     r = await session.run(patterns.SCHEMA_CYPHER_REL_PATTERNS)
                     async for row in r:
-                        out["relationship_patterns"].append({
-                            "src":   row["src"],
-                            "rel":   row["rel"],
-                            "dst":   row["dst"],
-                            "count": int(row["n"] or 0),
-                        })
+                        out["relationship_patterns"].append(
+                            {
+                                "src": row["src"],
+                                "rel": row["rel"],
+                                "dst": row["dst"],
+                                "count": int(row["n"] or 0),
+                            }
+                        )
                 except Exception as e:  # noqa: BLE001
                     logger.debug(f"[ycs:query:schema:neo4j] rel patterns failed: {e}")
 
@@ -243,16 +271,19 @@ async def _build_neo4j_schema_live() -> dict[str, Any]:
                 for lab in (out["labels"] or [])[:10]:
                     try:
                         r = await session.run(
-                            patterns.SCHEMA_CYPHER_LABEL_SAMPLES, {"label": lab},
+                            patterns.SCHEMA_CYPHER_LABEL_SAMPLES,
+                            {"label": lab},
                         )
                         samples: list[dict[str, Any]] = []
                         async for row in r:
                             n = row["n"]
                             props = dict(n) if n else {}
-                            samples.append({
-                                "id":         n.element_id if n else None,
-                                "properties": domain.truncate_doc(props),
-                            })
+                            samples.append(
+                                {
+                                    "id": n.element_id if n else None,
+                                    "properties": domain.truncate_doc(props),
+                                }
+                            )
                         out["node_samples"][lab] = samples
                     except Exception as e:  # noqa: BLE001
                         logger.debug(
@@ -280,7 +311,9 @@ async def _build_neo4j_schema() -> dict[str, Any]:
     try:
         live = await _build_neo4j_schema_live()
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"[ycs:query:schema:neo4j] live fetch failed: {type(e).__name__}: {e}")
+        logger.warning(
+            f"[ycs:query:schema:neo4j] live fetch failed: {type(e).__name__}: {e}"
+        )
         return declared
     return domain.merge_neo4j_schema(declared, live)
 
@@ -292,11 +325,11 @@ async def query_schema() -> dict[str, Any]:
 
 async def validate_query(body_text: str) -> tuple[bool, str | None]:
     """Check read-only Cypher and ask Neo4j to build its execution plan."""
-    valid, error = domain.check_with_safety(body_text, backend = params.BACKEND_NEO4J)
+    valid, error = domain.check_with_safety(body_text, backend=params.BACKEND_NEO4J)
     if not valid:
         return False, error
     try:
-        async with infra.neo4j.service.session(default_access_mode = "READ") as session:
+        async with infra.neo4j.service.session(default_access_mode="READ") as session:
             result = await session.run(f"EXPLAIN {body_text}")
             summary = await result.consume()
         warnings = [
@@ -313,10 +346,22 @@ async def validate_query(body_text: str) -> tuple[bool, str | None]:
         ]
         if warnings:
             details = "; ".join(
-                str(getattr(item, "description", "Unknown graph label, relationship, or property"))
+                str(
+                    getattr(
+                        item,
+                        "description",
+                        "Unknown graph label, relationship, or property",
+                    )
+                )
                 for item in warnings
             )
-            return False, f"Neo4j query does not match the live graph schema: {details[:300]}"
+            return (
+                False,
+                f"Neo4j query does not match the live graph schema: {details[:300]}",
+            )
     except Exception as error:  # noqa: BLE001 - return details for one repair attempt.
-        return False, f"Neo4j rejected the query plan: {type(error).__name__}: {str(error)[:300]}"
+        return (
+            False,
+            f"Neo4j rejected the query plan: {type(error).__name__}: {str(error)[:300]}",
+        )
     return True, None

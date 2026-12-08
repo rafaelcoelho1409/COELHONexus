@@ -1,4 +1,5 @@
 """Read evidence directly from the published BD retrieval stores."""
+
 from __future__ import annotations
 
 import json
@@ -11,23 +12,149 @@ import infra
 from . import params, schemas
 
 _WORD_RE = re.compile(r"[\w'-]{2,}", re.UNICODE)
-_GRAPH_STOPWORDS = frozenset({
-    "a", "about", "above", "after", "again", "against", "all", "am", "an", "and",
-    "any", "are", "as", "at", "be", "because", "been", "before", "being", "below",
-    "between", "both", "but", "by", "can", "could", "did", "do", "does", "doing",
-    "down", "during", "each", "few", "for", "from", "further", "had", "has", "have",
-    "having", "he", "her", "here", "hers", "herself", "him", "himself", "his", "how",
-    "i", "if", "in", "into", "is", "it", "its", "itself", "just", "me", "more", "most",
-    "my", "myself", "no", "nor", "not", "now", "of", "off", "on", "once", "only", "or",
-    "other", "our", "ours", "ourselves", "out", "over", "own", "same", "she", "should",
-    "so", "some", "such", "than", "that", "the", "their", "theirs", "them", "themselves",
-    "then", "there", "these", "they", "this", "those", "through", "to", "too", "under",
-    "until", "up", "very", "was", "we", "were", "what", "when", "where", "which", "while",
-    "who", "whom", "why", "will", "with", "would", "you", "your", "yours", "yourself",
-    "yourselves", "author", "author's", "authors", "authors'", "conclusion", "conclusions",
-    "evidence", "relationship",
-    "relationships", "support", "supports", "supported",
-})
+_GRAPH_STOPWORDS = frozenset(
+    {
+        "a",
+        "about",
+        "above",
+        "after",
+        "again",
+        "against",
+        "all",
+        "am",
+        "an",
+        "and",
+        "any",
+        "are",
+        "as",
+        "at",
+        "be",
+        "because",
+        "been",
+        "before",
+        "being",
+        "below",
+        "between",
+        "both",
+        "but",
+        "by",
+        "can",
+        "could",
+        "did",
+        "do",
+        "does",
+        "doing",
+        "down",
+        "during",
+        "each",
+        "few",
+        "for",
+        "from",
+        "further",
+        "had",
+        "has",
+        "have",
+        "having",
+        "he",
+        "her",
+        "here",
+        "hers",
+        "herself",
+        "him",
+        "himself",
+        "his",
+        "how",
+        "i",
+        "if",
+        "in",
+        "into",
+        "is",
+        "it",
+        "its",
+        "itself",
+        "just",
+        "me",
+        "more",
+        "most",
+        "my",
+        "myself",
+        "no",
+        "nor",
+        "not",
+        "now",
+        "of",
+        "off",
+        "on",
+        "once",
+        "only",
+        "or",
+        "other",
+        "our",
+        "ours",
+        "ourselves",
+        "out",
+        "over",
+        "own",
+        "same",
+        "she",
+        "should",
+        "so",
+        "some",
+        "such",
+        "than",
+        "that",
+        "the",
+        "their",
+        "theirs",
+        "them",
+        "themselves",
+        "then",
+        "there",
+        "these",
+        "they",
+        "this",
+        "those",
+        "through",
+        "to",
+        "too",
+        "under",
+        "until",
+        "up",
+        "very",
+        "was",
+        "we",
+        "were",
+        "what",
+        "when",
+        "where",
+        "which",
+        "while",
+        "who",
+        "whom",
+        "why",
+        "will",
+        "with",
+        "would",
+        "you",
+        "your",
+        "yours",
+        "yourself",
+        "yourselves",
+        "author",
+        "author's",
+        "authors",
+        "authors'",
+        "conclusion",
+        "conclusions",
+        "evidence",
+        "relationship",
+        "relationships",
+        "support",
+        "supports",
+        "supported",
+    }
+)
+
 
 def _citation(payload: dict[str, Any], book_id: str, arm: str) -> dict[str, Any]:
     section_path = payload.get("section_path") or []
@@ -35,9 +162,13 @@ def _citation(payload: dict[str, Any], book_id: str, arm: str) -> dict[str, Any]
     page = payload.get("processed_page_number", payload.get("page_number"))
     if type(page) is not int or page < 1:
         page_numbers = payload.get("page_numbers") or []
-        page = next((item for item in page_numbers if type(item) is int and item > 0), None)
+        page = next(
+            (item for item in page_numbers if type(item) is int and item > 0), None
+        )
     source_type = str(payload.get("source_type") or "book source")
-    title = section or (f"Page {page}" if page else source_type.replace("_", " ").title())
+    title = section or (
+        f"Page {page}" if page else source_type.replace("_", " ").title()
+    )
     return {
         "title": title,
         "url": "",
@@ -45,9 +176,10 @@ def _citation(payload: dict[str, Any], book_id: str, arm: str) -> dict[str, Any]
         "page": page,
         "chapter": section,
         "section": section,
-        "snippet": str(payload.get("content") or "")[:params.MAX_EVIDENCE_CHARS],
+        "snippet": str(payload.get("content") or "")[: params.MAX_EVIDENCE_CHARS],
         "source": arm,
     }
+
 
 async def _retrieve_ingestion_vectors(
     book_id: str,
@@ -61,61 +193,82 @@ async def _retrieve_ingestion_vectors(
     dimensions = index.get("embedding_dimensions")
     if not collection or not expected_model:
         return []
-    vectors, model = await domains.settings.embeddings.service.embed_texts_async([query])
+    vectors, model = await domains.settings.embeddings.service.embed_texts_async(
+        [query]
+    )
     if model != expected_model or not vectors or len(vectors[0]) != dimensions:
-        raise ValueError("The configured embedding model does not match this book's retrieval index")
+        raise ValueError(
+            "The configured embedding model does not match this book's retrieval index"
+        )
     sparse = infra.qdrant.service.FastEmbedSparse(
-        model_name = index.get("qdrant_sparse_model") or params.SPARSE_MODEL_NAME,
+        model_name=index.get("qdrant_sparse_model") or params.SPARSE_MODEL_NAME,
     )
     sparse_vector = sparse.embed_query(query)
     models = infra.qdrant.service.models
     scope_conditions = [
-        models.FieldCondition(key = "book_id", match = models.MatchValue(value = book_id)),
-        models.FieldCondition(key = "agentic_run_id", match = models.MatchValue(value = index["agentic_run_id"])),
+        models.FieldCondition(key="book_id", match=models.MatchValue(value=book_id)),
         models.FieldCondition(
-            key = "processed_book_revision",
-            match = models.MatchValue(value = index["processed_book_revision"]),
+            key="agentic_run_id", match=models.MatchValue(value=index["agentic_run_id"])
+        ),
+        models.FieldCondition(
+            key="processed_book_revision",
+            match=models.MatchValue(value=index["processed_book_revision"]),
         ),
     ]
     profile_fingerprint = index.get("qdrant_index_profile_fingerprint")
     if isinstance(profile_fingerprint, str) and profile_fingerprint:
-        scope_conditions.append(models.FieldCondition(
-            key = "index_profile_fingerprint",
-            match = models.MatchValue(value = profile_fingerprint),
-        ))
+        scope_conditions.append(
+            models.FieldCondition(
+                key="index_profile_fingerprint",
+                match=models.MatchValue(value=profile_fingerprint),
+            )
+        )
     if page_range is not None:
         page_from, page_to = page_range
-        scope_conditions.append(models.FieldCondition(
-            key = "processed_page_number",
-            range = models.Range(gte = page_from, lte = page_to),
-        ))
-    scope = models.Filter(must = scope_conditions)
-    prefetch = [models.Prefetch(query = vectors[0], using = "dense", limit = top_k * 2, filter = scope)]
+        scope_conditions.append(
+            models.FieldCondition(
+                key="processed_page_number",
+                range=models.Range(gte=page_from, lte=page_to),
+            )
+        )
+    scope = models.Filter(must=scope_conditions)
+    prefetch = [
+        models.Prefetch(query=vectors[0], using="dense", limit=top_k * 2, filter=scope)
+    ]
     if sparse_vector is not None:
-        prefetch.append(models.Prefetch(
-            query = models.SparseVector(indices = sparse_vector.indices, values = sparse_vector.values),
-            using = "sparse", limit = top_k * 2, filter = scope,
-        ))
+        prefetch.append(
+            models.Prefetch(
+                query=models.SparseVector(
+                    indices=sparse_vector.indices, values=sparse_vector.values
+                ),
+                using="sparse",
+                limit=top_k * 2,
+                filter=scope,
+            )
+        )
     result = await infra.qdrant.service.get_qdrant().query_points(
-        collection_name = collection,
-        prefetch = prefetch,
-        query = models.FusionQuery(fusion = models.Fusion.RRF),
-        limit = top_k,
-        with_payload = True,
+        collection_name=collection,
+        prefetch=prefetch,
+        query=models.FusionQuery(fusion=models.Fusion.RRF),
+        limit=top_k,
+        with_payload=True,
     )
     evidence = []
     for point in result.points:
         payload = dict(point.payload or {})
         content = str(payload.get("content") or "").strip()
         if content:
-            evidence.append({
-                "id": f"qdrant:{point.id}",
-                "text": content[:params.MAX_EVIDENCE_CHARS],
-                "score": float(point.score or 0),
-                "source": "qdrant_hybrid",
-                "citation": _citation(payload, book_id, "qdrant_hybrid"),
-            })
+            evidence.append(
+                {
+                    "id": f"qdrant:{point.id}",
+                    "text": content[: params.MAX_EVIDENCE_CHARS],
+                    "score": float(point.score or 0),
+                    "source": "qdrant_hybrid",
+                    "citation": _citation(payload, book_id, "qdrant_hybrid"),
+                }
+            )
     return evidence
+
 
 async def _retrieve_ingestion_full_text(
     book_id: str,
@@ -124,7 +277,10 @@ async def _retrieve_ingestion_full_text(
     top_k: int = params.TOP_K,
     page_range: tuple[int, int] | None = None,
 ) -> list[dict[str, Any]]:
-    index_name = index.get("elasticsearch_passage_index") or infra.elasticsearch.keys.INDEX_BD_RAG_PASSAGES
+    index_name = (
+        index.get("elasticsearch_passage_index")
+        or infra.elasticsearch.keys.INDEX_BD_RAG_PASSAGES
+    )
     if not index_name:
         return []
     filters = [
@@ -136,26 +292,32 @@ async def _retrieve_ingestion_full_text(
     if profile_fingerprint:
         filters.append({"term": {"index_profile_fingerprint": profile_fingerprint}})
     index_domain = domains.bd.ingestion.source.indexes.elasticsearch_index.domain
-    filters.append({"term": {"book_fingerprint": index_domain.book_fingerprint(book_id)}})
+    filters.append(
+        {"term": {"book_fingerprint": index_domain.book_fingerprint(book_id)}}
+    )
     if page_range is not None:
         page_from, page_to = page_range
-        filters.append({
-            "range": {"processed_page_number": {"gte": page_from, "lte": page_to}},
-        })
+        filters.append(
+            {
+                "range": {"processed_page_number": {"gte": page_from, "lte": page_to}},
+            }
+        )
     client = infra.elasticsearch.service.new_es()
     try:
         result = await client.search(
-            index = index_name,
-            size = top_k,
-            query = {
+            index=index_name,
+            size=top_k,
+            query={
                 "bool": {
-                    "must": [{
-                        "multi_match": {
-                            "query": query,
-                            "fields": ["content^2", "section_path.text"],
-                            "type": "best_fields",
-                        },
-                    }],
+                    "must": [
+                        {
+                            "multi_match": {
+                                "query": query,
+                                "fields": ["content^2", "section_path.text"],
+                                "type": "best_fields",
+                            },
+                        }
+                    ],
                     "filter": filters,
                 },
             },
@@ -169,14 +331,17 @@ async def _retrieve_ingestion_full_text(
         content = str(payload.get("content") or "").strip()
         if not content:
             continue
-        evidence.append({
-            "id": f"elasticsearch:{hit.get('_id')}",
-            "text": content[:params.MAX_EVIDENCE_CHARS],
-            "score": float(hit.get("_score") or 0),
-            "source": "elasticsearch_bm25",
-            "citation": _citation(payload, book_id, "elasticsearch_bm25"),
-        })
+        evidence.append(
+            {
+                "id": f"elasticsearch:{hit.get('_id')}",
+                "text": content[: params.MAX_EVIDENCE_CHARS],
+                "score": float(hit.get("_score") or 0),
+                "source": "elasticsearch_bm25",
+                "citation": _citation(payload, book_id, "elasticsearch_bm25"),
+            }
+        )
     return evidence
+
 
 async def _retrieve_ingestion_graph(
     book_id: str,
@@ -189,14 +354,21 @@ async def _retrieve_ingestion_graph(
     intent = intent or schemas.Neo4jQueryIntent()
     explicit_terms = [term.casefold() for term in intent.entity_terms]
     query_terms = [
-        word.casefold() for word in _WORD_RE.findall(query)
+        word.casefold()
+        for word in _WORD_RE.findall(query)
         if word.casefold() not in _GRAPH_STOPWORDS
     ]
-    terms = list(dict.fromkeys([*explicit_terms, *query_terms]))[:params.MAX_GRAPH_TERMS]
+    terms = list(dict.fromkeys([*explicit_terms, *query_terms]))[
+        : params.MAX_GRAPH_TERMS
+    ]
     if not terms:
         return []
-    entity_types = list(dict.fromkeys(value.casefold() for value in intent.entity_types))
-    relationship_terms = list(dict.fromkeys(value.casefold() for value in intent.relationship_terms))
+    entity_types = list(
+        dict.fromkeys(value.casefold() for value in intent.entity_types)
+    )
+    relationship_terms = list(
+        dict.fromkeys(value.casefold() for value in intent.relationship_terms)
+    )
     cypher = """
         MATCH (node:COELHONexus:BD)
         WHERE node.book_id = $book_id
@@ -282,19 +454,19 @@ async def _retrieve_ingestion_graph(
         ORDER BY matched_terms DESC, name ASC, id ASC
         LIMIT $limit
     """
-    async with infra.neo4j.service.session(default_access_mode = "READ") as session:
+    async with infra.neo4j.service.session(default_access_mode="READ") as session:
         result = await session.run(
             cypher,
-            book_id = book_id,
-            agentic_run_id = index["agentic_run_id"],
-            revision = index["processed_book_revision"],
-            terms = terms,
-            entity_types = entity_types,
-            relationship_terms = relationship_terms,
-            relationship_direction = intent.relationship_direction,
-            page_from = page_range[0] if page_range is not None else None,
-            page_to = page_range[1] if page_range is not None else None,
-            limit = top_k,
+            book_id=book_id,
+            agentic_run_id=index["agentic_run_id"],
+            revision=index["processed_book_revision"],
+            terms=terms,
+            entity_types=entity_types,
+            relationship_terms=relationship_terms,
+            relationship_direction=intent.relationship_direction,
+            page_from=page_range[0] if page_range is not None else None,
+            page_to=page_range[1] if page_range is not None else None,
+            limit=top_k,
         )
         rows = await result.data()
     evidence = []
@@ -305,7 +477,8 @@ async def _retrieve_ingestion_graph(
         details.extend(
             f"{item.get('source') or ''} {item.get('kind') or item.get('type') or 'related to'} "
             f"{item.get('target') or ''}"
-            for item in relationships if isinstance(item, dict) and item.get("target")
+            for item in relationships
+            if isinstance(item, dict) and item.get("target")
         )
         relation_evidence: list[str] = []
         relation_citations: list[dict[str, Any]] = []
@@ -320,11 +493,13 @@ async def _retrieve_ingestion_graph(
             quote_value = str(item.get("quote") or "").strip()
             if quote_value:
                 relation_evidence.append(quote_value)
-            relation_citations.append({
-                "processed_page_number": item.get("processed_page_number"),
-                "source_page_number": item.get("source_page_number"),
-                "quote": quote_value,
-            })
+            relation_citations.append(
+                {
+                    "processed_page_number": item.get("processed_page_number"),
+                    "source_page_number": item.get("source_page_number"),
+                    "quote": quote_value,
+                }
+            )
         for relationship in relationships:
             if not isinstance(relationship, dict):
                 continue
@@ -332,7 +507,8 @@ async def _retrieve_ingestion_graph(
             if isinstance(evidence_values, str):
                 evidence_values = [evidence_values]
             relation_evidence.extend(
-                str(value) for value in evidence_values
+                str(value)
+                for value in evidence_values
                 if isinstance(value, str) and value.strip()
             )
             try:
@@ -352,29 +528,47 @@ async def _retrieve_ingestion_graph(
             citations = json.loads(row.get("citations") or "[]")
         except json.JSONDecodeError:
             citations = []
-        page = next((
-            item.get("processed_page_number") for item in relation_citations
-            if type(item.get("processed_page_number")) is int
-            and item["processed_page_number"] > 0
-            and (
-                page_range is None
-                or page_range[0] <= item["processed_page_number"] <= page_range[1]
-            )
-        ), None)
+        page = next(
+            (
+                item.get("processed_page_number")
+                for item in relation_citations
+                if type(item.get("processed_page_number")) is int
+                and item["processed_page_number"] > 0
+                and (
+                    page_range is None
+                    or page_range[0] <= item["processed_page_number"] <= page_range[1]
+                )
+            ),
+            None,
+        )
         if not page and isinstance(pages, list):
-            page = next((
-                item for item in pages
-                if type(item) is int and item > 0
-                and (page_range is None or page_range[0] <= item <= page_range[1])
-            ), None)
-        quote = next((
-            str(item.get("quote")) for item in relation_citations if item.get("quote")
-        ), "")
+            page = next(
+                (
+                    item
+                    for item in pages
+                    if type(item) is int
+                    and item > 0
+                    and (page_range is None or page_range[0] <= item <= page_range[1])
+                ),
+                None,
+            )
+        quote = next(
+            (
+                str(item.get("quote"))
+                for item in relation_citations
+                if item.get("quote")
+            ),
+            "",
+        )
         if not quote and isinstance(citations, list):
-            quote = next((
-                str(item.get("quote")) for item in citations
-                if isinstance(item, dict) and item.get("quote")
-            ), "")
+            quote = next(
+                (
+                    str(item.get("quote"))
+                    for item in citations
+                    if isinstance(item, dict) and item.get("quote")
+                ),
+                "",
+            )
         citation = {
             "title": str(row.get("name") or "Book graph evidence"),
             "url": "",
@@ -382,17 +576,22 @@ async def _retrieve_ingestion_graph(
             "page": page,
             "chapter": "",
             "section": "book graph",
-            "snippet": quote[:params.MAX_EVIDENCE_CHARS],
+            "snippet": quote[: params.MAX_EVIDENCE_CHARS],
             "source": "neo4j_graph",
         }
-        evidence.append({
-            "id": f"neo4j:{row.get('id')}",
-            "text": "\n".join(part for part in details if part)[:params.MAX_EVIDENCE_CHARS],
-            "score": float(row.get("matched_terms") or 0),
-            "source": "neo4j_graph",
-            "citation": citation,
-        })
+        evidence.append(
+            {
+                "id": f"neo4j:{row.get('id')}",
+                "text": "\n".join(part for part in details if part)[
+                    : params.MAX_EVIDENCE_CHARS
+                ],
+                "score": float(row.get("matched_terms") or 0),
+                "source": "neo4j_graph",
+                "citation": citation,
+            }
+        )
     return evidence
+
 
 async def retrieve_source(
     source: str,
@@ -405,9 +604,13 @@ async def retrieve_source(
 ) -> list[dict[str, Any]]:
     """Query one local store using the supplied immutable index snapshot."""
     if source == "elasticsearch":
-        return await _retrieve_ingestion_full_text(book_id, query, index, top_k, page_range)
+        return await _retrieve_ingestion_full_text(
+            book_id, query, index, top_k, page_range
+        )
     if source == "qdrant":
-        return await _retrieve_ingestion_vectors(book_id, query, index, top_k, page_range)
+        return await _retrieve_ingestion_vectors(
+            book_id, query, index, top_k, page_range
+        )
     if source == "neo4j":
         return await _retrieve_ingestion_graph(
             book_id,

@@ -5,6 +5,7 @@ Functional Core: takes a `langchain_core.documents.Document` whose
 metadata was populated by `source.chunking.domain.chunk_transcript`, projects the
 fields the Qdrant point payload carries.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -29,7 +30,9 @@ def index_profile_fingerprint(
         "chunk_separators": list(chunker_params.SEPARATORS),
         "sparse_model": embeddings_params.SPARSE_MODEL_NAME,
     }
-    encoded = json.dumps(profile, ensure_ascii = False, sort_keys = True, separators = (",", ":"))
+    encoded = json.dumps(
+        profile, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
@@ -64,25 +67,31 @@ def build_payload(doc: Document) -> dict:
     """
     md = doc.metadata
     return {
-        "content":       doc.page_content,
-        "video_id":      md["video_id"],
-        "chunk_index":   md["chunk_index"],
-        "total_chunks":  md["total_chunks"],
+        "content": doc.page_content,
+        "video_id": md["video_id"],
+        "chunk_index": md["chunk_index"],
+        "total_chunks": md["total_chunks"],
         "source_char_start": md.get("source_char_start", 0),
         "source_char_end": md.get("source_char_end", 0),
-        "title":         md.get("title", ""),
-        "channel":       md.get("channel", ""),
-        "channel_id":    md.get("channel_id", ""),
-        "lang":          md.get("lang", "en"),
-        "upload_date":   md.get("upload_date", ""),
-        "webpage_url":   md.get("webpage_url", ""),
-        "content_hash":  md.get("content_hash", ""),
+        "title": md.get("title", ""),
+        "channel": md.get("channel", ""),
+        "channel_id": md.get("channel_id", ""),
+        "lang": md.get("lang", "en"),
+        "upload_date": md.get("upload_date", ""),
+        "webpage_url": md.get("webpage_url", ""),
+        "content_hash": md.get("content_hash", ""),
         "embedding_model": md.get("embedding_model", ""),
         "embedding_dimensions": md.get("embedding_dimensions", 0),
-        "index_profile_version": md.get("index_profile_version", params.QDRANT_INDEX_PROFILE_VERSION),
-        "chunking_policy_version": md.get("chunking_policy_version", chunker_params.CHUNKING_POLICY_VERSION),
+        "index_profile_version": md.get(
+            "index_profile_version", params.QDRANT_INDEX_PROFILE_VERSION
+        ),
+        "chunking_policy_version": md.get(
+            "chunking_policy_version", chunker_params.CHUNKING_POLICY_VERSION
+        ),
         "chunk_size_chars": md.get("chunk_size_chars", chunker_params.CHUNK_SIZE_CHARS),
-        "chunk_overlap_chars": md.get("chunk_overlap_chars", chunker_params.CHUNK_OVERLAP_CHARS),
+        "chunk_overlap_chars": md.get(
+            "chunk_overlap_chars", chunker_params.CHUNK_OVERLAP_CHARS
+        ),
         "chunk_separators": md.get("chunk_separators", list(chunker_params.SEPARATORS)),
         "sparse_model": md.get("sparse_model", embeddings_params.SPARSE_MODEL_NAME),
         "index_profile_fingerprint": md.get(
@@ -110,12 +119,12 @@ def build_chunk_metadata(
     transcript. Centralizing this projection keeps the field list in
     one place (matches the payload projection above 1:1)."""
     return {
-        "lang":         lang,
-        "channel_id":   channel_id,
-        "title":        title,
-        "channel":      channel,
-        "upload_date":  upload_date,
-        "webpage_url":  webpage_url,
+        "lang": lang,
+        "channel_id": channel_id,
+        "title": title,
+        "channel": channel,
+        "upload_date": upload_date,
+        "webpage_url": webpage_url,
         "content_hash": content_hash,
         "index_profile_version": params.QDRANT_INDEX_PROFILE_VERSION,
         "chunking_policy_version": chunker_params.CHUNKING_POLICY_VERSION,
@@ -123,5 +132,7 @@ def build_chunk_metadata(
         "chunk_overlap_chars": chunk_overlap_chars,
         "chunk_separators": list(chunker_params.SEPARATORS),
         "sparse_model": embeddings_params.SPARSE_MODEL_NAME,
-        "index_profile_fingerprint": index_profile_fingerprint(chunk_size_chars, chunk_overlap_chars),
+        "index_profile_fingerprint": index_profile_fingerprint(
+            chunk_size_chars, chunk_overlap_chars
+        ),
     }

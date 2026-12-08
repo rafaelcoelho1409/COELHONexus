@@ -1,4 +1,5 @@
 """Regular expressions used by BD Ask answer formatting."""
+
 from __future__ import annotations
 
 import re

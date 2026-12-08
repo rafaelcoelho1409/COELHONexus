@@ -1,4 +1,5 @@
 """HTTP orchestration for the BD Query workbench."""
+
 from __future__ import annotations
 import domains
 from . import schemas
@@ -14,7 +15,9 @@ def get_namespaces() -> dict:
     return domains.bd.query.source.service.namespaces()
 
 
-async def run_raw_query(backend: schemas.QueryBackend, payload: schemas.RawQueryRequest) -> dict:
+async def run_raw_query(
+    backend: schemas.QueryBackend, payload: schemas.RawQueryRequest
+) -> dict:
     return await domains.bd.query.source.service.run_raw_query(backend, payload.body)
 
 
@@ -38,26 +41,28 @@ async def list_history(
 ) -> dict:
     pg_url = getattr(request.app.state, "pg_url", None)
     if not pg_url:
-        raise HTTPException(status_code = 503, detail = "Postgres is not initialized.")
+        raise HTTPException(status_code=503, detail="Postgres is not initialized.")
     items = await domains.bd.query.source.service.list_query_history(
         pg_url,
-        backend = backend,
-        limit = max(1, min(limit, 200)),
+        backend=backend,
+        limit=max(1, min(limit, 200)),
     )
     return {"items": items, "total": len(items)}
 
 
-async def save_history(request: Request, payload: schemas.SaveQueryHistoryRequest) -> dict:
+async def save_history(
+    request: Request, payload: schemas.SaveQueryHistoryRequest
+) -> dict:
     pg_url = getattr(request.app.state, "pg_url", None)
     if not pg_url:
-        raise HTTPException(status_code = 503, detail = "Postgres is not initialized.")
+        raise HTTPException(status_code=503, detail="Postgres is not initialized.")
     if not payload.body.strip():
-        raise HTTPException(status_code = 400, detail = "`body` is required.")
+        raise HTTPException(status_code=400, detail="`body` is required.")
     entry_id = await domains.bd.query.source.service.save_query_history(
         pg_url,
-        backend = payload.backend,
-        body = payload.body,
-        prompt = payload.prompt,
+        backend=payload.backend,
+        body=payload.body,
+        prompt=payload.prompt,
     )
     return {"id": entry_id}
 
@@ -65,8 +70,10 @@ async def save_history(request: Request, payload: schemas.SaveQueryHistoryReques
 async def delete_history(request: Request, entry_id: int) -> dict:
     pg_url = getattr(request.app.state, "pg_url", None)
     if not pg_url:
-        raise HTTPException(status_code = 503, detail = "Postgres is not initialized.")
-    deleted = await domains.bd.query.source.service.delete_query_history(pg_url, entry_id)
+        raise HTTPException(status_code=503, detail="Postgres is not initialized.")
+    deleted = await domains.bd.query.source.service.delete_query_history(
+        pg_url, entry_id
+    )
     return {"deleted": deleted}
 
 
@@ -75,20 +82,20 @@ def generate_query(
     payload: schemas.QueryAIRequest,
 ) -> StreamingResponse:
     if not payload.prompt.strip():
-        raise HTTPException(status_code = 400, detail = "`prompt` is required.")
+        raise HTTPException(status_code=400, detail="`prompt` is required.")
     usage_id = uuid.uuid4().hex
 
     async def event_source():
         async for frame in domains.bd.query.ai.service.generate_query_stream(
-            backend = backend,
-            user_prompt = payload.prompt,
-            previous = payload.previous,
-            usage_id = usage_id,
+            backend=backend,
+            user_prompt=payload.prompt,
+            previous=payload.previous,
+            usage_id=usage_id,
         ):
             yield f"data: {frame['data']}\n\n"
 
     return StreamingResponse(
         event_source(),
-        media_type = "text/event-stream",
-        headers = {"Cache-Control": "no-cache", "Connection": "keep-alive"},
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "Connection": "keep-alive"},
     )

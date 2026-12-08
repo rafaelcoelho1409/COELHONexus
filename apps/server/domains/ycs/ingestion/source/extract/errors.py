@@ -3,6 +3,7 @@
 yt-dlp subprocess errors live in `domains.ycs.source.source.content.errors` (both
 modules share the same subprocess wrapper shape) — only the
 input-normalization domain errors are local."""
+
 from __future__ import annotations
 
 import domains.ycs.source.source.content

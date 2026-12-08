@@ -1,4 +1,5 @@
 """Persist fetched video metadata and transcripts before store fan-out."""
+
 from __future__ import annotations
 import domains
 from .... import graphs
@@ -31,11 +32,15 @@ async def index_documents(
         [str(video_id) for video_id in metadata_result.get("failed_ids", [])],
     )
     if metadata_result.get("error") or metadata_result.get("failed", 0):
-        logger.error(f"[ycs:ingestion:graph] metadata indexing partial failure: {metadata_result}")
+        logger.error(
+            f"[ycs:ingestion:graph] metadata indexing partial failure: {metadata_result}"
+        )
 
     docs_by_parent: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for document in transcript_docs:
-        video_id = str(document.get("parent_video_id") or document.get("video_id") or "")
+        video_id = str(
+            document.get("parent_video_id") or document.get("video_id") or ""
+        )
         if video_id:
             parent_id = domains.ycs.ingestion.source.domain.parent_video_id(video_id)
             docs_by_parent[parent_id].append(document)
@@ -57,19 +62,25 @@ async def index_documents(
             and not result.get("error")
         )
         if succeeded:
-            indexed_ids.extend(str(document["video_id"]) for document in documents if document.get("video_id"))
+            indexed_ids.extend(
+                str(document["video_id"])
+                for document in documents
+                if document.get("video_id")
+            )
             indexed_transcripts += 1
             indexed_passages += int(result.get("passages_indexed", 0) or 0)
-            context.reporter.elasticsearch_finished(video_id, success = True)
+            context.reporter.elasticsearch_finished(video_id, success=True)
         else:
             failed_transcripts += max(1, int(result.get("failed", 0) or 0))
             index_failed_ids.append(video_id)
-            context.reporter.elasticsearch_finished(video_id, success = False)
-            logger.error(f"[ycs:ingestion:graph] transcript indexing failed for {video_id}: {result}")
+            context.reporter.elasticsearch_finished(video_id, success=False)
+            logger.error(
+                f"[ycs:ingestion:graph] transcript indexing failed for {video_id}: {result}"
+            )
 
     dispatched_ids = list(dict.fromkeys([*cached_ids, *indexed_ids]))
     for video_id in cached_ids:
-        context.reporter.elasticsearch_finished(video_id, success = True)
+        context.reporter.elasticsearch_finished(video_id, success=True)
     context.reporter.register_dispatched(dispatched_ids, transcript_docs)
 
     transcription_result = {

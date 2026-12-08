@@ -1,4 +1,5 @@
 """Coordinate retrieval across the published BD indexes and fuse evidence."""
+
 from __future__ import annotations
 import domains
 from . import domain, params
@@ -8,6 +9,8 @@ import logging
 import time
 from threading import Lock
 from typing import Any
+
+from flashrank import Ranker, RerankRequest
 
 
 logger = logging.getLogger(__name__)
@@ -24,13 +27,15 @@ def _get_ranker() -> Any:
         with _ranker_lock:
             if _ranker is None:
                 if time.monotonic() < _retry_after:
-                    raise RuntimeError("FlashRank initialization is in its retry cooldown")
+                    raise RuntimeError(
+                        "FlashRank initialization is in its retry cooldown"
+                    )
                 try:
-                    from flashrank import Ranker
-
                     _ranker = Ranker()
                 except Exception:
-                    _retry_after = time.monotonic() + params.RERANKER_INIT_RETRY_COOLDOWN_S
+                    _retry_after = (
+                        time.monotonic() + params.RERANKER_INIT_RETRY_COOLDOWN_S
+                    )
                     raise
     return _ranker
 
@@ -47,13 +52,13 @@ def rerank_evidence(
         return []
 
     ranker = _get_ranker()
-    from flashrank import RerankRequest
-
-    results = ranker.rerank(RerankRequest(
-        query = query,
-        passages = domain.build_rerank_passages(evidence, char_cap = char_cap),
-    ))
-    return domain.apply_rerank_results(evidence, results, top_k = top_k)
+    results = ranker.rerank(
+        RerankRequest(
+            query=query,
+            passages=domain.build_rerank_passages(evidence, char_cap=char_cap),
+        )
+    )
+    return domain.apply_rerank_results(evidence, results, top_k=top_k)
 
 
 async def _retrieve_one_source(
@@ -62,16 +67,21 @@ async def _retrieve_one_source(
     query: str,
     index: dict[str, Any],
     top_k: int,
-    neo4j_intent: domains.bd.ingestion.source.retrieval.schemas.Neo4jQueryIntent | None = None,
+    neo4j_intent: domains.bd.ingestion.source.retrieval.schemas.Neo4jQueryIntent
+    | None = None,
     page_range: tuple[int, int] | None = None,
 ) -> list[dict[str, Any]]:
     return await asyncio.wait_for(
         domains.bd.ingestion.source.retrieval.service.retrieve_source(
-            source, book_id, query, index, top_k,
-            neo4j_intent = neo4j_intent,
-            page_range = page_range,
+            source,
+            book_id,
+            query,
+            index,
+            top_k,
+            neo4j_intent=neo4j_intent,
+            page_range=page_range,
         ),
-        timeout = params.RETRIEVAL_TIMEOUT_S,
+        timeout=params.RETRIEVAL_TIMEOUT_S,
     )
 
 
@@ -79,12 +89,19 @@ async def _read_index(book_id: str, run_id: str) -> dict[str, Any]:
     """Resolve the current published Ingestion index and verify its exact run."""
     if not book_id or not run_id:
         raise ValueError("book_id and run_id are required")
-    ingestion_index = await domains.bd.ingestion.ai.retrieval_index.runs.service.read_current_index(book_id)
+    ingestion_index = (
+        await domains.bd.ingestion.ai.retrieval_index.runs.service.read_current_index(
+            book_id
+        )
+    )
     if ingestion_index is None:
         raise ValueError("The book has no completed Ingestion retrieval index")
     if ingestion_index.get("agentic_run_id") != run_id:
-        raise ValueError("The selected run is not the current Ingestion retrieval index")
+        raise ValueError(
+            "The selected run is not the current Ingestion retrieval index"
+        )
     return {**ingestion_index["index"], **ingestion_index}
+
 
 async def retrieve_source(
     book_id: str,
@@ -93,7 +110,8 @@ async def retrieve_source(
     source: str,
     *,
     top_k: int | None = None,
-    neo4j_intent: domains.bd.ingestion.source.retrieval.schemas.Neo4jQueryIntent | None = None,
+    neo4j_intent: domains.bd.ingestion.source.retrieval.schemas.Neo4jQueryIntent
+    | None = None,
     page_from: int | None = None,
     page_to: int | None = None,
 ) -> dict[str, Any]:
@@ -103,20 +121,47 @@ async def retrieve_source(
     DeepAgents. Backend failures become explicit per-source statuses so a
     partial retrieval cannot be mistaken for a complete empty result.
     """
-    query = query.strip()[:params.MAX_QUERY_CHARS]
+    query = query.strip()[: params.MAX_QUERY_CHARS]
     if not query:
-        return {"status": "invalid_query", "source": source, "query": "", "evidence": []}
+        return {
+            "status": "invalid_query",
+            "source": source,
+            "query": "",
+            "evidence": [],
+        }
     if source not in {"elasticsearch", "qdrant", "neo4j"}:
-        return {"status": "invalid_source", "source": source, "query": query, "evidence": []}
+        return {
+            "status": "invalid_source",
+            "source": source,
+            "query": query,
+            "evidence": [],
+        }
     if neo4j_intent is not None and source != "neo4j":
-        return {"status": "invalid_query", "source": source, "query": query, "evidence": []}
+        return {
+            "status": "invalid_query",
+            "source": source,
+            "query": query,
+            "evidence": [],
+        }
     if (page_from is None) != (page_to is None):
-        return {"status": "invalid_query", "source": source, "query": query, "evidence": []}
+        return {
+            "status": "invalid_query",
+            "source": source,
+            "query": query,
+            "evidence": [],
+        }
     if page_from is not None and (
-        type(page_from) is not int or type(page_to) is not int
-        or page_from < 1 or page_to < page_from
+        type(page_from) is not int
+        or type(page_to) is not int
+        or page_from < 1
+        or page_to < page_from
     ):
-        return {"status": "invalid_query", "source": source, "query": query, "evidence": []}
+        return {
+            "status": "invalid_query",
+            "source": source,
+            "query": query,
+            "evidence": [],
+        }
     if top_k is None:
         top_k = domains.bd.ingestion.source.retrieval.params.TOP_K
     top_k = max(1, min(int(top_k), domains.bd.ingestion.source.retrieval.params.TOP_K))
@@ -128,20 +173,26 @@ async def retrieve_source(
             query,
             index,
             top_k,
-            neo4j_intent = neo4j_intent,
-            page_range = (page_from, page_to) if page_from is not None else None,
+            neo4j_intent=neo4j_intent,
+            page_range=(page_from, page_to) if page_from is not None else None,
         )
     except asyncio.CancelledError:
         raise
     except TimeoutError:
         return {
-            "status": "timeout", "source": source, "query": query,
-            "evidence": [], "error_type": "TimeoutError",
+            "status": "timeout",
+            "source": source,
+            "query": query,
+            "evidence": [],
+            "error_type": "TimeoutError",
         }
     except Exception as error:  # noqa: BLE001 — one source must not mask sibling evidence.
         return {
-            "status": "unavailable", "source": source, "query": query,
-            "evidence": [], "error_type": type(error).__name__,
+            "status": "unavailable",
+            "source": source,
+            "query": query,
+            "evidence": [],
+            "error_type": type(error).__name__,
         }
     return {
         "status": "complete" if evidence else "no_results",
@@ -159,10 +210,15 @@ async def retrieve_sources(
     top_k: int | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Query all local stores concurrently and retain each backend's status."""
-    query = query.strip()[:params.MAX_QUERY_CHARS]
+    query = query.strip()[: params.MAX_QUERY_CHARS]
     if not query:
         return {
-            source: {"status": "invalid_query", "source": source, "query": "", "evidence": []}
+            source: {
+                "status": "invalid_query",
+                "source": source,
+                "query": "",
+                "evidence": [],
+            }
             for source in ("elasticsearch", "qdrant", "neo4j")
         }
     index = await _read_index(book_id, run_id)
@@ -170,20 +226,25 @@ async def retrieve_sources(
         top_k = domains.bd.ingestion.source.retrieval.params.TOP_K
     top_k = max(1, min(int(top_k), domains.bd.ingestion.source.retrieval.params.TOP_K))
     sources = ("elasticsearch", "qdrant", "neo4j")
-    results = await asyncio.gather(*(
-        asyncio.wait_for(
-            _retrieve_one_source(source, book_id, query, index, top_k),
-            timeout = params.RETRIEVAL_TIMEOUT_S,
-        )
-        for source in sources
-    ), return_exceptions = True)
+    results = await asyncio.gather(
+        *(
+            asyncio.wait_for(
+                _retrieve_one_source(source, book_id, query, index, top_k),
+                timeout=params.RETRIEVAL_TIMEOUT_S,
+            )
+            for source in sources
+        ),
+        return_exceptions=True,
+    )
     output: dict[str, dict[str, Any]] = {}
-    for source, result in zip(sources, results, strict = True):
+    for source, result in zip(sources, results, strict=True):
         if isinstance(result, BaseException):
             if not isinstance(result, Exception):
                 raise result
             output[source] = {
-                "status": "timeout" if isinstance(result, TimeoutError) else "unavailable",
+                "status": "timeout"
+                if isinstance(result, TimeoutError)
+                else "unavailable",
                 "source": source,
                 "query": query,
                 "evidence": [],
@@ -203,12 +264,14 @@ async def retrieve(book_id: str, run_id: str, query: str) -> list[dict[str, Any]
     """Retrieve and fuse evidence while preserving source failures in logs."""
     results = await retrieve_sources(book_id, run_id, query)
     unavailable = [
-        f"{source}={result['status']}" for source, result in results.items()
+        f"{source}={result['status']}"
+        for source, result in results.items()
         if result["status"] in {"unavailable", "timeout"}
     ]
     if unavailable:
         logger.warning(
-            "BD retrieval had partial backend failures: %s", ", ".join(unavailable),
+            "BD retrieval had partial backend failures: %s",
+            ", ".join(unavailable),
         )
     return fuse_evidence([result["evidence"] for result in results.values()])
 
@@ -223,7 +286,7 @@ def fuse_evidence(
     """Fuse backend or query rankings without comparing incomparable raw scores."""
     return domain.fuse_evidence(
         ranked_lists,
-        limit = limit,
-        list_weights = list_weights,
-        rank_constant = rank_constant,
+        limit=limit,
+        list_weights=list_weights,
+        rank_constant=rank_constant,
     )

@@ -1,6 +1,7 @@
 """HTTP orchestration for book-scoped Ask endpoints and streaming turns."""
+
 from __future__ import annotations
-import domains, infra
+import ai, domains, infra
 from . import schemas
 
 import asyncio
@@ -62,10 +63,26 @@ async def delete_thread(thread_id: str) -> dict:
     }
 
 
+async def resume_turn(turn_id: int) -> StreamingResponse:
+    await domains.bd.ask.source.conversation.service.ensure_table()
+    saved_turn = await domains.bd.ask.source.conversation.service.get_turn_for_resume(
+        turn_id
+    )
+    if saved_turn is None:
+        raise HTTPException(status_code=404, detail="Ask turn not found")
+    payload = schemas.AskRequest(
+        question=saved_turn["question"],
+        thread_id=saved_turn["thread_id"],
+        book_id=saved_turn["book_id"],
+    )
+    return await ask_stream(payload, resume_turn_id=turn_id)
+
+
 async def cancel_turn(turn_id: int) -> dict:
     task = _ACTIVE_TASKS.get(turn_id)
     if task is not None and not task.done():
         task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
     deleted = await domains.bd.ask.source.conversation.service.delete_turn(turn_id)
     return {"cancelled": True, "deleted": deleted}
 
@@ -83,7 +100,9 @@ async def _discard_unstarted_turn(
         async with infra.valkey.service.client() as redis:
             await redis.delete(active_turn_key)
     except Exception:
-        logger.exception("[bd:ask] could not clear unstarted turn lease after %s", reason)
+        logger.exception(
+            "[bd:ask] could not clear unstarted turn lease after %s", reason
+        )
 
 
 def _citation_event(state: dict) -> list[dict]:
@@ -167,7 +186,9 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
     if update.get("verification_status") is not None:
         thinking["verification_status"] = update["verification_status"]
     if update.get("verification_error_type") is not None:
-        thinking["verification_error_type"] = str(update["verification_error_type"])[:100]
+        thinking["verification_error_type"] = str(update["verification_error_type"])[
+            :100
+        ]
     if update.get("verification_reasoning") is not None:
         thinking["verification_reasoning"] = str(update["verification_reasoning"])[:500]
     if isinstance(update.get("verification_diagnostics"), dict):
@@ -194,13 +215,11 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
                     safe_source_results[source] = {
                         "status": str(result.get("status") or "unavailable")[:40],
                         "evidence_count": (
-                            max(0, evidence_count)
-                            if type(evidence_count) is int else 0
+                            max(0, evidence_count) if type(evidence_count) is int else 0
                         ),
                         "error_type": str(result.get("error_type") or "")[:100],
                         "duration_ms": (
-                            max(0, duration_ms)
-                            if type(duration_ms) is int else 0
+                            max(0, duration_ms) if type(duration_ms) is int else 0
                         ),
                     }
                 safe_sources_by_query[query[:400]] = safe_source_results
@@ -219,7 +238,9 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
             if isinstance(reranker, dict):
                 safe_reranker = {
                     "status": str(reranker.get("status") or "unknown")[:40],
-                    "candidate_count": _safe_nonnegative_int(reranker.get("candidate_count")),
+                    "candidate_count": _safe_nonnegative_int(
+                        reranker.get("candidate_count")
+                    ),
                     "duration_ms": _safe_nonnegative_int(reranker.get("duration_ms")),
                     "error_type": str(reranker.get("error_type") or "")[:100],
                 }
@@ -227,21 +248,35 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
                 "algorithm": str(fusion.get("algorithm") or "")[:80],
                 "rrf_k": _safe_nonnegative_int(fusion.get("rrf_k")),
                 "source_weights": safe_weights,
-                "query_fusion_count": _safe_nonnegative_int(fusion.get("query_fusion_count")),
-                "source_candidate_count": _safe_nonnegative_int(fusion.get("source_candidate_count")),
-                "book_candidate_count": _safe_nonnegative_int(fusion.get("book_candidate_count")),
-                "web_candidate_count": _safe_nonnegative_int(fusion.get("web_candidate_count")),
+                "query_fusion_count": _safe_nonnegative_int(
+                    fusion.get("query_fusion_count")
+                ),
+                "source_candidate_count": _safe_nonnegative_int(
+                    fusion.get("source_candidate_count")
+                ),
+                "book_candidate_count": _safe_nonnegative_int(
+                    fusion.get("book_candidate_count")
+                ),
+                "web_candidate_count": _safe_nonnegative_int(
+                    fusion.get("web_candidate_count")
+                ),
                 "reranker": safe_reranker,
                 "selected_count": _safe_nonnegative_int(fusion.get("selected_count")),
-                "selected_book_count": _safe_nonnegative_int(fusion.get("selected_book_count")),
-                "selected_web_count": _safe_nonnegative_int(fusion.get("selected_web_count")),
+                "selected_book_count": _safe_nonnegative_int(
+                    fusion.get("selected_book_count")
+                ),
+                "selected_web_count": _safe_nonnegative_int(
+                    fusion.get("selected_web_count")
+                ),
             }
         thinking["retrieval_diagnostics"] = {
             "queries": [
                 str(query)[:400]
                 for query in diagnostics.get("queries", [])[:6]
                 if isinstance(query, str)
-            ] if isinstance(diagnostics.get("queries"), list) else [],
+            ]
+            if isinstance(diagnostics.get("queries"), list)
+            else [],
             "sources_by_query": safe_sources_by_query,
             "fusion": safe_fusion,
         }
@@ -390,8 +425,26 @@ def _event(
     return event
 
 
-async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
+async def ask_stream(
+    payload: schemas.AskRequest,
+    *,
+    resume_turn_id: int | None = None,
+) -> StreamingResponse:
     await domains.bd.ask.source.conversation.service.ensure_table()
+    saved_turn = None
+    if resume_turn_id is not None:
+        saved_turn = (
+            await domains.bd.ask.source.conversation.service.get_turn_for_resume(
+                resume_turn_id
+            )
+        )
+        if saved_turn is None:
+            raise HTTPException(status_code=404, detail="Ask turn not found")
+        if (
+            saved_turn["thread_id"] != payload.thread_id
+            or saved_turn["book_id"] != payload.book_id
+        ):
+            raise HTTPException(status_code=409, detail="Ask turn scope does not match")
     prior_book = await domains.bd.ask.source.conversation.service.thread_book_id(
         payload.thread_id
     )
@@ -399,7 +452,11 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
         raise HTTPException(
             status_code=409, detail="An Ask thread is locked to its original book"
         )
-    index = await domains.bd.ingestion.ai.retrieval_index.runs.service.read_current_index(payload.book_id)
+    index = (
+        await domains.bd.ingestion.ai.retrieval_index.runs.service.read_current_index(
+            payload.book_id
+        )
+    )
     if index is None:
         raise HTTPException(
             status_code=409,
@@ -415,15 +472,13 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
             status_code=503,
             detail="The configured chat endpoint is unavailable",
         ) from error
-    import ai
-
-    history = await domains.bd.ask.source.conversation.service.history(
-        payload.thread_id
+    history = (
+        []
+        if resume_turn_id is not None
+        else await domains.bd.ask.source.conversation.service.history(payload.thread_id)
     )
-    turn_token = uuid.uuid4().hex
-    active_turn_key = domains.bd.ask.source.conversation.keys.active_turn_key(
-        payload.book_id, turn_token
-    )
+    turn_id = resume_turn_id
+    active_turn_key = ""
     try:
         async with (
             infra.valkey.service.client() as redis,
@@ -454,20 +509,42 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
                     detail="This book has no completed Ingestion retrieval index to ask about",
                 )
             indexed_run_id = index["agentic_run_id"]
-            await redis.set(
-                active_turn_key,
-                "1",
-                ex=domains.bd.ask.source.conversation.params.ACTIVE_TURN_TTL_S,
-            )
+            lease_acquired = False
             try:
-                turn_id = await domains.bd.ask.source.conversation.service.insert_turn(
-                    payload.book_id,
-                    indexed_run_id,
-                    payload.thread_id,
-                    payload.question,
+                if resume_turn_id is None:
+                    turn_id = (
+                        await domains.bd.ask.source.conversation.service.insert_turn(
+                            payload.book_id,
+                            indexed_run_id,
+                            payload.thread_id,
+                            payload.question,
+                        )
+                    )
+                active_turn_key = (
+                    domains.bd.ask.source.conversation.keys.active_turn_key(
+                        payload.book_id, f"turn-{turn_id}"
+                    )
                 )
+                lease_acquired = bool(
+                    await redis.set(
+                        active_turn_key,
+                        "1",
+                        ex=domains.bd.ask.source.conversation.params.ACTIVE_TURN_TTL_S,
+                        nx=True,
+                    )
+                )
+                if not lease_acquired:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="This Ask turn is already running",
+                    )
             except Exception:
-                await redis.delete(active_turn_key)
+                if lease_acquired:
+                    await redis.delete(active_turn_key)
+                if resume_turn_id is None and turn_id is not None:
+                    await domains.bd.ask.source.conversation.service.delete_turn(
+                        turn_id
+                    )
                 raise
     except HTTPException:
         raise
@@ -477,19 +554,28 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
             status_code=503, detail="Ask conversation storage is unavailable"
         ) from error
     try:
+        run_id = saved_turn["run_id"] if saved_turn is not None else indexed_run_id
         runtime = domains.bd.ask.ai.service.build_runtime(
             payload.book_id,
-            indexed_run_id,
+            run_id,
             counter_run_id=payload.thread_id,
             model=model,
+            checkpointer=infra.postgres.service.get_checkpointer(),
         )
     except Exception as error:
         logger.exception("[bd:ask] could not construct the adaptive Ask graph")
-        await _discard_unstarted_turn(
-            turn_id,
-            active_turn_key,
-            "graph construction failure",
-        )
+        if resume_turn_id is None:
+            await _discard_unstarted_turn(
+                turn_id,
+                active_turn_key,
+                "graph construction failure",
+            )
+        else:
+            try:
+                async with infra.valkey.service.client() as redis:
+                    await redis.delete(active_turn_key)
+            except Exception:
+                logger.exception("[bd:ask] could not release resume lease")
         raise HTTPException(
             status_code=503,
             detail="The BD Ask graph could not be constructed",
@@ -504,53 +590,89 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
         force_mode=payload.force_mode,
         sub_questions=payload.sub_questions,
     )
+    config = {
+        "configurable": {
+            "thread_id": domains.bd.ask.source.conversation.keys.checkpoint_thread_id(
+                turn_id
+            ),
+        },
+        "recursion_limit": ai.bd.graphs.ask.adaptive.params.RECURSION_LIMIT,
+    }
+    if resume_turn_id is not None:
+        try:
+            snapshot = await graph.aget_state(config)
+        except Exception:
+            try:
+                async with infra.valkey.service.client() as redis:
+                    await redis.delete(active_turn_key)
+            except Exception:
+                logger.exception("[bd:ask] could not release resume lease")
+            raise
+        if not snapshot.next:
+            try:
+                async with infra.valkey.service.client() as redis:
+                    await redis.delete(active_turn_key)
+            except Exception:
+                logger.exception("[bd:ask] could not release resume lease")
+            raise HTTPException(
+                status_code=409,
+                detail="This Ask turn has no pending checkpoint to resume",
+            )
+        initial_state = dict(snapshot.values or {})
     run_id = payload.thread_id
     domains.settings.llm_counter.service.set_context(ns="bd", run_id=run_id)
     started = time.monotonic()
-    thinking = {
-        "stages": {
-            "plan": {"status": "active", "action": "Planning book research"},
-            "retrieve": {"status": "queued", "action": ""},
-            "grade": {"status": "queued", "action": ""},
-            "generate": {"status": "queued", "action": ""},
-            "verify": {"status": "queued", "action": ""},
-        },
-        "book_id": payload.book_id,
-        "citations": [],
-        "deep": None,
-        "graph": {
-            "route": "",
-            "active_node": "plan_research",
-            "active_nodes": ["plan_research"],
-            "visited_nodes": [],
-            "retrieval_sources": [],
-            "status": "running",
-        },
-        "_seq": 0,
-    }
+    thinking = dict((saved_turn or {}).get("thinking_state") or {})
+    if not thinking:
+        thinking = {
+            "stages": {
+                "plan": {"status": "active", "action": "Planning book research"},
+                "retrieve": {"status": "queued", "action": ""},
+                "grade": {"status": "queued", "action": ""},
+                "generate": {"status": "queued", "action": ""},
+                "verify": {"status": "queued", "action": ""},
+            },
+            "book_id": payload.book_id,
+            "citations": [],
+            "deep": None,
+            "graph": {
+                "route": "",
+                "active_node": "plan_research",
+                "active_nodes": ["plan_research"],
+                "visited_nodes": [],
+                "retrieval_sources": [],
+                "status": "running",
+            },
+            "_seq": 0,
+        }
+    if saved_turn is not None:
+        thinking.setdefault("graph", {}).update(status="running")
     try:
         await domains.bd.ask.source.conversation.service.update_snapshot(
             turn_id,
-            "",
+            saved_turn["mode"] if saved_turn is not None else "",
             thinking,
         )
     except Exception as error:
         logger.exception("[bd:ask] could not initialize conversation turn state")
-        await _discard_unstarted_turn(
-            turn_id,
-            active_turn_key,
-            "initial state failure",
-        )
+        if resume_turn_id is None:
+            await _discard_unstarted_turn(
+                turn_id,
+                active_turn_key,
+                "initial state failure",
+            )
+        else:
+            try:
+                async with infra.valkey.service.client() as redis:
+                    await redis.delete(active_turn_key)
+            except Exception:
+                logger.exception("[bd:ask] could not release resume lease")
         raise HTTPException(
             status_code=503,
             detail="Ask could not initialize the saved run state",
         ) from error
     queue: asyncio.Queue = asyncio.Queue()
     snapshot_lock = asyncio.Lock()
-    config = {
-        "configurable": {"thread_id": payload.thread_id},
-        "recursion_limit": ai.bd.graphs.ask.adaptive.params.RECURSION_LIMIT,
-    }
 
     @infra.langfuse.features.bd.trace_run(
         "ask",
@@ -561,7 +683,7 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
         input_data={"question_chars": len(payload.question)},
     )
     async def _produce() -> dict:
-        final_state: dict = {}
+        final_state: dict = dict(initial_state or {})
         run_summary: dict = {"status": "running"}
 
         async def _heartbeat() -> None:
@@ -591,10 +713,13 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
             _heartbeat(), name=f"bd-ask-heartbeat-{turn_id}"
         )
         try:
-            async for streamed in graph.astream(
-                initial_state,
+            async for streamed in domains.settings.observability.service.langfuse_astream(
+                graph,
+                None if resume_turn_id is not None else initial_state,
+                config,
+                app="bd",
+                feature="ask",
                 context=context,
-                config=config,
                 stream_mode=["updates", "custom"],
             ):
                 if isinstance(streamed, tuple) and len(streamed) == 2:
@@ -649,7 +774,9 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
                     )
             answer = str(final_state.get("generation", ""))
             if not answer.strip():
-                raise RuntimeError("BD Ask graph completed without generating an answer")
+                raise RuntimeError(
+                    "BD Ask graph completed without generating an answer"
+                )
             run_summary = {
                 "status": "done",
                 "confidence_score": final_state.get("confidence_score"),
@@ -662,7 +789,9 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
             duration_ms = int((time.monotonic() - started) * 1000)
             thinking["duration_ms"] = duration_ms
             try:
-                thinking["usage"] = await domains.settings.llm_counter.service.read_counters(
+                thinking[
+                    "usage"
+                ] = await domains.settings.llm_counter.service.read_counters(
                     "bd",
                     run_id,
                 )
@@ -678,6 +807,17 @@ async def ask_stream(payload: schemas.AskRequest) -> StreamingResponse:
                 final_state.get("mode", "standard"),
                 thinking,
             )
+            try:
+                await infra.postgres.service.delete_checkpoint_thread(
+                    domains.bd.ask.source.conversation.keys.checkpoint_thread_id(
+                        turn_id
+                    )
+                )
+            except Exception:
+                logger.exception(
+                    "[bd:ask] could not clean completed turn checkpoints turn_id=%s",
+                    turn_id,
+                )
             await queue.put(
                 (
                     "event",

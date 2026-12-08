@@ -17,7 +17,7 @@ def operation_id(route: APIRoute) -> str:
     `GET /api/v1/bd/books`. Typed clients (the web app's generated SDK) name their functions after it,
     so it must be readable, stable and unique — a method and a path are unique by construction, which a
     `<tag>-<function name>` scheme is not (two routes named `get_page` collide)."""
-    method = sorted(route.methods or {"get"})[0].lower()
+    method = min(route.methods or {"get"}).lower()
     path = re.sub(r"[{}]", "", route.path_format.replace(":path", "")).removeprefix(
         "/api/v1"
     )

@@ -4,6 +4,7 @@ Fallback dense vector size, used only when the configured embedding
 endpoint can't be probed yet at collection-create time. The real
 dimension is learned per endpoint via `domains.settings.embeddings`
 probe at runtime — never trust this past the first probe."""
+
 from __future__ import annotations
 
 import os
@@ -24,13 +25,17 @@ from urllib.parse import urlparse
 _QDRANT_URL_RAW = os.environ.get("QDRANT_URL", "").strip()
 if _QDRANT_URL_RAW:
     _parsed = urlparse(_QDRANT_URL_RAW)
-    QDRANT_HOST  = _parsed.hostname or "qdrant"
-    QDRANT_PORT  = _parsed.port or 6333
+    QDRANT_HOST = _parsed.hostname or "qdrant"
+    QDRANT_PORT = _parsed.port or 6333
     QDRANT_HTTPS = _parsed.scheme.lower() == "https"
 else:
-    QDRANT_HOST  = os.environ.get("QDRANT_HOST", "qdrant")
-    QDRANT_PORT  = int(os.environ.get("QDRANT_PORT", "6333"))
-    QDRANT_HTTPS = os.environ.get("QDRANT_HTTPS", "false").lower() in ("1", "true", "yes")
+    QDRANT_HOST = os.environ.get("QDRANT_HOST", "qdrant")
+    QDRANT_PORT = int(os.environ.get("QDRANT_PORT", "6333"))
+    QDRANT_HTTPS = os.environ.get("QDRANT_HTTPS", "false").lower() in (
+        "1",
+        "true",
+        "yes",
+    )
 
 QDRANT_API_KEY = os.environ.get("QDRANT_API_KEY") or None
 

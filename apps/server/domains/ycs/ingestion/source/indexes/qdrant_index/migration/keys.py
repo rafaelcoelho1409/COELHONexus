@@ -1,4 +1,5 @@
 """ycs/ingestion/source/indexes/qdrant_index/migration — Valkey key builder."""
+
 from __future__ import annotations
 
 

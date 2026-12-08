@@ -1,4 +1,5 @@
 """Regular expressions used to normalize and classify processed-book headings."""
+
 from __future__ import annotations
 
 import re

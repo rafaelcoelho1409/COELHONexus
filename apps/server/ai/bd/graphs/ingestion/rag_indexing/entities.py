@@ -1,4 +1,5 @@
 """Runtime dependencies for the processed-book retrieval graph."""
+
 from __future__ import annotations
 from ... import entities
 
@@ -11,7 +12,7 @@ ProgressReporter = Callable[[str, str, dict[str, Any] | None], Awaitable[None]]
 CancelCheck = Callable[[], Awaitable[bool]]
 
 
-@dataclass(frozen = True, slots = True)
+@dataclass(frozen=True, slots=True)
 class ProcessedBookIndexDependencies:
     """Services required by nodes that index an immutable processed-book revision."""
 

@@ -1,4 +1,5 @@
 """Nodes owned by the book retrieval subgraph."""
+
 from __future__ import annotations
 
 from . import (

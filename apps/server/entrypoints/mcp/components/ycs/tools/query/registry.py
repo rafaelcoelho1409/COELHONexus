@@ -1,4 +1,5 @@
 """Register bounded YCS Query tools."""
+
 from __future__ import annotations
 from . import params, schemas, tools
 
@@ -58,7 +59,9 @@ def register_tools(mcp: FastMCP) -> None:
     )
     async def draft_query(
         backend: schemas.QueryBackend,
-        user_request: Annotated[str, Field(min_length=1, max_length=params.MAX_PROMPT_CHARS)],
+        user_request: Annotated[
+            str, Field(min_length=1, max_length=params.MAX_PROMPT_CHARS)
+        ],
         previous_query: Annotated[str, Field(max_length=params.MAX_QUERY_CHARS)] = "",
     ) -> schemas.QueryDraft:
         """Draft and validate a YCS query without running it.

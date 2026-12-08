@@ -1,4 +1,5 @@
 """Thin graph wrapper for Learning Guide validation and publication."""
+
 from __future__ import annotations
 from . import service
 from ...... import graphs
@@ -21,5 +22,5 @@ async def publish_report_with_dependencies(
         dependencies.progress_callback,
         "publish_report",
         lambda: service.publish_report(dependencies, graph_state),
-        controls = dependencies.controls,
+        controls=dependencies.controls,
     )

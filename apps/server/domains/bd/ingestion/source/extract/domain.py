@@ -1,8 +1,12 @@
 """Pure helpers for page-sliced PDF extraction."""
+
 from __future__ import annotations
 from . import params, patterns
 
-def pending_slices(n_pages: int, done_pages: set[int], size: int) -> list[tuple[int, int]]:
+
+def pending_slices(
+    n_pages: int, done_pages: set[int], size: int
+) -> list[tuple[int, int]]:
     """Return remaining 1-based inclusive page ranges, at most `size` pages each."""
     slices: list[tuple[int, int]] = []
     page = 1
@@ -11,7 +15,11 @@ def pending_slices(n_pages: int, done_pages: set[int], size: int) -> list[tuple[
             page += 1
             continue
         last = page
-        while last + 1 <= n_pages and last + 1 not in done_pages and last + 1 - page < size:
+        while (
+            last + 1 <= n_pages
+            and last + 1 not in done_pages
+            and last + 1 - page < size
+        ):
             last += 1
         slices.append((page, last))
         page = last + 1
@@ -19,7 +27,7 @@ def pending_slices(n_pages: int, done_pages: set[int], size: int) -> list[tuple[
 
 
 def figure_name(page_no: int, index: int) -> str:
-    return params.FIGURE_NAME_FORMAT.format(page_no = page_no, index = index)
+    return params.FIGURE_NAME_FORMAT.format(page_no=page_no, index=index)
 
 
 def markdown_heading_titles(markdown: str) -> list[str]:

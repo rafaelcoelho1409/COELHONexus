@@ -14,13 +14,22 @@ the `with` block:
         if span is not None:
             record_chat_response(span, model=resp.model, usage=resp.usage)
 """
+
 from __future__ import annotations
 
 import infra
 from . import keys
 
 from contextlib import contextmanager
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextvars import ContextVar
+from typing import Any, Literal
+
+
+_langfuse_callback_active: ContextVar[bool] = ContextVar(
+    "langfuse_callback_active",
+    default=False,
+)
 
 
 def _langfuse_asset_label(app: str, asset: str) -> str:
@@ -69,6 +78,92 @@ def build_langfuse_callback():
     return infra.langfuse.service.build_langchain_callback()
 
 
+def langfuse_callback_active() -> bool:
+    """Return whether the current invocation already has a Langfuse callback."""
+    return _langfuse_callback_active.get()
+
+
+@contextmanager
+def langfuse_callback_scope(
+    config: dict[str, Any] | None,
+    *,
+    app: Literal["bd", "ycs"],
+    feature: str,
+) -> Iterator[dict[str, Any] | None]:
+    """Attach one Langfuse callback to a root LangChain invocation.
+
+    Existing callbacks and config fields are preserved. The context marker lets
+    usage callbacks avoid emitting a second generation span for the same call.
+    """
+    invocation_config = dict(config or {})
+    current_callbacks = invocation_config.get("callbacks")
+    callbacks = None
+    if current_callbacks is None:
+        callbacks = []
+    elif isinstance(current_callbacks, (list, tuple)):
+        callbacks = list(current_callbacks)
+    has_langfuse_callback = any(
+        type(callback).__name__ == "CallbackHandler"
+        and type(callback).__module__.startswith("langfuse.")
+        for callback in (callbacks or [])
+    )
+    if current_callbacks is not None and callbacks is None:
+        has_langfuse_callback = (
+            type(current_callbacks).__name__ == "CallbackHandler"
+            and type(current_callbacks).__module__.startswith("langfuse.")
+        )
+    callback = (
+        None
+        if (
+            _langfuse_callback_active.get()
+            or has_langfuse_callback
+            or callbacks is None
+        )
+        else build_langfuse_callback()
+    )
+    if callback is not None and callbacks is not None:
+        callbacks.append(callback)
+    if callbacks is not None and (current_callbacks is not None or callbacks):
+        invocation_config["callbacks"] = callbacks
+
+    callback_active = (
+        _langfuse_callback_active.get()
+        or has_langfuse_callback
+        or callback is not None
+    )
+    if callback_active:
+        invocation_config.setdefault("run_name", f"coelhonexus.{app}.{feature}")
+
+    token = _langfuse_callback_active.set(callback_active)
+    try:
+        yield invocation_config if invocation_config else None
+    finally:
+        _langfuse_callback_active.reset(token)
+
+
+async def langfuse_astream(
+    runnable: Any,
+    input: Any,
+    config: dict[str, Any] | None,
+    *,
+    app: Literal["bd", "ycs"],
+    feature: str,
+    **kwargs: Any,
+) -> AsyncIterator[Any]:
+    """Stream one root LangChain invocation with its Langfuse callback scope."""
+    with langfuse_callback_scope(
+        config,
+        app=app,
+        feature=feature,
+    ) as invocation_config:
+        async for item in runnable.astream(
+            input,
+            config=invocation_config,
+            **kwargs,
+        ):
+            yield item
+
+
 def langfuse_generation_attributes() -> dict[str, str | int]:
     """Return the active managed asset fields for model observations."""
     return infra.langfuse.service.generation_attributes()
@@ -94,36 +189,40 @@ def trace_bd_node(feature: str, stage: str, node_name: str, node):
 # Spans
 # ---------------------------------------------------------------------------
 
-def _chat_span_attrs(model: str, temperature: float | None, max_tokens: int | None) -> dict:
+
+def _chat_span_attrs(
+    model: str, temperature: float | None, max_tokens: int | None
+) -> dict:
     return {
-        keys.GEN_AI_SYSTEM:                   keys.SYSTEM_NEXUS_CHAT_ENDPOINT,
-        keys.GEN_AI_OPERATION_NAME:           keys.OP_CHAT,
-        keys.GEN_AI_REQUEST_MODEL:            model,
-        keys.GEN_AI_REQUEST_TEMPERATURE:      temperature,
-        keys.GEN_AI_REQUEST_MAX_TOKENS:       max_tokens,
+        keys.GEN_AI_SYSTEM: keys.SYSTEM_NEXUS_CHAT_ENDPOINT,
+        keys.GEN_AI_OPERATION_NAME: keys.OP_CHAT,
+        keys.GEN_AI_REQUEST_MODEL: model,
+        keys.GEN_AI_REQUEST_TEMPERATURE: temperature,
+        keys.GEN_AI_REQUEST_MAX_TOKENS: max_tokens,
         infra.langfuse.keys.OBSERVATION_TYPE: infra.langfuse.keys.OBSERVATION_TYPE_GENERATION,
-        infra.langfuse.keys.KEEP:             True,
+        infra.langfuse.keys.KEEP: True,
         **infra.langfuse.service.generation_attributes(),
     }
 
 
 def chat_completion_span(
     *,
-    model:       str,
+    model: str,
     temperature: float | None = None,
-    max_tokens:  int | None   = None,
+    max_tokens: int | None = None,
 ):
     """`gen_ai.chat` client span around one chat call (unset temperature / max_tokens are omitted)."""
     return infra.opentelemetry.service.client_span(
-        keys.SPAN_NAME_CHAT, _chat_span_attrs(model, temperature, max_tokens),
+        keys.SPAN_NAME_CHAT,
+        _chat_span_attrs(model, temperature, max_tokens),
     )
 
 
 def record_chat_response(
     span: object | None,
     *,
-    model:         str,
-    input_tokens:  int | None = None,
+    model: str,
+    input_tokens: int | None = None,
     output_tokens: int | None = None,
 ) -> None:
     """Enrich an open `chat_completion_span` once the response is known."""
@@ -138,9 +237,9 @@ def record_chat_response(
 
 def start_chat_span(
     *,
-    model:       str,
+    model: str,
     temperature: float | None = None,
-    max_tokens:  int | None   = None,
+    max_tokens: int | None = None,
 ) -> object | None:
     """Split-lifecycle counterpart to `chat_completion_span`, for a
     caller that can't wrap the whole call in one `with` block — e.g. a
@@ -162,10 +261,14 @@ def start_chat_span(
     if tracer is None:
         return None
     attrs = {
-        k: v for k, v in _chat_span_attrs(model, temperature, max_tokens).items() if v is not None
+        k: v
+        for k, v in _chat_span_attrs(model, temperature, max_tokens).items()
+        if v is not None
     }
     return tracer.start_span(
-        keys.SPAN_NAME_CHAT, kind = infra.opentelemetry.service.SpanKind.CLIENT, attributes = attrs,
+        keys.SPAN_NAME_CHAT,
+        kind=infra.opentelemetry.service.SpanKind.CLIENT,
+        attributes=attrs,
     )
 
 
@@ -179,9 +282,12 @@ def end_chat_span(span: object | None, *, error: BaseException | None = None) ->
     try:
         if error is not None:
             span.set_attribute("error.type", type(error).__name__)
-            span.set_status(infra.opentelemetry.service.Status(
-                infra.opentelemetry.service.StatusCode.ERROR, type(error).__name__,
-            ))
+            span.set_status(
+                infra.opentelemetry.service.Status(
+                    infra.opentelemetry.service.StatusCode.ERROR,
+                    type(error).__name__,
+                )
+            )
         span.end()
     except Exception:
         pass
@@ -192,12 +298,12 @@ def embedding_span(*, model: str, input_count: int):
     return infra.opentelemetry.service.client_span(
         keys.SPAN_NAME_EMBED,
         {
-            keys.GEN_AI_SYSTEM:                   keys.SYSTEM_NEXUS_EMBEDDING_ENDPOINT,
-            keys.GEN_AI_OPERATION_NAME:           keys.OP_EMBEDDING,
-            keys.GEN_AI_REQUEST_MODEL:            model,
-            keys.GEN_AI_REQUEST_INPUT_COUNT:      input_count,
+            keys.GEN_AI_SYSTEM: keys.SYSTEM_NEXUS_EMBEDDING_ENDPOINT,
+            keys.GEN_AI_OPERATION_NAME: keys.OP_EMBEDDING,
+            keys.GEN_AI_REQUEST_MODEL: model,
+            keys.GEN_AI_REQUEST_INPUT_COUNT: input_count,
             infra.langfuse.keys.OBSERVATION_TYPE: infra.langfuse.keys.OBSERVATION_TYPE_EMBEDDING,
-            infra.langfuse.keys.KEEP:             True,
+            infra.langfuse.keys.KEEP: True,
         },
     )
 
@@ -205,7 +311,7 @@ def embedding_span(*, model: str, input_count: int):
 def record_embedding_response(
     span: object | None,
     *,
-    model:        str,
+    model: str,
     vector_count: int,
 ) -> None:
     """Enrich an open `embedding_span` once the response is known."""
@@ -219,31 +325,64 @@ def record_embedding_response(
 # Metrics
 # ---------------------------------------------------------------------------
 
+
 def record_gen_ai_call(
     *,
-    operation:     str,
-    model:         str,
-    outcome:       str,
-    duration_s:    float,
-    input_tokens:  int | None = None,
+    operation: str,
+    model: str,
+    outcome: str,
+    duration_s: float,
+    input_tokens: int | None = None,
     output_tokens: int | None = None,
 ) -> None:
     """`operation` ∈ {chat, embedding}; `outcome` ∈ {ok, timeout, error}."""
     try:
-        labels = {"operation": operation, "model": model, "outcome": outcome}
-        if (inst := infra.opentelemetry.service.get_instrument("gen_ai_call_duration")) is not None:
-            inst.record(duration_s, attributes = labels)
-        if (inst := infra.opentelemetry.service.get_instrument("gen_ai_call_total")) is not None:
-            inst.add(1, attributes = labels)
-        if input_tokens is not None:
-            if (inst := infra.opentelemetry.service.get_instrument("gen_ai_usage_tokens")) is not None:
-                inst.record(input_tokens, attributes = {
-                    "operation": operation, "model": model, "token_type": "input",
-                })
-        if output_tokens is not None:
-            if (inst := infra.opentelemetry.service.get_instrument("gen_ai_usage_tokens")) is not None:
-                inst.record(output_tokens, attributes = {
-                    "operation": operation, "model": model, "token_type": "output",
-                })
+        labels = {
+            "coelhonexus.ai.operation": operation,
+            "coelhonexus.ai.model": model,
+            "coelhonexus.ai.outcome": outcome,
+        }
+        if (
+            inst := infra.opentelemetry.service.get_instrument("gen_ai_call_duration")
+        ) is not None:
+            inst.record(duration_s, attributes=labels)
+        if (
+            inst := infra.opentelemetry.service.get_instrument("gen_ai_call_total")
+        ) is not None:
+            inst.add(1, attributes=labels)
+        if (
+            input_tokens is not None
+            and (
+                inst := infra.opentelemetry.service.get_instrument(
+                    "gen_ai_usage_tokens"
+                )
+            )
+            is not None
+        ):
+            inst.record(
+                input_tokens,
+                attributes={
+                    "coelhonexus.ai.operation": operation,
+                    "coelhonexus.ai.model": model,
+                    "coelhonexus.ai.token.type": "input",
+                },
+            )
+        if (
+            output_tokens is not None
+            and (
+                inst := infra.opentelemetry.service.get_instrument(
+                    "gen_ai_usage_tokens"
+                )
+            )
+            is not None
+        ):
+            inst.record(
+                output_tokens,
+                attributes={
+                    "coelhonexus.ai.operation": operation,
+                    "coelhonexus.ai.model": model,
+                    "coelhonexus.ai.token.type": "output",
+                },
+            )
     except Exception:
         pass

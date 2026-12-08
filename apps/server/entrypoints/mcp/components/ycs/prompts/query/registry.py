@@ -1,4 +1,5 @@
 """Register YCS Query drafting and investigation prompts."""
+
 from __future__ import annotations
 from . import domain
 

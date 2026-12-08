@@ -1,4 +1,5 @@
 """RAG source-artifact key access through Ingestion's canonical storage keys."""
+
 from __future__ import annotations
 from .... import ingestion
 

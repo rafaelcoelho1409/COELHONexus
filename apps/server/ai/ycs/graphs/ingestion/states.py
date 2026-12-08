@@ -1,10 +1,11 @@
 """Transient state for one bounded YCS ingestion work batch."""
+
 from __future__ import annotations
 
 from typing import Any, TypedDict
 
 
-class IngestionChunkState(TypedDict, total = False):
+class IngestionChunkState(TypedDict, total=False):
     video_ids: list[str]
     extract_id: str | None
     replay_node: str | None

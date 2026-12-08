@@ -1,17 +1,8 @@
 """FastMCP server mounted into the COELHO Nexus ASGI process."""
+
 from __future__ import annotations
-from . import components
-
-import os
-
-# The application emits its own curated OTel workflow spans. FastMCP should
-# continue context propagation without adding a second set of server spans.
-os.environ.setdefault("FASTMCP_TELEMETRY_MODE", "propagation_only")
-
-from fastmcp import FastMCP
+from . import registry
 
 
-mcp = FastMCP("COELHO Nexus", on_duplicate="error")
-components.registry.register_tools(mcp)
-components.registry.register_resources(mcp)
-components.registry.register_prompts(mcp)
+mcp = registry.mcp
+registry.register_components()

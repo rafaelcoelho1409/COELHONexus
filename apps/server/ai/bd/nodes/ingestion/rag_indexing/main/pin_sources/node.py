@@ -1,4 +1,5 @@
 """LangGraph adapter for pinning the finalized processed-book pages."""
+
 from __future__ import annotations
 import domains
 from ...... import graphs
@@ -10,7 +11,9 @@ from langgraph.runtime import Runtime
 
 async def pin_sources(
     state: graphs.ingestion.rag_indexing.states.ProcessedBookIndexState,
-    runtime: Runtime[graphs.ingestion.rag_indexing.entities.ProcessedBookIndexDependencies],
+    runtime: Runtime[
+        graphs.ingestion.rag_indexing.entities.ProcessedBookIndexDependencies
+    ],
 ) -> dict[str, Any]:
     context = runtime.context
 
@@ -25,8 +28,8 @@ async def pin_sources(
         return await domains.bd.ingestion.source.pin_sources.service.pin_sources(
             state,
             context.storage,
-            progress_callback = report_pages,
-            cancel_check = context.cancel_check,
+            progress_callback=report_pages,
+            cancel_check=context.cancel_check,
         )
 
     return await graphs.ingestion.rag_indexing.service.run_index_node(

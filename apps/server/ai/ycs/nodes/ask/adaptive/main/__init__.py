@@ -1,4 +1,5 @@
 """Nodes attached directly to the adaptive YCS Ask graph."""
+
 from __future__ import annotations
 
 from . import (
@@ -27,6 +28,6 @@ __all__ = [
     "retrieve_evidence",
     "rewrite_query",
     "run_subagents",
-    "web_search",
     "synthesize",
+    "web_search",
 ]

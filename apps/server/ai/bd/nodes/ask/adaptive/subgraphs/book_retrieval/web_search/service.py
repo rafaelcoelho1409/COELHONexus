@@ -1,4 +1,5 @@
 """Bounded external evidence retrieval through the user's selected Search MCP."""
+
 from __future__ import annotations
 import domains
 from . import params
@@ -47,13 +48,17 @@ async def search_external_evidence(
             "external_documents": cached_external,
         }
 
-    query = " ".join(str(state.get("external_search_query") or state.get("question") or "").split())
-    query = query[:params.MAX_QUERY_CHARS]
+    query = " ".join(
+        str(state.get("external_search_query") or state.get("question") or "").split()
+    )
+    query = query[: params.MAX_QUERY_CHARS]
     if not query:
         return {"external_search_status": "invalid_query"}
 
     try:
-        connection = await domains.settings.search.service.resolve_default_mcp_connection_async()
+        connection = (
+            await domains.settings.search.service.resolve_default_mcp_connection_async()
+        )
     except Exception as error:  # noqa: BLE001 — optional external search cannot break book retrieval.
         return {
             "external_search_status": "unavailable",
@@ -82,7 +87,8 @@ async def search_external_evidence(
             return source["snippet"], False
         try:
             result = await asyncio.wait_for(
-                client.call_tool(read_tool.name, arguments), timeout = params.SEARCH_TIMEOUT_S,
+                client.call_tool(read_tool.name, arguments),
+                timeout=params.SEARCH_TIMEOUT_S,
             )
         except asyncio.CancelledError:
             raise
@@ -94,30 +100,45 @@ async def search_external_evidence(
             _tool_result_data(result),
             params.MAX_SOURCE_CHARS,
         )
-        return (full_text, True) if len(full_text) >= 120 else (source["snippet"], False)
+        return (
+            (full_text, True) if len(full_text) >= 120 else (source["snippet"], False)
+        )
 
     try:
         client = domains.settings.mcp.service.build_client(
             connection,
-            timeout_s = params.SEARCH_TIMEOUT_S,
+            timeout_s=params.SEARCH_TIMEOUT_S,
         )
         async with client:
             available_tools = await asyncio.wait_for(
-                client.list_tools(), timeout = params.SEARCH_TIMEOUT_S,
+                client.list_tools(),
+                timeout=params.SEARCH_TIMEOUT_S,
             )
             search_tools = [
-                item for item in available_tools
+                item
+                for item in available_tools
                 if isinstance(getattr(item, "name", None), str)
                 and "search" in item.name.casefold()
             ]
-            read_tool = next((
-                item for item in available_tools
-                if isinstance(getattr(item, "name", None), str)
-                and item not in search_tools
-                and any(token in item.name.casefold() for token in ("fetch", "open_url", "read_url", "fetch_page"))
-            ), None)
+            read_tool = next(
+                (
+                    item
+                    for item in available_tools
+                    if isinstance(getattr(item, "name", None), str)
+                    and item not in search_tools
+                    and any(
+                        token in item.name.casefold()
+                        for token in ("fetch", "open_url", "read_url", "fetch_page")
+                    )
+                ),
+                None,
+            )
             search_tool = next(
-                (item for item in search_tools if item.name.casefold().endswith("web_search")),
+                (
+                    item
+                    for item in search_tools
+                    if item.name.casefold().endswith("web_search")
+                ),
                 search_tools[0] if search_tools else None,
             )
             if search_tool is None:
@@ -138,7 +159,8 @@ async def search_external_evidence(
                     "external_search_error": "SearchToolSchemaUnsupported",
                 }
             result = await asyncio.wait_for(
-                client.call_tool(search_tool.name, arguments), timeout = params.SEARCH_TIMEOUT_S,
+                client.call_tool(search_tool.name, arguments),
+                timeout=params.SEARCH_TIMEOUT_S,
             )
             if _tool_call_failed(result):
                 return {
@@ -149,12 +171,12 @@ async def search_external_evidence(
 
             normalized = tools.web_search.domain.normalize_sources(
                 _tool_result_data(result),
-                provider_id = connection.provider_id,
-                query = query,
-                accessed_at = time.time(),
-                limit = params.MAX_SOURCES,
+                provider_id=connection.provider_id,
+                query=query,
+                accessed_at=time.time(),
+                limit=params.MAX_SOURCES,
             )
-            source_records = normalized[:params.MAX_EVIDENCE_SOURCES]
+            source_records = normalized[: params.MAX_EVIDENCE_SOURCES]
             read_results = await asyncio.gather(
                 *(_read_source(source, client, read_tool) for source in source_records)
             )
@@ -168,7 +190,9 @@ async def search_external_evidence(
         }
 
     external_documents = []
-    for source, (evidence_text, source_read) in zip(source_records, read_results, strict = True):
+    for source, (evidence_text, source_read) in zip(
+        source_records, read_results, strict=True
+    ):
         citation = {
             "title": source["title"],
             "url": source["url"],
@@ -182,13 +206,15 @@ async def search_external_evidence(
             "published_at": source.get("published_at"),
             "source_read": source_read,
         }
-        external_documents.append({
-            "id": f"external:{source['source_id']}",
-            "text": evidence_text,
-            "score": 0.0,
-            "source": "external_search",
-            "citation": citation,
-        })
+        external_documents.append(
+            {
+                "id": f"external:{source['source_id']}",
+                "text": evidence_text,
+                "score": 0.0,
+                "source": "external_search",
+                "citation": citation,
+            }
+        )
 
     return {
         "external_search_status": "complete" if external_documents else "no_results",

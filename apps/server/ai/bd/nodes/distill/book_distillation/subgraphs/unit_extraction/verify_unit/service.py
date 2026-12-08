@@ -1,4 +1,5 @@
 """Assess whether exact source passages support extracted lesson candidates."""
+
 from __future__ import annotations
 import domains
 from . import errors
@@ -30,9 +31,13 @@ async def _repair_unverified_candidates(
         "lesson_candidates": [
             {
                 "candidate_index": index,
-                **{key: value for key, value in candidate.items() if key != "learning_unit_id"},
+                **{
+                    key: value
+                    for key, value in candidate.items()
+                    if key != "learning_unit_id"
+                },
             }
-            for index, candidate in zip(candidate_indexes, selected, strict = True)
+            for index, candidate in zip(candidate_indexes, selected, strict=True)
         ],
         "response_retry": (
             "Return exactly one corrected lesson for each supplied candidate, in the same order. Preserve the original "
@@ -42,27 +47,43 @@ async def _repair_unverified_candidates(
         ),
     }
     repair = None
-    for attempt in range(agents.distill.learning_extractor.params.MAX_STRUCTURED_RESPONSE_ATTEMPTS):
+    for attempt in range(
+        agents.distill.learning_extractor.params.MAX_STRUCTURED_RESPONSE_ATTEMPTS
+    ):
         payload = dict(repair_payload)
         if attempt:
-            payload["response_retry"] += " Return the valid LearningExtraction schema now."
+            payload["response_retry"] += (
+                " Return the valid LearningExtraction schema now."
+            )
         with domains.settings.llm_counter.service.llm_context(
-            ns = "bd",
-            run_id = run_id,
-            node_id = "learning_extractor",
-            stage = "quality_repair",
+            ns="bd",
+            run_id=run_id,
+            node_id="learning_extractor",
+            stage="quality_repair",
         ):
             result = await domains.settings.chat.service.resilient_ainvoke(
-                lambda payload = payload: dependencies.learning_extractor.ainvoke({
-                    "messages": [{"role": "user", "content": json.dumps(payload, ensure_ascii = False)}],
-                    "files": skills.service.files_for("distill_learning_extractor"),
-                }, config = {
-                    "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
-                }),
-                attempts = domains.bd.distill.ai.params.QUALITY_REPAIR_PROVIDER_ATTEMPTS,
-                wait_base_s = domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
+                lambda payload=payload: dependencies.learning_extractor.ainvoke(
+                    {
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": json.dumps(payload, ensure_ascii=False),
+                            }
+                        ],
+                        "files": skills.service.files_for("distill_learning_extractor"),
+                    },
+                    config={
+                        "callbacks": [
+                            domains.settings.llm_counter.service.LLMCounterCallback()
+                        ],
+                    },
+                ),
+                attempts=domains.bd.distill.ai.params.QUALITY_REPAIR_PROVIDER_ATTEMPTS,
+                wait_base_s=domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
             )
-        repair = domains.bd.distill.ai.domain.learning_extraction_from_agent_result(result)
+        repair = domains.bd.distill.ai.domain.learning_extraction_from_agent_result(
+            result
+        )
         if repair is not None and len(repair.lessons) == len(candidate_indexes):
             break
         repair = None
@@ -71,18 +92,23 @@ async def _repair_unverified_candidates(
 
     repaired_candidates: dict[int, dict[str, Any]] = {}
     verifiable: list[tuple[int, dict[str, Any]]] = []
-    for index, original, lesson in zip(candidate_indexes, selected, repair.lessons, strict = True):
+    for index, original, lesson in zip(
+        candidate_indexes, selected, repair.lessons, strict=True
+    ):
         repaired = {
-            "learning_unit_id": original.get("learning_unit_id") or domains.bd.distill.ai.domain.stable_id(
+            "learning_unit_id": original.get("learning_unit_id")
+            or domains.bd.distill.ai.domain.stable_id(
                 unit_id,
                 str(index),
                 str(original.get("claim") or ""),
             ),
-            **lesson.model_dump(mode = "json"),
+            **lesson.model_dump(mode="json"),
         }
         if not all(
             quote.page_number == page_number
-            and domains.bd.distill.ai.domain.quote_is_supported(quote.quote, source_text)
+            and domains.bd.distill.ai.domain.quote_is_supported(
+                quote.quote, source_text
+            )
             for quote in lesson.evidence
         ):
             continue
@@ -94,30 +120,43 @@ async def _repair_unverified_candidates(
     verification_payload = {
         "page_number": page_number,
         "lessons": [
-            {key: value for key, value in candidate.items() if key != "learning_unit_id"}
+            {
+                key: value
+                for key, value in candidate.items()
+                if key != "learning_unit_id"
+            }
             for _, candidate in verifiable
         ],
     }
     repaired_verdicts: dict[int, Any] = {}
     try:
         with domains.settings.llm_counter.service.llm_context(
-            ns = "bd",
-            run_id = run_id,
-            node_id = "evidence_verifier",
-            stage = "quality_repair",
+            ns="bd",
+            run_id=run_id,
+            node_id="evidence_verifier",
+            stage="quality_repair",
         ):
             result = await domains.settings.chat.service.resilient_ainvoke(
-                lambda: dependencies.evidence_verifier.ainvoke({
-                    "messages": [{
-                        "role": "user",
-                        "content": json.dumps(verification_payload, ensure_ascii = False),
-                    }],
-                    "files": skills.service.files_for("distill_evidence_verifier"),
-                }, config = {
-                    "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
-                }),
-                attempts = domains.bd.distill.ai.params.QUALITY_REPAIR_PROVIDER_ATTEMPTS,
-                wait_base_s = domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
+                lambda: dependencies.evidence_verifier.ainvoke(
+                    {
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": json.dumps(
+                                    verification_payload, ensure_ascii=False
+                                ),
+                            }
+                        ],
+                        "files": skills.service.files_for("distill_evidence_verifier"),
+                    },
+                    config={
+                        "callbacks": [
+                            domains.settings.llm_counter.service.LLMCounterCallback()
+                        ],
+                    },
+                ),
+                attempts=domains.bd.distill.ai.params.QUALITY_REPAIR_PROVIDER_ATTEMPTS,
+                wait_base_s=domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
             )
         review = domains.bd.distill.ai.domain.structured_model_from_agent_result(
             result,
@@ -145,7 +184,9 @@ async def verify_unit(
 ) -> dict[str, Any]:
     ref = state["unit_ref"]
     storage = dependencies.storage
-    output_key = domains.bd.distill.ai.keys.learning_unit_key(state["book_id"], state["run_id"], ref["unit_id"])
+    output_key = domains.bd.distill.ai.keys.learning_unit_key(
+        state["book_id"], state["run_id"], ref["unit_id"]
+    )
     if await storage.exists(output_key):
         artifact = json.loads(await storage.read_text(output_key))
         if (
@@ -153,26 +194,32 @@ async def verify_unit(
             or artifact.get("source_sha256") != ref["source_sha256"]
             or artifact.get("text_sha256") != ref["text_sha256"]
         ):
-            raise ValueError("an immutable learning-unit artifact has conflicting source content")
-        ref["learning_unit_ids"] = [item["learning_unit_id"] for item in artifact.get("lessons", [])]
+            raise ValueError(
+                "an immutable learning-unit artifact has conflicting source content"
+            )
+        ref["learning_unit_ids"] = [
+            item["learning_unit_id"] for item in artifact.get("lessons", [])
+        ]
         ref["existing_artifact"] = True
         await graphs.service.report(
             dependencies.progress_callback,
-            kind = "unit_verification",
-            status = "done",
-            unit_id = ref["unit_id"],
+            kind="unit_verification",
+            status="done",
+            unit_id=ref["unit_id"],
         )
         await graphs.service.report(
             dependencies.progress_callback,
-            kind = "unit",
-            status = "done",
-            unit_id = ref["unit_id"],
-            lesson_count = len(ref["learning_unit_ids"]),
+            kind="unit",
+            status="done",
+            unit_id=ref["unit_id"],
+            lesson_count=len(ref["learning_unit_ids"]),
         )
         return {"completed_units": [ref]}
 
     candidate_key = domains.bd.distill.ai.keys.extraction_candidate_key(
-        state["book_id"], state["run_id"], ref["unit_id"],
+        state["book_id"],
+        state["run_id"],
+        ref["unit_id"],
     )
     candidate_artifact = json.loads(await storage.read_text(candidate_key))
     if (
@@ -180,16 +227,22 @@ async def verify_unit(
         or candidate_artifact.get("source_sha256") != ref["source_sha256"]
         or candidate_artifact.get("text_sha256") != ref["text_sha256"]
     ):
-        raise ValueError("an immutable extraction-candidate artifact has conflicting source content")
+        raise ValueError(
+            "an immutable extraction-candidate artifact has conflicting source content"
+        )
     candidates = candidate_artifact.get("candidates", [])
-    if not isinstance(candidates, list) or any(not isinstance(candidate, dict) for candidate in candidates):
-        raise ValueError("the persisted extraction-candidate artifact has an invalid candidate list")
+    if not isinstance(candidates, list) or any(
+        not isinstance(candidate, dict) for candidate in candidates
+    ):
+        raise ValueError(
+            "the persisted extraction-candidate artifact has an invalid candidate list"
+        )
     verdicts: dict[int, Any] = {}
     await graphs.service.report(
         dependencies.progress_callback,
-        kind = "activity",
-        node = "verify_unit",
-        current_task = f"Checking lesson evidence on page {ref['page_number']}",
+        kind="activity",
+        node="verify_unit",
+        current_task=f"Checking lesson evidence on page {ref['page_number']}",
     )
 
     if candidates:
@@ -198,25 +251,39 @@ async def verify_unit(
             payload = {
                 "page_number": ref["page_number"],
                 "lessons": [
-                    {key: value for key, value in candidate.items() if key != "learning_unit_id"}
+                    {
+                        key: value
+                        for key, value in candidate.items()
+                        if key != "learning_unit_id"
+                    }
                     for candidate in candidates
                 ],
             }
             with domains.settings.llm_counter.service.llm_context(
-                ns = "bd", run_id = state["run_id"], node_id = "evidence_verifier", stage = "distill",
+                ns="bd",
+                run_id=state["run_id"],
+                node_id="evidence_verifier",
+                stage="distill",
             ):
                 result = await domains.settings.chat.service.resilient_ainvoke(
-                    lambda: dependencies.evidence_verifier.ainvoke({
-                        "messages": [{
-                            "role": "user",
-                            "content": json.dumps(payload, ensure_ascii = False),
-                        }],
-                        "files": verifier_files,
-                    }, config = {
-                        "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
-                    }),
-                    attempts = domains.bd.distill.ai.params.AGENT_CALL_ATTEMPTS,
-                    wait_base_s = domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
+                    lambda: dependencies.evidence_verifier.ainvoke(
+                        {
+                            "messages": [
+                                {
+                                    "role": "user",
+                                    "content": json.dumps(payload, ensure_ascii=False),
+                                }
+                            ],
+                            "files": verifier_files,
+                        },
+                        config={
+                            "callbacks": [
+                                domains.settings.llm_counter.service.LLMCounterCallback()
+                            ],
+                        },
+                    ),
+                    attempts=domains.bd.distill.ai.params.AGENT_CALL_ATTEMPTS,
+                    wait_base_s=domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
                 )
             review = domains.bd.distill.ai.domain.structured_model_from_agent_result(
                 result,
@@ -274,10 +341,16 @@ async def verify_unit(
                 source_text = input_record.get("text")
                 if (
                     not isinstance(source_text, str)
-                    or domains.bd.distill.ai.domain.sha256_text(source_text) != ref["text_sha256"]
+                    or domains.bd.distill.ai.domain.sha256_text(source_text)
+                    != ref["text_sha256"]
                 ):
-                    raise ValueError("the source chunk failed its integrity check during automatic repair")
-                repaired_candidates, repaired_verdicts = await _repair_unverified_candidates(
+                    raise ValueError(
+                        "the source chunk failed its integrity check during automatic repair"
+                    )
+                (
+                    repaired_candidates,
+                    repaired_verdicts,
+                ) = await _repair_unverified_candidates(
                     dependencies,
                     state["run_id"],
                     ref["unit_id"],
@@ -316,17 +389,23 @@ async def verify_unit(
         verdict = repaired_verdicts.get(index) if is_repaired else verdicts.get(index)
         lesson_id = candidate.get("learning_unit_id")
         if not isinstance(lesson_id, str):
-            lesson_id = domains.bd.distill.ai.domain.stable_id(ref["unit_id"], str(index), candidate["claim"])
-        persisted_lessons.append({
-            "learning_unit_id": lesson_id,
-            **{key: value for key, value in candidate.items() if key != "learning_unit_id"},
-            "verification_status": "verified" if verdict is not None and verdict.supported else "unverified",
-            "verification_note": (
-                verdict.reason
-                if verdict is not None
-                else None
-            ),
-        })
+            lesson_id = domains.bd.distill.ai.domain.stable_id(
+                ref["unit_id"], str(index), candidate["claim"]
+            )
+        persisted_lessons.append(
+            {
+                "learning_unit_id": lesson_id,
+                **{
+                    key: value
+                    for key, value in candidate.items()
+                    if key != "learning_unit_id"
+                },
+                "verification_status": "verified"
+                if verdict is not None and verdict.supported
+                else "unverified",
+                "verification_note": (verdict.reason if verdict is not None else None),
+            }
+        )
         if verdict is None or not verdict.supported:
             unverified_count += 1
         if verdict is not None and not verdict.supported:
@@ -334,7 +413,9 @@ async def verify_unit(
                 "An evidence reviewer could not confirm a source-grounded lesson; it was retained as unverified."
             )
         if verdict is None:
-            review_flags.append("A lesson has a source quote but no independent semantic evidence verdict.")
+            review_flags.append(
+                "A lesson has a source quote but no independent semantic evidence verdict."
+            )
 
     if review_error is not None and unverified_count:
         review_flags.append(
@@ -362,27 +443,29 @@ async def verify_unit(
         )
         if key in candidate_artifact
     }
-    artifact.update({
-        "lessons": persisted_lessons,
-        "review_flags": sorted(set(review_flags)),
-    })
+    artifact.update(
+        {
+            "lessons": persisted_lessons,
+            "review_flags": sorted(set(review_flags)),
+        }
+    )
     await storage.write(
         output_key,
         domains.bd.distill.ai.domain.json_body(artifact),
-        content_type = domains.bd.distill.ai.params.JSON_TYPE,
+        content_type=domains.bd.distill.ai.params.JSON_TYPE,
     )
     ref["learning_unit_ids"] = [item["learning_unit_id"] for item in persisted_lessons]
     await graphs.service.report(
         dependencies.progress_callback,
-        kind = "unit_verification",
-        status = "done",
-        unit_id = ref["unit_id"],
+        kind="unit_verification",
+        status="done",
+        unit_id=ref["unit_id"],
     )
     await graphs.service.report(
         dependencies.progress_callback,
-        kind = "unit",
-        status = "done",
-        unit_id = ref["unit_id"],
-        lesson_count = len(persisted_lessons),
+        kind="unit",
+        status="done",
+        unit_id=ref["unit_id"],
+        lesson_count=len(persisted_lessons),
     )
     return {"completed_units": [ref]}

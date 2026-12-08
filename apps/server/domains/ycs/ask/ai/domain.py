@@ -1,4 +1,5 @@
 """YCS Ask's transient model-error policy."""
+
 from __future__ import annotations
 from . import params
 

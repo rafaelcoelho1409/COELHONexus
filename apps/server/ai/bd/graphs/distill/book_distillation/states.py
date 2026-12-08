@@ -1,11 +1,12 @@
 """Compact LangGraph state for resumable Book Distiller reports."""
+
 from __future__ import annotations
 import domains
 
 from typing import Annotated, Any, TypedDict
 
 
-class DistillRunState(TypedDict, total = False):
+class DistillRunState(TypedDict, total=False):
     book_id: str
     run_id: str
     extraction_run_id: str

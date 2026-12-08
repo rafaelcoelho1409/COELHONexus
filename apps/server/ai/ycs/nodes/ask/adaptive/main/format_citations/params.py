@@ -1,4 +1,5 @@
 """Citation snippet limits for YCS Ask."""
+
 from __future__ import annotations
 
 

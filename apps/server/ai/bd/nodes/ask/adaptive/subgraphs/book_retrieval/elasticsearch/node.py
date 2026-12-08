@@ -1,4 +1,5 @@
 """LangGraph node for Ask's Elasticsearch retrieval specialist."""
+
 from __future__ import annotations
 from . import service
 from ....... import graphs

@@ -1,4 +1,5 @@
 """Application service for Neo4j graph-indexing orchestration."""
+
 from __future__ import annotations
 import domains
 from ...... import graphs
@@ -59,22 +60,33 @@ def _split_graph_rows(
     parts = splitter.create_documents([content])
     if len(parts) < 2:
         return []
-    return [[{
-        **row,
-        "content": part.page_content,
-        "source_char_start": int(row.get("source_char_start") or 0)
-        + int(part.metadata.get("start_index") or 0),
-    }] for part in parts]
+    return [
+        [
+            {
+                **row,
+                "content": part.page_content,
+                "source_char_start": int(row.get("source_char_start") or 0)
+                + int(part.metadata.get("start_index") or 0),
+            }
+        ]
+        for part in parts
+    ]
 
 
-def _merge_graph_facts(extractions: list[dict[str, list[dict[str, Any]]]]) -> dict[str, list[dict[str, Any]]]:
+def _merge_graph_facts(
+    extractions: list[dict[str, list[dict[str, Any]]]],
+) -> dict[str, list[dict[str, Any]]]:
     """Merge overlapping split results without duplicating graph identities."""
     entities: dict[tuple[str, str], dict[str, Any]] = {}
     relationships: dict[tuple[str, str, str], dict[str, Any]] = {}
 
     def evidence_values(value: Any) -> list[str]:
         values = value if isinstance(value, (list, tuple)) else [value]
-        return [str(item).strip() for item in values if isinstance(item, str) and item.strip()]
+        return [
+            str(item).strip()
+            for item in values
+            if isinstance(item, str) and item.strip()
+        ]
 
     for extraction in extractions:
         for entity in extraction["entities"]:
@@ -92,17 +104,24 @@ def _merge_graph_facts(extractions: list[dict[str, list[dict[str, Any]]]]) -> di
                 continue
             current_evidence = (current.get("properties") or {}).get("evidence")
             new_evidence = (relationship.get("properties") or {}).get("evidence")
-            merged_evidence = list(dict.fromkeys([
-                *evidence_values(current_evidence),
-                *evidence_values(new_evidence),
-            ]))
+            merged_evidence = list(
+                dict.fromkeys(
+                    [
+                        *evidence_values(current_evidence),
+                        *evidence_values(new_evidence),
+                    ]
+                )
+            )
             if merged_evidence:
                 properties = current.get("properties")
                 if not isinstance(properties, dict):
                     properties = {}
                     current["properties"] = properties
                 properties["evidence"] = merged_evidence
-    return {"entities": list(entities.values()), "relationships": list(relationships.values())}
+    return {
+        "entities": list(entities.values()),
+        "relationships": list(relationships.values()),
+    }
 
 
 async def extract_graph_facts(
@@ -144,7 +163,9 @@ async def extract_graph_facts(
             return {"entities": [], "relationships": []}
         logger.info(
             "[bd:neo4j] Docling Graph %s; splitting %d source chars",
-            "returned no models" if no_models_extracted else "response exceeded its output limit",
+            "returned no models"
+            if no_models_extracted
+            else "response exceeded its output limit",
             source_chars,
         )
         if output_limit_hit:
@@ -160,7 +181,9 @@ async def extract_graph_facts(
             for batch in split_batches
         ]
         return _merge_graph_facts(split_results)
-    return domains.bd.ingestion.source.indexes.neo4j_index.domain.graph_facts(extraction)
+    return domains.bd.ingestion.source.indexes.neo4j_index.domain.graph_facts(
+        extraction
+    )
 
 
 def _graph_extractor_identity(graph_extractor: Any) -> dict[str, str]:
@@ -183,12 +206,14 @@ def _graph_resume_fingerprints(
     graph_extractor: Any,
 ) -> tuple[str, list[str]]:
     batch_fingerprints = [
-        hashlib.sha256(json.dumps(
-            {"section_title": title, "rows": rows},
-            ensure_ascii = False,
-            sort_keys = True,
-            separators = (",", ":"),
-        ).encode("utf-8")).hexdigest()
+        hashlib.sha256(
+            json.dumps(
+                {"section_title": title, "rows": rows},
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
         for title, rows in batches
     ]
     identity = {
@@ -201,12 +226,14 @@ def _graph_resume_fingerprints(
         "extractor": _graph_extractor_identity(graph_extractor),
         "batch_fingerprints": batch_fingerprints,
     }
-    input_fingerprint = hashlib.sha256(json.dumps(
-        identity,
-        ensure_ascii = False,
-        sort_keys = True,
-        separators = (",", ":"),
-    ).encode("utf-8")).hexdigest()
+    input_fingerprint = hashlib.sha256(
+        json.dumps(
+            identity,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
     return input_fingerprint, batch_fingerprints
 
 
@@ -228,8 +255,8 @@ async def _read_checkpoint_json(
 async def _write_checkpoint_json(storage: Any, key: str, value: dict[str, Any]) -> None:
     await storage.write(
         key,
-        json.dumps(value, ensure_ascii = False, separators = (",", ":")),
-        content_type = "application/json",
+        json.dumps(value, ensure_ascii=False, separators=(",", ":")),
+        content_type="application/json",
     )
 
 
@@ -258,25 +285,32 @@ async def index_book_graph(
     graph_state: graphs.ingestion.rag_indexing.states.ProcessedBookIndexState,
     context: graphs.ingestion.rag_indexing.entities.ProcessedBookIndexDependencies,
 ) -> dict[str, Any]:
-    rows = await domains.bd.ingestion.source.index_storage.service.read_sources(graph_state, context.storage)
+    rows = await domains.bd.ingestion.source.index_storage.service.read_sources(
+        graph_state, context.storage
+    )
     batches = domains.bd.ingestion.source.indexes.neo4j_index.domain.graph_batches(
         rows,
-        token_counter = getattr(context.graph_extractor, "count_input_tokens", None),
+        token_counter=getattr(context.graph_extractor, "count_input_tokens", None),
     )
-    processed_book_sha256 = str(graph_state.get("processed_book_sha256") or hashlib.sha256(
-        json.dumps(rows, ensure_ascii = False, sort_keys = True).encode("utf-8"),
-    ).hexdigest())
+    processed_book_sha256 = str(
+        graph_state.get("processed_book_sha256")
+        or hashlib.sha256(
+            json.dumps(rows, ensure_ascii=False, sort_keys=True).encode("utf-8"),
+        ).hexdigest()
+    )
     input_fingerprint, batch_fingerprints = _graph_resume_fingerprints(
         {**graph_state, "processed_book_sha256": processed_book_sha256},
         batches,
         context.graph_extractor,
     )
-    checkpoint_prefix = domains.bd.ingestion.ai.retrieval_index.keys.neo4j_resume_prefix(
-        graph_state["book_id"],
-        graph_state["agentic_run_id"],
-        graph_state["processed_book_revision"],
-        processed_book_sha256,
-        input_fingerprint,
+    checkpoint_prefix = (
+        domains.bd.ingestion.ai.retrieval_index.keys.neo4j_resume_prefix(
+            graph_state["book_id"],
+            graph_state["agentic_run_id"],
+            graph_state["processed_book_revision"],
+            processed_book_sha256,
+            input_fingerprint,
+        )
     )
     existing_checkpoint_keys = set(await context.storage.list(checkpoint_prefix))
     graph_checkpoint_key = f"{checkpoint_prefix}graph.json"
@@ -288,28 +322,34 @@ async def index_book_graph(
     restored_graph = None
     if (
         graph_checkpoint
-        and graph_checkpoint.get("schema_version") == domains.bd.ingestion.ai.retrieval_index.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION
+        and graph_checkpoint.get("schema_version")
+        == domains.bd.ingestion.ai.retrieval_index.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION
         and graph_checkpoint.get("input_fingerprint") == input_fingerprint
         and type(graph_checkpoint.get("graph_cleared")) is bool
     ):
         restored_graph = _restore_graph(graph_checkpoint)
         if restored_graph is None:
-            logger.warning("[bd:neo4j] graph resume artifact is invalid; rebuilding graph projection")
+            logger.warning(
+                "[bd:neo4j] graph resume artifact is invalid; rebuilding graph projection"
+            )
             graph_checkpoint = None
 
     cached_batches: list[dict[str, Any] | None] = []
     batch_checkpoint_keys: list[str] = []
-    for batch_number, batch_fingerprint in enumerate(batch_fingerprints, start = 1):
+    for batch_number, batch_fingerprint in enumerate(batch_fingerprints, start=1):
         batch_key = f"{checkpoint_prefix}batches/{batch_number:05d}.json"
         batch_checkpoint_keys.append(batch_key)
         if restored_graph is not None:
             cached_batches.append(None)
             continue
-        cached = await _read_checkpoint_json(context.storage, batch_key, existing_checkpoint_keys)
+        cached = await _read_checkpoint_json(
+            context.storage, batch_key, existing_checkpoint_keys
+        )
         extraction = cached.get("extraction") if cached else None
         if (
             cached is None
-            or cached.get("schema_version") != domains.bd.ingestion.ai.retrieval_index.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION
+            or cached.get("schema_version")
+            != domains.bd.ingestion.ai.retrieval_index.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION
             or cached.get("batch_fingerprint") != batch_fingerprint
             or not isinstance(extraction, dict)
             or not isinstance(extraction.get("entities"), list)
@@ -326,7 +366,9 @@ async def index_book_graph(
     for _, batch_rows in batches:
         for row in batch_rows:
             page_number = row["processed_page_number"]
-            chunks_remaining_by_page[page_number] = chunks_remaining_by_page.get(page_number, 0) + 1
+            chunks_remaining_by_page[page_number] = (
+                chunks_remaining_by_page.get(page_number, 0) + 1
+            )
     completed_pages = (
         set(all_pages)
         if restored_graph is not None
@@ -340,9 +382,15 @@ async def index_book_graph(
     relationship_write_batches_total = 0
     completed_batches = len(batches) if restored_graph is not None else 0
     active_batches = 0
-    graph_batches_empty_count = _checkpoint_count(graph_checkpoint, "graph_batches_empty_count")
-    graph_batches_entity_only_count = _checkpoint_count(graph_checkpoint, "graph_batches_entity_only_count")
-    graph_extraction_split_count = _checkpoint_count(graph_checkpoint, "graph_extraction_split_count")
+    graph_batches_empty_count = _checkpoint_count(
+        graph_checkpoint, "graph_batches_empty_count"
+    )
+    graph_batches_entity_only_count = _checkpoint_count(
+        graph_checkpoint, "graph_batches_entity_only_count"
+    )
+    graph_extraction_split_count = _checkpoint_count(
+        graph_checkpoint, "graph_extraction_split_count"
+    )
     await context.progress_callback(
         "neo4j",
         "running",
@@ -359,7 +407,9 @@ async def index_book_graph(
             "neo4j_pages_completed": pages_completed,
         },
     )
-    extraction_semaphore = asyncio.Semaphore(domains.bd.ingestion.ai.retrieval_index.params.GRAPH_EXTRACTION_CONCURRENCY)
+    extraction_semaphore = asyncio.Semaphore(
+        domains.bd.ingestion.ai.retrieval_index.params.GRAPH_EXTRACTION_CONCURRENCY
+    )
     progress_lock = asyncio.Lock()
 
     async def extract_batch(
@@ -372,7 +422,9 @@ async def index_book_graph(
         nonlocal graph_batches_empty_count, graph_batches_entity_only_count
         nonlocal graph_extraction_split_count
         extraction: dict[str, list[dict[str, Any]]] | None = None
-        split_counter = [int(cached_checkpoint.get("split_count", 0))] if cached_checkpoint else [0]
+        split_counter = (
+            [int(cached_checkpoint.get("split_count", 0))] if cached_checkpoint else [0]
+        )
         page_numbers = sorted({row["processed_page_number"] for row in batch_rows})
         retry_attempts = domains.bd.ingestion.ai.retrieval_index.params.GRAPH_EXTRACTION_RETRY_ATTEMPTS
         if cached_checkpoint is not None:
@@ -383,12 +435,16 @@ async def index_book_graph(
                 len(batches),
                 page_numbers,
             )
-        extraction_attempts = range(1, retry_attempts + 1) if cached_checkpoint is None else ()
+        extraction_attempts = (
+            range(1, retry_attempts + 1) if cached_checkpoint is None else ()
+        )
         for attempt in extraction_attempts:
             retry_error: Exception | None = None
             async with extraction_semaphore:
                 if await context.cancel_check():
-                    raise RuntimeError("processed-book retrieval indexing was cancelled")
+                    raise RuntimeError(
+                        "processed-book retrieval indexing was cancelled"
+                    )
                 registered = False
                 try:
                     async with progress_lock:
@@ -407,24 +463,26 @@ async def index_book_graph(
                         page_numbers,
                     )
                     with domains.settings.llm_counter.service.llm_context(
-                        ns = "bd",
-                        run_id = domains.bd.ingestion.ai.retrieval_index.keys.usage_run_id(
+                        ns="bd",
+                        run_id=domains.bd.ingestion.ai.retrieval_index.keys.usage_run_id(
                             graph_state["book_id"],
                             graph_state["agentic_run_id"],
                         ),
-                        node_id = "neo4j",
-                        stage = "agentic_rag",
+                        node_id="neo4j",
+                        stage="agentic_rag",
                     ):
                         extraction = await extract_graph_facts(
                             context.graph_extractor,
                             batch_rows,
-                            section_title = section_title,
-                            _split_counter = split_counter,
+                            section_title=section_title,
+                            _split_counter=split_counter,
                         )
                 except Exception as error:
                     if (
                         attempt >= retry_attempts
-                        or not domains.settings.chat.domain.is_transient_provider_error(error)
+                        or not domains.settings.chat.domain.is_transient_provider_error(
+                            error
+                        )
                     ):
                         raise
                     retry_error = error
@@ -441,7 +499,8 @@ async def index_book_graph(
             if retry_error is None:
                 break
             delay_cap = min(
-                domains.bd.ingestion.ai.retrieval_index.params.GRAPH_EXTRACTION_RETRY_INITIAL_INTERVAL_S * 2 ** (attempt - 1),
+                domains.bd.ingestion.ai.retrieval_index.params.GRAPH_EXTRACTION_RETRY_INITIAL_INTERVAL_S
+                * 2 ** (attempt - 1),
                 domains.bd.ingestion.ai.retrieval_index.params.GRAPH_EXTRACTION_RETRY_MAX_INTERVAL_S,
             )
             retry_delay = random.uniform(delay_cap / 2, delay_cap)
@@ -457,7 +516,9 @@ async def index_book_graph(
             retry_deadline = asyncio.get_running_loop().time() + retry_delay
             while True:
                 if await context.cancel_check():
-                    raise RuntimeError("processed-book retrieval indexing was cancelled") from retry_error
+                    raise RuntimeError(
+                        "processed-book retrieval indexing was cancelled"
+                    ) from retry_error
                 remaining = retry_deadline - asyncio.get_running_loop().time()
                 if remaining <= 0:
                     break
@@ -502,7 +563,10 @@ async def index_book_graph(
             for row in batch_rows:
                 page_number = row["processed_page_number"]
                 chunks_remaining_by_page[page_number] -= 1
-                if chunks_remaining_by_page[page_number] == 0 and page_number not in completed_pages:
+                if (
+                    chunks_remaining_by_page[page_number] == 0
+                    and page_number not in completed_pages
+                ):
                     completed_pages.add(page_number)
                     pages_completed += 1
             completed_batches += 1
@@ -531,7 +595,11 @@ async def index_book_graph(
             entity_count,
             relationship_count,
         )
-        return {"section_title": section_title, "rows": batch_rows, "extraction": extraction}
+        return {
+            "section_title": section_title,
+            "rows": batch_rows,
+            "extraction": extraction,
+        }
 
     if restored_graph is not None:
         extractions = []
@@ -546,9 +614,13 @@ async def index_book_graph(
                 batch_number,
                 cached_batches[batch_number - 1],
             )
-            for batch_number, (section_title, batch_rows) in enumerate(batches, start = 1)
+            for batch_number, (section_title, batch_rows) in enumerate(batches, start=1)
         )
-    if graph_batches_empty_count or graph_batches_entity_only_count or graph_extraction_split_count:
+    if (
+        graph_batches_empty_count
+        or graph_batches_entity_only_count
+        or graph_extraction_split_count
+    ):
         logger.info(
             "[bd:neo4j] graph extraction summary: batches=%d empty=%d entity_only=%d "
             "output_limit_splits=%d",
@@ -581,12 +653,14 @@ async def index_book_graph(
             len(edges),
         )
     else:
-        nodes, edges = domains.bd.ingestion.source.indexes.neo4j_index.domain.build_graph(
-            rows,
-            extractions,
-            book_id = graph_state["book_id"],
-            agentic_run_id = graph_state["agentic_run_id"],
-            revision = graph_state["processed_book_revision"],
+        nodes, edges = (
+            domains.bd.ingestion.source.indexes.neo4j_index.domain.build_graph(
+                rows,
+                extractions,
+                book_id=graph_state["book_id"],
+                agentic_run_id=graph_state["agentic_run_id"],
+                revision=graph_state["processed_book_revision"],
+            )
         )
         graph_checkpoint = {
             "schema_version": domains.bd.ingestion.ai.retrieval_index.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION,
@@ -616,7 +690,9 @@ async def index_book_graph(
                 for edge in edges
             ],
         }
-        await _write_checkpoint_json(context.storage, graph_checkpoint_key, graph_checkpoint)
+        await _write_checkpoint_json(
+            context.storage, graph_checkpoint_key, graph_checkpoint
+        )
     await context.progress_callback(
         "neo4j",
         "running",
@@ -651,9 +727,13 @@ async def index_book_graph(
             "node_batches_completed": 0,
             "relationship_batches_completed": 0,
         }
-        await _write_checkpoint_json(context.storage, write_checkpoint_key, write_checkpoint)
+        await _write_checkpoint_json(
+            context.storage, write_checkpoint_key, write_checkpoint
+        )
         graph_checkpoint["graph_cleared"] = True
-        await _write_checkpoint_json(context.storage, graph_checkpoint_key, graph_checkpoint)
+        await _write_checkpoint_json(
+            context.storage, graph_checkpoint_key, graph_checkpoint
+        )
         cleared_graph_for_resume = True
         await context.progress_callback(
             "neo4j",
@@ -665,7 +745,9 @@ async def index_book_graph(
             },
         )
     else:
-        logger.info("[bd:neo4j] retaining partially written graph and resuming remaining batches")
+        logger.info(
+            "[bd:neo4j] retaining partially written graph and resuming remaining batches"
+        )
 
     if not cleared_graph_for_resume:
         write_checkpoint = await _read_checkpoint_json(
@@ -675,7 +757,8 @@ async def index_book_graph(
         )
     if (
         write_checkpoint is None
-        or write_checkpoint.get("schema_version") != domains.bd.ingestion.ai.retrieval_index.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION
+        or write_checkpoint.get("schema_version")
+        != domains.bd.ingestion.ai.retrieval_index.keys.NEO4J_RESUME_CHECKPOINT_SCHEMA_VERSION
         or write_checkpoint.get("input_fingerprint") != input_fingerprint
     ):
         write_checkpoint = {
@@ -685,7 +768,9 @@ async def index_book_graph(
             "relationship_batches_completed": 0,
         }
     node_checkpoint_count = write_checkpoint.get("node_batches_completed", 0)
-    relationship_checkpoint_count = write_checkpoint.get("relationship_batches_completed", 0)
+    relationship_checkpoint_count = write_checkpoint.get(
+        "relationship_batches_completed", 0
+    )
     node_write_batches_completed = (
         node_checkpoint_count
         if type(node_checkpoint_count) is int and node_checkpoint_count >= 0
@@ -693,7 +778,8 @@ async def index_book_graph(
     )
     relationship_write_batches_completed = (
         relationship_checkpoint_count
-        if type(relationship_checkpoint_count) is int and relationship_checkpoint_count >= 0
+        if type(relationship_checkpoint_count) is int
+        and relationship_checkpoint_count >= 0
         else 0
     )
 
@@ -723,19 +809,24 @@ async def index_book_graph(
         if stage == "writing_nodes":
             write_checkpoint["node_batches_completed"] = completed
         if stage in {"writing_nodes", "writing_relationships"}:
-            await _write_checkpoint_json(context.storage, write_checkpoint_key, write_checkpoint)
+            await _write_checkpoint_json(
+                context.storage, write_checkpoint_key, write_checkpoint
+            )
         await context.progress_callback("neo4j", "running", details)
 
-    node_count, relationship_count = await domains.bd.ingestion.source.indexes.neo4j_index.service.write_graph(
+    (
+        node_count,
+        relationship_count,
+    ) = await domains.bd.ingestion.source.indexes.neo4j_index.service.write_graph(
         nodes,
         edges,
-        book_id = graph_state["book_id"],
-        agentic_run_id = graph_state["agentic_run_id"],
-        revision = graph_state["processed_book_revision"],
-        progress_callback = report_write_progress,
-        cancel_check = context.cancel_check,
-        completed_node_batches = node_write_batches_completed,
-        completed_relationship_batches = relationship_write_batches_completed,
+        book_id=graph_state["book_id"],
+        agentic_run_id=graph_state["agentic_run_id"],
+        revision=graph_state["processed_book_revision"],
+        progress_callback=report_write_progress,
+        cancel_check=context.cancel_check,
+        completed_node_batches=node_write_batches_completed,
+        completed_relationship_batches=relationship_write_batches_completed,
     )
     await context.progress_callback(
         "neo4j",
@@ -769,7 +860,9 @@ async def index_book_graph(
     }
 
 
-async def _gather_cancel_on_failure(awaitables: Iterable[Coroutine[Any, Any, Any]]) -> list[Any]:
+async def _gather_cancel_on_failure(
+    awaitables: Iterable[Coroutine[Any, Any, Any]],
+) -> list[Any]:
     tasks = [asyncio.create_task(awaitable) for awaitable in awaitables]
     try:
         return await asyncio.gather(*tasks)
@@ -777,5 +870,5 @@ async def _gather_cancel_on_failure(awaitables: Iterable[Coroutine[Any, Any, Any
         for task in tasks:
             if not task.done():
                 task.cancel()
-        await asyncio.gather(*tasks, return_exceptions = True)
+        await asyncio.gather(*tasks, return_exceptions=True)
         raise

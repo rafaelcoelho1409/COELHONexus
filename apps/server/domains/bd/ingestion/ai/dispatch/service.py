@@ -1,4 +1,5 @@
 """Queue Agentic Ingestion lifecycle commands through the existing Celery worker."""
+
 from __future__ import annotations
 import infra
 from .. import progress, service, task
@@ -34,8 +35,8 @@ async def start_run(
     try:
         manifest = await service.create_ingestion_ai_run(
             book_id,
-            expected_extraction_id = extraction_run_id,
-            agentic_run_id = run_id,
+            expected_extraction_id=extraction_run_id,
+            agentic_run_id=run_id,
         )
     except ValueError:
         if run_id is None:
@@ -50,12 +51,12 @@ async def start_run(
         # second Celery delivery. This also covers a client retry after a lost reply.
         return existing
 
-    return await _dispatch(manifest, action = "start")
+    return await _dispatch(manifest, action="start")
 
 
 async def resume_run(book_id: str, agentic_run_id: str) -> dict:
     manifest = await service.queue_ingestion_ai_resume(book_id, agentic_run_id)
-    return await _dispatch(manifest, action = "resume")
+    return await _dispatch(manifest, action="resume")
 
 
 async def replay_from_node(book_id: str, agentic_run_id: str, node_id: str) -> dict:
@@ -64,7 +65,7 @@ async def replay_from_node(book_id: str, agentic_run_id: str, node_id: str) -> d
         agentic_run_id,
         node_id,
     )
-    return await _dispatch(manifest, action = "replay")
+    return await _dispatch(manifest, action="replay")
 
 
 async def _dispatch(manifest: dict, *, action: str) -> dict:
@@ -79,8 +80,8 @@ async def _dispatch(manifest: dict, *, action: str) -> dict:
             book_id,
             run_id,
             "run_queued",
-            status = status,
-            progress = manifest["progress"],
+            status=status,
+            progress=manifest["progress"],
         )
     except Exception:
         # Event delivery is observational; it must not leave a persisted run queued
@@ -89,14 +90,16 @@ async def _dispatch(manifest: dict, *, action: str) -> dict:
             "[bd-agentic] unable to emit queued event for book_id=%s run_id=%s",
             book_id,
             run_id,
-            exc_info = True,
+            exc_info=True,
         )
     try:
-        celery_task = task.run_ingestion_ai.apply_async(args = (
-            book_id,
-            manifest["extraction_run_id"],
-            run_id,
-        ))
+        celery_task = task.run_ingestion_ai.apply_async(
+            args=(
+                book_id,
+                manifest["extraction_run_id"],
+                run_id,
+            )
+        )
     except Exception as error:  # Persist failed dispatches for every caller.
         logger.exception(
             "[bd-agentic] unable to queue %s for book_id=%s run_id=%s",
@@ -111,9 +114,9 @@ async def _dispatch(manifest: dict, *, action: str) -> dict:
                 book_id,
                 run_id,
                 "run_failed",
-                status = failed["status"],
-                error = failed["error"],
-                progress = failed["progress"],
+                status=failed["status"],
+                error=failed["error"],
+                progress=failed["progress"],
             )
         raise IngestionDispatchError(
             f"Unable to queue the Agentic Ingestion {action}"

@@ -1,4 +1,5 @@
 """Request limits for the optional BD Ask Search MCP lane."""
+
 from __future__ import annotations
 
 SEARCH_TIMEOUT_S = 20.0

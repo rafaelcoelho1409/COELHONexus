@@ -1,4 +1,5 @@
 """audit_batch errors."""
+
 from __future__ import annotations
 
 

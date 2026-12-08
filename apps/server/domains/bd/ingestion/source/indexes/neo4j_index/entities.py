@@ -1,11 +1,12 @@
 """Graph projection entities written to the BD Neo4j index."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any
 
 
-@dataclass(frozen = True, slots = True)
+@dataclass(frozen=True, slots=True)
 class GraphNode:
     id: str
     kind: str
@@ -13,7 +14,7 @@ class GraphNode:
     properties: dict[str, str | int | float | bool | None]
 
 
-@dataclass(frozen = True, slots = True)
+@dataclass(frozen=True, slots=True)
 class GraphEdge:
     id: str
     source_id: str

@@ -1,4 +1,5 @@
 """Vision calls, resumable figure artifacts, and page-level Markdown replacement."""
+
 from __future__ import annotations
 import domains
 from . import domain, keys, patterns
@@ -26,7 +27,9 @@ ArtifactExists = Callable[[str], Awaitable[bool]]
 
 
 class VisualExtractor(Protocol):
-    async def ainvoke(self, input: dict[str, Any], config: dict[str, Any] | None = None) -> dict[str, Any]: ...
+    async def ainvoke(
+        self, input: dict[str, Any], config: dict[str, Any] | None = None
+    ) -> dict[str, Any]: ...
 
 
 async def _read(reader: Callable, key: str) -> Any:
@@ -36,14 +39,16 @@ async def _read(reader: Callable, key: str) -> Any:
     return value
 
 
-async def _write(writer: ArtifactWriter, key: str, content: str, content_type: str) -> None:
+async def _write(
+    writer: ArtifactWriter, key: str, content: str, content_type: str
+) -> None:
     value = writer(key, content, content_type)
     if inspect.isawaitable(value):
         await value
 
 
 def _json(value: Any) -> str:
-    return json.dumps(value, ensure_ascii = False, separators = (",", ":"), sort_keys = True)
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
 def _sha256(value: bytes | str) -> str:
@@ -59,8 +64,8 @@ async def enrich_visuals(
     write_artifact: ArtifactWriter,
     artifact_exists: ArtifactExists,
     extractor: VisualExtractor | None,
-    progress_callback = None,
-    cancel_check = None,
+    progress_callback=None,
+    cancel_check=None,
 ) -> dict[str, Any]:
     """Convert legible, confidently transcribed figures and keep their original crops available."""
     book_id = state.get("book_id")
@@ -70,10 +75,16 @@ async def enrich_visuals(
     if not isinstance(book_id, str) or not isinstance(run_id, str):
         raise TypeError("visual enrichment requires book and run identifiers")
     if not isinstance(page_refs, list) or not isinstance(page_results, list):
-        raise TypeError("visual enrichment requires source references and repaired page results")
+        raise TypeError(
+            "visual enrichment requires source references and repaired page results"
+        )
 
-    reference_by_page = {item.get("page"): item for item in page_refs if isinstance(item, dict)}
-    result_by_page = {item.get("page"): item for item in page_results if isinstance(item, dict)}
+    reference_by_page = {
+        item.get("page"): item for item in page_refs if isinstance(item, dict)
+    }
+    result_by_page = {
+        item.get("page"): item for item in page_results if isinstance(item, dict)
+    }
     selection = {
         item.get("page_number"): item.get("disposition")
         for item in state.get("content_selection", [])
@@ -81,7 +92,9 @@ async def enrich_visuals(
     }
     metadata = state.get("book_metadata", {})
     title = metadata.get("title", "") if isinstance(metadata, dict) else ""
-    eligible: dict[int, tuple[dict[str, Any], dict[str, Any], str, list[str], list[re.Match[str]]]] = {}
+    eligible: dict[
+        int, tuple[dict[str, Any], dict[str, Any], str, list[str], list[re.Match[str]]]
+    ] = {}
     for page_number in sorted(reference_by_page):
         reference = reference_by_page[page_number]
         result = result_by_page.get(page_number)
@@ -95,13 +108,17 @@ async def enrich_visuals(
             continue
         names = reference.get("figures", [])
         normalized_key = result.get("normalized_key")
-        if not isinstance(names, list) or not names or not isinstance(normalized_key, str):
+        if (
+            not isinstance(names, list)
+            or not names
+            or not isinstance(normalized_key, str)
+        ):
             continue
         markdown = await _read(read_page, normalized_key)
         if not isinstance(markdown, str):
             continue
         markers = list(patterns.IMAGE_COMMENT_RE.finditer(markdown))
-        paired_names = names[:len(markers)]
+        paired_names = names[: len(markers)]
         if not all(isinstance(name, str) and name.strip() for name in paired_names):
             continue
         if paired_names:
@@ -110,11 +127,11 @@ async def enrich_visuals(
     total = sum(len(item[3]) for item in eligible.values())
     await graphs.service.report(
         progress_callback,
-        kind = "visual_enrichment_progress",
-        candidate_count = total,
-        completed_count = 0,
-        converted_count = 0,
-        failed_count = 0,
+        kind="visual_enrichment_progress",
+        candidate_count=total,
+        completed_count=0,
+        converted_count=0,
+        failed_count=0,
     )
     if total == 0:
         return {
@@ -126,7 +143,9 @@ async def enrich_visuals(
             "visual_failed_figures": [],
         }
 
-    semaphore = asyncio.Semaphore(domains.bd.ingestion.ai.params.VISUAL_ENRICHMENT_CONCURRENCY)
+    semaphore = asyncio.Semaphore(
+        domains.bd.ingestion.ai.params.VISUAL_ENRICHMENT_CONCURRENCY
+    )
     progress_lock = asyncio.Lock()
     completed = 0
     converted = 0
@@ -150,7 +169,11 @@ async def enrich_visuals(
             state["extraction_run_id"],
         )
         try:
-            image = await _read(read_figure, figure_key) if read_figure is not None else None
+            image = (
+                await _read(read_figure, figure_key)
+                if read_figure is not None
+                else None
+            )
         except Exception as error:  # noqa: BLE001 — missing source crops keep the original image marker.
             logger.warning(
                 "[bd-visual-enrichment] source figure unavailable on page %s (%s)",
@@ -161,14 +184,18 @@ async def enrich_visuals(
         context = domain.figure_context(
             markdown,
             marker.start(),
-            limit = domains.bd.ingestion.ai.params.VISUAL_CONTEXT_CHARS,
+            limit=domains.bd.ingestion.ai.params.VISUAL_CONTEXT_CHARS,
         )
-        if not isinstance(image, bytes) or not image or len(image) > domains.bd.ingestion.ai.params.VISUAL_FIGURE_MAX_BYTES:
+        if (
+            not isinstance(image, bytes)
+            or not image
+            or len(image) > domains.bd.ingestion.ai.params.VISUAL_FIGURE_MAX_BYTES
+        ):
             outcome = _retained(
                 figure_name,
                 "source figure is unavailable or exceeds the image-size limit",
-                failed = True,
-                failure_type = "source_figure_unavailable_or_oversized",
+                failed=True,
+                failure_type="source_figure_unavailable_or_oversized",
             )
         else:
             image_digest = _sha256(image)
@@ -189,15 +216,17 @@ async def enrich_visuals(
                     context,
                     figure_name,
                     image_digest,
-                    visual_version = visual_version,
+                    visual_version=visual_version,
                 )
                 for visual_version in domains.bd.ingestion.ai.versions.VISUAL_ENRICHMENT_COMPATIBLE_VERSIONS
             )
-            cache_key = domains.bd.ingestion.source.storage.keys.agentic_visual_figure_key(
-                book_id,
-                run_id,
-                page_number,
-                figure_name,
+            cache_key = (
+                domains.bd.ingestion.source.storage.keys.agentic_visual_figure_key(
+                    book_id,
+                    run_id,
+                    page_number,
+                    figure_name,
+                )
             )
             outcome = await _read_cached_outcome(
                 read_page,
@@ -205,28 +234,34 @@ async def enrich_visuals(
                 cache_key,
                 reusable_fingerprints,
                 image_digest,
-                current_fingerprint = fingerprint,
+                current_fingerprint=fingerprint,
             )
             if outcome is None:
                 outcome = await _call_extractor(
                     extractor,
                     image,
-                    page_number = page_number,
-                    figure_name = figure_name,
-                    title = str(title),
-                    section_path = reference.get("section_path", []),
-                    context = context,
-                    run_id = run_id,
+                    page_number=page_number,
+                    figure_name=figure_name,
+                    title=str(title),
+                    section_path=reference.get("section_path", []),
+                    context=context,
+                    run_id=run_id,
                 )
                 if outcome.get("cacheable"):
                     await _write(
                         write_artifact,
                         cache_key,
-                        _json({
-                            "fingerprint": fingerprint,
-                            "image_sha256": image_digest,
-                            "outcome": {key: value for key, value in outcome.items() if key != "cacheable"},
-                        }),
+                        _json(
+                            {
+                                "fingerprint": fingerprint,
+                                "image_sha256": image_digest,
+                                "outcome": {
+                                    key: value
+                                    for key, value in outcome.items()
+                                    if key != "cacheable"
+                                },
+                            }
+                        ),
                         "application/json",
                     )
         outcome["figure_name"] = figure_name
@@ -255,42 +290,54 @@ async def enrich_visuals(
                 failed_figures.append(failed_detail)
             await graphs.service.report(
                 progress_callback,
-                kind = "visual_figure",
-                page = page_number,
-                status = "failed" if outcome.get("failed") else "done",
-                candidate_count = total,
-                completed_count = completed,
-                converted_count = converted,
-                failed_count = failed,
+                kind="visual_figure",
+                page=page_number,
+                status="failed" if outcome.get("failed") else "done",
+                candidate_count=total,
+                completed_count=completed,
+                converted_count=converted,
+                failed_count=failed,
             )
         return outcome
 
     async def process_page(page_number: int, data: tuple) -> None:
         reference, result, markdown, names, markers = data
-        outputs = await asyncio.gather(*(
-            _bounded_transcribe(
-                semaphore,
-                transcribe,
-                page_number,
-                reference,
-                markdown,
-                name,
-                marker,
+        outputs = await asyncio.gather(
+            *(
+                _bounded_transcribe(
+                    semaphore,
+                    transcribe,
+                    page_number,
+                    reference,
+                    markdown,
+                    name,
+                    marker,
+                )
+                for name, marker in zip(names, markers, strict=False)
             )
-            for name, marker in zip(names, markers, strict = False)
-        ))
-        converted_figures = [item["figure_name"] for item in outputs if item.get("markdown")]
+        )
+        converted_figures = [
+            item["figure_name"] for item in outputs if item.get("markdown")
+        ]
         replacements = {item["figure_name"]: item.get("markdown") for item in outputs}
         chunks = []
         previous = 0
-        for name, marker in zip(names, markers, strict = False):
-            chunks.append(markdown[previous:marker.start()])
+        for name, marker in zip(names, markers, strict=False):
+            chunks.append(markdown[previous : marker.start()])
             replacement = replacements.get(name)
-            chunks.append(replacement if isinstance(replacement, str) and replacement else marker.group(0))
+            chunks.append(
+                replacement
+                if isinstance(replacement, str) and replacement
+                else marker.group(0)
+            )
             previous = marker.end()
         chunks.append(markdown[previous:])
         enriched = "".join(chunks)
-        visual_key = domains.bd.ingestion.source.storage.keys.agentic_visual_artifacts_key(book_id, run_id, page_number)
+        visual_key = (
+            domains.bd.ingestion.source.storage.keys.agentic_visual_artifacts_key(
+                book_id, run_id, page_number
+            )
+        )
         visual_payload = {
             "schema_version": domains.bd.ingestion.ai.versions.VISUAL_ENRICHMENT_VERSION,
             "page_number": page_number,
@@ -312,8 +359,14 @@ async def enrich_visuals(
         visual_content = _json(visual_payload)
         await _write(write_artifact, visual_key, visual_content, "application/json")
         if converted_figures:
-            enriched_key = domains.bd.ingestion.source.storage.keys.agentic_visual_page_key(book_id, run_id, page_number)
-            await _write(write_artifact, enriched_key, enriched, "text/markdown; charset=utf-8")
+            enriched_key = (
+                domains.bd.ingestion.source.storage.keys.agentic_visual_page_key(
+                    book_id, run_id, page_number
+                )
+            )
+            await _write(
+                write_artifact, enriched_key, enriched, "text/markdown; charset=utf-8"
+            )
             enriched_digest = _sha256(enriched)
         else:
             enriched_key = result["normalized_key"]
@@ -336,19 +389,24 @@ async def enrich_visuals(
         }
         await graphs.service.report(
             progress_callback,
-            kind = "visual_page",
-            page = page_number,
-            status = "done",
-            converted_figures = converted_figures,
+            kind="visual_page",
+            page=page_number,
+            status="done",
+            converted_figures=converted_figures,
         )
 
     try:
-        await asyncio.gather(*(process_page(number, data) for number, data in eligible.items()))
+        await asyncio.gather(
+            *(process_page(number, data) for number, data in eligible.items())
+        )
     except asyncio.CancelledError:
         raise
     except Exception as error:
         # Page-level source reads or persistence errors should fail the node so Resume can reuse saved figure calls.
-        logger.exception("[bd-visual-enrichment] page materialization failed (%s)", type(error).__name__)
+        logger.exception(
+            "[bd-visual-enrichment] page materialization failed (%s)",
+            type(error).__name__,
+        )
         raise
 
     new_results = []
@@ -363,7 +421,7 @@ async def enrich_visuals(
         "visual_failed_count": failed,
         "visual_failed_figures": sorted(
             failed_figures,
-            key = lambda item: (item["page_number"], item["figure_name"]),
+            key=lambda item: (item["page_number"], item["figure_name"]),
         ),
     }
 
@@ -393,7 +451,9 @@ async def _read_cached_outcome(
             or saved.get("image_sha256") != image_digest
         ):
             return None
-        result = agents.schemas.VisualExtractionResult.model_validate(saved.get("outcome", {}).get("result"))
+        result = agents.schemas.VisualExtractionResult.model_validate(
+            saved.get("outcome", {}).get("result")
+        )
         rendered, reason = domain.render_conversion(result)
         # A visual-version change means the extraction prompt, schema handling, or serializers
         # improved. Reuse successful old conversions, but give every prior non-conversion one
@@ -430,9 +490,9 @@ async def _call_extractor(
         return _retained(
             figure_name,
             "vision agent is unavailable",
-            cacheable = False,
-            failed = True,
-            failure_type = "extractor_unavailable",
+            cacheable=False,
+            failed=True,
+            failure_type="extractor_unavailable",
         )
     payload = {
         "task": "Transcribe this source figure faithfully into the requested structured response.",
@@ -448,23 +508,39 @@ async def _call_extractor(
         result = None
         last_error = None
         for attempt in range(2):
-            text = json.dumps(payload, ensure_ascii = False)
+            text = json.dumps(payload, ensure_ascii=False)
             if attempt:
                 text += "\n\nThe previous response did not match the required schema. "
                 text += _visual_validation_feedback(response, last_error)
             try:
                 with domains.settings.llm_counter.service.llm_context(
-                    ns = "bd", run_id = run_id, node_id = "visual_extractor",
+                    ns="bd",
+                    run_id=run_id,
+                    node_id="visual_extractor",
                 ):
                     response = await extractor.ainvoke(
                         {
-                            "messages": [HumanMessage(content = [
-                                {"type": "text", "text": text},
-                                {"type": "image_url", "image_url": {"url": image_url, "detail": "high"}},
-                            ])],
+                            "messages": [
+                                HumanMessage(
+                                    content=[
+                                        {"type": "text", "text": text},
+                                        {
+                                            "type": "image_url",
+                                            "image_url": {
+                                                "url": image_url,
+                                                "detail": "high",
+                                            },
+                                        },
+                                    ]
+                                )
+                            ],
                             "files": skills.service.files_for("visual_extractor"),
                         },
-                        config = {"callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()]},
+                        config={
+                            "callbacks": [
+                                domains.settings.llm_counter.service.LLMCounterCallback()
+                            ]
+                        },
                     )
                 result = _validated_visual_response(response)
                 break
@@ -473,11 +549,13 @@ async def _call_extractor(
                 if attempt == 1:
                     raise
         if result is None:
-            raise ValueError("the vision response did not match the visual extraction schema")
+            raise ValueError(
+                "the vision response did not match the visual extraction schema"
+            )
         rendered, reason = domain.render_conversion(result)
         reason_code = _conversion_reason_code(result, rendered, reason)
         return {
-            "result": result.model_dump(mode = "json"),
+            "result": result.model_dump(mode="json"),
             "markdown": rendered,
             "kind": result.kind.value if result.kind else None,
             "decision": result.decision,
@@ -499,9 +577,9 @@ async def _call_extractor(
         return _retained(
             figure_name,
             f"vision transcription unavailable ({type(error).__name__}: {details})",
-            cacheable = False,
-            failed = True,
-            failure_type = type(error).__name__,
+            cacheable=False,
+            failed=True,
+            failure_type=type(error).__name__,
         )
 
 
@@ -581,7 +659,7 @@ def _response_mapping(value: Any) -> dict[str, Any] | None:
     dump = getattr(value, "model_dump", None)
     if callable(dump):
         try:
-            mapped = dump(mode = "python")
+            mapped = dump(mode="python")
         except TypeError:
             mapped = dump()
         return dict(mapped) if isinstance(mapped, Mapping) else None
@@ -644,7 +722,7 @@ def _visual_validation_feedback(response: Any, error: Exception | None) -> str:
         previous = _last_assistant_content(response)
     if previous is not None:
         try:
-            rendered = json.dumps(previous, ensure_ascii = False, default = str)
+            rendered = json.dumps(previous, ensure_ascii=False, default=str)
         except (TypeError, ValueError):
             rendered = str(previous)
         parts.append("Previous response: " + rendered[:6000])
@@ -673,7 +751,8 @@ def _context_fingerprint(
 ) -> str:
     values = {
         "workflow_version": state.get("workflow_version"),
-        "visual_version": visual_version or domains.bd.ingestion.ai.versions.VISUAL_ENRICHMENT_VERSION,
+        "visual_version": visual_version
+        or domains.bd.ingestion.ai.versions.VISUAL_ENRICHMENT_VERSION,
         "page": reference.get("page"),
         "section_path": reference.get("section_path", []),
         "title": title,

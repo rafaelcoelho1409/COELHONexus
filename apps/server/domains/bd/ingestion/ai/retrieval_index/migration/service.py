@@ -1,4 +1,5 @@
 """Inspect and dispatch safe migrations of published Book Distiller vectors."""
+
 from __future__ import annotations
 import domains, infra
 import domains.bd.ingestion.ai.retrieval_index.migration.task
@@ -24,14 +25,14 @@ async def get_state(redis: Any) -> dict[str, Any] | None:
 
 
 async def write_state(redis: Any, state: dict[str, Any]) -> None:
-    await redis.set(keys.STATE_KEY, json.dumps(state), ex = params.STATE_TTL_S)
+    await redis.set(keys.STATE_KEY, json.dumps(state), ex=params.STATE_TTL_S)
 
 
 async def update_state(redis: Any, **values: Any) -> dict[str, Any] | None:
     state = await get_state(redis)
     if state is None:
         return None
-    state.update(values, updated_at = time.time())
+    state.update(values, updated_at=time.time())
     await write_state(redis, state)
     return state
 
@@ -53,9 +54,13 @@ async def _current_indexes(
     async def read_one(book_id: str) -> tuple[dict[str, Any] | None, bool]:
         async with gate:
             try:
-                published = await domains.bd.ingestion.ai.retrieval_index.runs.service.read_current_index(book_id, storage = storage)
+                published = await domains.bd.ingestion.ai.retrieval_index.runs.service.read_current_index(
+                    book_id, storage=storage
+                )
             except Exception:
-                logger.exception("[bd-embedding-migration] unable to inspect book %s", book_id)
+                logger.exception(
+                    "[bd-embedding-migration] unable to inspect book %s", book_id
+                )
                 return None, True
         if published is None:
             return None, False
@@ -75,7 +80,10 @@ async def _current_indexes(
             or dimensions < 1
         ):
             return None, True
-        if type(manifest.get("qdrant_point_count")) is not int or manifest["qdrant_point_count"] < 1:
+        if (
+            type(manifest.get("qdrant_point_count")) is not int
+            or manifest["qdrant_point_count"] < 1
+        ):
             return None, False
         return {
             "book_id": book_id,
@@ -85,19 +93,28 @@ async def _current_indexes(
             "collection": collection,
             "model": model,
             "dimensions": dimensions,
-            "index_profile_fingerprint": profile.get("qdrant_index_profile_fingerprint", ""),
+            "index_profile_fingerprint": profile.get(
+                "qdrant_index_profile_fingerprint", ""
+            ),
         }, False
 
     results = await asyncio.gather(*(read_one(book_id) for book_id in book_ids))
-    return [item for item, _ in results if item is not None], sum(failed for _, failed in results)
+    return [item for item, _ in results if item is not None], sum(
+        failed for _, failed in results
+    )
 
 
 async def _embedding_profile() -> tuple[str, int]:
     vector, metadata = await domains.settings.embeddings.service.embed_probe_async()
     dimensions = len(vector)
-    model = str(metadata.get("model") or domains.settings.embeddings.service.get_configured_model()).strip()
+    model = str(
+        metadata.get("model")
+        or domains.settings.embeddings.service.get_configured_model()
+    ).strip()
     if not model or dimensions < 1:
-        raise ValueError("the embedding endpoint returned no model or vector dimensions")
+        raise ValueError(
+            "the embedding endpoint returned no model or vector dimensions"
+        )
     return model, dimensions
 
 
@@ -108,13 +125,18 @@ async def inspect_status(redis: Any | None = None) -> dict[str, Any]:
         storage = infra.rustfs.service.get_storage()
         indexes, inventory_errors = await _current_indexes(storage)
     except Exception:
-        logger.exception("[bd-embedding-migration] unable to inspect the published book indexes")
+        logger.exception(
+            "[bd-embedding-migration] unable to inspect the published book indexes"
+        )
         indexes, inventory_errors = [], 1
     collections = sorted({str(item["collection"]) for item in indexes})
     try:
         model, dimensions = await _embedding_profile()
     except Exception as error:
-        logger.info("[bd-embedding-migration] embedding connection check failed: %s", type(error).__name__)
+        logger.info(
+            "[bd-embedding-migration] embedding connection check failed: %s",
+            type(error).__name__,
+        )
         return {
             "connected": False,
             "connection_error": "The embedding connection could not be verified.",
@@ -130,20 +152,31 @@ async def inspect_status(redis: Any | None = None) -> dict[str, Any]:
             "state": state,
         }
 
-    target_collection = domains.bd.ingestion.source.indexes.qdrant_index.domain.collection_name(model, dimensions)
-    stale = [item for item in indexes if (
-        item["model"] != model
-        or item["dimensions"] != dimensions
-        or item["collection"] != target_collection
-    )]
-    if state and state.get("status") != "running":
+    target_collection = (
+        domains.bd.ingestion.source.indexes.qdrant_index.domain.collection_name(
+            model, dimensions
+        )
+    )
+    stale = [
+        item
+        for item in indexes
         if (
+            item["model"] != model
+            or item["dimensions"] != dimensions
+            or item["collection"] != target_collection
+        )
+    ]
+    if (
+        state
+        and state.get("status") != "running"
+        and (
             state.get("to_model") != model
             or state.get("to_dimensions") != dimensions
             or (state.get("status") == "complete" and stale)
             or (state.get("status") == "failed" and not stale)
-        ):
-            state = None
+        )
+    ):
+        state = None
     groups: dict[tuple[str, int], int] = {}
     for item in stale:
         source_model = str(item["model"])
@@ -157,12 +190,18 @@ async def inspect_status(redis: Any | None = None) -> dict[str, Any]:
         "target_model": model,
         "target_dimensions": dimensions,
         "target_collection": target_collection,
-        "active_collection": target_collection if indexes else (collections[0] if len(collections) == 1 else None),
+        "active_collection": target_collection
+        if indexes
+        else (collections[0] if len(collections) == 1 else None),
         "books_indexed": len(indexes),
         "book_count": len(stale),
         "inventory_errors": inventory_errors,
         "mismatches": [
-            {"from_model": source_model, "from_dimensions": source_dimensions, "book_count": count}
+            {
+                "from_model": source_model,
+                "from_dimensions": source_dimensions,
+                "book_count": count,
+            }
             for (source_model, source_dimensions), count in sorted(groups.items())
         ],
         "needed": bool(stale),
@@ -172,7 +211,7 @@ async def inspect_status(redis: Any | None = None) -> dict[str, Any]:
 
 async def start_migration(redis: Any) -> dict[str, Any]:
     """Queue a resumable, additive re-embedding of every currently published book index."""
-    async with redis.lock(keys.LOCK_KEY, timeout = 120, blocking_timeout = 30):
+    async with redis.lock(keys.LOCK_KEY, timeout=120, blocking_timeout=30):
         status = await inspect_status(redis)
         existing = status.get("state")
         if existing and existing.get("status") in {"queued", "running"}:
@@ -187,7 +226,9 @@ async def start_migration(redis: Any) -> dict[str, Any]:
                 "A migration to a different embedding profile is already running. Wait for it to finish, then retry."
             )
         if not status["connected"]:
-            raise ValueError("Test the embedding connection successfully before migrating books.")
+            raise ValueError(
+                "Test the embedding connection successfully before migrating books."
+            )
         if status["inventory_errors"]:
             raise ValueError(
                 "Book Distiller could not inspect every published index. Retry after the storage issue is resolved."
@@ -204,11 +245,15 @@ async def start_migration(redis: Any) -> dict[str, Any]:
         target_model = status["target_model"]
         target_dimensions = status["target_dimensions"]
         target_collection = status["target_collection"]
-        books = [item for item in indexes if (
-            item["model"] != target_model
-            or item["dimensions"] != target_dimensions
-            or item["collection"] != target_collection
-        )]
+        books = [
+            item
+            for item in indexes
+            if (
+                item["model"] != target_model
+                or item["dimensions"] != target_dimensions
+                or item["collection"] != target_collection
+            )
+        ]
         if not books:
             raise ValueError("No Book Distiller embedding migration is needed.")
 
@@ -232,10 +277,14 @@ async def start_migration(redis: Any) -> dict[str, Any]:
         await write_state(redis, state)
         try:
             result = domains.bd.ingestion.ai.retrieval_index.migration.task.reembed_books.apply_async(
-                args = (target_model, target_dimensions, [item["book_id"] for item in books]),
+                args=(
+                    target_model,
+                    target_dimensions,
+                    [item["book_id"] for item in books],
+                ),
             )
         except Exception:
-            state.update(status = "failed", error = "The migration could not be queued.")
+            state.update(status="failed", error="The migration could not be queued.")
             await write_state(redis, state)
             raise
         latest = await get_state(redis) or state
@@ -244,6 +293,8 @@ async def start_migration(redis: Any) -> dict[str, Any]:
         await write_state(redis, latest)
         logger.info(
             "[bd-embedding-migration] queued %d books for %s (%s)",
-            len(books), target_model, target_collection,
+            len(books),
+            target_model,
+            target_collection,
         )
         return latest

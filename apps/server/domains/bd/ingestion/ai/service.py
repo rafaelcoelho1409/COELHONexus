@@ -1,4 +1,5 @@
 """Run integration between completed Book Distiller extractions and the AI graph."""
+
 from __future__ import annotations
 import ai, domains, infra
 from . import (
@@ -7,6 +8,7 @@ from . import (
     params,
     processed_book,
     progress,
+    retrieval_index,
     runs,
     schemas,
     source_pages,
@@ -48,11 +50,14 @@ async def _load_run_source(
     if source_manifest is None:
         raise FileNotFoundError(f"book {book_id} has no ingestion manifest")
     extraction_id, request = _extraction_request(
-        book_id, source_manifest, expected_extraction_id,
+        book_id,
+        source_manifest,
+        expected_extraction_id,
     )
     source_page_refs = request.page_references()
     manifest_pages = {
-        page.get("page"): page for page in source_manifest.get("pages", [])
+        page.get("page"): page
+        for page in source_manifest.get("pages", [])
         if isinstance(page, dict) and type(page.get("page")) is int
     }
     for page_ref in source_page_refs:
@@ -60,13 +65,19 @@ async def _load_run_source(
         section_path = manifest_page.get("section_path", [])
         page_ref["section_path"] = (
             [item for item in section_path if isinstance(item, str)]
-            if isinstance(section_path, list) else []
+            if isinstance(section_path, list)
+            else []
         )
     source_manifest_key = source.storage.keys.manifest_key(book_id)
     source_manifest_json = json.dumps(
-        source_manifest, ensure_ascii = False, separators = (",", ":"), sort_keys = True,
+        source_manifest,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
     )
-    source_manifest_sha256 = hashlib.sha256(source_manifest_json.encode("utf-8")).hexdigest()
+    source_manifest_sha256 = hashlib.sha256(
+        source_manifest_json.encode("utf-8")
+    ).hexdigest()
     return (
         source_manifest,
         extraction_id,
@@ -96,10 +107,12 @@ def _manifest_fields(
         "progress": _initial_progress(),
         "pages": [],
         "book_metadata_key": source.storage.keys.agentic_book_metadata_key(
-            book_id, agentic_run_id,
+            book_id,
+            agentic_run_id,
         ),
         "quality_report_key": source.storage.keys.agentic_quality_report_key(
-            book_id, agentic_run_id,
+            book_id,
+            agentic_run_id,
         ),
         "created_at": created_at,
     }
@@ -114,11 +127,11 @@ async def _write_current_run_pointer(
     key = source.storage.keys.current_agentic_run_key(book_id)
     payload = json.dumps(
         {"agentic_run_id": agentic_run_id, "extraction_run_id": extraction_run_id},
-        separators = (",", ":"),
-        sort_keys = True,
+        separators=(",", ":"),
+        sort_keys=True,
     )
     try:
-        await storage.write(key, payload, content_type = "application/json")
+        await storage.write(key, payload, content_type="application/json")
     except Exception as error:
         logger.warning(
             f"[bd-agentic] current-run pointer update failed for {book_id}/{agentic_run_id}: "
@@ -166,7 +179,10 @@ def _safe_error_message(error: Exception | str) -> str:
             return str(current)
         if isinstance(current, ValueError) and "http:// or https://" in message:
             return "The configured language-model endpoint URL is invalid. Add an http:// or https:// scheme in Settings, then retry."
-        if isinstance(current, ValueError) and "older ingestion graph checkpoint" in message:
+        if (
+            isinstance(current, ValueError)
+            and "older ingestion graph checkpoint" in message
+        ):
             return str(current)
         if type(current).__name__ == "UnsupportedProtocol" and (
             "missing an 'http://' or 'https://' protocol" in message
@@ -199,15 +215,15 @@ async def create_ingestion_ai_run(
         infra.valkey.service.client() as redis,
         redis.lock(
             progress.keys.book_mutation_lock_key(book_id),
-            timeout = 120,
-            blocking_timeout = 30,
+            timeout=120,
+            blocking_timeout=30,
         ),
     ):
         return await _create_ingestion_ai_run_unlocked(
             book_id,
-            expected_extraction_id = expected_extraction_id,
-            agentic_run_id = agentic_run_id,
-            storage = storage,
+            expected_extraction_id=expected_extraction_id,
+            agentic_run_id=agentic_run_id,
+            storage=storage,
         )
 
 
@@ -221,7 +237,10 @@ async def _create_ingestion_ai_run_unlocked(
     """Create a queued candidate manifest before dispatching its Celery task."""
     if not domains.bd.ingestion.domain.is_safe_segment(book_id):
         raise ValueError("book_id must be a safe path segment")
-    if expected_extraction_id is not None and not domains.bd.ingestion.domain.is_safe_segment(expected_extraction_id):
+    if (
+        expected_extraction_id is not None
+        and not domains.bd.ingestion.domain.is_safe_segment(expected_extraction_id)
+    ):
         raise ValueError("expected_extraction_id must be a safe path segment")
     if agentic_run_id is None:
         agentic_run_id = uuid.uuid4().hex
@@ -231,16 +250,23 @@ async def _create_ingestion_ai_run_unlocked(
         storage = infra.rustfs.service.get_storage()
 
     (
-        _, extraction_id, source_manifest_key, source_manifest_sha256, source_page_refs,
+        _,
+        extraction_id,
+        source_manifest_key,
+        source_manifest_sha256,
+        source_page_refs,
     ) = await _load_run_source(book_id, expected_extraction_id, storage)
-    active_run = await find_active_ingestion_ai_run(book_id, storage = storage)
+    active_run = await find_active_ingestion_ai_run(book_id, storage=storage)
     if active_run is not None and active_run["agentic_run_id"] != agentic_run_id:
         raise ValueError("another Agentic AI run is already active for this book")
     manifest_key = source.storage.keys.agentic_manifest_key(
-        book_id, agentic_run_id,
+        book_id,
+        agentic_run_id,
     )
     if await storage.exists(manifest_key):
-        raise ValueError("agentic_run_id already exists; use a new ID to preserve immutable run history")
+        raise ValueError(
+            "agentic_run_id already exists; use a new ID to preserve immutable run history"
+        )
     await progress.service.clear_cancel(book_id, agentic_run_id)
 
     now = time.time()
@@ -254,17 +280,21 @@ async def _create_ingestion_ai_run_unlocked(
             len(source_page_refs),
             now,
         ),
-        status = runs.schemas.AgenticRunStatus.QUEUED,
-        updated_at = now,
+        status=runs.schemas.AgenticRunStatus.QUEUED,
+        updated_at=now,
     )
     await storage.write(
         manifest_key,
-        json.dumps(manifest.model_dump(mode = "json"), ensure_ascii = False,
-                   separators = (",", ":"), sort_keys = True),
-        content_type = "application/json",
+        json.dumps(
+            manifest.model_dump(mode="json"),
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        ),
+        content_type="application/json",
     )
     await _write_current_run_pointer(storage, book_id, agentic_run_id, extraction_id)
-    return manifest.model_dump(mode = "json")
+    return manifest.model_dump(mode="json")
 
 
 async def create_automatic_ingestion_ai_run(
@@ -277,25 +307,31 @@ async def create_automatic_ingestion_ai_run(
     if storage is None:
         storage = infra.rustfs.service.get_storage()
     agentic_run_id = automatic_run_id(extraction_run_id)
-    existing = await read_ingestion_ai_run(book_id, agentic_run_id, storage = storage)
+    existing = await read_ingestion_ai_run(book_id, agentic_run_id, storage=storage)
     if existing is not None:
         if existing["extraction_run_id"] != extraction_run_id:
-            raise ValueError("automatic agentic run ID is already pinned to a different extraction")
-        await _write_current_run_pointer(storage, book_id, agentic_run_id, extraction_run_id)
+            raise ValueError(
+                "automatic agentic run ID is already pinned to a different extraction"
+            )
+        await _write_current_run_pointer(
+            storage, book_id, agentic_run_id, extraction_run_id
+        )
         return existing, False
     try:
         manifest = await create_ingestion_ai_run(
             book_id,
-            expected_extraction_id = extraction_run_id,
-            agentic_run_id = agentic_run_id,
-            storage = storage,
+            expected_extraction_id=extraction_run_id,
+            agentic_run_id=agentic_run_id,
+            storage=storage,
         )
         return manifest, True
     except ValueError:
-        existing = await read_ingestion_ai_run(book_id, agentic_run_id, storage = storage)
+        existing = await read_ingestion_ai_run(book_id, agentic_run_id, storage=storage)
         if existing is None or existing["extraction_run_id"] != extraction_run_id:
             raise
-        await _write_current_run_pointer(storage, book_id, agentic_run_id, extraction_run_id)
+        await _write_current_run_pointer(
+            storage, book_id, agentic_run_id, extraction_run_id
+        )
         return existing, False
 
 
@@ -308,7 +344,10 @@ async def read_current_ingestion_ai_run(
     if storage is None:
         storage = infra.rustfs.service.get_storage()
     source_manifest = await source.storage.service.read_manifest(storage, book_id)
-    if source_manifest is None or source_manifest.get("status") != source.storage.params.STATUS_DONE:
+    if (
+        source_manifest is None
+        or source_manifest.get("status") != source.storage.params.STATUS_DONE
+    ):
         return None
     extraction_run_id = source_manifest.get("extraction_id")
     if not domains.bd.ingestion.domain.is_safe_segment(extraction_run_id):
@@ -323,22 +362,28 @@ async def read_current_ingestion_ai_run(
             return None
         run_id = pointer.get("agentic_run_id") if isinstance(pointer, dict) else None
         if domains.bd.ingestion.domain.is_safe_segment(run_id):
-            current = await read_ingestion_ai_run(book_id, run_id, storage = storage)
-            if current is not None and current.get("extraction_run_id") == extraction_run_id:
+            current = await read_ingestion_ai_run(book_id, run_id, storage=storage)
+            if (
+                current is not None
+                and current.get("extraction_run_id") == extraction_run_id
+            ):
                 return current
     run_ids = await storage.list_subfolders(
         source.storage.keys.agentic_runs_prefix(book_id),
     )
-    runs = await asyncio.gather(*(
-        read_ingestion_ai_run(book_id, run_id, storage = storage)
-        for run_id in run_ids
-        if domains.bd.ingestion.domain.is_safe_segment(run_id)
-    ))
+    runs = await asyncio.gather(
+        *(
+            read_ingestion_ai_run(book_id, run_id, storage=storage)
+            for run_id in run_ids
+            if domains.bd.ingestion.domain.is_safe_segment(run_id)
+        )
+    )
     current_runs = [
-        run for run in runs
+        run
+        for run in runs
         if run is not None and run.get("extraction_run_id") == extraction_run_id
     ]
-    return max(current_runs, key = lambda run: run.get("updated_at", 0.0), default = None)
+    return max(current_runs, key=lambda run: run.get("updated_at", 0.0), default=None)
 
 
 async def read_current_ingestion_ai_metadata(
@@ -349,7 +394,7 @@ async def read_current_ingestion_ai_metadata(
     """Return verified normalized display metadata for the current extraction, if available."""
     if storage is None:
         storage = infra.rustfs.service.get_storage()
-    run = await read_current_ingestion_ai_run(book_id, storage = storage)
+    run = await read_current_ingestion_ai_run(book_id, storage=storage)
     if run is None:
         return None
     key = run.get("book_metadata_key")
@@ -392,44 +437,67 @@ async def read_display_page(
     if storage is None:
         storage = infra.rustfs.service.get_storage()
     if page_source != "docling":
-        run = await read_current_ingestion_ai_run(book_id, storage = storage)
+        run = await read_current_ingestion_ai_run(book_id, storage=storage)
         if run is not None and page_number in run["progress"]["processed_pages"]:
-            artifact = next((item for item in run["pages"] if item["page_number"] == page_number), None)
-            normalized_key = artifact.get("enriched_key") if artifact is not None else None
+            artifact = next(
+                (item for item in run["pages"] if item["page_number"] == page_number),
+                None,
+            )
+            normalized_key = (
+                artifact.get("enriched_key") if artifact is not None else None
+            )
             visual_key = source.storage.keys.agentic_visual_page_key(
-                book_id, run["agentic_run_id"], page_number,
+                book_id,
+                run["agentic_run_id"],
+                page_number,
             )
             try:
                 if normalized_key is None and await storage.exists(visual_key):
                     markdown = await storage.read_text(visual_key)
                     artifacts_key = source.storage.keys.agentic_visual_artifacts_key(
-                        book_id, run["agentic_run_id"], page_number,
+                        book_id,
+                        run["agentic_run_id"],
+                        page_number,
                     )
                     converted = []
                     if await storage.exists(artifacts_key):
                         artifacts = json.loads(await storage.read_text(artifacts_key))
                         converted = [
-                            item["figure_name"] for item in artifacts.get("conversions", [])
-                            if isinstance(item, dict) and item.get("converted") is True
+                            item["figure_name"]
+                            for item in artifacts.get("conversions", [])
+                            if isinstance(item, dict)
+                            and item.get("converted") is True
                             and isinstance(item.get("figure_name"), str)
                         ]
                     return markdown, "agentic", converted
                 if normalized_key is None:
                     normalized_key = (
                         artifact["normalized_key"]
-                        if artifact is not None else source.storage.keys.agentic_page_key(
-                            book_id, run["agentic_run_id"], page_number,
+                        if artifact is not None
+                        else source.storage.keys.agentic_page_key(
+                            book_id,
+                            run["agentic_run_id"],
+                            page_number,
                         )
                     )
-                converted = artifact.get("converted_figures", []) if artifact is not None else []
+                converted = (
+                    artifact.get("converted_figures", [])
+                    if artifact is not None
+                    else []
+                )
                 markdown = await storage.read_text(normalized_key)
                 expected_sha256 = (
                     artifact.get("enriched_sha256") or artifact.get("normalized_sha256")
-                    if artifact is not None else None
+                    if artifact is not None
+                    else None
                 )
-                if expected_sha256 and hashlib.sha256(markdown.encode("utf-8")).hexdigest() != expected_sha256:
-                    if page_source == "agentic":
-                        return None, "agentic", []
+                if (
+                    page_source == "agentic"
+                    and expected_sha256
+                    and hashlib.sha256(markdown.encode("utf-8")).hexdigest()
+                    != expected_sha256
+                ):
+                    return None, "agentic", []
                 return markdown, "agentic", converted
             except FileNotFoundError:
                 pass
@@ -448,10 +516,12 @@ async def read_page_quality(
     """What the current Agentic AI run found and did on one page, or None when no run covered it."""
     if storage is None:
         storage = infra.rustfs.service.get_storage()
-    run = await read_current_ingestion_ai_run(book_id, storage = storage)
+    run = await read_current_ingestion_ai_run(book_id, storage=storage)
     if run is None:
         return None
-    artifact = next((page for page in run["pages"] if page["page_number"] == page_number), None)
+    artifact = next(
+        (page for page in run["pages"] if page["page_number"] == page_number), None
+    )
     if artifact is None or artifact["status"] not in {"done", "review_required"}:
         return None
     try:
@@ -465,7 +535,9 @@ async def read_page_quality(
         return None
     auto_applied = set(proposals.get("auto_applied_issue_ids", []))
     review_required = set(proposals.get("review_required_issue_ids", []))
-    proposal_by_issue = {proposal["issue_id"]: proposal for proposal in proposals.get("proposals", [])}
+    proposal_by_issue = {
+        proposal["issue_id"]: proposal for proposal in proposals.get("proposals", [])
+    }
     verification_by_issue = {
         result["issue_id"]: result
         for result in proposals.get("source_verification_results", [])
@@ -481,9 +553,7 @@ async def read_page_quality(
         verification_reason = verification.get("reason") if verification else None
         if issue_id in auto_applied and verification_status not in {None, "confirmed"}:
             verification_status = "advisory"
-            verification_reason = (
-                "Image verification is advisory; the validated quality correction was applied automatically."
-            )
+            verification_reason = "Image verification is advisory; the validated quality correction was applied automatically."
         return {
             "target_text": proposal["target_text"],
             "replacement": proposal["replacement"],
@@ -512,8 +582,10 @@ async def read_page_quality(
                 "description": issue["description"],
                 "evidence": [evidence["excerpt"] for evidence in issue["evidence"]],
                 "resolution": (
-                    "auto_applied" if issue["issue_id"] in auto_applied
-                    else "review" if issue["issue_id"] in review_required
+                    "auto_applied"
+                    if issue["issue_id"] in auto_applied
+                    else "review"
+                    if issue["issue_id"] in review_required
                     else "none"
                 ),
                 "proposal": proposal_details(issue["issue_id"]),
@@ -533,7 +605,9 @@ async def read_ingestion_ai_run(
     storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any] | None:
     """Read one persisted candidate manifest for API status polling."""
-    if not domains.bd.ingestion.domain.is_safe_segment(book_id) or not domains.bd.ingestion.domain.is_safe_segment(agentic_run_id):
+    if not domains.bd.ingestion.domain.is_safe_segment(
+        book_id
+    ) or not domains.bd.ingestion.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
     if storage is None:
         storage = infra.rustfs.service.get_storage()
@@ -545,7 +619,7 @@ async def read_ingestion_ai_run(
     )
     if manifest.book_id != book_id or manifest.agentic_run_id != agentic_run_id:
         raise ValueError("the stored agentic manifest does not match the requested run")
-    return manifest.model_dump(mode = "json")
+    return manifest.model_dump(mode="json")
 
 
 async def _ensure_ingestion_ai_worker_stopped(
@@ -558,7 +632,9 @@ async def _ensure_ingestion_ai_worker_stopped(
         book_id,
         agentic_run_id,
     ):
-        raise ValueError("the Agentic AI worker is still exiting; wait for it to stop before retrying this run")
+        raise ValueError(
+            "the Agentic AI worker is still exiting; wait for it to stop before retrying this run"
+        )
 
 
 async def _recover_stale_running_ingestion_ai_run(
@@ -576,7 +652,9 @@ async def _recover_stale_running_ingestion_ai_run(
     updated_at = manifest.get("updated_at")
     stale_after = progress.params.RUN_EXECUTION_LOCK_STALE_AFTER_S
     if type(updated_at) not in {int, float} or time.time() - updated_at < stale_after:
-        raise ValueError("the Agentic AI run is still active; wait for the current graph node to finish")
+        raise ValueError(
+            "the Agentic AI run is still active; wait for the current graph node to finish"
+        )
 
     await mark_ingestion_ai_run_failed(
         book_id,
@@ -584,19 +662,21 @@ async def _recover_stale_running_ingestion_ai_run(
         errors._InterruptedRunError(
             "The worker stopped before the run finished. Resume to continue from its saved checkpoint."
         ),
-        storage = storage,
+        storage=storage,
     )
-    recovered = await read_ingestion_ai_run(book_id, agentic_run_id, storage = storage)
+    recovered = await read_ingestion_ai_run(book_id, agentic_run_id, storage=storage)
     if recovered is None:
-        raise FileNotFoundError(f"agentic run {agentic_run_id} was not found for book {book_id}")
+        raise FileNotFoundError(
+            f"agentic run {agentic_run_id} was not found for book {book_id}"
+        )
     if recovered["status"] == runs.schemas.AgenticRunStatus.FAILED.value:
         await progress.service.emit(
             book_id,
             agentic_run_id,
             "run_failed",
-            status = recovered["status"],
-            error = recovered["error"],
-            progress = recovered["progress"],
+            status=recovered["status"],
+            error=recovered["error"],
+            progress=recovered["progress"],
         )
     return recovered
 
@@ -608,12 +688,15 @@ async def read_selection(
     storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> tuple[content_selection.schemas.ContentSelectionManifest, str, str] | None:
     """Return the current page-selection revision, key, and exact content hash."""
-    if not domains.bd.ingestion.domain.is_safe_segment(book_id) or not domains.bd.ingestion.domain.is_safe_segment(agentic_run_id):
+    if not domains.bd.ingestion.domain.is_safe_segment(
+        book_id
+    ) or not domains.bd.ingestion.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
     if storage is None:
         storage = infra.rustfs.service.get_storage()
     pointer_key = source.storage.keys.agentic_current_content_selection_key(
-        book_id, agentic_run_id,
+        book_id,
+        agentic_run_id,
     )
     if not await storage.exists(pointer_key):
         return None
@@ -621,18 +704,31 @@ async def read_selection(
     key = pointer.get("key") if isinstance(pointer, dict) else None
     digest = pointer.get("sha256") if isinstance(pointer, dict) else None
     revision = pointer.get("revision") if isinstance(pointer, dict) else None
-    if type(revision) is not int or revision < 1 or not isinstance(key, str) or not isinstance(digest, str):
+    if (
+        type(revision) is not int
+        or revision < 1
+        or not isinstance(key, str)
+        or not isinstance(digest, str)
+    ):
         raise ValueError("the current content-selection pointer is malformed")
     expected_key = source.storage.keys.agentic_content_selection_key(
-        book_id, agentic_run_id, revision,
+        book_id,
+        agentic_run_id,
+        revision,
     )
     if key != expected_key:
-        raise ValueError("the current content-selection pointer does not match its revision")
+        raise ValueError(
+            "the current content-selection pointer does not match its revision"
+        )
     content = await storage.read_text(key)
     actual_digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
     if actual_digest != digest:
-        raise ValueError("the current content-selection revision failed its integrity check")
-    manifest = content_selection.schemas.ContentSelectionManifest.model_validate_json(content)
+        raise ValueError(
+            "the current content-selection revision failed its integrity check"
+        )
+    manifest = content_selection.schemas.ContentSelectionManifest.model_validate_json(
+        content
+    )
     if manifest.book_id != book_id or manifest.agentic_run_id != agentic_run_id:
         raise ValueError("the current content selection belongs to a different run")
     return manifest, key, actual_digest
@@ -651,7 +747,9 @@ async def ensure_selection(
     retain every other page as unknown so a compatibility migration can never silently drop book
     content. The generated artifact is immutable and reviewed edits continue through revisions.
     """
-    if not domains.bd.ingestion.domain.is_safe_segment(book_id) or not domains.bd.ingestion.domain.is_safe_segment(agentic_run_id):
+    if not domains.bd.ingestion.domain.is_safe_segment(
+        book_id
+    ) or not domains.bd.ingestion.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
     if storage is None:
         storage = infra.rustfs.service.get_storage()
@@ -660,37 +758,52 @@ async def ensure_selection(
         infra.valkey.service.client() as redis,
         redis.lock(
             progress.keys.book_mutation_lock_key(book_id),
-            timeout = 120,
-            blocking_timeout = 30,
+            timeout=120,
+            blocking_timeout=30,
         ),
     ):
-        current = await read_selection(book_id, agentic_run_id, storage = storage)
+        current = await read_selection(book_id, agentic_run_id, storage=storage)
         if current is not None:
             return current
 
-        manifest = ingestion_ai_run or await read_ingestion_ai_run(book_id, agentic_run_id, storage = storage)
+        manifest = ingestion_ai_run or await read_ingestion_ai_run(
+            book_id, agentic_run_id, storage=storage
+        )
         if manifest is None:
-            raise FileNotFoundError(f"Agentic ingestion run {agentic_run_id!r} was not found")
-        if manifest.get("book_id") != book_id or manifest.get("agentic_run_id") != agentic_run_id:
-            raise ValueError("the ingestion run does not match the requested content selection")
+            raise FileNotFoundError(
+                f"Agentic ingestion run {agentic_run_id!r} was not found"
+            )
+        if (
+            manifest.get("book_id") != book_id
+            or manifest.get("agentic_run_id") != agentic_run_id
+        ):
+            raise ValueError(
+                "the ingestion run does not match the requested content selection"
+            )
         if manifest.get("status") != runs.schemas.AgenticRunStatus.DONE.value:
             raise ValueError("content selection is available after ingestion completes")
 
         revision = 1
         while True:
             key = source.storage.keys.agentic_content_selection_key(
-                book_id, agentic_run_id, revision,
+                book_id,
+                agentic_run_id,
+                revision,
             )
             if not await storage.exists(key):
-                selection = content_selection.domain.build_legacy_selection(manifest, revision, time.time())
+                selection = content_selection.domain.build_legacy_selection(
+                    manifest, revision, time.time()
+                )
                 content = content_selection.domain.selection_json(selection)
-                await storage.write(key, content, content_type = "application/json")
+                await storage.write(key, content, content_type="application/json")
                 digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
                 break
 
             content = await storage.read_text(key)
             try:
-                existing = content_selection.schemas.ContentSelectionManifest.model_validate_json(content)
+                existing = content_selection.schemas.ContentSelectionManifest.model_validate_json(
+                    content
+                )
             except ValueError:
                 revision += 1
                 continue
@@ -708,16 +821,17 @@ async def ensure_selection(
             break
 
         pointer_key = source.storage.keys.agentic_current_content_selection_key(
-            book_id, agentic_run_id,
+            book_id,
+            agentic_run_id,
         )
         await storage.write(
             pointer_key,
             json.dumps(
                 {"revision": selection.revision, "key": key, "sha256": digest},
-                separators = (",", ":"),
-                sort_keys = True,
+                separators=(",", ":"),
+                sort_keys=True,
             ),
-            content_type = "application/json",
+            content_type="application/json",
         )
         return selection, key, digest
 
@@ -731,7 +845,9 @@ async def apply_overrides(
     storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> content_selection.schemas.ContentSelectionManifest:
     """Append a reviewed selection revision and only then move its current pointer."""
-    if not domains.bd.ingestion.domain.is_safe_segment(book_id) or not domains.bd.ingestion.domain.is_safe_segment(agentic_run_id):
+    if not domains.bd.ingestion.domain.is_safe_segment(
+        book_id
+    ) or not domains.bd.ingestion.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
     if storage is None:
         storage = infra.rustfs.service.get_storage()
@@ -739,12 +855,16 @@ async def apply_overrides(
         infra.valkey.service.client() as redis,
         redis.lock(
             progress.keys.book_mutation_lock_key(book_id),
-            timeout = 120,
-            blocking_timeout = 30,
+            timeout=120,
+            blocking_timeout=30,
         ),
     ):
         return await _apply_selection_overrides_unlocked(
-            book_id, agentic_run_id, overrides, expected_revision, storage,
+            book_id,
+            agentic_run_id,
+            overrides,
+            expected_revision,
+            storage,
         )
 
 
@@ -755,61 +875,74 @@ async def _apply_selection_overrides_unlocked(
     expected_revision: int,
     storage: infra.rustfs.service.RustFSStorage,
 ) -> content_selection.schemas.ContentSelectionManifest:
-    current = await read_selection(book_id, agentic_run_id, storage = storage)
+    current = await read_selection(book_id, agentic_run_id, storage=storage)
     if current is None:
         raise FileNotFoundError("the ingestion run has no content selection")
     manifest, _, _ = current
     updated = content_selection.domain.apply_selection_overrides(
         manifest,
         overrides,
-        expected_revision = expected_revision,
-        revision = manifest.revision + 1,
-        created_at = time.time(),
+        expected_revision=expected_revision,
+        revision=manifest.revision + 1,
+        created_at=time.time(),
     )
     if updated is manifest:
         return manifest
 
     revision = updated.revision
     key = source.storage.keys.agentic_content_selection_key(
-        book_id, agentic_run_id, revision,
+        book_id,
+        agentic_run_id,
+        revision,
     )
     # A crash after writing the immutable revision but before moving the
     # current pointer can leave an unreferenced object. Skip it on retry.
     while await storage.exists(key):
         revision += 1
         key = source.storage.keys.agentic_content_selection_key(
-            book_id, agentic_run_id, revision,
+            book_id,
+            agentic_run_id,
+            revision,
         )
     if revision != updated.revision:
-        updated = updated.model_copy(update = {"revision": revision})
+        updated = updated.model_copy(update={"revision": revision})
 
-    ingestion_ai_run = await read_ingestion_ai_run(book_id, agentic_run_id, storage = storage)
+    ingestion_ai_run = await read_ingestion_ai_run(
+        book_id, agentic_run_id, storage=storage
+    )
     if ingestion_ai_run is None:
-        raise FileNotFoundError(f"Agentic ingestion run {agentic_run_id!r} was not found")
+        raise FileNotFoundError(
+            f"Agentic ingestion run {agentic_run_id!r} was not found"
+        )
 
     content = content_selection.domain.selection_json(updated)
     digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
-    await storage.write(key, content, content_type = "application/json")
-    processed, processed_key, processed_sha256 = await processed_book.service.ensure_for_selection(
+    await storage.write(key, content, content_type="application/json")
+    (
+        processed,
+        processed_key,
+        processed_sha256,
+    ) = await processed_book.service.ensure_for_selection(
         book_id,
         agentic_run_id,
         updated,
         key,
         digest,
-        ingestion_ai_run = ingestion_ai_run,
-        storage = storage,
+        ingestion_ai_run=ingestion_ai_run,
+        storage=storage,
     )
     pointer_key = source.storage.keys.agentic_current_content_selection_key(
-        book_id, agentic_run_id,
+        book_id,
+        agentic_run_id,
     )
     await storage.write(
         pointer_key,
         json.dumps(
             {"revision": updated.revision, "key": key, "sha256": digest},
-            separators = (",", ":"),
-            sort_keys = True,
+            separators=(",", ":"),
+            sort_keys=True,
         ),
-        content_type = "application/json",
+        content_type="application/json",
     )
     await processed_book.service.write_current_pointer(
         book_id,
@@ -835,9 +968,12 @@ async def find_active_ingestion_ai_run(
         source.storage.keys.agentic_runs_prefix(book_id),
     )
     for run_id in run_ids:
-        if not domains.bd.ingestion.domain.is_safe_segment(run_id) or run_id == exclude_run_id:
+        if (
+            not domains.bd.ingestion.domain.is_safe_segment(run_id)
+            or run_id == exclude_run_id
+        ):
             continue
-        manifest = await read_ingestion_ai_run(book_id, run_id, storage = storage)
+        manifest = await read_ingestion_ai_run(book_id, run_id, storage=storage)
         if manifest is not None and manifest["status"] in {
             runs.schemas.AgenticRunStatus.QUEUED.value,
             runs.schemas.AgenticRunStatus.RUNNING.value,
@@ -848,24 +984,28 @@ async def find_active_ingestion_ai_run(
 
 async def cancel_ingestion_ai_run(book_id: str, agentic_run_id: str) -> dict[str, Any]:
     """Request a cooperative stop at a page, node, or cancellable LLM-call boundary."""
-    if not domains.bd.ingestion.domain.is_safe_segment(book_id) or not domains.bd.ingestion.domain.is_safe_segment(agentic_run_id):
+    if not domains.bd.ingestion.domain.is_safe_segment(
+        book_id
+    ) or not domains.bd.ingestion.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
     async with (
         infra.valkey.service.client() as redis,
         redis.lock(
             progress.keys.book_mutation_lock_key(book_id),
-            timeout = 120,
-            blocking_timeout = 30,
+            timeout=120,
+            blocking_timeout=30,
         ),
         redis.lock(
             progress.keys.run_mutation_lock_key(book_id, agentic_run_id),
-            timeout = 120,
-            blocking_timeout = 30,
+            timeout=120,
+            blocking_timeout=30,
         ),
     ):
         manifest = await read_ingestion_ai_run(book_id, agentic_run_id)
         if manifest is None:
-            raise FileNotFoundError(f"agentic run {agentic_run_id} was not found for book {book_id}")
+            raise FileNotFoundError(
+                f"agentic run {agentic_run_id} was not found for book {book_id}"
+            )
         if manifest["status"] not in {
             runs.schemas.AgenticRunStatus.QUEUED.value,
             runs.schemas.AgenticRunStatus.RUNNING.value,
@@ -880,10 +1020,14 @@ async def cancel_ingestion_ai_run(book_id: str, agentic_run_id: str) -> dict[str
             book_id,
             agentic_run_id,
             "run_cancelling",
-            status = "cancelling",
-            progress = manifest["progress"],
+            status="cancelling",
+            progress=manifest["progress"],
         )
-        return {"book_id": book_id, "agentic_run_id": agentic_run_id, "status": "cancelling"}
+        return {
+            "book_id": book_id,
+            "agentic_run_id": agentic_run_id,
+            "status": "cancelling",
+        }
 
 
 async def delete_ingestion_ai_checkpoints(
@@ -897,7 +1041,9 @@ async def delete_ingestion_ai_checkpoints(
         book_id = manifest["book_id"]
         extraction_id = manifest["extraction_run_id"]
         agentic_run_id = manifest["agentic_run_id"]
-        thread_ids.add(f"bd-ingestion-agentic:{book_id}:{extraction_id}:{agentic_run_id}")
+        thread_ids.add(
+            f"bd-ingestion-agentic:{book_id}:{extraction_id}:{agentic_run_id}"
+        )
         thread_ids.update(
             f"bd-ingestion-page-audit:{book_id}:{extraction_id}:{page_no}"
             for page_no in range(1, manifest["expected_page_count"] + 1)
@@ -913,44 +1059,54 @@ async def delete_ingestion_ai_checkpoints(
         async with semaphore:
             await checkpointer.adelete_thread(thread_id)
 
-    await asyncio.gather(*(delete_thread(thread_id) for thread_id in sorted(thread_ids)))
+    await asyncio.gather(
+        *(delete_thread(thread_id) for thread_id in sorted(thread_ids))
+    )
     return len(thread_ids)
 
 
 async def wipe_ingestion_ai_run(book_id: str, agentic_run_id: str) -> dict[str, Any]:
     """Delete one terminal candidate and its AI-only artifacts, counters, replay, and checkpoints."""
-    if not domains.bd.ingestion.domain.is_safe_segment(book_id) or not domains.bd.ingestion.domain.is_safe_segment(agentic_run_id):
+    if not domains.bd.ingestion.domain.is_safe_segment(
+        book_id
+    ) or not domains.bd.ingestion.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
     storage = infra.rustfs.service.get_storage()
     async with (
         infra.valkey.service.client() as redis,
         redis.lock(
             progress.keys.book_mutation_lock_key(book_id),
-            timeout = 3600,
-            blocking_timeout = 30,
+            timeout=3600,
+            blocking_timeout=30,
         ),
         redis.lock(
             progress.keys.run_mutation_lock_key(book_id, agentic_run_id),
-            timeout = 3600,
-            blocking_timeout = 30,
+            timeout=3600,
+            blocking_timeout=30,
         ),
     ):
-        manifest = await read_ingestion_ai_run(book_id, agentic_run_id, storage = storage)
+        manifest = await read_ingestion_ai_run(book_id, agentic_run_id, storage=storage)
         if manifest is None:
-            raise FileNotFoundError(f"agentic run {agentic_run_id} was not found for book {book_id}")
+            raise FileNotFoundError(
+                f"agentic run {agentic_run_id} was not found for book {book_id}"
+            )
         await _ensure_ingestion_ai_worker_stopped(redis, book_id, agentic_run_id)
         if manifest["status"] in {
             runs.schemas.AgenticRunStatus.QUEUED.value,
             runs.schemas.AgenticRunStatus.RUNNING.value,
         }:
-            raise ValueError("stop the Agentic AI run and wait for it to finish before wiping it")
+            raise ValueError(
+                "stop the Agentic AI run and wait for it to finish before wiping it"
+            )
         active_run = await find_active_ingestion_ai_run(
             book_id,
-            storage = storage,
-            exclude_run_id = agentic_run_id,
+            storage=storage,
+            exclude_run_id=agentic_run_id,
         )
         if active_run is not None:
-            raise ValueError("stop the other active Agentic AI run before wiping this run")
+            raise ValueError(
+                "stop the other active Agentic AI run before wiping this run"
+            )
         await delete_ingestion_ai_checkpoints([manifest])
         removed = await storage.delete_prefix(
             source.storage.keys.agentic_prefix(book_id, agentic_run_id),
@@ -966,7 +1122,10 @@ async def wipe_ingestion_ai_run(book_id: str, agentic_run_id: str) -> dict[str, 
                 await storage.read_text(pointer_key),
                 {},
             )
-            if isinstance(pointer, dict) and pointer.get("agentic_run_id") == agentic_run_id:
+            if (
+                isinstance(pointer, dict)
+                and pointer.get("agentic_run_id") == agentic_run_id
+            ):
                 await storage.write(
                     pointer_key,
                     json.dumps(
@@ -974,10 +1133,10 @@ async def wipe_ingestion_ai_run(book_id: str, agentic_run_id: str) -> dict[str, 
                             "agentic_run_id": None,
                             "extraction_run_id": manifest["extraction_run_id"],
                         },
-                        separators = (",", ":"),
-                        sort_keys = True,
+                        separators=(",", ":"),
+                        sort_keys=True,
                     ),
-                    content_type = "application/json",
+                    content_type="application/json",
                 )
         return {
             "book_id": book_id,
@@ -993,26 +1152,28 @@ async def queue_ingestion_ai_resume(
     *,
     storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any]:
-    if not domains.bd.ingestion.domain.is_safe_segment(book_id) or not domains.bd.ingestion.domain.is_safe_segment(agentic_run_id):
+    if not domains.bd.ingestion.domain.is_safe_segment(
+        book_id
+    ) or not domains.bd.ingestion.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
     async with (
         infra.valkey.service.client() as redis,
         redis.lock(
             progress.keys.book_mutation_lock_key(book_id),
-            timeout = 120,
-            blocking_timeout = 30,
+            timeout=120,
+            blocking_timeout=30,
         ),
         redis.lock(
             progress.keys.run_mutation_lock_key(book_id, agentic_run_id),
-            timeout = 120,
-            blocking_timeout = 30,
+            timeout=120,
+            blocking_timeout=30,
         ),
     ):
         return await _queue_ingestion_ai_resume_unlocked(
             redis,
             book_id,
             agentic_run_id,
-            storage = storage,
+            storage=storage,
         )
 
 
@@ -1024,9 +1185,11 @@ async def _queue_ingestion_ai_resume_unlocked(
     storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any]:
     """Requeue a failed candidate with the same source identity and graph thread."""
-    manifest = await read_ingestion_ai_run(book_id, agentic_run_id, storage = storage)
+    manifest = await read_ingestion_ai_run(book_id, agentic_run_id, storage=storage)
     if manifest is None:
-        raise FileNotFoundError(f"agentic run {agentic_run_id} was not found for book {book_id}")
+        raise FileNotFoundError(
+            f"agentic run {agentic_run_id} was not found for book {book_id}"
+        )
     if storage is None:
         storage = infra.rustfs.service.get_storage()
     manifest = await _recover_stale_running_ingestion_ai_run(
@@ -1034,7 +1197,7 @@ async def _queue_ingestion_ai_resume_unlocked(
         book_id,
         agentic_run_id,
         manifest,
-        storage = storage,
+        storage=storage,
     )
     if manifest["status"] not in {
         runs.schemas.AgenticRunStatus.FAILED.value,
@@ -1047,16 +1210,25 @@ async def _queue_ingestion_ai_resume_unlocked(
         )
     active_run = await find_active_ingestion_ai_run(
         book_id,
-        storage = storage,
-        exclude_run_id = agentic_run_id,
+        storage=storage,
+        exclude_run_id=agentic_run_id,
     )
     if active_run is not None:
-        raise ValueError("stop the other active Agentic AI run before resuming this one")
+        raise ValueError(
+            "stop the other active Agentic AI run before resuming this one"
+        )
     _, extraction_id, _, source_manifest_sha256, _ = await _load_run_source(
-        book_id, manifest["extraction_run_id"], storage,
+        book_id,
+        manifest["extraction_run_id"],
+        storage,
     )
-    if extraction_id != manifest["extraction_run_id"] or source_manifest_sha256 != manifest["source_manifest_sha256"]:
-        raise ValueError("the failed agentic run no longer matches the current extraction")
+    if (
+        extraction_id != manifest["extraction_run_id"]
+        or source_manifest_sha256 != manifest["source_manifest_sha256"]
+    ):
+        raise ValueError(
+            "the failed agentic run no longer matches the current extraction"
+        )
     await progress.service.clear_cancel(book_id, agentic_run_id)
     await progress.service.clear_events(book_id, agentic_run_id)
     manifest["status"] = runs.schemas.AgenticRunStatus.QUEUED.value
@@ -1064,12 +1236,13 @@ async def _queue_ingestion_ai_resume_unlocked(
     manifest["finished_at"] = None
     manifest["error"] = None
     manifest_key = source.storage.keys.agentic_manifest_key(
-        book_id, agentic_run_id,
+        book_id,
+        agentic_run_id,
     )
     await storage.write(
         manifest_key,
-        json.dumps(manifest, ensure_ascii = False, separators = (",", ":"), sort_keys = True),
-        content_type = "application/json",
+        json.dumps(manifest, ensure_ascii=False, separators=(",", ":"), sort_keys=True),
+        content_type="application/json",
     )
     await _write_current_run_pointer(
         storage,
@@ -1088,7 +1261,9 @@ async def queue_ingestion_ai_node_replay(
     storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> dict[str, Any]:
     """Queue a terminal run from a saved checkpoint immediately before one graph node."""
-    if not domains.bd.ingestion.domain.is_safe_segment(book_id) or not domains.bd.ingestion.domain.is_safe_segment(agentic_run_id):
+    if not domains.bd.ingestion.domain.is_safe_segment(
+        book_id
+    ) or not domains.bd.ingestion.domain.is_safe_segment(agentic_run_id):
         raise ValueError("book_id and agentic_run_id must be safe path segments")
     if node_id not in params.GRAPH_NODES:
         raise ValueError(f"unknown ingestion graph node {node_id!r}")
@@ -1096,35 +1271,41 @@ async def queue_ingestion_ai_node_replay(
         infra.valkey.service.client() as redis,
         redis.lock(
             progress.keys.book_mutation_lock_key(book_id),
-            timeout = 120,
-            blocking_timeout = 30,
+            timeout=120,
+            blocking_timeout=30,
         ),
         redis.lock(
             progress.keys.run_mutation_lock_key(book_id, agentic_run_id),
-            timeout = 120,
-            blocking_timeout = 30,
+            timeout=120,
+            blocking_timeout=30,
         ),
     ):
         if storage is None:
             storage = infra.rustfs.service.get_storage()
-        distill_runs = await domains.bd.distill.ai.service.list_runs(book_id, storage = storage)
+        distill_runs = await domains.bd.distill.ai.service.list_runs(
+            book_id, storage=storage
+        )
         for distill_run in distill_runs:
             if distill_run["status"] in {"queued", "running"} or await redis.exists(
-                domains.bd.distill.ai.keys.execution_lock_key(book_id, distill_run["run_id"]),
+                domains.bd.distill.ai.keys.execution_lock_key(
+                    book_id, distill_run["run_id"]
+                ),
             ):
                 raise ValueError(
                     "wait for the active BD Distill run to finish before replaying an ingestion AI node"
                 )
 
-        manifest = await read_ingestion_ai_run(book_id, agentic_run_id, storage = storage)
+        manifest = await read_ingestion_ai_run(book_id, agentic_run_id, storage=storage)
         if manifest is None:
-            raise FileNotFoundError(f"agentic run {agentic_run_id} was not found for book {book_id}")
+            raise FileNotFoundError(
+                f"agentic run {agentic_run_id} was not found for book {book_id}"
+            )
         manifest = await _recover_stale_running_ingestion_ai_run(
             redis,
             book_id,
             agentic_run_id,
             manifest,
-            storage = storage,
+            storage=storage,
         )
         if manifest["status"] not in {
             runs.schemas.AgenticRunStatus.DONE.value,
@@ -1137,24 +1318,37 @@ async def queue_ingestion_ai_node_replay(
                 "This run uses an older ingestion graph. Start a fresh Agentic AI run to use the current graph."
             )
         active_run = await find_active_ingestion_ai_run(
-            book_id, storage = storage, exclude_run_id = agentic_run_id,
+            book_id,
+            storage=storage,
+            exclude_run_id=agentic_run_id,
         )
         if active_run is not None:
-            raise ValueError("stop the other active Agentic AI run before replaying a node")
+            raise ValueError(
+                "stop the other active Agentic AI run before replaying a node"
+            )
         _, extraction_id, _, source_manifest_sha256, _ = await _load_run_source(
-            book_id, manifest["extraction_run_id"], storage,
+            book_id,
+            manifest["extraction_run_id"],
+            storage,
         )
-        if extraction_id != manifest["extraction_run_id"] or source_manifest_sha256 != manifest["source_manifest_sha256"]:
+        if (
+            extraction_id != manifest["extraction_run_id"]
+            or source_manifest_sha256 != manifest["source_manifest_sha256"]
+        ):
             raise ValueError("the agentic run no longer matches the current extraction")
 
         graph = ai.bd.graphs.ingestion.book_processing.service.ingestion_graph(
-            checkpointer = infra.postgres.service.get_checkpointer(),
+            checkpointer=infra.postgres.service.get_checkpointer(),
         )
-        graph_config = {"configurable": {
-            "thread_id": f"bd-ingestion-agentic:{book_id}:{extraction_id}:{agentic_run_id}",
-        }}
+        graph_config = {
+            "configurable": {
+                "thread_id": f"bd-ingestion-agentic:{book_id}:{extraction_id}:{agentic_run_id}",
+            }
+        }
         latest_snapshot = await graph.aget_state(graph_config)
-        replay_state = latest_snapshot.values if isinstance(latest_snapshot.values, dict) else {}
+        replay_state = (
+            latest_snapshot.values if isinstance(latest_snapshot.values, dict) else {}
+        )
         if node_id == "reconcile_contents":
             candidate_key = replay_state.get("processed_book_candidate_key")
             candidate_revision = replay_state.get("processed_book_revision")
@@ -1177,8 +1371,7 @@ async def queue_ingestion_ai_node_replay(
         incomplete_predecessors = [
             predecessor
             for predecessor in params.REPLAY_PREREQUISITES[node_id]
-            if node_status.get(predecessor)
-            != runs.schemas.AgenticNodeStatus.DONE.value
+            if node_status.get(predecessor) != runs.schemas.AgenticNodeStatus.DONE.value
         ]
         if incomplete_predecessors:
             predecessor = incomplete_predecessors[0]
@@ -1199,11 +1392,17 @@ async def queue_ingestion_ai_node_replay(
         descendants = set(params.REPLAY_DESCENDANTS[node_id])
         rerun_nodes = set(descendants)
         if node_id in {"classify_content", "normalize_metadata"}:
-            branch_nodes = {"classify_content", "plan_repairs", "repair_pages", "normalize_metadata"}
+            branch_nodes = {
+                "classify_content",
+                "plan_repairs",
+                "repair_pages",
+                "normalize_metadata",
+            }
             rerun_nodes.update(
                 branch_node
                 for branch_node in branch_nodes - descendants
-                if node_status.get(branch_node) != runs.schemas.AgenticNodeStatus.DONE.value
+                if node_status.get(branch_node)
+                != runs.schemas.AgenticNodeStatus.DONE.value
             )
         progress_state = manifest.get("progress") or _initial_progress()
         for node in descendants:
@@ -1242,11 +1441,44 @@ async def queue_ingestion_ai_node_replay(
 
         prefix = source.storage.keys.agentic_prefix(book_id, agentic_run_id)
         artifacts_by_node = {
-            "audit_batch": ("pages/", "assessments/", "patch-proposals/", "book-metadata.json", "quality-report.json", "content-selection/", "visual-enrichment/pages/", "processed-book/"),
-            "classify_content": ("pages/", "patch-proposals/", "quality-report.json", "content-selection/", "visual-enrichment/pages/", "processed-book/"),
-            "plan_repairs": ("pages/", "patch-proposals/", "quality-report.json", "processed-book/", "visual-enrichment/pages/"),
-            "repair_pages": ("pages/", "patch-proposals/", "quality-report.json", "processed-book/", "visual-enrichment/pages/"),
-            "normalize_metadata": ("book-metadata.json", "quality-report.json", "processed-book/", "visual-enrichment/pages/"),
+            "audit_batch": (
+                "pages/",
+                "assessments/",
+                "patch-proposals/",
+                "book-metadata.json",
+                "quality-report.json",
+                "content-selection/",
+                "visual-enrichment/pages/",
+                "processed-book/",
+            ),
+            "classify_content": (
+                "pages/",
+                "patch-proposals/",
+                "quality-report.json",
+                "content-selection/",
+                "visual-enrichment/pages/",
+                "processed-book/",
+            ),
+            "plan_repairs": (
+                "pages/",
+                "patch-proposals/",
+                "quality-report.json",
+                "processed-book/",
+                "visual-enrichment/pages/",
+            ),
+            "repair_pages": (
+                "pages/",
+                "patch-proposals/",
+                "quality-report.json",
+                "processed-book/",
+                "visual-enrichment/pages/",
+            ),
+            "normalize_metadata": (
+                "book-metadata.json",
+                "quality-report.json",
+                "processed-book/",
+                "visual-enrichment/pages/",
+            ),
             # Keep validated per-figure responses for reuse; the input fingerprint decides if changed context requires a fresh call.
             "enrich_visuals": ("visual-enrichment/pages/", "processed-book/"),
             "materialize_processed_book": ("processed-book/",),
@@ -1254,9 +1486,7 @@ async def queue_ingestion_ai_node_replay(
             "publish": ("quality-report.json",),
         }
         artifact_paths = {
-            path
-            for node in descendants
-            for path in artifacts_by_node[node]
+            path for node in descendants for path in artifacts_by_node[node]
         }
         for path in sorted(artifact_paths):
             await storage.delete_prefix(prefix + path)
@@ -1269,15 +1499,21 @@ async def queue_ingestion_ai_node_replay(
             if graph_node not in rerun_nodes
             for counter_node in counter_nodes
         }
-        await settings.llm_counter.service.retain_nodes("bd", agentic_run_id, retained_counter_nodes)
+        await settings.llm_counter.service.retain_nodes(
+            "bd", agentic_run_id, retained_counter_nodes
+        )
 
         manifest_key = source.storage.keys.agentic_manifest_key(book_id, agentic_run_id)
         await storage.write(
             manifest_key,
-            json.dumps(manifest, ensure_ascii = False, separators = (",", ":"), sort_keys = True),
-            content_type = "application/json",
+            json.dumps(
+                manifest, ensure_ascii=False, separators=(",", ":"), sort_keys=True
+            ),
+            content_type="application/json",
         )
-        await _write_current_run_pointer(storage, book_id, agentic_run_id, extraction_id)
+        await _write_current_run_pointer(
+            storage, book_id, agentic_run_id, extraction_id
+        )
         await progress.service.clear_cancel(book_id, agentic_run_id)
         await progress.service.clear_events(book_id, agentic_run_id)
         return manifest
@@ -1319,7 +1555,7 @@ async def mark_ingestion_ai_run_failed(
     storage: infra.rustfs.service.RustFSStorage | None = None,
 ) -> None:
     """Persist a task-level failure, including failures before the graph starts."""
-    manifest = await read_ingestion_ai_run(book_id, agentic_run_id, storage = storage)
+    manifest = await read_ingestion_ai_run(book_id, agentic_run_id, storage=storage)
     if manifest is None or manifest["status"] in {
         runs.schemas.AgenticRunStatus.DONE.value,
         runs.schemas.AgenticRunStatus.FAILED.value,
@@ -1343,22 +1579,27 @@ async def mark_ingestion_ai_run_failed(
     if not current_node:
         current_node = next(
             (
-                node for node in params.GRAPH_NODES
-                if progress_state.get("node_status", {}).get(node) != runs.schemas.AgenticNodeStatus.DONE.value
+                node
+                for node in params.GRAPH_NODES
+                if progress_state.get("node_status", {}).get(node)
+                != runs.schemas.AgenticNodeStatus.DONE.value
             ),
             None,
         )
     if current_node in progress_state.get("node_status", {}):
-        progress_state["node_status"][current_node] = runs.schemas.AgenticNodeStatus.FAILED.value
+        progress_state["node_status"][current_node] = (
+            runs.schemas.AgenticNodeStatus.FAILED.value
+        )
     progress_state["current_node"] = current_node
     manifest["progress"] = progress_state
     manifest_key = source.storage.keys.agentic_manifest_key(
-        book_id, agentic_run_id,
+        book_id,
+        agentic_run_id,
     )
     await storage.write(
         manifest_key,
-        json.dumps(manifest, ensure_ascii = False, separators = (",", ":"), sort_keys = True),
-        content_type = "application/json",
+        json.dumps(manifest, ensure_ascii=False, separators=(",", ":"), sort_keys=True),
+        content_type="application/json",
     )
 
 
@@ -1388,11 +1629,11 @@ def _extraction_request(
         raise ValueError("every manifest page entry must be an object")
 
     request = schemas.ExtractionRequest(
-        book_id = book_id,
-        extraction_run_id = extraction_id,
-        extraction_status = manifest["status"],
-        expected_page_count = page_count,
-        page_refs = [
+        book_id=book_id,
+        extraction_run_id=extraction_id,
+        extraction_status=manifest["status"],
+        expected_page_count=page_count,
+        page_refs=[
             {
                 "page": page.get("page"),
                 "key": page.get("key"),
@@ -1421,7 +1662,10 @@ async def run_page_audit(
     `finding_verifier` to include the second reader."""
     if not domains.bd.ingestion.domain.is_safe_segment(book_id):
         raise ValueError("book_id must be a safe path segment")
-    if expected_extraction_id is not None and not domains.bd.ingestion.domain.is_safe_segment(expected_extraction_id):
+    if (
+        expected_extraction_id is not None
+        and not domains.bd.ingestion.domain.is_safe_segment(expected_extraction_id)
+    ):
         raise ValueError("expected_extraction_id must be a safe path segment")
     if type(page_number) is not int or page_number <= 0:
         raise ValueError("page_number must be a positive integer")
@@ -1441,15 +1685,17 @@ async def run_page_audit(
     if auditor is None:
         auditor = ai.bd.agents.ingestion.page_auditor.agent.page_auditor()
 
-    audited = await ai.bd.nodes.ingestion.book_processing.main.audit_batch.service.audit_page(
-        page_ref,
-        markdown,
-        auditor,
-        run_id = params.PAGE_AUDIT_EVALUATION_RUN_ID,
-        verifier = finding_verifier,
+    audited = (
+        await ai.bd.nodes.ingestion.book_processing.main.audit_batch.service.audit_page(
+            page_ref,
+            markdown,
+            auditor,
+            run_id=params.PAGE_AUDIT_EVALUATION_RUN_ID,
+            verifier=finding_verifier,
+        )
     )
     return {
-        "assessment": audited["assessment"].model_dump(mode = "json"),
+        "assessment": audited["assessment"].model_dump(mode="json"),
         "source_sha256": hashlib.sha256(markdown.encode("utf-8")).hexdigest(),
         "status": "complete",
         "warnings": audited["warnings"],
@@ -1481,7 +1727,10 @@ async def run_ingestion_ai(
     default agents or when passed in."""
     if not domains.bd.ingestion.domain.is_safe_segment(book_id):
         raise ValueError("book_id must be a safe path segment")
-    if expected_extraction_id is not None and not domains.bd.ingestion.domain.is_safe_segment(expected_extraction_id):
+    if (
+        expected_extraction_id is not None
+        and not domains.bd.ingestion.domain.is_safe_segment(expected_extraction_id)
+    ):
         raise ValueError("expected_extraction_id must be a safe path segment")
     if agentic_run_id is None:
         agentic_run_id = uuid.uuid4().hex
@@ -1490,25 +1739,37 @@ async def run_ingestion_ai(
     if storage is None:
         storage = infra.rustfs.service.get_storage()
 
-    settings.chat.service.refresh_endpoint(force = True)
+    settings.chat.service.refresh_endpoint(force=True)
 
     (
-        source_manifest, extraction_id, source_manifest_key, source_manifest_sha256, source_page_refs,
+        source_manifest,
+        extraction_id,
+        source_manifest_key,
+        source_manifest_sha256,
+        source_page_refs,
     ) = await _load_run_source(book_id, expected_extraction_id, storage)
     output_manifest_key = source.storage.keys.agentic_manifest_key(
-        book_id, agentic_run_id,
+        book_id,
+        agentic_run_id,
     )
     existing_manifest = None
     if await storage.exists(output_manifest_key):
         existing_manifest = runs.schemas.IngestionAIRunManifest.model_validate_json(
             await storage.read_text(output_manifest_key),
         )
-        if existing_manifest.book_id != book_id or existing_manifest.agentic_run_id != agentic_run_id:
-            raise ValueError("the stored agentic manifest does not match the requested run")
+        if (
+            existing_manifest.book_id != book_id
+            or existing_manifest.agentic_run_id != agentic_run_id
+        ):
+            raise ValueError(
+                "the stored agentic manifest does not match the requested run"
+            )
         if existing_manifest.extraction_run_id != extraction_id:
             raise ValueError("the agentic run is pinned to a different extraction")
         if existing_manifest.source_manifest_sha256 != source_manifest_sha256:
-            raise ValueError("the source manifest changed since this agentic run was queued")
+            raise ValueError(
+                "the source manifest changed since this agentic run was queued"
+            )
         resumable_statuses = {
             runs.schemas.AgenticRunStatus.QUEUED,
             runs.schemas.AgenticRunStatus.RUNNING,
@@ -1518,16 +1779,25 @@ async def run_ingestion_ai(
         if existing_manifest.status == runs.schemas.AgenticRunStatus.DONE:
             raise ValueError("completed agentic run IDs are immutable")
         if existing_manifest.status not in resumable_statuses:
-            raise ValueError("only queued, running, failed, or cancelled agentic runs can be resumed")
-        if existing_manifest.status != runs.schemas.AgenticRunStatus.QUEUED and not resume:
-            raise ValueError("agentic_run_id already exists; set resume=True to continue this run")
+            raise ValueError(
+                "only queued, running, failed, or cancelled agentic runs can be resumed"
+            )
+        if (
+            existing_manifest.status != runs.schemas.AgenticRunStatus.QUEUED
+            and not resume
+        ):
+            raise ValueError(
+                "agentic_run_id already exists; set resume=True to continue this run"
+            )
         now = existing_manifest.created_at
         manifest_fields = existing_manifest.model_dump(
-            exclude = {"status", "updated_at", "finished_at", "error"},
+            exclude={"status", "updated_at", "finished_at", "error"},
         )
     else:
         if resume:
-            raise FileNotFoundError(f"agentic run {agentic_run_id} has no saved manifest to resume")
+            raise FileNotFoundError(
+                f"agentic run {agentic_run_id} has no saved manifest to resume"
+            )
         now = time.time()
         manifest_fields = _manifest_fields(
             book_id,
@@ -1541,7 +1811,7 @@ async def run_ingestion_ai(
 
     progress_state = runs.schemas.AgenticRunProgress.model_validate(
         manifest_fields.get("progress") or _initial_progress(),
-    ).model_dump(mode = "json")
+    ).model_dump(mode="json")
     progress_state["active_audit_pages"] = []
     progress_state["active_repair_pages"] = []
     manifest_fields["progress"] = progress_state
@@ -1556,33 +1826,47 @@ async def run_ingestion_ai(
             return True
         return False
 
-    async def persist_manifest(status, *, finished_at = None, error = None):
+    async def persist_manifest(status, *, finished_at=None, error=None):
         if execution_check is not None:
             await execution_check()
         current_time = max(time.time(), now)
         record = runs.schemas.IngestionAIRunManifest(
             **manifest_fields,
-            status = status,
-            updated_at = current_time,
-            finished_at = finished_at,
-            error = error,
+            status=status,
+            updated_at=current_time,
+            finished_at=finished_at,
+            error=error,
         )
         await storage.write(
             output_manifest_key,
-            json.dumps(record.model_dump(mode = "json"), ensure_ascii = False,
-                       separators = (",", ":"), sort_keys = True),
-            content_type = "application/json",
+            json.dumps(
+                record.model_dump(mode="json"),
+                ensure_ascii=False,
+                separators=(",", ":"),
+                sort_keys=True,
+            ),
+            content_type="application/json",
         )
 
     async def report_progress(event: dict[str, Any]) -> None:
         nonlocal progress_state
         kind = event.get("kind")
-        if cancel_check is not None and event.get("status") == "running":
-            if kind == "node" or kind in {
-                "page_audit", "page_repair", "content_classification", "node_page_progress",
-            }:
-                if await check_cancel_requested():
-                    raise asyncio.CancelledError
+        if (
+            cancel_check is not None
+            and event.get("status") == "running"
+            and (
+                kind == "node"
+                or kind
+                in {
+                    "page_audit",
+                    "page_repair",
+                    "content_classification",
+                    "node_page_progress",
+                }
+            )
+            and await check_cancel_requested()
+        ):
+            raise asyncio.CancelledError
         should_persist = False
         async with progress_lock:
             if progress_closed:
@@ -1591,11 +1875,19 @@ async def run_ingestion_ai(
                 node = event.get("node")
                 status = event.get("status")
                 if isinstance(node, str) and status in {
-                    "running", "done", "failed",
+                    "running",
+                    "done",
+                    "failed",
                 }:
                     progress_state["node_status"][node] = status
-                    progress_state["current_node"] = node if status == "running" else (
-                        None if progress_state.get("current_node") == node else progress_state.get("current_node")
+                    progress_state["current_node"] = (
+                        node
+                        if status == "running"
+                        else (
+                            None
+                            if progress_state.get("current_node") == node
+                            else progress_state.get("current_node")
+                        )
                     )
                     should_persist = not (node == "publish" and status == "done")
             elif kind in {"page_audit", "page_repair", "content_classification"}:
@@ -1614,7 +1906,10 @@ async def run_ingestion_ai(
                     }[kind]
                     active_pages = set(progress_state[active_key])
                     if status == "running":
-                        if kind != "page_repair" or event.get("repair_skipped") is not True:
+                        if (
+                            kind != "page_repair"
+                            or event.get("repair_skipped") is not True
+                        ):
                             active_pages.add(page)
                         if kind == "page_repair":
                             repaired_pages = set(progress_state["repaired_pages"])
@@ -1622,12 +1917,15 @@ async def run_ingestion_ai(
                             progress_state["repaired_pages"] = sorted(repaired_pages)
                         if kind == "page_audit":
                             progress_state["audit_warning_pages"] = [
-                                current for current in progress_state["audit_warning_pages"]
+                                current
+                                for current in progress_state["audit_warning_pages"]
                                 if current != page
                             ]
                     else:
                         active_pages.discard(page)
-                        progress_state[completed_key] = sorted(set(progress_state[completed_key]) | {page})
+                        progress_state[completed_key] = sorted(
+                            set(progress_state[completed_key]) | {page}
+                        )
                         if kind == "page_repair":
                             repaired_pages = set(progress_state["repaired_pages"])
                             if event.get("repair_skipped") is True:
@@ -1639,12 +1937,16 @@ async def run_ingestion_ai(
                             warning_pages = set(progress_state["audit_warning_pages"])
                             if event.get("warning") is True:
                                 warning_pages.add(page)
-                            progress_state["audit_warning_pages"] = sorted(warning_pages)
+                            progress_state["audit_warning_pages"] = sorted(
+                                warning_pages
+                            )
                         should_persist = True
                     progress_state[active_key] = sorted(active_pages)
             elif kind == "content_selection":
                 classified_pages = event.get("classified_pages")
-                if isinstance(classified_pages, list) and all(type(page) is int for page in classified_pages):
+                if isinstance(classified_pages, list) and all(
+                    type(page) is int for page in classified_pages
+                ):
                     progress_state["classified_pages"] = sorted(
                         set(progress_state["classified_pages"]) | set(classified_pages),
                     )
@@ -1673,7 +1975,8 @@ async def run_ingestion_ai(
                         progress_state[field] = value
                 should_persist = (
                     kind == "visual_enrichment_progress"
-                    or progress_state["visual_completed_count"] >= progress_state["visual_candidate_count"]
+                    or progress_state["visual_completed_count"]
+                    >= progress_state["visual_candidate_count"]
                     or progress_state["visual_completed_count"] % 10 == 0
                 )
             elif kind == "node_page_progress":
@@ -1683,7 +1986,13 @@ async def run_ingestion_ai(
                 active = event.get("active_count")
                 if (
                     isinstance(node, str)
-                    and node in {"materialize_processed_book", "plan_repairs", "reconcile_contents", "publish"}
+                    and node
+                    in {
+                        "materialize_processed_book",
+                        "plan_repairs",
+                        "reconcile_contents",
+                        "publish",
+                    }
                     and type(completed) is int
                     and completed >= 0
                     and type(total) is int
@@ -1693,9 +2002,21 @@ async def run_ingestion_ai(
                     and active <= total - completed
                 ):
                     node_progress = progress_state.setdefault("node_page_progress", {})
-                    previous = node_progress.get(node) if isinstance(node_progress, dict) else None
-                    previous_completed = previous.get("completed_count") if isinstance(previous, dict) else None
-                    previous_total = previous.get("total_count") if isinstance(previous, dict) else None
+                    previous = (
+                        node_progress.get(node)
+                        if isinstance(node_progress, dict)
+                        else None
+                    )
+                    previous_completed = (
+                        previous.get("completed_count")
+                        if isinstance(previous, dict)
+                        else None
+                    )
+                    previous_total = (
+                        previous.get("total_count")
+                        if isinstance(previous, dict)
+                        else None
+                    )
                     node_progress[node] = {
                         "completed_count": completed,
                         "total_count": total,
@@ -1711,7 +2032,7 @@ async def run_ingestion_ai(
                     )
             progress_state = runs.schemas.AgenticRunProgress.model_validate(
                 progress_state,
-            ).model_dump(mode = "json")
+            ).model_dump(mode="json")
             manifest_fields["progress"] = progress_state
             if should_persist:
                 try:
@@ -1726,7 +2047,7 @@ async def run_ingestion_ai(
                 agentic_run_id,
                 kind if isinstance(kind, str) else "progress",
                 **{key: value for key, value in event.items() if key != "kind"},
-                progress = progress_state,
+                progress=progress_state,
             )
 
     if existing_manifest is None:
@@ -1737,7 +2058,9 @@ async def run_ingestion_ai(
     default_text_repair = text_repair is None
     try:
         if auditor is None and finding_verifier is None:
-            finding_verifier = ai.bd.agents.ingestion.finding_verifier.agent.finding_verifier()
+            finding_verifier = (
+                ai.bd.agents.ingestion.finding_verifier.agent.finding_verifier()
+            )
         if auditor is None:
             auditor = ai.bd.agents.ingestion.page_auditor.agent.page_auditor()
         if text_repair is None:
@@ -1751,21 +2074,30 @@ async def run_ingestion_ai(
                     f"{type(error).__name__}: {error}"
                 )
         if structure_repair is None:
-            structure_repair = ai.bd.agents.ingestion.structure_repair.agent.structure_repair()
+            structure_repair = (
+                ai.bd.agents.ingestion.structure_repair.agent.structure_repair()
+            )
         if metadata_normalizer is None:
-            metadata_normalizer = ai.bd.agents.ingestion.metadata_normalizer.agent.metadata_normalizer()
+            metadata_normalizer = (
+                ai.bd.agents.ingestion.metadata_normalizer.agent.metadata_normalizer()
+            )
         if content_classifier is None:
-            content_classifier = ai.bd.agents.ingestion.content_classifier.agent.content_classifier()
+            content_classifier = (
+                ai.bd.agents.ingestion.content_classifier.agent.content_classifier()
+            )
 
         visual_extractor = None
         read_source_figure = None
         if any(page_ref.get("figures") for page_ref in source_page_refs):
             try:
-                visual_extractor = ai.bd.agents.ingestion.visual_extractor.agent.visual_extractor()
+                visual_extractor = (
+                    ai.bd.agents.ingestion.visual_extractor.agent.visual_extractor()
+                )
 
                 async def load_source_figure(name: str) -> bytes:
                     key = source.storage.keys.figure_key(book_id, name, extraction_id)
                     return await storage.read_bytes(key)
+
                 read_source_figure = load_source_figure
             except Exception as error:
                 logger.warning(
@@ -1785,9 +2117,12 @@ async def run_ingestion_ai(
                 if value.get("status") == runs.schemas.AgenticRunStatus.DONE.value:
                     await settings.llm_counter.service.snapshot("bd", agentic_run_id)
                 content = json.dumps(
-                    value, ensure_ascii = False, separators = (",", ":"), sort_keys = True,
+                    value,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                    sort_keys=True,
                 )
-            await storage.write(key, content, content_type = content_type)
+            await storage.write(key, content, content_type=content_type)
 
         source_metadata = {
             key: source_manifest[key]
@@ -1802,18 +2137,15 @@ async def run_ingestion_ai(
             if key in source_manifest
         }
         read_source_page_image = None
-        if (
-            patch_verifier is not None
-            and (
-                type(source_manifest.get("size_bytes")) is not int
-                or source_manifest["size_bytes"] <= params.SOURCE_PDF_VERIFY_MAX_BYTES
-            )
+        if patch_verifier is not None and (
+            type(source_manifest.get("size_bytes")) is not int
+            or source_manifest["size_bytes"] <= params.SOURCE_PDF_VERIFY_MAX_BYTES
         ):
             try:
                 source_page_images = source_pages.service.PdfPageImageReader(
                     lambda: source.storage.service.read_source(storage, book_id),
-                    source_size_bytes = source_manifest.get("size_bytes"),
-                    expected_page_count = len(source_page_refs),
+                    source_size_bytes=source_manifest.get("size_bytes"),
+                    expected_page_count=len(source_page_refs),
                 )
                 read_source_page_image = source_page_images.read_page
             except Exception as error:
@@ -1838,34 +2170,53 @@ async def run_ingestion_ai(
             "source_metadata": source_metadata,
             "status": "running",
         }
-        graph = ai.bd.graphs.ingestion.book_processing.service.ingestion_graph(checkpointer = checkpointer)
-        dependencies = ai.bd.graphs.ingestion.book_processing.entities.IngestionDependencies(
-            read_page = storage.read_text,
-            write_artifact = write_artifact,
-            artifact_exists = storage.exists,
-            auditor = auditor,
-            specialists = {"text_repair": text_repair, "structure": structure_repair},
-            metadata_normalizer = metadata_normalizer,
-            content_classifier = content_classifier,
-            progress_callback = report_progress,
-            cancel_check = check_cancel_requested if cancel_check is not None else None,
-            finding_verifier = finding_verifier,
-            patch_verifier = patch_verifier,
-            read_source_page_image = read_source_page_image,
-            visual_extractor = visual_extractor,
-            read_source_figure = read_source_figure,
+        graph = ai.bd.graphs.ingestion.book_processing.service.ingestion_graph(
+            checkpointer=checkpointer
         )
-        config = {"configurable": {
-            "thread_id": f"bd-ingestion-agentic:{book_id}:{extraction_id}:{agentic_run_id}",
-        }}
+        dependencies = (
+            ai.bd.graphs.ingestion.book_processing.entities.IngestionDependencies(
+                read_page=storage.read_text,
+                write_artifact=write_artifact,
+                artifact_exists=storage.exists,
+                auditor=auditor,
+                specialists={"text_repair": text_repair, "structure": structure_repair},
+                metadata_normalizer=metadata_normalizer,
+                content_classifier=content_classifier,
+                progress_callback=report_progress,
+                cancel_check=check_cancel_requested
+                if cancel_check is not None
+                else None,
+                finding_verifier=finding_verifier,
+                patch_verifier=patch_verifier,
+                read_source_page_image=read_source_page_image,
+                visual_extractor=visual_extractor,
+                read_source_figure=read_source_figure,
+            )
+        )
+        config = {
+            "configurable": {
+                "thread_id": f"bd-ingestion-agentic:{book_id}:{extraction_id}:{agentic_run_id}",
+            }
+        }
         replay_from_node = manifest_fields.get("replay_from_node")
         if checkpointer is None:
-            result = await graph.ainvoke(graph_state, context = dependencies)
+            with domains.settings.observability.service.langfuse_callback_scope(
+                None,
+                app="bd",
+                feature="ingestion",
+            ) as invocation_config:
+                result = await graph.ainvoke(
+                    graph_state,
+                    config=invocation_config,
+                    context=dependencies,
+                )
         else:
             snapshot = await graph.aget_state(config)
             if replay_from_node is not None:
                 if replay_from_node not in params.GRAPH_NODES:
-                    raise ValueError(f"unknown saved ingestion replay node {replay_from_node!r}")
+                    raise ValueError(
+                        f"unknown saved ingestion replay node {replay_from_node!r}"
+                    )
                 replay_config, replay_as_node = await _checkpoint_before_ingestion_node(
                     graph,
                     config,
@@ -1874,43 +2225,46 @@ async def run_ingestion_ai(
                 descendants = set(params.REPLAY_DESCENDANTS[replay_from_node])
                 reset_state: dict[str, Any] = {}
                 if "audit_batch" in descendants:
-                    reset_state.update(page_refs = [], page_audits = [])
+                    reset_state.update(page_refs=[], page_audits=[])
                 if "classify_content" in descendants:
                     reset_state.update(
-                        content_selection = [],
-                        content_selection_key = "",
-                        content_selection_sha256 = "",
-                        content_selection_revision = 0,
-                        selected_page_count = 0,
-                        excluded_page_count = 0,
+                        content_selection=[],
+                        content_selection_key="",
+                        content_selection_sha256="",
+                        content_selection_revision=0,
+                        selected_page_count=0,
+                        excluded_page_count=0,
                     )
                 if "plan_repairs" in descendants:
                     reset_state["work_items"] = []
                 if "repair_pages" in descendants:
                     reset_state["page_results"] = []
                 if "normalize_metadata" in descendants:
-                    reset_state.update(book_metadata = {}, book_metadata_sha256 = "")
+                    reset_state.update(book_metadata={}, book_metadata_sha256="")
                 if "materialize_processed_book" in descendants:
                     reset_state.update(
-                        processed_book_candidate_key = "",
-                        processed_page_count = 0,
-                        processed_book_revision = 0,
+                        processed_book_candidate_key="",
+                        processed_page_count=0,
+                        processed_book_revision=0,
                     )
                 if "reconcile_contents" in descendants:
                     reset_state.update(
-                        processed_book_key = "",
-                        processed_book_sha256 = "",
-                        contents_status = "",
+                        processed_book_key="",
+                        processed_book_sha256="",
+                        contents_status="",
                     )
                 reset_state["status"] = "running"
                 reset_state["replay_from_node"] = replay_from_node
-                node_status = (manifest_fields.get("progress") or {}).get("node_status", {})
+                node_status = (manifest_fields.get("progress") or {}).get(
+                    "node_status", {}
+                )
                 replay_skip_nodes = [
                     replay_node
                     for replay_node in params.GRAPH_NODES
                     if replay_node in params.REPLAY_SKIPPABLE_NODES
                     and replay_node not in descendants
-                    and node_status.get(replay_node) == runs.schemas.AgenticNodeStatus.DONE.value
+                    and node_status.get(replay_node)
+                    == runs.schemas.AgenticNodeStatus.DONE.value
                 ]
                 reset_state["replay_skip_nodes"] = replay_skip_nodes
                 replay_state_fields = {
@@ -1944,10 +2298,12 @@ async def run_ingestion_ai(
                     replay_config = await graph.aupdate_state(
                         replay_config,
                         reset_state,
-                        as_node = replay_as_node,
+                        as_node=replay_as_node,
                     )
                 else:
-                    replay_config = await graph.aupdate_state(replay_config, reset_state)
+                    replay_config = await graph.aupdate_state(
+                        replay_config, reset_state
+                    )
                 config = replay_config
                 logger.info(
                     "[bd-agentic] replaying from selected node book_id=%s run_id=%s node=%s",
@@ -1964,7 +2320,9 @@ async def run_ingestion_ai(
                     )
                 graph_input = None
                 pending_nodes = tuple(snapshot.next)
-                checkpoint_id = snapshot.config.get("configurable", {}).get("checkpoint_id")
+                checkpoint_id = snapshot.config.get("configurable", {}).get(
+                    "checkpoint_id"
+                )
                 logger.info(
                     f"[bd-agentic] resuming checkpoint book_id={book_id} agentic_run_id={agentic_run_id} "
                     f"pending_nodes={pending_nodes} checkpoint_id={checkpoint_id}"
@@ -1984,30 +2342,40 @@ async def run_ingestion_ai(
                 )
             # Sync durability makes each completed node checkpoint durable before the graph
             # advances, so a worker stop or node exception can resume at the pending node.
-            result = await graph.ainvoke(
-                graph_input,
-                config = config,
-                context = dependencies,
-                durability = "sync",
-            )
+            with domains.settings.observability.service.langfuse_callback_scope(
+                config,
+                app="bd",
+                feature="ingestion",
+            ) as invocation_config:
+                result = await graph.ainvoke(
+                    graph_input,
+                    config=invocation_config,
+                    context=dependencies,
+                    durability="sync",
+                )
         final_manifest = json.loads(await storage.read_text(output_manifest_key))
         final_manifest["replay_from_node"] = None
         final_manifest["progress"] = runs.schemas.AgenticRunProgress.model_validate(
             progress_state,
-        ).model_dump(mode = "json")
+        ).model_dump(mode="json")
         if execution_check is not None:
             await execution_check()
         await storage.write(
             output_manifest_key,
-            json.dumps(final_manifest, ensure_ascii = False, separators = (",", ":"), sort_keys = True),
-            content_type = "application/json",
+            json.dumps(
+                final_manifest,
+                ensure_ascii=False,
+                separators=(",", ":"),
+                sort_keys=True,
+            ),
+            content_type="application/json",
         )
         retrieval_index_status = "not_started"
         if final_manifest["status"] == runs.schemas.AgenticRunStatus.DONE.value:
             try:
-                from . import retrieval_index
-
-                index_run = await retrieval_index.runs.service.queue_index(book_id, agentic_run_id)
+                index_run = await retrieval_index.runs.service.queue_index(
+                    book_id, agentic_run_id
+                )
                 retrieval_index_status = index_run.get("status", "unknown")
             except Exception as error:
                 retrieval_index_status = "enqueue_failed"
@@ -2021,9 +2389,9 @@ async def run_ingestion_ai(
             book_id,
             agentic_run_id,
             "run_done",
-            status = runs.schemas.AgenticRunStatus.DONE.value,
-            progress = progress_state,
-            retrieval_index_status = retrieval_index_status,
+            status=runs.schemas.AgenticRunStatus.DONE.value,
+            progress=progress_state,
+            retrieval_index_status=retrieval_index_status,
         )
         if isinstance(result, dict):
             result["retrieval_index_status"] = retrieval_index_status
@@ -2058,14 +2426,14 @@ async def run_ingestion_ai(
         await settings.llm_counter.service.snapshot("bd", agentic_run_id)
         await persist_manifest(
             runs.schemas.AgenticRunStatus.CANCELLED,
-            finished_at = cancelled_at,
+            finished_at=cancelled_at,
         )
         await progress.service.emit(
             book_id,
             agentic_run_id,
             "run_cancelled",
-            status = runs.schemas.AgenticRunStatus.CANCELLED.value,
-            progress = progress_state,
+            status=runs.schemas.AgenticRunStatus.CANCELLED.value,
+            progress=progress_state,
         )
         return {
             "book_id": book_id,
@@ -2086,14 +2454,17 @@ async def run_ingestion_ai(
             if not current_node:
                 current_node = next(
                     (
-                        node for node in params.GRAPH_NODES
+                        node
+                        for node in params.GRAPH_NODES
                         if progress_state.get("node_status", {}).get(node)
                         != runs.schemas.AgenticNodeStatus.DONE.value
                     ),
                     None,
                 )
             if current_node in progress_state.get("node_status", {}):
-                progress_state["node_status"][current_node] = runs.schemas.AgenticNodeStatus.FAILED.value
+                progress_state["node_status"][current_node] = (
+                    runs.schemas.AgenticNodeStatus.FAILED.value
+                )
             progress_state["current_node"] = current_node
             manifest_fields["progress"] = progress_state
         error_message = _safe_error_message(error)
@@ -2101,16 +2472,16 @@ async def run_ingestion_ai(
             await settings.llm_counter.service.snapshot("bd", agentic_run_id)
             await persist_manifest(
                 runs.schemas.AgenticRunStatus.FAILED,
-                finished_at = failed_at,
-                error = error_message,
+                finished_at=failed_at,
+                error=error_message,
             )
             await progress.service.emit(
                 book_id,
                 agentic_run_id,
                 "run_failed",
-                status = runs.schemas.AgenticRunStatus.FAILED.value,
-                error = error_message,
-                progress = progress_state,
+                status=runs.schemas.AgenticRunStatus.FAILED.value,
+                error=error_message,
+                progress=progress_state,
             )
         except Exception:
             pass

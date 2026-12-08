@@ -1,4 +1,5 @@
 """Regular expressions for recognizing printed contents pages."""
+
 from __future__ import annotations
 
 import re

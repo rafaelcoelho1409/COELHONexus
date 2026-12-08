@@ -1,4 +1,5 @@
 """Register BD Agentic Ingestion resource templates."""
+
 from __future__ import annotations
 from . import resources
 

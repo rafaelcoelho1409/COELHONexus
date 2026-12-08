@@ -1,4 +1,5 @@
 """YCS knowledge graph extraction result types."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

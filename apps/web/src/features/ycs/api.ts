@@ -206,6 +206,14 @@ export function askStreamUrl(): string {
   return client.buildUrl({ url: "/api/v1/ycs/ask/search/stream" });
 }
 
+/** Absolute URL for resuming one interrupted, checkpointed Ask turn. */
+export function resumeAskTurnUrl(turnId: number): string {
+  return client.buildUrl({
+    url: "/api/v1/ycs/ask/turns/{turn_id}/resume",
+    path: { turn_id: turnId },
+  });
+}
+
 /** Channels available for the scope picker; de-ingested ids fall back to "Unknown channel" in the UI. */
 export async function fetchChannels(): Promise<ChannelInfo[]> {
   const result = await getYcsSourceIngestedChannels({ throwOnError: true });

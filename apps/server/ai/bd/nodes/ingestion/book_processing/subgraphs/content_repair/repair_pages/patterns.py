@@ -1,4 +1,5 @@
 """Regular expressions used by page repair validation and normalization."""
+
 from __future__ import annotations
 
 import re

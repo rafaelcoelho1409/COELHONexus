@@ -11,7 +11,10 @@ MAX_MERGED_EVIDENCE = 20
 QUERY_DIVERSITY_DEPTH = 4
 SOURCE_TIMEOUT_S = 100.0
 RERANK_ENABLED = os.getenv("BD_ASK_RERANK_ENABLED", "1").strip().casefold() not in {
-    "0", "false", "no", "off",
+    "0",
+    "false",
+    "no",
+    "off",
 }
 RERANK_CANDIDATE_COUNT = 10
 RERANK_TIMEOUT_S = 12.0

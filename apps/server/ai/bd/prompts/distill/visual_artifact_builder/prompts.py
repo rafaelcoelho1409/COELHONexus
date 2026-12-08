@@ -9,5 +9,5 @@ SYSTEM_PROMPT = (
 
 def get_system_prompt() -> str:
     return service.get_system_prompt(
-        "bd.distill.visual_artifact_builder", SYSTEM_PROMPT
+        "coelhonexus.bd.distill.prompt.visual_artifact_builder", SYSTEM_PROMPT
     )

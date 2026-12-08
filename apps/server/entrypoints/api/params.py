@@ -3,6 +3,7 @@
 Env vars:
   CORS_ORIGINS   — comma-separated browser origins allowed by CORSMiddleware
                    (default `*`, the behaviour before this was configurable)"""
+
 from __future__ import annotations
 from . import domain
 

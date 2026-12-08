@@ -1,11 +1,12 @@
 """Per-invocation context for the YCS Neo4j retrieval tool."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any
 
 
-@dataclass(slots = True)
+@dataclass(slots=True)
 class RetrievalSession:
     """Keep source retrievers and YCS scope pinned for every tool call."""
 

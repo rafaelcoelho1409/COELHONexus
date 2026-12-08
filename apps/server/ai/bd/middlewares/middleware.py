@@ -1,4 +1,5 @@
 """Behaviour that applies to every model call of a Book Distiller agent, so it lives next to the agent instead of in each node."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -19,11 +20,15 @@ class ToolAllowlistMiddleware(AgentMiddleware[AgentState, Any, Any]):
 
     @staticmethod
     def _name(tool: Any) -> str | None:
-        name = tool.get("name") if isinstance(tool, dict) else getattr(tool, "name", None)
+        name = (
+            tool.get("name") if isinstance(tool, dict) else getattr(tool, "name", None)
+        )
         return name if isinstance(name, str) else None
 
     def _restricted(self, request):
-        return request.override(tools = [tool for tool in request.tools if self._name(tool) in self._allowed])
+        return request.override(
+            tools=[tool for tool in request.tools if self._name(tool) in self._allowed]
+        )
 
     def wrap_model_call(self, request, handler):
         return handler(self._restricted(request))

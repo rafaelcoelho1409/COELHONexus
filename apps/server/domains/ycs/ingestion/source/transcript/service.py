@@ -32,6 +32,7 @@ The PlaywrightTranscriptService class is kept TOGETHER per port-fidelity
 (`feedback_port_fidelity`) — the deprecated kept it as one cohesive class
 with browser-pool + semaphore + retry + health-check coupled. Refactoring
 this class is explicitly out-of-scope for the port."""
+
 from __future__ import annotations
 import domains, infra
 from . import domain, params
@@ -39,8 +40,9 @@ from . import domain, params
 import asyncio
 import logging
 import time
-from datetime import datetime
-from typing import Any, Callable
+from datetime import UTC, datetime
+from typing import Any
+from collections.abc import Callable
 
 import httpx
 
@@ -59,6 +61,7 @@ async def _setup_routes(page) -> None:
             await route.abort()
         else:
             await route.continue_()
+
     await page.route("**/*", block_by_type)
 
 
@@ -131,7 +134,7 @@ async def _wait_for_innertube_context(page, timeout_ms: int = 3000) -> bool:
         await page.wait_for_function(
             "() => !!(window.ytcfg && window.ytcfg.get "
             "&& window.ytcfg.get('INNERTUBE_CONTEXT'))",
-            timeout = timeout_ms,
+            timeout=timeout_ms,
         )
         return True
     except Exception:
@@ -156,7 +159,7 @@ async def _get_player_state(page) -> dict[str, Any]:
     try:
         await page.wait_for_function(
             "() => !!window.ytInitialPlayerResponse",
-            timeout = 8000,
+            timeout=8000,
         )
     except Exception:
         pass
@@ -180,14 +183,16 @@ async def _get_player_state(page) -> dict[str, Any]:
 
 # Playability statuses that can never yield a transcript for this
 # (anonymous, datacenter) session — permanent, no retry.
-_UNPLAYABLE_STATUSES = frozenset({
-    "ERROR",                 # deleted / bad id
-    "UNPLAYABLE",            # region-block / embed-only / members-only
-    "LOGIN_REQUIRED",        # private / age-gated sign-in wall
-    "AGE_CHECK_REQUIRED",
-    "CONTENT_CHECK_REQUIRED",
-    "LIVE_STREAM_OFFLINE",
-})
+_UNPLAYABLE_STATUSES = frozenset(
+    {
+        "ERROR",  # deleted / bad id
+        "UNPLAYABLE",  # region-block / embed-only / members-only
+        "LOGIN_REQUIRED",  # private / age-gated sign-in wall
+        "AGE_CHECK_REQUIRED",
+        "CONTENT_CHECK_REQUIRED",
+        "LIVE_STREAM_OFFLINE",
+    }
+)
 
 
 async def _fetch_via_get_panel(page, video_id: str) -> list[dict]:
@@ -323,10 +328,10 @@ async def _get_caption_po_token(page) -> str | None:
         cached = _pot_cache.get(visitor_data)
         if cached and cached[1] - params.POT_CACHE_SLACK_S > time.time():
             return cached[0]
-        async with httpx.AsyncClient(timeout = params.POT_REQUEST_TIMEOUT_S) as client:
+        async with httpx.AsyncClient(timeout=params.POT_REQUEST_TIMEOUT_S) as client:
             resp = await client.post(
                 f"{params.POT_PROVIDER_URL}/get_pot",
-                json = {"content_binding": visitor_data},
+                json={"content_binding": visitor_data},
             )
             resp.raise_for_status()
             payload = resp.json()
@@ -336,9 +341,7 @@ async def _get_caption_po_token(page) -> str | None:
             return None
         expires_at = payload.get("expiresAt") or ""
         try:
-            expires_ts = datetime.fromisoformat(
-                expires_at.replace("Z", "+00:00"),
-            ).timestamp()
+            expires_ts = datetime.fromisoformat(expires_at).timestamp()
         except (TypeError, ValueError):
             expires_ts = time.time() + 1800.0  # conservative 30 min
         _pot_cache[visitor_data] = (token, expires_ts)
@@ -352,7 +355,9 @@ async def _get_caption_po_token(page) -> str | None:
 
 
 async def _fetch_transcript_direct(
-    page, base_url: str, po_token: str | None = None,
+    page,
+    base_url: str,
+    po_token: str | None = None,
 ) -> list[dict]:
     """In-page direct fetch of YouTube's caption URL — fallback for
     videos where the DOM hides Show-transcript controls (age-restricted
@@ -418,12 +423,14 @@ async def _fetch_transcript_direct(
             text = "".join(s.get("utf8", "") for s in event["segs"]).strip()
             if text:
                 start_ms = event.get("tStartMs", 0)
-                minutes  = start_ms // 60000
-                seconds  = (start_ms // 1000) % 60
-                segments.append({
-                    "timestamp": f"{minutes}:{seconds:02d}",
-                    "text":      text,
-                })
+                minutes = start_ms // 60000
+                seconds = (start_ms // 1000) % 60
+                segments.append(
+                    {
+                        "timestamp": f"{minutes}:{seconds:02d}",
+                        "text": text,
+                    }
+                )
     return segments
 
 
@@ -439,13 +446,13 @@ async def _extract_via_dom(page, timeout_ms: int) -> str:
     try:
         await page.wait_for_selector(
             "#movie_player, ytd-player",
-            state   = "attached",
-            timeout = 15000,
+            state="attached",
+            timeout=15000,
         )
         await page.wait_for_selector(
             "ytd-watch-metadata, #above-the-fold",
-            state   = "attached",
-            timeout = 10000,
+            state="attached",
+            timeout=10000,
         )
         log.info("[dom] Page ready (player + metadata loaded)")
     except Exception:
@@ -461,16 +468,16 @@ async def _extract_via_dom(page, timeout_ms: int) -> str:
     try:
         await page.wait_for_function(
             "() => (document.body?.innerText?.length || 0) > 500",
-            timeout = 20000,
+            timeout=20000,
         )
     except Exception:
         log.warning("[dom] Hydration gate not reached in 20s, proceeding")
-    already_visible = await page.evaluate('''() => {
+    already_visible = await page.evaluate("""() => {
         const segments = document.querySelectorAll('transcript-segment-view-model, ytd-transcript-segment-renderer');
         if (segments.length > 0) return true;
         const panel = document.querySelector('ytd-engagement-panel-section-list-renderer[visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]');
         return panel && /\\d+:\\d{2}/.test(panel.innerText);
-    }''')
+    }""")
     if already_visible:
         log.info("[dom] Transcript panel already visible")
         return await _extract_transcript_text(page)
@@ -479,8 +486,8 @@ async def _extract_via_dom(page, timeout_ms: int) -> str:
         try:
             expand_btn = await page.wait_for_selector(
                 "tp-yt-paper-button#expand:not([hidden])",
-                state   = "visible",
-                timeout = 5000,
+                state="visible",
+                timeout=5000,
             )
             if expand_btn:
                 await expand_btn.scroll_into_view_if_needed()
@@ -488,8 +495,8 @@ async def _extract_via_dom(page, timeout_ms: int) -> str:
                 log.info("[dom] Description expanded")
                 await page.wait_for_selector(
                     "ytd-video-description-transcript-section-renderer",
-                    state   = "attached",
-                    timeout = 5000,
+                    state="attached",
+                    timeout=5000,
                 )
                 expanded = True
                 break
@@ -509,8 +516,8 @@ async def _extract_via_dom(page, timeout_ms: int) -> str:
         try:
             btn = await page.wait_for_selector(
                 selector,
-                state   = "visible",
-                timeout = 3000,
+                state="visible",
+                timeout=3000,
             )
             if btn:
                 await btn.scroll_into_view_if_needed()
@@ -521,13 +528,13 @@ async def _extract_via_dom(page, timeout_ms: int) -> str:
         except Exception:
             continue
     if not transcript_clicked:
-        debug_info = await page.evaluate('''() => ({
+        debug_info = await page.evaluate("""() => ({
             hasExpandBtn: !!document.querySelector('tp-yt-paper-button#expand'),
             hasTranscriptSection: !!document.querySelector('ytd-video-description-transcript-section-renderer'),
             hasShowTranscriptBtn: !!document.querySelector('[aria-label="Show transcript"]'),
             descExpanded: document.querySelector('ytd-text-inline-expander')?.hasAttribute('is-expanded'),
             url: window.location.href,
-        })''')
+        })""")
         log.warning(f"[dom] Transcript button not found. Debug: {debug_info}")
         raise ValueError("Transcript button not found")
     # 1:1 with the gold-standard `wait_for_segments(page, timeout_ms=10000)`
@@ -554,7 +561,7 @@ async def _extract_via_dom(page, timeout_ms: int) -> str:
                 );
                 return newPanel && /\\d+:\\d{2}/.test(newPanel.innerText);
             }""",
-            timeout = 10000,
+            timeout=10000,
         )
         # Best-effort segment count for telemetry — fire-and-forget.
         try:
@@ -579,7 +586,7 @@ async def _extract_transcript_text(page) -> str:
       1. New `transcript-segment-view-model` elements
       2. New `engagement-panel-searchable-transcript` panel
       3. Legacy `ytd-engagement-panel` with `visibility` attribute"""
-    return await page.evaluate('''
+    return await page.evaluate("""
         () => {
             // Method 1: Feb 2026 UI - transcript-segment-view-model with .segment-text
             const segmentTexts = document.querySelectorAll(
@@ -633,7 +640,7 @@ async def _extract_transcript_text(page) -> str:
             }
             return '';
         }
-    ''')
+    """)
 
 
 # PlaywrightTranscriptService — Browser Pool with Semaphore Control
@@ -658,21 +665,19 @@ class PlaywrightTranscriptService:
 
     def __init__(
         self,
-        cdp_url:                  str | None = None,
-        max_concurrent:           int        = params.MAX_CONCURRENT,
-        context_pool_size:        int | None = None,
-        timeout_ms:               int        = params.TIMEOUT_MS,
-        navigation_timeout_ms:    int        = params.NAVIGATION_TIMEOUT_MS,
-        browser_refresh_interval: int        = params.BROWSER_REFRESH_INTERVAL,
-        max_retries:              int        = params.MAX_RETRIES,
+        cdp_url: str | None = None,
+        max_concurrent: int = params.MAX_CONCURRENT,
+        context_pool_size: int | None = None,
+        timeout_ms: int = params.TIMEOUT_MS,
+        navigation_timeout_ms: int = params.NAVIGATION_TIMEOUT_MS,
+        browser_refresh_interval: int = params.BROWSER_REFRESH_INTERVAL,
+        max_retries: int = params.MAX_RETRIES,
     ) -> None:
         self._cdp_endpoint = cdp_url
         self.max_concurrent = max_concurrent
         # Pool size should match max_concurrent to avoid context-creation storms.
         self.context_pool_size = (
-            context_pool_size
-            if context_pool_size is not None
-            else max_concurrent
+            context_pool_size if context_pool_size is not None else max_concurrent
         )
         self.timeout_ms = timeout_ms
         self.navigation_timeout_ms = navigation_timeout_ms
@@ -699,14 +704,14 @@ class PlaywrightTranscriptService:
         """Initialize browser and context pool. Call once at startup."""
         if self._initialized:
             return
-        self._context_pool = asyncio.Queue(maxsize = self.context_pool_size)
+        self._context_pool = asyncio.Queue(maxsize=self.context_pool_size)
         log.info(
             "[transcript-service] Initializing browser connection",
         )
         try:
             await self._connect_browser_with_retry(
-                max_retries = params.INITIAL_CONNECT_RETRIES,
-                initial_wait = params.INITIAL_RETRY_WAIT_S,
+                max_retries=params.INITIAL_CONNECT_RETRIES,
+                initial_wait=params.INITIAL_RETRY_WAIT_S,
             )
             for i in range(self.context_pool_size):
                 ctx = await self._create_context()
@@ -789,29 +794,30 @@ class PlaywrightTranscriptService:
                     infra.playwright.service.close_stale_targets,
                     cdp_endpoint,
                 )
-                self._cdp_url = await asyncio.wait_for(
-                    asyncio.to_thread(
-                        infra.playwright.service.resolve_ws_url,
-                        cdp_endpoint,
-                    ),
-                    timeout = connect_timeout,
-                ) or cdp_endpoint
+                self._cdp_url = (
+                    await asyncio.wait_for(
+                        asyncio.to_thread(
+                            infra.playwright.service.resolve_ws_url,
+                            cdp_endpoint,
+                        ),
+                        timeout=connect_timeout,
+                    )
+                    or cdp_endpoint
+                )
                 log.info(
-                    f"[transcript-service] Connecting to CDP: "
-                    f"{self._cdp_url[:60]}...",
+                    f"[transcript-service] Connecting to CDP: {self._cdp_url[:60]}...",
                 )
                 if self._playwright is None:
                     self._playwright = await infra.playwright.service.start_playwright()
                 self._browser = await asyncio.wait_for(
                     self._playwright.chromium.connect_over_cdp(
                         self._cdp_url,
-                        timeout = int(connect_timeout * 1000),
+                        timeout=int(connect_timeout * 1000),
                     ),
-                    timeout = connect_timeout + 1,
+                    timeout=connect_timeout + 1,
                 )
                 log.info(
-                    f"[transcript-service] CDP connected "
-                    f"(attempt {attempt + 1})",
+                    f"[transcript-service] CDP connected (attempt {attempt + 1})",
                 )
                 return
             except asyncio.CancelledError:
@@ -821,7 +827,7 @@ class PlaywrightTranscriptService:
                 last_error = error
                 await self._stop_playwright_driver()
                 if attempt < max_retries - 1:
-                    wait_time = initial_wait * (2 ** attempt)
+                    wait_time = initial_wait * (2**attempt)
                     log.warning(
                         f"[transcript-service] CDP connect failed "
                         f"(attempt {attempt + 1}/{max_retries}), "
@@ -854,7 +860,7 @@ class PlaywrightTranscriptService:
 
     async def _refresh_browser(
         self,
-        max_retries:  int   = params.RETRY_LIMIT,
+        max_retries: int = params.RETRY_LIMIT,
         initial_wait: float = params.INITIAL_RETRY_WAIT_S,
     ) -> None:
         """Refresh browser connection to prevent stale CDP connections.
@@ -887,11 +893,11 @@ class PlaywrightTranscriptService:
         # during startup.
         self._browser = None
         await self._connect_browser_with_retry(
-            max_retries = max_retries,
-            initial_wait = initial_wait,
+            max_retries=max_retries,
+            initial_wait=initial_wait,
         )
         # 4. Re-warm context pool
-        self._context_pool = asyncio.Queue(maxsize = self.context_pool_size)
+        self._context_pool = asyncio.Queue(maxsize=self.context_pool_size)
         for i in range(self.context_pool_size):
             ctx = await self._create_context()
             await self._context_pool.put(ctx)
@@ -918,8 +924,7 @@ class PlaywrightTranscriptService:
                     await self._context_pool.put(ctx)
                 except Exception as e:
                     log.warning(
-                        f"[transcript-service] Failed to recreate "
-                        f"context {i}: {e}",
+                        f"[transcript-service] Failed to recreate context {i}: {e}",
                     )
             log.info(
                 f"[transcript-service] Cleanup: closed {closed}, "
@@ -931,9 +936,7 @@ class PlaywrightTranscriptService:
         if not self._browser:
             return False
         try:
-            if not self._browser.is_connected():
-                return False
-            return True
+            return self._browser.is_connected()
         except Exception as e:
             log.warning(
                 f"[transcript-service] Browser health check failed: {e}",
@@ -990,7 +993,7 @@ class PlaywrightTranscriptService:
     async def _create_context(self):
         """Create a new browser context with optimized settings."""
         return await self._browser.new_context(
-            viewport = {"width": 1920, "height": 1080},
+            viewport={"width": 1920, "height": 1080},
         )
 
     async def _acquire_context(self, timeout: float = 30.0):
@@ -998,9 +1001,9 @@ class PlaywrightTranscriptService:
         try:
             return await asyncio.wait_for(
                 self._context_pool.get(),
-                timeout = timeout,
+                timeout=timeout,
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             log.warning(
                 "[transcript-service] Context pool timeout, creating temporary",
             )
@@ -1009,19 +1012,21 @@ class PlaywrightTranscriptService:
     async def _release_context(
         self,
         ctx,
-        reuse:   bool  = True,
+        reuse: bool = True,
         timeout: float = 5.0,
     ) -> None:
         """Return context to pool or close it (timeout to prevent hangs)."""
+
         async def _close_ctx():
             try:
                 await ctx.close()
             except Exception:
                 pass
+
         if not reuse:
             try:
-                await asyncio.wait_for(_close_ctx(), timeout = timeout)
-            except asyncio.TimeoutError:
+                await asyncio.wait_for(_close_ctx(), timeout=timeout)
+            except TimeoutError:
                 log.warning(
                     "[transcript-service] Context close timed out",
                 )
@@ -1029,32 +1034,33 @@ class PlaywrightTranscriptService:
         if self._context_pool.qsize() < self.context_pool_size:
             try:
                 await asyncio.wait_for(
-                    ctx.clear_cookies(), timeout = timeout,
+                    ctx.clear_cookies(),
+                    timeout=timeout,
                 )
                 self._context_pool.put_nowait(ctx)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 log.warning(
-                    "[transcript-service] Cookie clear timed out, "
-                    "discarding context",
+                    "[transcript-service] Cookie clear timed out, discarding context",
                 )
             except Exception:
                 try:
                     await asyncio.wait_for(
-                        _close_ctx(), timeout = timeout,
+                        _close_ctx(),
+                        timeout=timeout,
                     )
                 except Exception:
                     pass
         else:
             try:
-                await asyncio.wait_for(_close_ctx(), timeout = timeout)
+                await asyncio.wait_for(_close_ctx(), timeout=timeout)
             except Exception:
                 pass
 
     async def _fetch_single_attempt(
         self,
-        video_id:      str,
+        video_id: str,
         prefer_manual: bool,
-        attempt:       int = 0,
+        attempt: int = 0,
     ) -> dict[str, Any]:
         """Single extraction attempt (called by fetch_batch with batch retry)."""
         start_time = time.time()
@@ -1089,8 +1095,8 @@ class PlaywrightTranscriptService:
                 # returns near-immediately after the response arrives.
                 await page.goto(
                     url,
-                    wait_until = "commit",
-                    timeout    = self.navigation_timeout_ms,
+                    wait_until="commit",
+                    timeout=self.navigation_timeout_ms,
                 )
                 # 2026-09-13: player-state and INNERTUBE_CONTEXT are two
                 # independent `window` globals set by separate inline
@@ -1117,8 +1123,8 @@ class PlaywrightTranscriptService:
                         f"{playability} {reason[:80]}",
                     )
                     return {
-                        "video_id":      video_id,
-                        "error":         (
+                        "video_id": video_id,
+                        "error": (
                             f"video unavailable: {playability}"
                             + (f" ({reason})" if reason else "")
                         ),
@@ -1126,10 +1132,10 @@ class PlaywrightTranscriptService:
                     }
                 tracks = [
                     domain.CaptionTrack(
-                        language_code     = t["languageCode"],
-                        name              = t["name"],
-                        is_auto_generated = t["isAutoGenerated"],
-                        base_url          = t["baseUrl"],
+                        language_code=t["languageCode"],
+                        name=t["name"],
+                        is_auto_generated=t["isAutoGenerated"],
+                        base_url=t["baseUrl"],
                     )
                     for t in (state.get("tracks") or [])
                 ]
@@ -1156,17 +1162,15 @@ class PlaywrightTranscriptService:
                         f"tracks (playability={playability})",
                     )
                     return {
-                        "video_id":      video_id,
-                        "error":         "no transcript available (video has no caption tracks)",
+                        "video_id": video_id,
+                        "error": "no transcript available (video has no caption tracks)",
                         "no_transcript": True,
                     }
                 language = "auto"
                 is_auto_generated = True
                 selected = None
                 if tracks:
-                    manual_count = sum(
-                        1 for t in tracks if not t.is_auto_generated
-                    )
+                    manual_count = sum(1 for t in tracks if not t.is_auto_generated)
                     log.info(
                         f"[transcript-service] {video_id}: "
                         f"tracks={len(tracks)} manual={manual_count}",
@@ -1175,7 +1179,9 @@ class PlaywrightTranscriptService:
                     language = selected.language_code
                     is_auto_generated = selected.is_auto_generated
 
-                def _ok(segments: list[dict], method: str, note: str = "") -> dict[str, Any]:
+                def _ok(
+                    segments: list[dict], method: str, note: str = ""
+                ) -> dict[str, Any]:
                     nonlocal language
                     elapsed = time.time() - start_time
                     page_content = " ".join(s["text"] for s in segments)
@@ -1196,13 +1202,13 @@ class PlaywrightTranscriptService:
                         f"segments={len(segments)} time={elapsed:.2f}s{note}",
                     )
                     return {
-                        "video_id":          video_id,
-                        "language":          language,
-                        "language_checked":  True,
+                        "video_id": video_id,
+                        "language": language,
+                        "language_checked": True,
                         "is_auto_generated": is_auto_generated,
-                        "page_content":      page_content,
-                        "segments":          segments,
-                        "method":            method,
+                        "page_content": page_content,
+                        "segments": segments,
+                        "method": method,
                     }
 
                 # Almost always already done by now (started concurrently
@@ -1238,10 +1244,7 @@ class PlaywrightTranscriptService:
                     if "auto-generated" in raw_text.lower():
                         is_auto_generated = True
                     return _ok(
-                        [
-                            {"timestamp": s.timestamp, "text": s.text}
-                            for s in parsed
-                        ],
+                        [{"timestamp": s.timestamp, "text": s.text} for s in parsed],
                         "dom_scrape",
                     )
                 except Exception as dom_err:
@@ -1250,8 +1253,9 @@ class PlaywrightTranscriptService:
                         try:
                             po_token = await _get_caption_po_token(page)
                             direct_segments = await _fetch_transcript_direct(
-                                page, selected.base_url,
-                                po_token = po_token,
+                                page,
+                                selected.base_url,
+                                po_token=po_token,
                             )
                         except Exception as direct_err:
                             log.info(
@@ -1263,11 +1267,11 @@ class PlaywrightTranscriptService:
                         # All paths failed — surface the DOM error so
                         # the existing telemetry/log fingerprints stay
                         # diagnostic.
-                        raise dom_err
+                        raise
                     return _ok(
                         direct_segments,
                         "direct_api",
-                        note = f" (DOM fell back after: {str(dom_err)[:80]})",
+                        note=f" (DOM fell back after: {str(dom_err)[:80]})",
                     )
             except Exception as e:
                 reuse_context = False
@@ -1280,7 +1284,7 @@ class PlaywrightTranscriptService:
                 )
                 return {
                     "video_id": video_id,
-                    "error":    error_str,
+                    "error": error_str,
                 }
             finally:
                 async with self._active_ops_lock:
@@ -1290,11 +1294,11 @@ class PlaywrightTranscriptService:
                         await page.close()
                     except Exception:
                         pass
-                await self._release_context(context, reuse = reuse_context)
+                await self._release_context(context, reuse=reuse_context)
 
     async def fetch_batch(
         self,
-        video_ids:     list[str],
+        video_ids: list[str],
         prefer_manual: bool = True,
         on_video_done: Callable[[str, dict[str, Any]], None] | None = None,
     ) -> list[dict[str, Any]]:
@@ -1313,8 +1317,7 @@ class PlaywrightTranscriptService:
         once."""
         if not self._initialized:
             raise RuntimeError(
-                "PlaywrightTranscriptService not initialized. "
-                "Call initialize() first.",
+                "PlaywrightTranscriptService not initialized. Call initialize() first.",
             )
         batch_size = len(video_ids)
         log.info(
@@ -1335,31 +1338,29 @@ class PlaywrightTranscriptService:
         for pass_num in range(self.max_retries + 1):
             if not pending_ids:
                 break
-            pass_label = (
-                "First pass"
-                if pass_num == 0
-                else f"Retry pass {pass_num}"
-            )
+            pass_label = "First pass" if pass_num == 0 else f"Retry pass {pass_num}"
             log.info(
-                f"[transcript-service] {pass_label}: "
-                f"{len(pending_ids)} videos",
+                f"[transcript-service] {pass_label}: {len(pending_ids)} videos",
             )
+
             # Stream completions in finish order (was: gather → process all
             # at once). Each wrapped coroutine returns (vid, result) so
             # `as_completed` can attribute it; terminal videos fire
             # `on_video_done` immediately for a live progress bar.
-            async def _attempt(vid: str) -> tuple[str, dict[str, Any]]:
+            async def _attempt(
+                vid: str, current_pass: int = pass_num
+            ) -> tuple[str, dict[str, Any]]:
                 try:
                     res = await self._fetch_single_attempt(
-                        vid, prefer_manual, pass_num,
+                        vid,
+                        prefer_manual,
+                        current_pass,
                     )
                 except Exception as e:  # noqa: BLE001 — normalize to error dict
                     res = {"video_id": vid, "error": str(e)}
                 return vid, res
 
-            tasks = [
-                asyncio.ensure_future(_attempt(vid)) for vid in pending_ids
-            ]
+            tasks = [asyncio.ensure_future(_attempt(vid)) for vid in pending_ids]
             next_pending: list[str] = []
             for fut in asyncio.as_completed(tasks):
                 vid, result = await fut
@@ -1391,7 +1392,8 @@ class PlaywrightTranscriptService:
                 await asyncio.sleep(cooldown)
         results = [
             results_map.get(
-                vid, {"video_id": vid, "error": "Not processed"},
+                vid,
+                {"video_id": vid, "error": "Not processed"},
             )
             for vid in video_ids
         ]
@@ -1419,22 +1421,22 @@ def get_transcript_service() -> PlaywrightTranscriptService:
 
 
 async def init_transcript_service(
-    max_concurrent:           int        = params.MAX_CONCURRENT,
-    context_pool_size:        int | None = None,
-    navigation_timeout_ms:    int        = params.NAVIGATION_TIMEOUT_MS,
-    browser_refresh_interval: int        = params.BROWSER_REFRESH_INTERVAL,
-    max_retries:              int        = params.MAX_RETRIES,
+    max_concurrent: int = params.MAX_CONCURRENT,
+    context_pool_size: int | None = None,
+    navigation_timeout_ms: int = params.NAVIGATION_TIMEOUT_MS,
+    browser_refresh_interval: int = params.BROWSER_REFRESH_INTERVAL,
+    max_retries: int = params.MAX_RETRIES,
 ) -> PlaywrightTranscriptService:
     """Initialize the global transcript service. Call from Celery task setup
     (deprecated had FastAPI lifespan handle it; Celery is sync so each task
     wraps with asyncio.run + this init/close pair)."""
     global _transcript_service
     _transcript_service = PlaywrightTranscriptService(
-        max_concurrent           = max_concurrent,
-        context_pool_size        = context_pool_size,
-        navigation_timeout_ms    = navigation_timeout_ms,
-        browser_refresh_interval = browser_refresh_interval,
-        max_retries              = max_retries,
+        max_concurrent=max_concurrent,
+        context_pool_size=context_pool_size,
+        navigation_timeout_ms=navigation_timeout_ms,
+        browser_refresh_interval=browser_refresh_interval,
+        max_retries=max_retries,
     )
     await _transcript_service.initialize()
     return _transcript_service
@@ -1460,14 +1462,15 @@ async def _check_existing_transcriptions(
         return {}
     try:
         with infra.elasticsearch.service.operation_span(
-            index = infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS,
-            top_k = len(video_ids) * 10, operation = "cache_check",
+            index=infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS,
+            top_k=len(video_ids) * 10,
+            operation="cache_check",
         ):
             result = await es_client.search(
-                index   = infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS,
-                query   = {"terms": {"video_id": video_ids}},
-                _source = ["video_id", "lang", "language_checked"],
-                size    = len(video_ids) * 10,  # up to 10 langs per video
+                index=infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS,
+                query={"terms": {"video_id": video_ids}},
+                _source=["video_id", "lang", "language_checked"],
+                size=len(video_ids) * 10,  # up to 10 langs per video
             )
         existing: dict[str, set[str]] = {}
         unverified: list[tuple[str, str]] = []
@@ -1485,13 +1488,13 @@ async def _check_existing_transcriptions(
         # their text in bounded groups once, correct mismatched labels in
         # place, and mark each row checked so later cache lookups stay small.
         for offset in range(0, len(unverified), 100):
-            batch = unverified[offset:offset + 100]
+            batch = unverified[offset : offset + 100]
             doc_ids = [doc_id for _, doc_id in batch]
             content_result = await es_client.search(
-                index   = infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS,
-                query   = {"ids": {"values": doc_ids}},
-                _source = ["video_id", "lang", "content"],
-                size    = len(doc_ids),
+                index=infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS,
+                query={"ids": {"values": doc_ids}},
+                _source=["video_id", "lang", "content"],
+                size=len(doc_ids),
             )
             corrections: list[tuple[str, str, str, str]] = []
             operations: list[dict[str, Any]] = []
@@ -1500,7 +1503,9 @@ async def _check_existing_transcriptions(
                 vid = source.get("video_id")
                 lang = source.get("lang")
                 doc_id = hit.get("_id")
-                index_name = hit.get("_index") or infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS
+                index_name = (
+                    hit.get("_index") or infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS
+                )
                 content = source.get("content") or ""
                 if not vid or not lang or not doc_id or not content.strip():
                     continue
@@ -1519,19 +1524,25 @@ async def _check_existing_transcriptions(
                     )
                     try:
                         passage_result = await es_client.update_by_query(
-                            index = infra.elasticsearch.keys.INDEX_YCS_RAG_PASSAGES,
-                            query = {"bool": {"filter": [
-                                {"term": {"video_id": vid}},
-                                {"term": {"lang": lang}},
-                            ]}},
-                            script = {
+                            index=infra.elasticsearch.keys.INDEX_YCS_RAG_PASSAGES,
+                            query={
+                                "bool": {
+                                    "filter": [
+                                        {"term": {"video_id": vid}},
+                                        {"term": {"lang": lang}},
+                                    ]
+                                }
+                            },
+                            script={
                                 "source": "ctx._source.lang = params.lang",
                                 "params": {"lang": resolved_lang},
                             },
-                            conflicts = "proceed",
-                            refresh = True,
+                            conflicts="proceed",
+                            refresh=True,
                         )
-                        if passage_result.get("failures") or passage_result.get("timed_out"):
+                        if passage_result.get("failures") or passage_result.get(
+                            "timed_out"
+                        ):
                             raise RuntimeError(
                                 "Elasticsearch update_by_query reported incomplete passage updates",
                             )
@@ -1543,16 +1554,20 @@ async def _check_existing_transcriptions(
                         )
                         continue
                 corrections.append((vid, str(index_name), str(doc_id), resolved_lang))
-                operations.extend((
-                    {"update": {
-                        "_index": str(index_name),
-                        "_id": str(doc_id),
-                    }},
-                    {"doc": {"lang": resolved_lang, "language_checked": True}},
-                ))
+                operations.extend(
+                    (
+                        {
+                            "update": {
+                                "_index": str(index_name),
+                                "_id": str(doc_id),
+                            }
+                        },
+                        {"doc": {"lang": resolved_lang, "language_checked": True}},
+                    )
+                )
             if not operations:
                 continue
-            response = await es_client.bulk(operations = operations, refresh = "wait_for")
+            response = await es_client.bulk(operations=operations, refresh="wait_for")
             for correction, item in zip(corrections, response.get("items", [])):
                 vid, _, _, resolved_lang = correction
                 outcome = item.get("update", {})
@@ -1571,7 +1586,7 @@ async def _check_existing_transcriptions(
 
 def _needs_transcription(
     existing_langs: set[str],
-    languages:      list[str] | None = None,
+    languages: list[str] | None = None,
 ) -> bool:
     """True if we still need to fetch — `None` means any existing lang
     is fine."""
@@ -1591,22 +1606,22 @@ def _needs_transcription(
 
 
 async def fetch_transcriptions_batch(
-    video_ids:          list[str],
+    video_ids: list[str],
     transcript_service: PlaywrightTranscriptService | None = None,
-    es_client:          infra.elasticsearch.service.AsyncElasticsearch | None         = None,
-    languages:          list[str] | None                  = None,
-    chunk_size:         int                               = params.DEFAULT_CHUNK_SIZE,
-    video_metadata:     dict[str, dict[str, Any]] | None  = None,
+    es_client: infra.elasticsearch.service.AsyncElasticsearch | None = None,
+    languages: list[str] | None = None,
+    chunk_size: int = params.DEFAULT_CHUNK_SIZE,
+    video_metadata: dict[str, dict[str, Any]] | None = None,
     # `Callable` can't express the optional `no_transcript` keyword arg
     # this is actually called with (see the live `_on_video_done` call
     # site below) — real signature is
     # `(done, total, video_id, success, *, no_transcript=False)`.
-    progress_cb:        Callable[[int, int, str | None, bool], None] | None = None,
-    es_progress_cb:     Callable[[int, int], None] | None = None,
-    on_video_indexed:   Callable[[str], None] | None      = None,
-    stats:              dict[str, Any] | None             = None,
-    cancel_check:       Callable[[], Any] | None          = None,
-    index_transcripts:  bool                              = True,
+    progress_cb: Callable[[int, int, str | None, bool], None] | None = None,
+    es_progress_cb: Callable[[int, int], None] | None = None,
+    on_video_indexed: Callable[[str], None] | None = None,
+    stats: dict[str, Any] | None = None,
+    cancel_check: Callable[[], Any] | None = None,
+    index_transcripts: bool = True,
 ) -> list[dict[str, Any]]:
     """Fetch transcriptions for videos with ES caching + chunked processing.
 
@@ -1665,8 +1680,12 @@ async def fetch_transcriptions_batch(
     outcome for a stopped run). Cooperative alternative to
     `revoke(terminate=True)` — see `source.runtime.pipeline.service
     .revoke_pipeline_phases` for why that was replaced for Stop."""
+
     def _set_stats(
-        cached: int, ok: int, failed: int, no_transcript: int = 0,
+        cached: int,
+        ok: int,
+        failed: int,
+        no_transcript: int = 0,
     ) -> None:
         if stats is None:
             return
@@ -1679,10 +1698,12 @@ async def fetch_transcriptions_batch(
         _set_stats(0, 0, 0)
         return []
     existing_transcriptions = await _check_existing_transcriptions(
-        es_client, video_ids, languages,
+        es_client,
+        video_ids,
+        languages,
     )
     ids_to_fetch: list[str] = []
-    cached_ids:   list[str] = []
+    cached_ids: list[str] = []
     for vid in video_ids:
         existing_langs = existing_transcriptions.get(vid, set())
         if _needs_transcription(existing_langs, languages):
@@ -1777,7 +1798,8 @@ async def fetch_transcriptions_batch(
         if index_transcripts and es_client:
             try:
                 index_result = await domains.ycs.ingestion.source.indexes.elasticsearch_index.service.index_transcriptions_to_elasticsearch(
-                    es_client, [doc],
+                    es_client,
+                    [doc],
                 )
                 if (
                     index_result.get("indexed") != 1
@@ -1826,13 +1848,13 @@ async def fetch_transcriptions_batch(
             is_auto = result.get("is_auto_generated", True)
             meta = (video_metadata or {}).get(vid, {})
             base_fields = {
-                "lang":          lang,
+                "lang": lang,
                 "language_checked": True,
-                "is_auto":       is_auto,
-                "method":        result.get("method", "dom_scrape"),
-                "channel_id":    meta.get("channel_id"),
-                "playlist_id":   meta.get("playlist_id"),
-                "_extracted_at": datetime.utcnow().isoformat(),
+                "is_auto": is_auto,
+                "method": result.get("method", "dom_scrape"),
+                "channel_id": meta.get("channel_id"),
+                "playlist_id": meta.get("playlist_id"),
+                "_extracted_at": datetime.now(UTC).replace(tzinfo=None).isoformat(),
             }
             # 2026-09-14: long-video partitioning. `segments` (per-
             # caption timing) was already produced by every fetch path
@@ -1851,17 +1873,19 @@ async def fetch_transcriptions_batch(
             partitions = (
                 domain.split_segments_by_gap(
                     segments,
-                    threshold_s = params.SPLIT_THRESHOLD_S,
-                    target_partition_s = params.SPLIT_TARGET_PARTITION_S,
-                    search_window_ratio = params.SPLIT_SEARCH_WINDOW_RATIO,
-                ) if segments else [segments]
+                    threshold_s=params.SPLIT_THRESHOLD_S,
+                    target_partition_s=params.SPLIT_TARGET_PARTITION_S,
+                    search_window_ratio=params.SPLIT_SEARCH_WINDOW_RATIO,
+                )
+                if segments
+                else [segments]
             )
             if len(partitions) <= 1:
                 doc = {
-                    "id":              f"{vid}_{lang}",
-                    "video_id":        vid,
-                    "content":         content,
-                    "segments":        segments,
+                    "id": f"{vid}_{lang}",
+                    "video_id": vid,
+                    "content": content,
+                    "segments": segments,
                     **base_fields,
                 }
                 log.info(
@@ -1872,23 +1896,25 @@ async def fetch_transcriptions_batch(
                     asyncio.ensure_future(_index_and_notify(doc, vid)),
                 )
             else:
-                texts = domain.build_partition_texts(partitions, params.SPLIT_OVERLAP_WORDS)
+                texts = domain.build_partition_texts(
+                    partitions, params.SPLIT_OVERLAP_WORDS
+                )
                 log.info(
                     f"[fetch_transcriptions_batch] OK {vid} lang={lang} "
                     f"auto={is_auto} len={len(content)} — split into "
                     f"{len(partitions)} partitions "
                     f"(> {params.SPLIT_THRESHOLD_S // 60}min)",
                 )
-                for i, (part, text) in enumerate(zip(partitions, texts), start = 1):
+                for i, (part, text) in enumerate(zip(partitions, texts), start=1):
                     part_id = f"{vid}#p{i}"
                     doc = {
-                        "id":              f"{part_id}_{lang}",
-                        "video_id":        part_id,
-                        "content":         text,
-                        "segments":        part,
+                        "id": f"{part_id}_{lang}",
+                        "video_id": part_id,
+                        "content": text,
+                        "segments": part,
                         "parent_video_id": vid,
-                        "part_index":      i,
-                        "part_total":      len(partitions),
+                        "part_index": i,
+                        "part_total": len(partitions),
                         **base_fields,
                     }
                     _pending_index_tasks.append(
@@ -1913,8 +1939,11 @@ async def fetch_transcriptions_batch(
         if progress_cb:
             try:
                 progress_cb(
-                    n_progressed + fetched_emitted, total_videos, vid, ok,
-                    no_transcript = bool(result.get("no_transcript")),
+                    n_progressed + fetched_emitted,
+                    total_videos,
+                    vid,
+                    ok,
+                    no_transcript=bool(result.get("no_transcript")),
                 )
             except Exception as cb_err:
                 log.warning(
@@ -1946,7 +1975,9 @@ async def fetch_transcriptions_batch(
             f"{len(chunk_ids)} videos",
         )
         await service.fetch_batch(
-            chunk_ids, prefer_manual = True, on_video_done = _on_video_done,
+            chunk_ids,
+            prefer_manual=True,
+            on_video_done=_on_video_done,
         )
         log.info(
             f"[fetch_transcriptions_batch] Chunk {chunk_num + 1}/{num_chunks} "
@@ -1954,9 +1985,12 @@ async def fetch_transcriptions_batch(
             f"{total_no_transcript} no-transcript so far",
         )
     if _pending_index_tasks:
-        await asyncio.gather(*_pending_index_tasks, return_exceptions = True)
+        await asyncio.gather(*_pending_index_tasks, return_exceptions=True)
     _set_stats(
-        cached_count, total_success, total_failed, total_no_transcript,
+        cached_count,
+        total_success,
+        total_failed,
+        total_no_transcript,
     )
     if stats is not None:
         # Count of videos `on_video_indexed` actually fired for — every

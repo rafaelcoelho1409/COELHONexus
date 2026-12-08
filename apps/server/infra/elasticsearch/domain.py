@@ -1,4 +1,5 @@
 """elasticsearch domain — pure client/index helpers (no I/O, deterministic)."""
+
 from __future__ import annotations
 from . import keys, schemas
 

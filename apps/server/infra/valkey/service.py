@@ -11,6 +11,7 @@ Clients are deliberately not cached: each caller opens one, uses it, and
 closes it — FastAPI request handlers, Celery tasks (a fresh event loop per
 task) and sync helpers all follow that lifecycle. `client()` is that lifecycle
 in one line: `async with infra.valkey.service.client() as r: ...`."""
+
 from __future__ import annotations
 from . import domain, params
 
@@ -54,8 +55,8 @@ def url() -> str:
         params.PORT,
         params.USERNAME,
         params.PASSWORD,
-        tls = params.TLS,
-        database = params.DATABASE,
+        tls=params.TLS,
+        database=params.DATABASE,
     )
 
 
@@ -79,30 +80,34 @@ def _client_tls_options(connection_url: str) -> dict[str, Any]:
 
 
 def new_valkey(
-    *, connect_timeout_s: float | None = params.CONNECT_TIMEOUT_S,
-    op_timeout_s: float | None = params.OP_TIMEOUT_S, **kwargs: Any,
+    *,
+    connect_timeout_s: float | None = params.CONNECT_TIMEOUT_S,
+    op_timeout_s: float | None = params.OP_TIMEOUT_S,
+    **kwargs: Any,
 ) -> Redis:
     """Fresh async client; the caller must `await aclose()` it."""
     connection_url = url()
     return _async_from_url(
         connection_url,
-        socket_connect_timeout = connect_timeout_s,
-        socket_timeout = op_timeout_s,
+        socket_connect_timeout=connect_timeout_s,
+        socket_timeout=op_timeout_s,
         **_client_tls_options(connection_url),
         **kwargs,
     )
 
 
 def new_valkey_sync(
-    *, connect_timeout_s: float | None = params.CONNECT_TIMEOUT_S,
-    op_timeout_s: float | None = params.OP_TIMEOUT_S, **kwargs: Any,
+    *,
+    connect_timeout_s: float | None = params.CONNECT_TIMEOUT_S,
+    op_timeout_s: float | None = params.OP_TIMEOUT_S,
+    **kwargs: Any,
 ) -> redis_sync.Redis:
     """Fresh blocking client; the caller must `close()` it."""
     connection_url = url()
     return redis_sync.from_url(
         connection_url,
-        socket_connect_timeout = connect_timeout_s,
-        socket_timeout = op_timeout_s,
+        socket_connect_timeout=connect_timeout_s,
+        socket_timeout=op_timeout_s,
         **_client_tls_options(connection_url),
         **kwargs,
     )
@@ -139,6 +144,7 @@ def client_sync(**kwargs: Any) -> Iterator[redis_sync.Redis]:
 # Locks — a key holding the owner id; release only by the owner.
 # ---------------------------------------------------------------------------
 
+
 async def release_if_owner(r: Redis, key: str, owner: str) -> bool:
     """Delete `key` only while it still holds `owner` (atomic compare-and-delete). True when deleted."""
     return bool(await r.eval(params.RELEASE_IF_OWNER_LUA, 1, key, owner))
@@ -156,24 +162,28 @@ def release_if_owner_sync(r: redis_sync.Redis, key: str, owner: str) -> bool:
     return bool(r.eval(params.RELEASE_IF_OWNER_LUA, 1, key, owner))
 
 
-async def try_lock(r: Redis, key: str, owner: str, ttl_s: int) -> tuple[bool, str | None]:
+async def try_lock(
+    r: Redis, key: str, owner: str, ttl_s: int
+) -> tuple[bool, str | None]:
     """`SET key owner NX EX ttl_s`: `(True, owner)` when this call took the lock, else `(False, current holder)` — the
     holder is None when it expired between the two reads."""
-    if await r.set(key, owner, nx = True, ex = ttl_s):
+    if await r.set(key, owner, nx=True, ex=ttl_s):
         return True, owner
     existing = await r.get(key)
     return False, (_text(existing) if existing else None)
 
 
-async def iter_held(r: Redis, prefix: str, *, skip: str | None = None) -> AsyncIterator[tuple[str, str]]:
+async def iter_held(
+    r: Redis, prefix: str, *, skip: str | None = None
+) -> AsyncIterator[tuple[str, str]]:
     """`(suffix, value)` of each key under `prefix` that holds a value, found with SCAN (never a blocking KEYS).
     `skip` leaves out the key whose suffix equals it — "any lock but mine"."""
     cursor = 0
     while True:
-        cursor, found = await r.scan(cursor = cursor, match = f"{prefix}*", count = 100)
+        cursor, found = await r.scan(cursor=cursor, match=f"{prefix}*", count=100)
         for raw_key in found:
             key = _text(raw_key)
-            suffix = key[len(prefix):]
+            suffix = key[len(prefix) :]
             if skip is not None and suffix == skip:
                 continue
             value = await r.get(key)
@@ -184,9 +194,11 @@ async def iter_held(r: Redis, prefix: str, *, skip: str | None = None) -> AsyncI
             return
 
 
-async def first_held(r: Redis, prefix: str, *, skip: str | None = None) -> tuple[str, str] | None:
+async def first_held(
+    r: Redis, prefix: str, *, skip: str | None = None
+) -> tuple[str, str] | None:
     """The first `iter_held` entry, or None when nothing under `prefix` holds a value."""
-    held = iter_held(r, prefix, skip = skip)
+    held = iter_held(r, prefix, skip=skip)
     try:
         async for item in held:
             return item
@@ -199,7 +211,7 @@ async def delete_matching(r: Redis, match: str, *, batch_size: int = 500) -> int
     """Delete every key matching the glob `match` (SCAN + batched DEL); returns how many were deleted."""
     deleted = 0
     batch: list = []
-    async for key in r.scan_iter(match = match, count = batch_size):
+    async for key in r.scan_iter(match=match, count=batch_size):
         batch.append(key)
         if len(batch) >= batch_size:
             deleted += await r.delete(*batch)
@@ -219,18 +231,24 @@ def _text(value: Any) -> str:
 # the history before following the live events.
 # ---------------------------------------------------------------------------
 
+
 async def emit_event(
-    channel: str, snapshot_key: str, event: Mapping[str, Any], *,
-    snapshot_max_events: int, snapshot_ttl_s: int, error_label: str,
+    channel: str,
+    snapshot_key: str,
+    event: Mapping[str, Any],
+    *,
+    snapshot_max_events: int,
+    snapshot_ttl_s: int,
+    error_label: str,
 ) -> None:
     """Publish `event` (JSON) on `channel` and append it to the capped, expiring list at
     `snapshot_key`. Best-effort: a Valkey failure is logged as `<error_label>: <error>` and
     never raised, so a hiccup cannot sink the work being reported."""
-    payload = json.dumps(event, default = str)
+    payload = json.dumps(event, default=str)
     async with client() as r:
         try:
             await r.publish(channel, payload)
-            pipe = r.pipeline(transaction = False)
+            pipe = r.pipeline(transaction=False)
             pipe.rpush(snapshot_key, payload)
             pipe.ltrim(snapshot_key, -snapshot_max_events, -1)
             pipe.expire(snapshot_key, snapshot_ttl_s)
@@ -255,7 +273,11 @@ async def replay_snapshot(r: Redis, snapshot_key: str) -> list[dict]:
 
 
 async def subscribe_events(
-    channel: str, snapshot_key: str, *, replay: bool = True, poll_interval_s: float = 0.5,
+    channel: str,
+    snapshot_key: str,
+    *,
+    replay: bool = True,
+    poll_interval_s: float = 0.5,
 ) -> AsyncIterator[dict]:
     """Async iterator over a channel's events: the snapshot replay first (when `replay`), then
     live events. The caller owns closing it (SSE cancel path)."""
@@ -268,8 +290,8 @@ async def subscribe_events(
                     yield event
             while True:
                 msg = await pubsub.get_message(
-                    ignore_subscribe_messages = True,
-                    timeout = poll_interval_s,
+                    ignore_subscribe_messages=True,
+                    timeout=poll_interval_s,
                 )
                 if msg is None:
                     continue
@@ -295,10 +317,11 @@ async def subscribe_events(
 # that cancels an asyncio task as soon as its flag appears.
 # ---------------------------------------------------------------------------
 
+
 async def set_flag(r: Redis, key: str, ttl_s: int, *, error_label: str) -> None:
     """Raise the flag `key` for `ttl_s` seconds. A Valkey failure is logged, never raised."""
     try:
-        await r.set(key, "1", ex = ttl_s)
+        await r.set(key, "1", ex=ttl_s)
     except Exception as e:
         logger.warning(f"{error_label}: {e}")
 
@@ -320,8 +343,13 @@ async def clear_flag(r: Redis, key: str) -> None:
 
 
 async def watch_flag(
-    key: str, main_task: asyncio.Task, *, poll_interval_s: float = 1.0,
-    detected_message: str, error_label: str, started_message: str | None = None,
+    key: str,
+    main_task: asyncio.Task,
+    *,
+    poll_interval_s: float = 1.0,
+    detected_message: str,
+    error_label: str,
+    started_message: str | None = None,
 ) -> None:
     """Poll `key` every `poll_interval_s`; cancel `main_task` on the first hit. Exits when the
     task finishes or the watcher itself is cancelled."""
@@ -344,8 +372,29 @@ async def watch_flag(
 
 # Public surface for the rest of the code (the re-exports are intentional).
 __all__ = [
-    "Lock", "LockError", "Redis", "ValkeyClient", "clear_flag", "client", "client_sync", "delete_matching", "emit_event", "extend_if_owner", "first_held",
-    "flag_is_set", "is_configured", "iter_held", "new_valkey", "new_valkey_sync", "release_if_owner",
-    "release_if_owner_sync", "replay_snapshot", "set_flag", "subscribe_events", "try_lock", "url", "watch_flag",
+    "Lock",
+    "LockError",
+    "Redis",
+    "ValkeyClient",
+    "clear_flag",
+    "client",
+    "client_sync",
+    "delete_matching",
+    "emit_event",
+    "extend_if_owner",
+    "first_held",
+    "flag_is_set",
+    "is_configured",
+    "iter_held",
+    "new_valkey",
+    "new_valkey_sync",
+    "release_if_owner",
+    "release_if_owner_sync",
+    "replay_snapshot",
+    "set_flag",
+    "subscribe_events",
     "tls_options",
+    "try_lock",
+    "url",
+    "watch_flag",
 ]

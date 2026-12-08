@@ -23,9 +23,7 @@ def validate_managed(key_env: str) -> None:
 
 
 def encrypt_credentials(creds: dict[str, str], kek: bytes) -> bytes:
-    plaintext = json.dumps(
-        creds,
-        separators = (",", ":")).encode("utf-8")
+    plaintext = json.dumps(creds, separators=(",", ":")).encode("utf-8")
     return Fernet(kek).encrypt(plaintext)
 
 

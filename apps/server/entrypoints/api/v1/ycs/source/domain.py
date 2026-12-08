@@ -1,7 +1,9 @@
 """YCS source library pure listing helpers (no I/O)."""
+
 from __future__ import annotations
 
 import domains
+
 
 def _absolutize_thumb(url: str | None) -> str:
     """Thin wrapper over content-domain helper so library listing shares Source preview's exact behavior."""

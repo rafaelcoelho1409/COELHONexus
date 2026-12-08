@@ -1,4 +1,5 @@
 """Query validation errors for BD retrieval stores."""
+
 from __future__ import annotations
 
 

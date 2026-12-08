@@ -19,26 +19,27 @@ MAX_RETRIES = 2
 CONNECT_TIMEOUT_S = 30.0
 INITIAL_RETRY_WAIT_S = 5.0
 INITIAL_CONNECT_RETRIES = 3
-RETRY_LIMIT = 6               # reconnect attempts; exponential waits total 155s
+RETRY_LIMIT = 6  # reconnect attempts; exponential waits total 155s
 
-DEFAULT_CHUNK_SIZE = 10       # ES checkpoint frequency
+DEFAULT_CHUNK_SIZE = 10  # ES checkpoint frequency
 
 # YouTube's timedtext endpoint returns HTTP 200 with empty body without a PoT token;
 # keep in sync with the bgutil-pot Helm sidecar port.
 POT_PROVIDER_URL = os.environ.get(
-    "YCS_POT_PROVIDER_URL", "http://127.0.0.1:4416",
+    "YCS_POT_PROVIDER_URL",
+    "http://127.0.0.1:4416",
 )
 POT_REQUEST_TIMEOUT_S = 30.0
-POT_CACHE_SLACK_S = 300.0     # re-mint 5 min before expiresAt
+POT_CACHE_SLACK_S = 300.0  # re-mint 5 min before expiresAt
 
 
 BLOCK_PATTERNS = (
     "**/videoplayback*",
     "**/googlevideo.com/*",
     "**/*.googlevideo.com/*",
-    "**/*.m3u8",              # HLS manifests
-    "**/*.ts",                # HLS segments
-    "**/manifest*",           # DASH manifests
+    "**/*.m3u8",  # HLS manifests
+    "**/*.ts",  # HLS segments
+    "**/manifest*",  # DASH manifests
     "**/doubleclick.net/*",
     "**/googleadservices.com/*",
     "**/googlesyndication.com/*",
@@ -97,9 +98,14 @@ BLOCK_PATTERNS = (
 # image + font abort reduces background paint pressure that delayed
 # transcript-segment-view-model render. "stylesheet" added 2026-09-13 —
 # CSS/layout is never read by the fetch-based extraction paths.
-BLOCK_RESOURCE_TYPES: frozenset[str] = frozenset({
-    "media", "image", "font", "stylesheet",
-})
+BLOCK_RESOURCE_TYPES: frozenset[str] = frozenset(
+    {
+        "media",
+        "image",
+        "font",
+        "stylesheet",
+    }
+)
 
 
 PERMANENT_ERRORS = (

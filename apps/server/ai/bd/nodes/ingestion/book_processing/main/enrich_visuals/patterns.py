@@ -1,4 +1,5 @@
 """Regular expressions used by visual enrichment Markdown serialization."""
+
 from __future__ import annotations
 
 import re

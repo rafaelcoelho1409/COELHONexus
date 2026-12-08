@@ -20,6 +20,7 @@ LangChain `ChatOpenAI.ainvoke()` — never a raw provider SDK — so every
 caller gets a genuine `AIMessage` (`.content`, `.usage_metadata`,
 `.response_metadata`) instead of a hand-parsed dict.
 """
+
 from __future__ import annotations
 import domains, infra
 from . import domain, entities, errors, keys, params
@@ -32,7 +33,7 @@ import re
 import threading
 import time
 from collections.abc import Awaitable, Callable
-from typing import TypeVar
+from typing import Any
 import weakref
 from uuid import uuid4
 
@@ -45,9 +46,6 @@ from pydantic import BaseModel, ValidationError
 
 logger = logging.getLogger(__name__)
 
-_SchemaT = TypeVar("_SchemaT", bound=BaseModel)
-_ResultT = TypeVar("_ResultT")
-
 
 def _chat_error(error: Exception) -> errors.ChatError:
     """Wrap provider failures without discarding response headers or status."""
@@ -56,8 +54,8 @@ def _chat_error(error: Exception) -> errors.ChatError:
         status_code = None
     return errors.ChatError(
         f"{type(error).__name__}: {error}",
-        status_code = status_code,
-        response = getattr(error, "response", None),
+        status_code=status_code,
+        response=getattr(error, "response", None),
     )
 
 
@@ -84,10 +82,14 @@ class LLMAdmissionCallback(AsyncCallbackHandler):
         self.raise_error = True
         self._leases: dict[Any, dict[str, Any]] = {}
 
-    async def on_chat_model_start(self, serialized: dict, messages: list, *, run_id: Any, **kwargs: Any) -> None:
+    async def on_chat_model_start(
+        self, serialized: dict, messages: list, *, run_id: Any, **kwargs: Any
+    ) -> None:
         await self._acquire(run_id)
 
-    async def on_llm_start(self, serialized: dict, prompts: list, *, run_id: Any, **kwargs: Any) -> None:
+    async def on_llm_start(
+        self, serialized: dict, prompts: list, *, run_id: Any, **kwargs: Any
+    ) -> None:
         await self._acquire(run_id)
 
     async def _acquire(self, run_id: Any) -> None:
@@ -99,9 +101,9 @@ class LLMAdmissionCallback(AsyncCallbackHandler):
             try:
                 await asyncio.wait_for(
                     semaphore.acquire(),
-                    timeout = params.LLM_ADMISSION_QUEUE_TIMEOUT_S,
+                    timeout=params.LLM_ADMISSION_QUEUE_TIMEOUT_S,
                 )
-            except asyncio.TimeoutError as error:
+            except TimeoutError as error:
                 raise errors.ChatAdmissionTimeoutError(
                     f"LLM admission queue remained full for {params.LLM_ADMISSION_QUEUE_TIMEOUT_S:.0f}s"
                 ) from error
@@ -129,7 +131,9 @@ class LLMAdmissionCallback(AsyncCallbackHandler):
                     )
                     if acquired:
                         admitted_at = time.monotonic()
-                        renewal = asyncio.create_task(self._renew(redis, key, owner, slot))
+                        renewal = asyncio.create_task(
+                            self._renew(redis, key, owner, slot)
+                        )
                         self._leases[run_id] = {
                             "kind": "valkey",
                             "valkey": redis,
@@ -163,9 +167,14 @@ class LLMAdmissionCallback(AsyncCallbackHandler):
             while True:
                 await asyncio.sleep(params.LLM_ADMISSION_LEASE_RENEW_S)
                 if not await infra.valkey.service.extend_if_owner(
-                    redis, key, owner, params.LLM_ADMISSION_LEASE_S,
+                    redis,
+                    key,
+                    owner,
+                    params.LLM_ADMISSION_LEASE_S,
                 ):
-                    logger.error("[llm-admission] lost provider request lease slot=%s", slot)
+                    logger.error(
+                        "[llm-admission] lost provider request lease slot=%s", slot
+                    )
                     return
         except asyncio.CancelledError:
             raise
@@ -182,9 +191,15 @@ class LLMAdmissionCallback(AsyncCallbackHandler):
             if lease is not None:
                 usage = domains.settings.llm_counter.domain.extract_usage(response)
                 metadata = _response_metadata(response)
-                headers = metadata.get("headers") or metadata.get("response_headers") or {}
-                request_id = headers.get("x-rotator-request-id") or metadata.get("request_id")
-                model = usage.model or metadata.get("model_name") or metadata.get("model")
+                headers = (
+                    metadata.get("headers") or metadata.get("response_headers") or {}
+                )
+                request_id = headers.get("x-rotator-request-id") or metadata.get(
+                    "request_id"
+                )
+                model = (
+                    usage.model or metadata.get("model_name") or metadata.get("model")
+                )
                 logger.info(
                     "[llm-call] completed run_id=%s rotator_request_id=%s configured_model=%s "
                     "serving_model=%s admission_wait_s=%.3f latency_s=%.3f input_tokens=%s output_tokens=%s",
@@ -198,18 +213,27 @@ class LLMAdmissionCallback(AsyncCallbackHandler):
                     usage.tokens_out,
                 )
         except Exception as error:
-            logger.warning("[llm-call] completion telemetry failed error_type=%s", type(error).__name__)
+            logger.warning(
+                "[llm-call] completion telemetry failed error_type=%s",
+                type(error).__name__,
+            )
         finally:
             await self._release(run_id)
 
-    async def on_llm_error(self, error: BaseException, *, run_id: Any, **kwargs: Any) -> None:
+    async def on_llm_error(
+        self, error: BaseException, *, run_id: Any, **kwargs: Any
+    ) -> None:
         lease = self._leases.get(run_id)
         try:
             if lease is not None:
                 response = getattr(error, "response", None)
                 headers = getattr(response, "headers", {}) or {}
-                request_id = headers.get("x-rotator-request-id") or headers.get("x-request-id")
-                status = getattr(error, "status_code", None) or getattr(response, "status_code", None)
+                request_id = headers.get("x-rotator-request-id") or headers.get(
+                    "x-request-id"
+                )
+                status = getattr(error, "status_code", None) or getattr(
+                    response, "status_code", None
+                )
                 logger.warning(
                     "[llm-call] failed run_id=%s rotator_request_id=%s configured_model=%s "
                     "status=%s error_type=%s admission_wait_s=%.3f latency_s=%.3f",
@@ -222,7 +246,10 @@ class LLMAdmissionCallback(AsyncCallbackHandler):
                     time.monotonic() - lease["admitted_at"],
                 )
         except Exception as telemetry_error:
-            logger.warning("[llm-call] failure telemetry failed error_type=%s", type(telemetry_error).__name__)
+            logger.warning(
+                "[llm-call] failure telemetry failed error_type=%s",
+                type(telemetry_error).__name__,
+            )
         finally:
             await self._release(run_id)
 
@@ -235,10 +262,12 @@ class LLMAdmissionCallback(AsyncCallbackHandler):
             return
         renewal = lease["renewal"]
         renewal.cancel()
-        await asyncio.gather(renewal, return_exceptions = True)
+        await asyncio.gather(renewal, return_exceptions=True)
         redis = lease["valkey"]
         try:
-            await infra.valkey.service.release_if_owner(redis, lease["key"], lease["owner"])
+            await infra.valkey.service.release_if_owner(
+                redis, lease["key"], lease["owner"]
+            )
         except Exception as error:
             logger.warning(
                 "[llm-admission] release failed slot=%s error_type=%s",
@@ -249,7 +278,10 @@ class LLMAdmissionCallback(AsyncCallbackHandler):
             try:
                 await redis.aclose()
             except Exception as error:
-                logger.debug("[llm-admission] Valkey close failed error_type=%s", type(error).__name__)
+                logger.debug(
+                    "[llm-admission] Valkey close failed error_type=%s",
+                    type(error).__name__,
+                )
 
 
 def _response_metadata(response: Any) -> dict[str, Any]:
@@ -268,6 +300,7 @@ def _response_metadata(response: Any) -> dict[str, Any]:
 # reset_chat_client()). A store outage degrades to env and never raises.
 # ---------------------------------------------------------------------------
 
+
 def _env_first(*names: str, default: str = "") -> str:
     for name in names:
         v = (os.getenv(name) or "").strip()
@@ -277,12 +310,14 @@ def _env_first(*names: str, default: str = "") -> str:
 
 
 _ENV_URL = _env_first(*params.URL_ENVS)
-_ENV_MODEL = _env_first(*params.MODEL_ENVS, default = params.DEFAULT_MODEL) or params.DEFAULT_MODEL
+_ENV_MODEL = (
+    _env_first(*params.MODEL_ENVS, default=params.DEFAULT_MODEL) or params.DEFAULT_MODEL
+)
 
 ENDPOINT = entities.EndpointConfig(
-    base_url = domain.normalize_base_url(_ENV_URL),
-    model    = _ENV_MODEL,
-    api_key  = "dummy",
+    base_url=domain.normalize_base_url(_ENV_URL),
+    model=_ENV_MODEL,
+    api_key="dummy",
 )
 
 _endpoint_resolved_at = 0.0
@@ -298,15 +333,17 @@ def _resolve_endpoint(*, force_store: bool = False) -> entities.EndpointConfig:
         if isinstance(ep, dict):
             url = (ep.get("url") or "").strip() or url
             model = (ep.get("model") or "").strip() or model
-        k = (domains.settings.credentials.service.resolve_key(*keys.KEY_ENVS) or "").strip()
+        k = (
+            domains.settings.credentials.service.resolve_key(*keys.KEY_ENVS) or ""
+        ).strip()
         if k:
             key = k
     except Exception as e:  # store/import miss → env + default
         logger.debug(f"[chat-endpoint] endpoint resolve store miss: {e}")
     return entities.EndpointConfig(
-        base_url = domain.normalize_base_url(url),
-        model    = model or params.DEFAULT_MODEL,
-        api_key  = key or "dummy",
+        base_url=domain.normalize_base_url(url),
+        model=model or params.DEFAULT_MODEL,
+        api_key=key or "dummy",
     )
 
 
@@ -331,7 +368,7 @@ def _apply_endpoint(*, force: bool = False) -> bool:
 
 def refresh_endpoint(*, force: bool = False) -> bool:
     """Refresh the worker's cached endpoint before starting a long-lived run."""
-    return _apply_endpoint(force = force)
+    return _apply_endpoint(force=force)
 
 
 _apply_endpoint(force=True)
@@ -358,9 +395,9 @@ _TIMEOUT_KWARGS = {
 # Helpers — ChatOpenAI via endpoint (every caller, agent + hot-loop alike)
 # ---------------------------------------------------------------------------
 
-_SHARED_HTTP_CLIENTS: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient]" = (
-    weakref.WeakKeyDictionary()
-)
+_SHARED_HTTP_CLIENTS: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, httpx.AsyncClient
+] = weakref.WeakKeyDictionary()
 
 
 def _get_shared_http_client():
@@ -427,12 +464,12 @@ async def close_shared_http_client() -> None:
 
 def build_chat_model(
     *,
-    timeout_s:       float | None = None,
-    max_tokens:      int | None   = None,
-    temperature:     float | None = None,
-    response_format: dict | None  = None,
-    max_retries:     int          = 0,
-    rotator_task:    str | None   = None,
+    timeout_s: float | None = None,
+    max_tokens: int | None = None,
+    temperature: float | None = None,
+    response_format: dict | None = None,
+    max_retries: int = 0,
+    rotator_task: str | None = None,
 ):
     """Shared LangChain `ChatOpenAI` over the configured endpoint — one
     place to keep `max_retries=0` applied consistently BY DEFAULT. The
@@ -458,14 +495,16 @@ def build_chat_model(
             "No LLM endpoint URL is configured. Set the LLM Endpoint in Settings."
         )
     kwargs: dict = {
-        "base_url":          ENDPOINT.base_url,
-        "api_key":           ENDPOINT.api_key,
-        "model":             ENDPOINT.model,
-        "temperature":       temperature if temperature is not None else params.DEFAULT_TEMPERATURE,
-        "max_retries":       max_retries,
-        "callbacks":         [LLMAdmissionCallback()],
+        "base_url": ENDPOINT.base_url,
+        "api_key": ENDPOINT.api_key,
+        "model": ENDPOINT.model,
+        "temperature": temperature
+        if temperature is not None
+        else params.DEFAULT_TEMPERATURE,
+        "max_retries": max_retries,
+        "callbacks": [LLMAdmissionCallback()],
         "http_async_client": _get_shared_http_client(),
-        "include_response_headers": True,   # response_metadata["headers"]: x-rotator-request-id for quality feedback
+        "include_response_headers": True,  # response_metadata["headers"]: x-rotator-request-id for quality feedback
     }
     if timeout_s is not None:
         kwargs["timeout"] = timeout_s
@@ -474,7 +513,10 @@ def build_chat_model(
     if response_format is not None:
         kwargs["model_kwargs"] = {"response_format": response_format}
     extra = domain.rotator_wall_extra(
-        ENDPOINT.base_url, timeout_s, params.ROTATOR_WALL_MARGIN_S, params.ROTATOR_WALL_MIN_S,
+        ENDPOINT.base_url,
+        timeout_s,
+        params.ROTATOR_WALL_MARGIN_S,
+        params.ROTATOR_WALL_MIN_S,
     )
     # The Rotator's bandit keeps one cell per (arm, task): a named task lets a bad arm be demoted for THAT task only
     # (assign / judge) without touching the shared "general" statistics. Rotator endpoints only (an unknown body field
@@ -490,20 +532,21 @@ def build_chat_model(
 # Chat — real LangChain `ChatOpenAI.ainvoke()`, pooled transport underneath
 # ------------------------------------------------------------------
 
+
 def _is_transient_provider_error(error: Exception) -> bool:
     """Return whether a provider connection, timeout, rate limit, or server error can be retried."""
     return domain.is_transient_provider_error(error)
 
 
-async def resilient_ainvoke(
-    invoke: Callable[[], Awaitable[_ResultT]],
+async def resilient_ainvoke[ResultT](
+    invoke: Callable[[], Awaitable[ResultT]],
     *,
     attempts: int,
     wait_base_s: float,
     max_wait_s: float = params.PROVIDER_RETRY_MAX_WAIT_S,
-    accept: Callable[[_ResultT], bool] | None = None,
+    accept: Callable[[ResultT], bool] | None = None,
     retry_if: Callable[[Exception], bool] | None = None,
-) -> _ResultT:
+) -> ResultT:
     """Retry failures selected by `retry_if` or the provider default policy."""
     if attempts < 1:
         raise ValueError("attempts must be at least one")
@@ -534,7 +577,9 @@ async def chat_judge_async(
     max_tokens: int = params.DEFAULT_MAX_TOKENS,
     temperature: float = params.DEFAULT_TEMPERATURE,
 ) -> str:
-    text, _ = await chat_text_async(prompt, max_tokens=max_tokens, temperature=temperature)
+    text, _ = await chat_text_async(
+        prompt, max_tokens=max_tokens, temperature=temperature
+    )
     return text
 
 
@@ -544,16 +589,25 @@ async def _call_with_capacity_wait(make_call, backstop_s: float):
     waited = 0.0
     for n in range(params.CAPACITY_WAIT_ATTEMPTS + 1):
         try:
-            return await asyncio.wait_for(make_call(), timeout = backstop_s)
-        except asyncio.TimeoutError:
+            return await asyncio.wait_for(make_call(), timeout=backstop_s)
+        except TimeoutError:
             raise
         except Exception as e:
             wait = domain.capacity_wait_s(
-                e, default_s = params.CAPACITY_WAIT_DEFAULT_S, min_s = params.CAPACITY_WAIT_MIN_S, cap_s = params.CAPACITY_WAIT_CAP_S,
+                e,
+                default_s=params.CAPACITY_WAIT_DEFAULT_S,
+                min_s=params.CAPACITY_WAIT_MIN_S,
+                cap_s=params.CAPACITY_WAIT_CAP_S,
             )
-            if wait is None or n >= params.CAPACITY_WAIT_ATTEMPTS or waited + wait > params.CAPACITY_WAIT_TOTAL_S:
+            if (
+                wait is None
+                or n >= params.CAPACITY_WAIT_ATTEMPTS
+                or waited + wait > params.CAPACITY_WAIT_TOTAL_S
+            ):
                 raise
-            logger.info(f"[chat] rotator has no usable arm ({type(e).__name__}) — waiting {wait:.0f}s, then retrying ({n + 1}/{params.CAPACITY_WAIT_ATTEMPTS})")
+            logger.info(
+                f"[chat] rotator has no usable arm ({type(e).__name__}) — waiting {wait:.0f}s, then retrying ({n + 1}/{params.CAPACITY_WAIT_ATTEMPTS})"
+            )
             await asyncio.sleep(wait)
             waited += wait
 
@@ -575,11 +629,11 @@ async def chat_text_async(
     _apply_endpoint()
 
     model = build_chat_model(
-        timeout_s        = timeout_s,
-        max_tokens       = max_tokens,
-        temperature      = temperature,
-        response_format  = response_format,
-        rotator_task     = rotator_task,
+        timeout_s=timeout_s,
+        max_tokens=max_tokens,
+        temperature=temperature,
+        response_format=response_format,
+        rotator_task=rotator_task,
     )
 
     t0 = time.monotonic()
@@ -600,11 +654,13 @@ async def chat_text_async(
     usage: dict = {}
     try:
         with domains.settings.observability.service.chat_completion_span(
-            model = ENDPOINT.model, temperature = temperature, max_tokens = max_tokens,
+            model=ENDPOINT.model,
+            temperature=temperature,
+            max_tokens=max_tokens,
         ) as span:
             try:
                 ai_message = await _call_with_capacity_wait(_do_call, backstop_s)
-            except asyncio.TimeoutError as e:
+            except TimeoutError as e:
                 raise errors.ChatTimeoutError(
                     f"chat_text_async hard backstop fired after "
                     f"{backstop_s:.0f}s (requested timeout_s={timeout_s})"
@@ -617,7 +673,11 @@ async def chat_text_async(
 
             latency_s = float(time.monotonic() - t0)
             content = ai_message.content
-            text = (content or "").strip() if isinstance(content, str) else str(content or "")
+            text = (
+                (content or "").strip()
+                if isinstance(content, str)
+                else str(content or "")
+            )
 
             # `response_metadata["model_name"]` is whatever the endpoint
             # reports as the serving model — same as the old `resp.model`.
@@ -627,29 +687,36 @@ async def chat_text_async(
             usage = ai_message.usage_metadata or {}
             domains.settings.observability.service.record_chat_response(
                 span,
-                model         = resp_model,
-                input_tokens  = usage.get("input_tokens"),
-                output_tokens = usage.get("output_tokens"),
+                model=resp_model,
+                input_tokens=usage.get("input_tokens"),
+                output_tokens=usage.get("output_tokens"),
             )
     except errors.ChatTimeoutError as _exc:
         domains.settings.observability.service.record_gen_ai_call(
-            operation = "chat", model = ENDPOINT.model, outcome = "timeout",
-            duration_s = time.monotonic() - t0,
+            operation="chat",
+            model=ENDPOINT.model,
+            outcome="timeout",
+            duration_s=time.monotonic() - t0,
         )
         await domains.settings.llm_counter.service.bump_current_failure(_exc)
         raise
     except Exception as _exc:
         domains.settings.observability.service.record_gen_ai_call(
-            operation = "chat", model = ENDPOINT.model, outcome = "error",
-            duration_s = time.monotonic() - t0,
+            operation="chat",
+            model=ENDPOINT.model,
+            outcome="error",
+            duration_s=time.monotonic() - t0,
         )
         await domains.settings.llm_counter.service.bump_current_failure(_exc)
         raise
 
     domains.settings.observability.service.record_gen_ai_call(
-        operation = "chat", model = resp_model, outcome = "ok", duration_s = latency_s,
-        input_tokens  = usage.get("input_tokens"),
-        output_tokens = usage.get("output_tokens"),
+        operation="chat",
+        model=resp_model,
+        outcome="ok",
+        duration_s=latency_s,
+        input_tokens=usage.get("input_tokens"),
+        output_tokens=usage.get("output_tokens"),
     )
 
     meta = {
@@ -657,28 +724,36 @@ async def chat_text_async(
         "deployment": resp_model,  # compatibility alias used by counter + log call sites
         "attempts": 1,
         "latency_s": round(latency_s, 3),
-        "rotator_request_id": ((rm.get("headers") or {}).get("x-rotator-request-id") if isinstance(rm, dict) else None),
+        "rotator_request_id": (
+            (rm.get("headers") or {}).get("x-rotator-request-id")
+            if isinstance(rm, dict)
+            else None
+        ),
     }
 
     if expected_pattern:
         try:
-            if not re.compile(expected_pattern).match(text.split()[0].strip(".,;:!\"'`") if text else ""):
+            if not re.compile(expected_pattern).match(
+                text.split()[0].strip(".,;:!\"'`") if text else ""
+            ):
                 meta["schema_invalid"] = True
         except Exception:
             pass
 
     # Per-run LLM counter (best-effort, never raises); no-op outside a counting context.
     try:
-        await domains.settings.llm_counter.service.bump_response(ai_message, deployment=resp_model)
+        await domains.settings.llm_counter.service.bump_response(
+            ai_message, deployment=resp_model
+        )
     except Exception as e:
         logger.debug(f"[chat-endpoint] counter bump failed: {e}")
 
     return text, meta
 
 
-async def chat_structured_async(
+async def chat_structured_async[SchemaT: BaseModel](
     prompt: str,
-    schema: type[_SchemaT],
+    schema: type[SchemaT],
     *,
     system_prompt: str | None = None,
     max_tokens: int = params.DEFAULT_MAX_TOKENS,
@@ -687,7 +762,7 @@ async def chat_structured_async(
     strict: bool = True,
     method: str = "json_schema",
     rotator_task: str | None = None,
-) -> tuple[_SchemaT, dict]:
+) -> tuple[SchemaT, dict]:
     """Structured-output counterpart to `chat_text_async` — same endpoint
     resolution/pooling/backstop/spans/counter, decoded via LangChain's
     native `.with_structured_output()` instead of a hand-rolled
@@ -715,10 +790,10 @@ async def chat_structured_async(
     _apply_endpoint()
 
     structured_model = build_chat_model(
-        timeout_s    = timeout_s,
-        max_tokens   = max_tokens,
-        temperature  = temperature,
-        rotator_task = rotator_task,
+        timeout_s=timeout_s,
+        max_tokens=max_tokens,
+        temperature=temperature,
+        rotator_task=rotator_task,
     ).with_structured_output(schema, method=method, strict=strict, include_raw=True)
 
     t0 = time.monotonic()
@@ -737,11 +812,13 @@ async def chat_structured_async(
     parsing_error = None
     try:
         with domains.settings.observability.service.chat_completion_span(
-            model = ENDPOINT.model, temperature = temperature, max_tokens = max_tokens,
+            model=ENDPOINT.model,
+            temperature=temperature,
+            max_tokens=max_tokens,
         ) as span:
             try:
                 result = await _call_with_capacity_wait(_do_call, backstop_s)
-            except asyncio.TimeoutError as e:
+            except TimeoutError as e:
                 raise errors.ChatTimeoutError(
                     f"chat_structured_async hard backstop fired after "
                     f"{backstop_s:.0f}s (requested timeout_s={timeout_s})"
@@ -758,10 +835,10 @@ async def chat_structured_async(
             except Exception as e:
                 raise _chat_error(e) from e
 
-            ai_message    = result["raw"]
-            parsed        = result["parsed"]
+            ai_message = result["raw"]
+            parsed = result["parsed"]
             parsing_error = result["parsing_error"]
-            latency_s     = float(time.monotonic() - t0)
+            latency_s = float(time.monotonic() - t0)
 
             rm = ai_message.response_metadata or {}
             resp_model = rm.get("model_name") or rm.get("model") or ENDPOINT.model
@@ -769,33 +846,42 @@ async def chat_structured_async(
             usage = ai_message.usage_metadata or {}
             domains.settings.observability.service.record_chat_response(
                 span,
-                model         = resp_model,
-                input_tokens  = usage.get("input_tokens"),
-                output_tokens = usage.get("output_tokens"),
+                model=resp_model,
+                input_tokens=usage.get("input_tokens"),
+                output_tokens=usage.get("output_tokens"),
             )
     except errors.ChatTimeoutError as _exc:
         domains.settings.observability.service.record_gen_ai_call(
-            operation = "chat", model = ENDPOINT.model, outcome = "timeout",
-            duration_s = time.monotonic() - t0,
+            operation="chat",
+            model=ENDPOINT.model,
+            outcome="timeout",
+            duration_s=time.monotonic() - t0,
         )
         await domains.settings.llm_counter.service.bump_current_failure(_exc)
         raise
     except Exception as _exc:
         domains.settings.observability.service.record_gen_ai_call(
-            operation = "chat", model = ENDPOINT.model, outcome = "error",
-            duration_s = time.monotonic() - t0,
+            operation="chat",
+            model=ENDPOINT.model,
+            outcome="error",
+            duration_s=time.monotonic() - t0,
         )
         await domains.settings.llm_counter.service.bump_current_failure(_exc)
         raise
 
     domains.settings.observability.service.record_gen_ai_call(
-        operation = "chat", model = resp_model, outcome = "ok", duration_s = latency_s,
-        input_tokens  = usage.get("input_tokens"),
-        output_tokens = usage.get("output_tokens"),
+        operation="chat",
+        model=resp_model,
+        outcome="ok",
+        duration_s=latency_s,
+        input_tokens=usage.get("input_tokens"),
+        output_tokens=usage.get("output_tokens"),
     )
 
     try:
-        await domains.settings.llm_counter.service.bump_response(ai_message, deployment=resp_model)
+        await domains.settings.llm_counter.service.bump_response(
+            ai_message, deployment=resp_model
+        )
     except Exception as e:
         logger.debug(f"[chat-endpoint] counter bump failed: {e}")
 
@@ -811,7 +897,11 @@ async def chat_structured_async(
         "deployment": resp_model,
         "attempts": 1,
         "latency_s": round(latency_s, 3),
-        "rotator_request_id": ((rm.get("headers") or {}).get("x-rotator-request-id") if isinstance(rm, dict) else None),
+        "rotator_request_id": (
+            (rm.get("headers") or {}).get("x-rotator-request-id")
+            if isinstance(rm, dict)
+            else None
+        ),
     }
     return parsed, meta
 
@@ -826,8 +916,10 @@ async def _post_quality_feedback(rid: str, quality: float) -> bool:
     url = base.rsplit("/openai", 1)[0] + "/routing/feedback"
     try:
         r = await _get_shared_http_client().post(
-            url, json = {"request_id": rid, "quality": max(0.0, min(1.0, float(quality)))},
-            headers = {"Authorization": f"Bearer {ENDPOINT.api_key}"}, timeout = 5.0,
+            url,
+            json={"request_id": rid, "quality": max(0.0, min(1.0, float(quality)))},
+            headers={"Authorization": f"Bearer {ENDPOINT.api_key}"},
+            timeout=5.0,
         )
         return r.status_code == 200
     except Exception:
@@ -842,7 +934,9 @@ def report_quality(meta: dict | None, quality: float) -> bool:
     if not rid:
         return False
     try:
-        t = asyncio.get_running_loop().create_task(_post_quality_feedback(str(rid), quality))
+        t = asyncio.get_running_loop().create_task(
+            _post_quality_feedback(str(rid), quality)
+        )
     except RuntimeError:
         return False
     _FEEDBACK_TASKS.add(t)
@@ -861,4 +955,3 @@ def reset_chat_client(*args, **kwargs) -> None:
         _apply_endpoint(force=True)
     except Exception:
         pass
-    return None

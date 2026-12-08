@@ -1,4 +1,5 @@
 """Invoke the parallel YCS retrieval graph and expose its root update."""
+
 from __future__ import annotations
 from ...... import graphs
 
@@ -17,6 +18,7 @@ async def retrieve_evidence(
     retrieval_workflow: Any,
 ) -> dict:
     """Run transcript retrieval and forward completed Deep facet results."""
+
     async def execute() -> dict:
         result = await retrieval_workflow.ainvoke(
             state,

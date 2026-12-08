@@ -1,4 +1,5 @@
 """Concurrency limits for the YCS ingestion graph."""
+
 from __future__ import annotations
 
 MAX_CONCURRENT_BATCHES = 2

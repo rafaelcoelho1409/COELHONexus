@@ -1,4 +1,5 @@
 """Dependencies injected into a single Distill graph run."""
+
 from __future__ import annotations
 from ... import entities
 
@@ -11,19 +12,19 @@ from typing import Any
 ProgressReporter = Callable[[dict[str, Any]], Awaitable[None]]
 
 
-@dataclass(slots = True)
+@dataclass(slots=True)
 class DistillRunControls:
     """Mutable, run-scoped controls shared by parallel graph nodes."""
 
     chapter_synthesis_semaphore: asyncio.Semaphore
     web_search_semaphore: asyncio.Semaphore
     visual_semaphore: asyncio.Semaphore
-    node_execution_lock: asyncio.Lock = field(default_factory = asyncio.Lock)
-    active_node_executions: dict[str, int] = field(default_factory = dict)
-    failed_node_executions: dict[str, set[str]] = field(default_factory = dict)
+    node_execution_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    active_node_executions: dict[str, int] = field(default_factory=dict)
+    failed_node_executions: dict[str, set[str]] = field(default_factory=dict)
 
 
-@dataclass(frozen = True, slots = True)
+@dataclass(frozen=True, slots=True)
 class DistillDependencies:
     book_id: str
     run_id: str

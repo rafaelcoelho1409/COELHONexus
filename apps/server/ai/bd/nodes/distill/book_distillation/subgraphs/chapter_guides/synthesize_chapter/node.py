@@ -1,4 +1,5 @@
 """Synthesize a source-grounded chapter learning guide."""
+
 from __future__ import annotations
 import domains
 from . import service
@@ -27,7 +28,7 @@ async def synthesize_chapter(
         result = await service.synthesize_chapter(
             dependencies,
             chapter_state,
-            learning_units_by_id = learning_units_by_id,
+            learning_units_by_id=learning_units_by_id,
         )
         await graphs.service.report_node_item_progress(
             dependencies.progress_callback,
@@ -45,5 +46,5 @@ async def synthesize_chapter(
             graph_state,
             synthesize_one,
         ),
-        controls = dependencies.controls,
+        controls=dependencies.controls,
     )

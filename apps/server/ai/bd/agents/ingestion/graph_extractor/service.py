@@ -1,4 +1,5 @@
 """BD-owned Docling Graph adapter backed by the configured LangChain model."""
+
 from __future__ import annotations
 from . import entities, errors, schemas
 
@@ -10,7 +11,8 @@ import tempfile
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Iterator, Literal, Mapping
+from typing import Any, Literal
+from collections.abc import Iterator, Mapping
 
 import json_repair
 from docling_graph import PipelineConfig, run_pipeline
@@ -44,7 +46,9 @@ class GraphExtractionAgent:
     def count_input_tokens(self, text: str) -> int:
         """Use the configured model tokenizer, with a conservative fallback."""
         model = getattr(self.model, "bound", self.model)
-        model_name = getattr(model, "tiktoken_model_name", None) or getattr(model, "model_name", None)
+        model_name = getattr(model, "tiktoken_model_name", None) or getattr(
+            model, "model_name", None
+        )
         encoding = _token_encoding(model_name if isinstance(model_name, str) else None)
         if encoding is not None:
             return max(1, len(encoding.encode_ordinary(text)))
@@ -108,7 +112,9 @@ class ChatModelJSONClient:
                     f"Graph extraction LLM request exceeded {self.timeout_s:.0f}s"
                 ) from error
 
-        future = asyncio.run_coroutine_threadsafe(invoke_with_deadline(), self.event_loop)
+        future = asyncio.run_coroutine_threadsafe(
+            invoke_with_deadline(), self.event_loop
+        )
         try:
             # Allow a short cleanup window after asyncio.timeout cancels the
             # underlying HTTP request and its LangChain callbacks.
@@ -168,16 +174,23 @@ class ChatModelJSONClient:
         except Exception as error:
             self.last_model_error = error
             error_description = f"{type(error).__name__}: {error}"
-            if "LengthFinishReasonError" in error_description or "length limit was reached" in error_description:
+            if (
+                "LengthFinishReasonError" in error_description
+                or "length limit was reached" in error_description
+            ):
                 self.output_limit_hit = True
             raise
         content = getattr(response, "content", response)
         raw = _message_text(content)
         parsed = json_repair.loads(raw)
         if response_top_level == "object" and not isinstance(parsed, dict):
-            raise ValueError("Docling Graph expected a JSON object from the configured chat model")
+            raise ValueError(
+                "Docling Graph expected a JSON object from the configured chat model"
+            )
         if response_top_level == "array" and not isinstance(parsed, list):
-            raise ValueError("Docling Graph expected a JSON array from the configured chat model")
+            raise ValueError(
+                "Docling Graph expected a JSON array from the configured chat model"
+            )
         return parsed
 
     def get_json_response_stream(
@@ -218,7 +231,13 @@ def _openai_schema(schema: dict[str, Any]) -> dict[str, Any]:
 
     def visit(value: Any) -> None:
         if isinstance(value, dict):
-            for key in ("title", "examples", "default", "edge_label", "graph_reference"):
+            for key in (
+                "title",
+                "examples",
+                "default",
+                "edge_label",
+                "graph_reference",
+            ):
                 value.pop(key, None)
             properties = value.get("properties")
             if value.get("type") == "object" and isinstance(properties, dict):
@@ -234,7 +253,9 @@ def _openai_schema(schema: dict[str, Any]) -> dict[str, Any]:
     return normalized
 
 
-def _project_models(models: list[Any]) -> tuple[list[dict[str, str]], list[dict[str, Any]]]:
+def _project_models(
+    models: list[Any],
+) -> tuple[list[dict[str, str]], list[dict[str, Any]]]:
     entities_by_key: dict[tuple[str, str], dict[str, str]] = {}
     relationships_by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
 
@@ -258,14 +279,24 @@ def _project_models(models: list[Any]) -> tuple[list[dict[str, str]], list[dict[
             relation_type = str(getattr(fact, "predicate", "") or "").strip()
             if not source_name or not target_name or not relation_type:
                 continue
-            key = (source_name.casefold(), relation_type.casefold(), target_name.casefold())
+            key = (
+                source_name.casefold(),
+                relation_type.casefold(),
+                target_name.casefold(),
+            )
             relationship = {
                 "source_id": source_name,
                 "target_id": target_name,
                 "type": relation_type,
-                "properties": {"evidence": str(getattr(fact, "evidence", "") or "").strip()},
-                "source_type": str(getattr(source, "entity_type", "Entity") or "Entity").strip(),
-                "target_type": str(getattr(target, "entity_type", "Entity") or "Entity").strip(),
+                "properties": {
+                    "evidence": str(getattr(fact, "evidence", "") or "").strip()
+                },
+                "source_type": str(
+                    getattr(source, "entity_type", "Entity") or "Entity"
+                ).strip(),
+                "target_type": str(
+                    getattr(target, "entity_type", "Entity") or "Entity"
+                ).strip(),
             }
             existing = relationships_by_key.get(key)
             if existing is None:
@@ -289,7 +320,9 @@ def extract_text(
 ) -> entities.GraphExtraction:
     """Run the complete Docling Graph pipeline on an in-memory text document."""
     if not text.strip():
-        return entities.GraphExtraction(entities=[], relationships=[], graph=None, provenance=None)
+        return entities.GraphExtraction(
+            entities=[], relationships=[], graph=None, provenance=None
+        )
 
     with tempfile.NamedTemporaryFile(
         mode="w",

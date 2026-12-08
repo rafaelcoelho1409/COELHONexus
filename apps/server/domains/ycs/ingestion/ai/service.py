@@ -1,17 +1,17 @@
 """Coordinate the parallel YCS ingestion graph and translate its progress."""
+
 from __future__ import annotations
+
+import ai, domains, infra
+from ..source import domain, extract, transcript
+from ..source.indexes import neo4j_index
+from ..source.runtime import pipeline
 
 import asyncio
 import logging
 import threading
 from typing import Any
 
-import ai
-import infra
-
-from ..source import domain, extract, transcript
-from ..source.indexes import neo4j_index
-from ..source.runtime import pipeline
 
 logger = logging.getLogger(__name__)
 
@@ -169,7 +169,8 @@ class _IngestionProgressReporter:
         elasticsearch_completed = (
             metadata_terminal_ids
             if not self.include_transcription
-            else metadata_terminal_ids & (self.elasticsearch_completed_ids | self.no_transcript_ids)
+            else metadata_terminal_ids
+            & (self.elasticsearch_completed_ids | self.no_transcript_ids)
         ) - elasticsearch_failed
         elasticsearch_terminal = (
             elasticsearch_completed
@@ -179,10 +180,10 @@ class _IngestionProgressReporter:
         return {
             "playwright": {
                 "state": self._node_state(
-                    started = True,
-                    current = len(playwright_terminal),
-                    total = len(self.video_ids),
-                    failed_ids = playwright_failed_ids,
+                    started=True,
+                    current=len(playwright_terminal),
+                    total=len(self.video_ids),
+                    failed_ids=playwright_failed_ids,
                 ),
                 "phase": "transcription",
                 "current": len(playwright_terminal),
@@ -195,10 +196,10 @@ class _IngestionProgressReporter:
             },
             "elasticsearch": {
                 "state": self._node_state(
-                    started = self._elasticsearch_started,
-                    current = len(elasticsearch_terminal),
-                    total = len(self.video_ids),
-                    failed_ids = elasticsearch_failed,
+                    started=self._elasticsearch_started,
+                    current=len(elasticsearch_terminal),
+                    total=len(self.video_ids),
+                    failed_ids=elasticsearch_failed,
                 ),
                 "phase": "es_indexing" if self._elasticsearch_started else "metadata",
                 "current": len(elasticsearch_terminal),
@@ -230,10 +231,14 @@ class _IngestionProgressReporter:
             self.metadata_items.update(metadata_by_id)
             self.metadata_done.update(metadata_by_id)
             fetch_failed_ids = {
-                str(video_id) for video_id in state.get("fetch_failed_ids", []) if video_id
+                str(video_id)
+                for video_id in state.get("fetch_failed_ids", [])
+                if video_id
             }
             self.metadata_failed_ids.update(
-                str(video_id) for video_id in state.get("metadata_failed_ids", []) if video_id
+                str(video_id)
+                for video_id in state.get("metadata_failed_ids", [])
+                if video_id
             )
             self.metadata_errors.update(
                 {
@@ -245,49 +250,81 @@ class _IngestionProgressReporter:
             self.metadata_done.update(self.metadata_failed_ids)
             self.transcription_failed_ids.update(fetch_failed_ids)
             self.no_transcript_ids.update(
-                str(video_id) for video_id in state.get("no_transcript_ids", []) if video_id
+                str(video_id)
+                for video_id in state.get("no_transcript_ids", [])
+                if video_id
             )
             completed_transcription_ids = {
                 str(video_id) for video_id in state.get("cached_ids", []) if video_id
             }
             for document in state.get("transcript_docs", []):
                 if isinstance(document, dict):
-                    video_id = str(document.get("parent_video_id") or document.get("video_id") or "")
+                    video_id = str(
+                        document.get("parent_video_id")
+                        or document.get("video_id")
+                        or ""
+                    )
                     if video_id:
-                        completed_transcription_ids.add(domain.parent_video_id(video_id))
-            self.transcription_completed_ids.update(completed_transcription_ids - fetch_failed_ids)
+                        completed_transcription_ids.add(
+                            domain.parent_video_id(video_id)
+                        )
+            self.transcription_completed_ids.update(
+                completed_transcription_ids - fetch_failed_ids
+            )
 
             if replay_node in {"qdrant", "neo4j"}:
                 metadata_result = state.get("metadata_result", {})
                 self.metadata_indexed_ids.update(
-                    str(video_id) for video_id in metadata_result.get("indexed_ids", []) if video_id
+                    str(video_id)
+                    for video_id in metadata_result.get("indexed_ids", [])
+                    if video_id
                 )
                 self.metadata_index_failed_ids.update(
-                    str(video_id) for video_id in metadata_result.get("failed_ids", []) if video_id
+                    str(video_id)
+                    for video_id in metadata_result.get("failed_ids", [])
+                    if video_id
                 )
                 dispatched_ids = [
-                    str(video_id) for video_id in state.get("dispatched_ids", []) if video_id
+                    str(video_id)
+                    for video_id in state.get("dispatched_ids", [])
+                    if video_id
                 ]
                 index_failed_ids = {
-                    str(video_id) for video_id in state.get("index_failed_ids", []) if video_id
+                    str(video_id)
+                    for video_id in state.get("index_failed_ids", [])
+                    if video_id
                 }
-                self.elasticsearch_completed_ids.update(set(dispatched_ids) - index_failed_ids)
+                self.elasticsearch_completed_ids.update(
+                    set(dispatched_ids) - index_failed_ids
+                )
                 self.elasticsearch_failed_ids.update(index_failed_ids)
                 self._elasticsearch_started = True
-                self.register_dispatched(dispatched_ids, state.get("transcript_docs", []))
+                self.register_dispatched(
+                    dispatched_ids, state.get("transcript_docs", [])
+                )
 
     def started(self, replay_node: str | None = None) -> None:
         with self._lock:
-            self._emit({
-                "phase": "streaming" if replay_node in {"qdrant", "neo4j"} else "metadata",
-                "current": 0 if replay_node == "playwright" or replay_node is None else len(self.metadata_done),
-                "total": len(self.video_ids),
-            })
+            self._emit(
+                {
+                    "phase": "streaming"
+                    if replay_node in {"qdrant", "neo4j"}
+                    else "metadata",
+                    "current": 0
+                    if replay_node == "playwright" or replay_node is None
+                    else len(self.metadata_done),
+                    "total": len(self.video_ids),
+                }
+            )
 
     def _transcription_payload(self) -> dict[str, Any]:
         return {
             "phase": "transcription",
-            "current": len(self.transcription_completed_ids | self.transcription_failed_ids | self.no_transcript_ids),
+            "current": len(
+                self.transcription_completed_ids
+                | self.transcription_failed_ids
+                | self.no_transcript_ids
+            ),
             "total": len(self.video_ids),
             "completed_ids": sorted(self.transcription_completed_ids),
             "failed_ids": self._failed_ids(),
@@ -309,15 +346,17 @@ class _IngestionProgressReporter:
             self.metadata_errors.update(errors or {})
             current = len(self.metadata_done)
             phase = "metadata_done" if current >= len(self.video_ids) else "metadata"
-            self._emit({
-                "phase": phase,
-                "current": current,
-                "total": len(self.video_ids),
-                "failed_ids": self._failed_ids(),
-                "metadata_failed_ids": sorted(self.metadata_failed_ids),
-                "metadata_errors": dict(self.metadata_errors),
-                "all_items": self._all_items(),
-            })
+            self._emit(
+                {
+                    "phase": phase,
+                    "current": current,
+                    "total": len(self.video_ids),
+                    "failed_ids": self._failed_ids(),
+                    "metadata_failed_ids": sorted(self.metadata_failed_ids),
+                    "metadata_errors": dict(self.metadata_errors),
+                    "all_items": self._all_items(),
+                }
+            )
 
     def metadata_index_finished(
         self,
@@ -328,24 +367,32 @@ class _IngestionProgressReporter:
             self._elasticsearch_started = True
             self.metadata_indexed_ids.update(indexed_ids)
             self.metadata_index_failed_ids.update(failed_ids)
-            self._emit({
-                "phase": "metadata_indexing",
-                "current": len(self.metadata_indexed_ids | self.metadata_index_failed_ids),
-                "total": len(self.video_ids),
-                "failed_ids": self._failed_ids(),
-                "all_items": self._all_items(),
-            })
+            self._emit(
+                {
+                    "phase": "metadata_indexing",
+                    "current": len(
+                        self.metadata_indexed_ids | self.metadata_index_failed_ids
+                    ),
+                    "total": len(self.video_ids),
+                    "failed_ids": self._failed_ids(),
+                    "all_items": self._all_items(),
+                }
+            )
 
     def elasticsearch_started(self) -> None:
         with self._lock:
             self._elasticsearch_started = True
-            self._emit({
-                "phase": "es_indexing",
-                "current": len(self.elasticsearch_completed_ids | self.elasticsearch_failed_ids),
-                "total": len(self.video_ids),
-                "failed_ids": self._failed_ids(),
-                "all_items": self._all_items(),
-            })
+            self._emit(
+                {
+                    "phase": "es_indexing",
+                    "current": len(
+                        self.elasticsearch_completed_ids | self.elasticsearch_failed_ids
+                    ),
+                    "total": len(self.video_ids),
+                    "failed_ids": self._failed_ids(),
+                    "all_items": self._all_items(),
+                }
+            )
 
     def transcription_finished(
         self,
@@ -375,18 +422,24 @@ class _IngestionProgressReporter:
             else:
                 self.elasticsearch_failed_ids.add(video_id)
                 self.elasticsearch_completed_ids.discard(video_id)
-            self._emit({
-                "phase": "es_indexing",
-                "current": len(self.elasticsearch_completed_ids | self.elasticsearch_failed_ids),
-                "total": len(self.video_ids),
-                "completed_ids": sorted(self.transcription_completed_ids),
-                "failed_ids": self._failed_ids(),
-                "no_transcript_ids": sorted(self.no_transcript_ids),
-                "all_items": self._all_items(),
-            })
+            self._emit(
+                {
+                    "phase": "es_indexing",
+                    "current": len(
+                        self.elasticsearch_completed_ids | self.elasticsearch_failed_ids
+                    ),
+                    "total": len(self.video_ids),
+                    "completed_ids": sorted(self.transcription_completed_ids),
+                    "failed_ids": self._failed_ids(),
+                    "no_transcript_ids": sorted(self.no_transcript_ids),
+                    "all_items": self._all_items(),
+                }
+            )
 
 
-async def _checkpoint_before_node(graph: Any, config: dict[str, Any], node_id: str) -> dict[str, Any]:
+async def _checkpoint_before_node(
+    graph: Any, config: dict[str, Any], node_id: str
+) -> dict[str, Any]:
     async for snapshot in graph.aget_state_history(config):
         if node_id in tuple(snapshot.next or ()) and isinstance(snapshot.config, dict):
             return snapshot.config
@@ -406,9 +459,16 @@ async def validate_replay_checkpoints(
         raise ValueError(f"unknown YCS ingestion node {node_id!r}")
     graph = ai.ycs.graphs.ingestion.graphs.ingestion_graph(checkpointer=checkpointer)
     chunk_size = neo4j_index.params.EXTRACT_CONCURRENCY
-    chunks = [video_ids[index:index + chunk_size] for index in range(0, len(video_ids), chunk_size)]
+    chunks = [
+        video_ids[index : index + chunk_size]
+        for index in range(0, len(video_ids), chunk_size)
+    ]
     for index, _chunk in enumerate(chunks):
-        config = {"configurable": {"thread_id": f"ycs-ingestion:{checkpoint_extract_id}:{index}"}}
+        config = {
+            "configurable": {
+                "thread_id": f"ycs-ingestion:{checkpoint_extract_id}:{index}"
+            }
+        }
         await _checkpoint_before_node(graph, config, node_id)
 
 
@@ -432,7 +492,9 @@ async def run_ingestion_graph_async(
     video_ids = list(dict.fromkeys(video_ids))
     graph = ai.ycs.graphs.ingestion.graphs.ingestion_graph(checkpointer=checkpointer)
     reporter = _IngestionProgressReporter(video_ids, progress_cb, include_transcription)
-    if replay_from_node is not None and (checkpointer is None or checkpoint_extract_id is None):
+    if replay_from_node is not None and (
+        checkpointer is None or checkpoint_extract_id is None
+    ):
         raise ValueError("YCS node replay requires its saved graph checkpoint")
 
     es = infra.elasticsearch.service.new_es()
@@ -464,49 +526,66 @@ async def run_ingestion_graph_async(
         should_fetch_transcripts = replay_from_node in {None, "playwright"}
         if include_transcription and video_ids and should_fetch_transcripts:
             transcript_service = await transcript.service.init_transcript_service(
-                max_concurrent = transcript.params.MAX_CONCURRENT,
-                browser_refresh_interval = 10,
-                max_retries = 3,
+                max_concurrent=transcript.params.MAX_CONCURRENT,
+                browser_refresh_interval=10,
+                max_retries=3,
             )
 
         chunk_size = neo4j_index.params.EXTRACT_CONCURRENCY
-        chunks = [video_ids[index:index + chunk_size] for index in range(0, len(video_ids), chunk_size)]
+        chunks = [
+            video_ids[index : index + chunk_size]
+            for index in range(0, len(video_ids), chunk_size)
+        ]
         replay_checkpoints: dict[int, dict[str, Any]] = {}
-        if replay_from_node is not None and checkpointer is not None and checkpoint_extract_id:
+        if (
+            replay_from_node is not None
+            and checkpointer is not None
+            and checkpoint_extract_id
+        ):
             for chunk_index, _chunk in enumerate(chunks):
                 base_config = {
                     "configurable": {
                         "thread_id": f"ycs-ingestion:{checkpoint_extract_id}:{chunk_index}",
                     },
                 }
-                checkpoint_config = await _checkpoint_before_node(graph, base_config, replay_from_node)
+                checkpoint_config = await _checkpoint_before_node(
+                    graph, base_config, replay_from_node
+                )
                 checkpoint = await graph.aget_state(checkpoint_config)
                 replay_checkpoints[chunk_index] = checkpoint_config
-                reporter.seed_from_checkpoint(replay_from_node, dict(checkpoint.values or {}))
+                reporter.seed_from_checkpoint(
+                    replay_from_node, dict(checkpoint.values or {})
+                )
         reporter.started(replay_from_node)
-        concurrency = asyncio.Semaphore(ai.ycs.graphs.ingestion.params.MAX_CONCURRENT_BATCHES)
+        concurrency = asyncio.Semaphore(
+            ai.ycs.graphs.ingestion.params.MAX_CONCURRENT_BATCHES
+        )
         context = ai.ycs.graphs.ingestion.entities.IngestionContext(
-            es_client = es,
-            extractor = extract.service.get_extractor(),
-            transcript_service = transcript_service,
-            run_id = extract_id,
-            include_transcription = include_transcription,
-            languages = languages,
-            total_videos = len(video_ids),
-            reporter = reporter,
-            qdrant_semaphore = asyncio.Semaphore(
+            es_client=es,
+            extractor=extract.service.get_extractor(),
+            transcript_service=transcript_service,
+            run_id=extract_id,
+            include_transcription=include_transcription,
+            languages=languages,
+            total_videos=len(video_ids),
+            reporter=reporter,
+            qdrant_semaphore=asyncio.Semaphore(
                 neo4j_index.params.EXTRACT_CONCURRENCY,
             ),
-            neo4j_semaphore = asyncio.Semaphore(
+            neo4j_semaphore=asyncio.Semaphore(
                 ai.ycs.graphs.ingestion.params.MAX_CONCURRENT_NEO4J_BATCHES,
             ),
-            cancel_check = cancel_check if redis is not None else None,
+            cancel_check=cancel_check if redis is not None else None,
         )
 
-        async def run_chunk(chunk_index: int, chunk: list[str]) -> dict[str, Any] | None:
+        async def run_chunk(
+            chunk_index: int, chunk: list[str]
+        ) -> dict[str, Any] | None:
             async with concurrency:
                 if await cancel_check():
-                    logger.info(f"[ycs:ingestion:graph] {extract_id}: skipped queued batch after cancellation")
+                    logger.info(
+                        f"[ycs:ingestion:graph] {extract_id}: skipped queued batch after cancellation"
+                    )
                     return None
                 thread_id = checkpoint_extract_id or extract_id
                 graph_config = None
@@ -515,10 +594,17 @@ async def run_ingestion_graph_async(
                     "extract_id": extract_id,
                 }
                 if checkpointer is not None and thread_id:
-                    graph_config = {"configurable": {"thread_id": f"ycs-ingestion:{thread_id}:{chunk_index}"}}
+                    graph_config = {
+                        "configurable": {
+                            "thread_id": f"ycs-ingestion:{thread_id}:{chunk_index}"
+                        }
+                    }
                     if replay_from_node is not None:
                         checkpoint_config = replay_checkpoints[chunk_index]
-                        replay_state = {"extract_id": extract_id, "replay_node": replay_from_node}
+                        replay_state = {
+                            "extract_id": extract_id,
+                            "replay_node": replay_from_node,
+                        }
                         if replay_from_node in {"qdrant", "neo4j"}:
                             graph_config = await graph.aupdate_state(
                                 checkpoint_config,
@@ -526,20 +612,33 @@ async def run_ingestion_graph_async(
                                 as_node="elasticsearch",
                             )
                         else:
-                            graph_config = await graph.aupdate_state(checkpoint_config, replay_state)
+                            graph_config = await graph.aupdate_state(
+                                checkpoint_config, replay_state
+                            )
                         graph_input = None
-                return await graph.ainvoke(
-                    graph_input,
-                    config=graph_config,
-                    context=context,
-                    **({"durability": "sync"} if checkpointer is not None else {}),
-                )
+                with domains.settings.observability.service.langfuse_callback_scope(
+                    graph_config,
+                    app="ycs",
+                    feature="ingestion",
+                ) as invocation_config:
+                    return await graph.ainvoke(
+                        graph_input,
+                        config=invocation_config,
+                        context=context,
+                        **(
+                            {"durability": "sync"}
+                            if checkpointer is not None
+                            else {}
+                        ),
+                    )
 
         outcomes = await asyncio.gather(
             *(run_chunk(index, chunk) for index, chunk in enumerate(chunks)),
-            return_exceptions = True,
+            return_exceptions=True,
         )
-        graph_errors = [outcome for outcome in outcomes if isinstance(outcome, BaseException)]
+        graph_errors = [
+            outcome for outcome in outcomes if isinstance(outcome, BaseException)
+        ]
         if graph_errors:
             raise graph_errors[0]
         completed = [outcome for outcome in outcomes if outcome is not None]
@@ -573,7 +672,9 @@ async def run_ingestion_graph_async(
             metadata_extraction_errors.update(
                 {
                     str(video_id): str(error)
-                    for video_id, error in (outcome.get("metadata_errors") or {}).items()
+                    for video_id, error in (
+                        outcome.get("metadata_errors") or {}
+                    ).items()
                 }
             )
             transcription_result = outcome.get("transcription_result", {})
@@ -581,8 +682,12 @@ async def run_ingestion_graph_async(
             transcript_failed += int(transcription_result.get("failed", 0) or 0)
             transcript_cached += int(transcription_result.get("cached", 0) or 0)
             transcript_stats = outcome.get("transcription_stats", {})
-            transcript_fetch_failed += int(transcript_stats.get("fetched_failed", 0) or 0)
-            transcript_no_transcript += int(transcript_stats.get("no_transcript", 0) or 0)
+            transcript_fetch_failed += int(
+                transcript_stats.get("fetched_failed", 0) or 0
+            )
+            transcript_no_transcript += int(
+                transcript_stats.get("no_transcript", 0) or 0
+            )
             dispatched_ids.extend(outcome.get("dispatched_ids", []))
             all_items.extend(outcome.get("metadata_videos", []))
             qdrant_result = outcome.get("qdrant_result", {})
@@ -602,8 +707,7 @@ async def run_ingestion_graph_async(
 
         dispatched_ids = list(dict.fromkeys(dispatched_ids))
         expected_store_ids = {
-            domain.parent_video_id(video_id)
-            for video_id in dispatched_ids
+            domain.parent_video_id(video_id) for video_id in dispatched_ids
         }
 
         def store_progress(
@@ -612,19 +716,21 @@ async def run_ingestion_graph_async(
             cancelled_ids: set[str],
         ) -> dict[str, Any]:
             completed_parents = {
-                domain.parent_video_id(video_id)
-                for video_id in completed_ids
+                domain.parent_video_id(video_id) for video_id in completed_ids
             }
             failed_parents = {
-                domain.parent_video_id(video_id)
-                for video_id in failed_ids
+                domain.parent_video_id(video_id) for video_id in failed_ids
             }
             cancelled_parents = {
-                domain.parent_video_id(video_id)
-                for video_id in cancelled_ids
+                domain.parent_video_id(video_id) for video_id in cancelled_ids
             }
             completed_parents -= failed_parents
-            missing = expected_store_ids - completed_parents - failed_parents - cancelled_parents
+            missing = (
+                expected_store_ids
+                - completed_parents
+                - failed_parents
+                - cancelled_parents
+            )
             failed_parents.update(missing)
             current = len(completed_parents | failed_parents | cancelled_parents)
             if cancelled_parents:
@@ -655,7 +761,9 @@ async def run_ingestion_graph_async(
             neo4j_failed_ids,
             neo4j_cancelled_ids,
         )
-        if replay_from_node in {"qdrant", "neo4j"} and isinstance(preserved_node_progress, dict):
+        if replay_from_node in {"qdrant", "neo4j"} and isinstance(
+            preserved_node_progress, dict
+        ):
             untouched_node = "neo4j" if replay_from_node == "qdrant" else "qdrant"
             preserved_progress = preserved_node_progress.get(untouched_node)
             if isinstance(preserved_progress, dict):

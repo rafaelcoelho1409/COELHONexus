@@ -1,4 +1,5 @@
 """Custom-stream node lifecycle events for the YCS adaptive Ask graph."""
+
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable

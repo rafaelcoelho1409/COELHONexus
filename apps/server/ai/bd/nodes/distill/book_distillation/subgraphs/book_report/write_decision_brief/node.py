@@ -1,4 +1,5 @@
 """Write the separate Decision Brief graph stage."""
+
 from __future__ import annotations
 from . import service
 from ....... import graphs
@@ -17,5 +18,5 @@ async def write_decision_brief(
         dependencies.progress_callback,
         "write_decision_brief",
         lambda: service.write_decision_brief(dependencies, graph_state),
-        controls = dependencies.controls,
+        controls=dependencies.controls,
     )

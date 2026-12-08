@@ -1,4 +1,5 @@
 """Limits and matching thresholds for the processed-book projection."""
+
 from __future__ import annotations
 
 PAGE_READ_CONCURRENCY = 16
@@ -36,15 +37,17 @@ PROCESSED_PAGE_HEADING_CONFIDENCE = 0.96
 SOURCE_OUTLINE_HEADING_CONFIDENCE = 0.99
 PROCESSED_PAGE_HEADING_ORDER_OFFSET = 1000
 
-NAVIGATION_HEADINGS = frozenset({
-    "contents",
-    "brief contents",
-    "table of contents",
-    "detailed contents",
-    "contents in detail",
-    "endnotes",
-    "index",
-})
+NAVIGATION_HEADINGS = frozenset(
+    {
+        "contents",
+        "brief contents",
+        "table of contents",
+        "detailed contents",
+        "contents in detail",
+        "endnotes",
+        "index",
+    }
+)
 NOISE_HEADING_PREFIXES = (
     "praise for ",
     "about the author",

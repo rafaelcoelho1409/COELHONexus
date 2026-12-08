@@ -5,6 +5,7 @@ dispatch, upsert. Pure projection in `domain.py`, point-id builder in
 `keys.py`.
 Memory-safe: never holds more than one transcript's chunks in memory
 at a time."""
+
 from __future__ import annotations
 import domains, infra
 from . import domain, keys, params
@@ -15,7 +16,8 @@ from ...chunking import params as chunking_params
 import asyncio
 import json
 import logging
-from typing import Any, AsyncIterator, Callable
+from typing import Any
+from collections.abc import AsyncIterator, Callable
 
 from langchain_core.documents import Document
 
@@ -24,8 +26,11 @@ logger = logging.getLogger(__name__)
 
 
 async def ensure_collection(
-    qdrant: infra.qdrant.service.AsyncQdrantClient, dense_dimensions: int, embedding_model: str = "",
-    *, collection_name: str,
+    qdrant: infra.qdrant.service.AsyncQdrantClient,
+    dense_dimensions: int,
+    embedding_model: str = "",
+    *,
+    collection_name: str,
 ) -> bool:
     """Idempotent collection create. Returns True only on first
     creation (False on a no-op).
@@ -77,13 +82,9 @@ async def ensure_collection(
     if exists:
         info = await qdrant.get_collection(collection_name)
         vectors_cfg = info.config.params.vectors
-        sparse_cfg  = info.config.params.sparse_vectors
-        has_dense_slot = (
-            isinstance(vectors_cfg, dict) and "dense" in vectors_cfg
-        )
-        has_sparse_slot = (
-            isinstance(sparse_cfg, dict) and "sparse" in sparse_cfg
-        )
+        sparse_cfg = info.config.params.sparse_vectors
+        has_dense_slot = isinstance(vectors_cfg, dict) and "dense" in vectors_cfg
+        has_sparse_slot = isinstance(sparse_cfg, dict) and "sparse" in sparse_cfg
         # Dimension check: an embedding-endpoint model change silently
         # passes the slot-name check but every upsert then 400s with a
         # vector-size mismatch. Vectors aren't comparable across models
@@ -96,16 +97,18 @@ async def ensure_collection(
         if has_dense_slot and dims_match and embedding_model:
             try:
                 points, _ = await qdrant.scroll(
-                    collection_name = collection_name,
-                    limit = 1,
-                    with_payload = ["embedding_model"],
-                    with_vectors = False,
+                    collection_name=collection_name,
+                    limit=1,
+                    with_payload=["embedding_model"],
+                    with_vectors=False,
                 )
                 if points:
                     stored_model = (points[0].payload or {}).get("embedding_model")
                     # No stored value (pre-migration points) → can't prove a
                     # mismatch, don't force a recreate on that basis alone.
-                    model_match = (not stored_model) or (stored_model == embedding_model)
+                    model_match = (not stored_model) or (
+                        stored_model == embedding_model
+                    )
             except Exception:
                 pass  # collection-level trouble — dims_match check below still applies
         if not model_match:
@@ -137,26 +140,26 @@ async def ensure_collection(
             exists = False
     if not exists:
         await qdrant.create_collection(
-            collection_name = collection_name,
-            vectors_config = {
+            collection_name=collection_name,
+            vectors_config={
                 "dense": infra.qdrant.service.models.VectorParams(
-                    size = dense_dimensions,
-                    distance = infra.qdrant.service.models.Distance.COSINE,
+                    size=dense_dimensions,
+                    distance=infra.qdrant.service.models.Distance.COSINE,
                     # 2026-09-15: explicit HNSW (was server defaults
                     # m=16/ef_construct=100). ef_construct=200 is the
                     # canonical production default — one-time build cost
                     # for a permanently better graph; m=16 unchanged
                     # (32 buys <1% recall at 2× RAM). Applies to future
                     # collections; existing ones keep their graph.
-                    hnsw_config = infra.qdrant.service.models.HnswConfigDiff(
-                        m = 16,
-                        ef_construct = 200,
+                    hnsw_config=infra.qdrant.service.models.HnswConfigDiff(
+                        m=16,
+                        ef_construct=200,
                     ),
                 ),
             },
-            sparse_vectors_config = {
+            sparse_vectors_config={
                 "sparse": infra.qdrant.service.models.SparseVectorParams(
-                    index = infra.qdrant.service.models.SparseIndexParams(on_disk = False),
+                    index=infra.qdrant.service.models.SparseIndexParams(on_disk=False),
                 ),
             },
         )
@@ -173,9 +176,9 @@ async def ensure_collection(
     for field in ("video_id", "channel_id"):
         try:
             await qdrant.create_payload_index(
-                collection_name = collection_name,
-                field_name      = field,
-                field_schema    = "keyword",
+                collection_name=collection_name,
+                field_name=field,
+                field_schema="keyword",
             )
         except Exception:
             pass
@@ -216,15 +219,15 @@ async def _ensure_active_collection_alias(
 
     try:
         with infra.qdrant.service.admin_span(
-            operation = "create_collection_alias",
-            collection = alias,
+            operation="create_collection_alias",
+            collection=alias,
         ):
             await qdrant.update_collection_aliases(
-                change_aliases_operations = [
+                change_aliases_operations=[
                     infra.qdrant.service.models.CreateAliasOperation(
-                        create_alias = infra.qdrant.service.models.CreateAlias(
-                            collection_name = physical_collection,
-                            alias_name = alias,
+                        create_alias=infra.qdrant.service.models.CreateAlias(
+                            collection_name=physical_collection,
+                            alias_name=alias,
                         ),
                     ),
                 ],
@@ -234,7 +237,11 @@ async def _ensure_active_collection_alias(
         # Treat the race as success only when it created the exact target.
         refreshed = await qdrant.get_aliases()
         active = next(
-            (item.collection_name for item in refreshed.aliases if item.alias_name == alias),
+            (
+                item.collection_name
+                for item in refreshed.aliases
+                if item.alias_name == alias
+            ),
             None,
         )
         if active != physical_collection:
@@ -260,7 +267,7 @@ async def ensure_active_collection(
         qdrant,
         dense_dimensions,
         embedding_model,
-        collection_name = physical_collection,
+        collection_name=physical_collection,
     )
     await _ensure_active_collection_alias(qdrant, physical_collection)
     return physical_collection, created
@@ -274,28 +281,31 @@ async def _scroll_transcripts(
     """Async generator yielding transcript hits from the deprecated
     transcripts index. Uses ES scroll API so a 359+ result-set
     doesn't truncate on the 100-hit default."""
-    query: dict = (
-        {"terms": {"video_id": video_ids}} if video_ids
-        else {"match_all": {}}
-    )
+    query: dict = {"terms": {"video_id": video_ids}} if video_ids else {"match_all": {}}
     with infra.elasticsearch.service.operation_span(
-        index = infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS, top_k = batch_size,
-        operation = "scroll_open",
+        index=infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS,
+        top_k=batch_size,
+        operation="scroll_open",
     ):
         response = await es.search(
-            index = infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS,
-            query = query,
-            size = batch_size,
-            scroll = elasticsearch_params.SCROLL_KEEPALIVE,
+            index=infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS,
+            query=query,
+            size=batch_size,
+            scroll=elasticsearch_params.SCROLL_KEEPALIVE,
             # 2026-09-14: parent_video_id/part_index/part_total added for
             # the long-video splitter's partition-group completion
             # tracking (neo4j_task/qdrant_task need to know "is this a
             # partition, and how many siblings does it have") — omitted
             # before this, they'd silently read as None/missing downstream
             # even though the ES document actually carries them.
-            _source = [
-                "video_id", "content", "lang", "channel_id",
-                "parent_video_id", "part_index", "part_total",
+            _source=[
+                "video_id",
+                "content",
+                "lang",
+                "channel_id",
+                "parent_video_id",
+                "part_index",
+                "part_total",
             ],
         )
     scroll_id = response.get("_scroll_id")
@@ -305,20 +315,22 @@ async def _scroll_transcripts(
             for hit in hits:
                 yield hit["_source"]
             response = await es.scroll(
-                scroll_id = scroll_id, scroll = elasticsearch_params.SCROLL_KEEPALIVE,
+                scroll_id=scroll_id,
+                scroll=elasticsearch_params.SCROLL_KEEPALIVE,
             )
             scroll_id = response.get("_scroll_id")
             hits = response["hits"]["hits"]
     finally:
         if scroll_id:
             try:
-                await es.clear_scroll(scroll_id = scroll_id)
+                await es.clear_scroll(scroll_id=scroll_id)
             except Exception:
                 pass
 
 
 async def fetch_metadata_from_es(
-    es: infra.elasticsearch.service.AsyncElasticsearch, video_ids: list[str],
+    es: infra.elasticsearch.service.AsyncElasticsearch,
+    video_ids: list[str],
 ) -> dict:
     """Bulk-fetch metadata for the supplied ids. Returns
     `{video_id: metadata_dict}` — keyed by whatever id was PASSED IN,
@@ -333,16 +345,20 @@ async def fetch_metadata_from_es(
         return {}
     lookup_ids = {vid: source_domain.parent_video_id(vid) for vid in video_ids}
     with infra.elasticsearch.service.operation_span(
-        index = infra.elasticsearch.keys.INDEX_METADATA,
-        top_k = len(set(lookup_ids.values())),
-        operation = "mget_by_ids",
+        index=infra.elasticsearch.keys.INDEX_METADATA,
+        top_k=len(set(lookup_ids.values())),
+        operation="mget_by_ids",
     ):
         response = await es.search(
-            index = infra.elasticsearch.keys.INDEX_METADATA,
-            query = {"ids": {"values": list(set(lookup_ids.values()))}},
-            size = len(set(lookup_ids.values())),
-            _source = [
-                "title", "channel", "channel_id", "upload_date", "webpage_url",
+            index=infra.elasticsearch.keys.INDEX_METADATA,
+            query={"ids": {"values": list(set(lookup_ids.values()))}},
+            size=len(set(lookup_ids.values())),
+            _source=[
+                "title",
+                "channel",
+                "channel_id",
+                "upload_date",
+                "webpage_url",
             ],
         )
     by_parent = {h["_id"]: h["_source"] for h in response["hits"]["hits"]}
@@ -400,9 +416,16 @@ async def ingest_to_qdrant(
         video).
     `progress_cb` (Wave 5 polish) receives per-transcript dicts so the
     Celery task wrapper can pipe them into `self.update_state(meta=)`."""
-    dense_embeddings = domains.ycs.ingestion.source.embeddings.service.create_dense_embeddings()
-    sparse_embeddings = domains.ycs.ingestion.source.embeddings.service.create_sparse_embeddings()
-    dimensions, embedding_model = await domains.ycs.ingestion.source.embeddings.service.get_embedding_info()
+    dense_embeddings = (
+        domains.ycs.ingestion.source.embeddings.service.create_dense_embeddings()
+    )
+    sparse_embeddings = (
+        domains.ycs.ingestion.source.embeddings.service.create_sparse_embeddings()
+    )
+    (
+        dimensions,
+        embedding_model,
+    ) = await domains.ycs.ingestion.source.embeddings.service.get_embedding_info()
 
     if collection_name is None:
         collection_name, collection_created = await ensure_active_collection(
@@ -415,7 +438,7 @@ async def ingest_to_qdrant(
             qdrant,
             dimensions,
             embedding_model,
-            collection_name = collection_name,
+            collection_name=collection_name,
         )
 
     # Two-phase: enumerate transcripts first (fast — text only, ~5s
@@ -443,15 +466,23 @@ async def ingest_to_qdrant(
         for vid in all_ids:
             try:
                 points, _ = await qdrant.scroll(
-                    collection_name = collection_name,
-                    scroll_filter = infra.qdrant.service.models.Filter(must = [
-                        infra.qdrant.service.models.FieldCondition(
-                            key = "video_id", match = infra.qdrant.service.models.MatchAny(any = [vid]),
-                        ),
-                    ]),
-                    limit = 1,
-                    with_payload = ["content_hash", "index_profile_fingerprint", "embedding_model", "embedding_dimensions"],
-                    with_vectors = False,
+                    collection_name=collection_name,
+                    scroll_filter=infra.qdrant.service.models.Filter(
+                        must=[
+                            infra.qdrant.service.models.FieldCondition(
+                                key="video_id",
+                                match=infra.qdrant.service.models.MatchAny(any=[vid]),
+                            ),
+                        ]
+                    ),
+                    limit=1,
+                    with_payload=[
+                        "content_hash",
+                        "index_profile_fingerprint",
+                        "embedding_model",
+                        "embedding_dimensions",
+                    ],
+                    with_vectors=False,
                 )
             except Exception:
                 break  # collection-level trouble — fall back to full ingest
@@ -460,7 +491,9 @@ async def ingest_to_qdrant(
                 stored_payload.get(key) == expected
                 for key, expected in {
                     "content_hash": hashes[vid],
-                    "index_profile_fingerprint": domain.index_profile_fingerprint(chunk_size, chunk_overlap),
+                    "index_profile_fingerprint": domain.index_profile_fingerprint(
+                        chunk_size, chunk_overlap
+                    ),
                     "embedding_model": embedding_model,
                     "embedding_dimensions": dimensions,
                 }.items()
@@ -473,15 +506,19 @@ async def ingest_to_qdrant(
         )
 
     if progress_cb:
-        progress_cb({
-            "phase":   "embedding",
-            "current": 0,
-            "total":   len(all_transcripts),
-            "chunks":  0,
-            "points":  0,
-        })
+        progress_cb(
+            {
+                "phase": "embedding",
+                "current": 0,
+                "total": len(all_transcripts),
+                "chunks": 0,
+                "points": 0,
+            }
+        )
 
-    chunker = domains.ycs.ingestion.source.chunking.domain.create_chunker(chunk_size, chunk_overlap)
+    chunker = domains.ycs.ingestion.source.chunking.domain.create_chunker(
+        chunk_size, chunk_overlap
+    )
     total_transcripts = 0
     total_chunks = 0
     total_upserted = 0
@@ -494,27 +531,29 @@ async def ingest_to_qdrant(
         if not progress_cb:
             return
         meta = metadata_cache.get(vid, {})
-        progress_cb({
-            "phase":         "embedding",
-            "current":       total_transcripts,
-            "total":         len(all_transcripts),
-            "chunks":        total_chunks,
-            "points":        total_upserted,
-            "completed_ids": list(completed_ids),
-            "failed_ids":    [],
-            "current_item": {
-                "id":         vid,
-                "title":      meta.get("title", ""),
-                "channel":    meta.get("channel", ""),
-                "channel_id": meta.get("channel_id", ""),
-            },
-        })
+        progress_cb(
+            {
+                "phase": "embedding",
+                "current": total_transcripts,
+                "total": len(all_transcripts),
+                "chunks": total_chunks,
+                "points": total_upserted,
+                "completed_ids": list(completed_ids),
+                "failed_ids": [],
+                "current_item": {
+                    "id": vid,
+                    "title": meta.get("title", ""),
+                    "channel": meta.get("channel", ""),
+                    "channel_id": meta.get("channel_id", ""),
+                },
+            }
+        )
 
     # Pack buffer — flushed every params.FLUSH_CHUNKS chunks. `pending_vids`
     # tracks which videos' chunks are inside the un-flushed buffer so
     # completed_ids only advances once a video's points are actually
     # in Qdrant.
-    buffer: list = []          # Documents awaiting embed+upsert
+    buffer: list = []  # Documents awaiting embed+upsert
     pending_vids: list[str] = []
 
     async def _flush() -> None:
@@ -529,22 +568,26 @@ async def ingest_to_qdrant(
         # next run (see that function's docstring) — sampled from the
         # SAME real calls above, not re-derived.
         model_used = dense_embeddings.last_model or ""
-        if model_used != embedding_model or any(len(vector) != dimensions for vector in dense_vectors):
-            raise ValueError("the configured embedding model changed during YCS retrieval indexing")
+        if model_used != embedding_model or any(
+            len(vector) != dimensions for vector in dense_vectors
+        ):
+            raise ValueError(
+                "the configured embedding model changed during YCS retrieval indexing"
+            )
         points = [
             infra.qdrant.service.models.PointStruct(
-                id = keys.point_id(
+                id=keys.point_id(
                     doc.metadata["video_id"],
                     doc.metadata["chunk_index"],
                 ),
-                vector = {
+                vector={
                     "dense": dense_vectors[i],
                     "sparse": infra.qdrant.service.models.SparseVector(
-                        indices = sparse_vectors[i].indices,
-                        values =  sparse_vectors[i].values,
+                        indices=sparse_vectors[i].indices,
+                        values=sparse_vectors[i].values,
                     ),
                 },
-                payload = {
+                payload={
                     **domain.build_payload(doc),
                     "embedding_model": model_used,
                     "embedding_dimensions": dimensions,
@@ -553,10 +596,12 @@ async def ingest_to_qdrant(
             for i, doc in enumerate(buffer)
         ]
         with infra.qdrant.service.upsert_span(
-            collection = collection_name, point_count = len(points),
+            collection=collection_name,
+            point_count=len(points),
         ):
             await qdrant.upsert(
-                collection_name = collection_name, points = points,
+                collection_name=collection_name,
+                points=points,
             )
         total_upserted += len(points)
         buffer.clear()
@@ -580,20 +625,20 @@ async def ingest_to_qdrant(
         meta = metadata_cache.get(vid, {})
 
         chunks = domains.ycs.ingestion.source.chunking.domain.chunk_transcript(
-            video_id = vid,
-            content = transcript.get("content") or "",
-            metadata = domain.build_chunk_metadata(
-                lang =         transcript.get("lang", "en"),
-                channel_id =   transcript.get("channel_id", ""),
-                title =        meta.get("title", ""),
-                channel =      meta.get("channel", ""),
-                upload_date =  meta.get("upload_date", ""),
-                webpage_url =  meta.get("webpage_url", ""),
-                content_hash = hashes[vid],
-                chunk_size_chars = chunk_size,
-                chunk_overlap_chars = chunk_overlap,
+            video_id=vid,
+            content=transcript.get("content") or "",
+            metadata=domain.build_chunk_metadata(
+                lang=transcript.get("lang", "en"),
+                channel_id=transcript.get("channel_id", ""),
+                title=meta.get("title", ""),
+                channel=meta.get("channel", ""),
+                upload_date=meta.get("upload_date", ""),
+                webpage_url=meta.get("webpage_url", ""),
+                content_hash=hashes[vid],
+                chunk_size_chars=chunk_size,
+                chunk_overlap_chars=chunk_overlap,
             ),
-            chunker = chunker,
+            chunker=chunker,
         )
         if not chunks:
             continue
@@ -604,14 +649,18 @@ async def ingest_to_qdrant(
         if not collection_created:
             try:
                 await qdrant.delete(
-                    collection_name = collection_name,
-                    points_selector = infra.qdrant.service.models.FilterSelector(
-                        filter = infra.qdrant.service.models.Filter(must = [
-                            infra.qdrant.service.models.FieldCondition(
-                                key = "video_id",
-                                match = infra.qdrant.service.models.MatchAny(any = [vid]),
-                            ),
-                        ]),
+                    collection_name=collection_name,
+                    points_selector=infra.qdrant.service.models.FilterSelector(
+                        filter=infra.qdrant.service.models.Filter(
+                            must=[
+                                infra.qdrant.service.models.FieldCondition(
+                                    key="video_id",
+                                    match=infra.qdrant.service.models.MatchAny(
+                                        any=[vid]
+                                    ),
+                                ),
+                            ]
+                        ),
                     ),
                 )
             except Exception:
@@ -631,21 +680,22 @@ async def ingest_to_qdrant(
     await _flush()
 
     return {
-        "total_transcripts":   total_transcripts,
-        "total_chunks":        total_chunks,
-        "points_upserted":     total_upserted,
-        "videos_unchanged":    len(skip_vids),
-        "collection_created":  collection_created,
+        "total_transcripts": total_transcripts,
+        "total_chunks": total_chunks,
+        "points_upserted": total_upserted,
+        "videos_unchanged": len(skip_vids),
+        "collection_created": collection_created,
         # 2026-09-13: was hardcoded "nvidia-nim-api" — stale the moment
         # embeddings stopped being hardcoded to NIM. Reports whatever the
         # configured endpoint actually resolved to for this run.
-        "embedding":           embedding_model or "(unknown)",
-        "collection":          collection_name,
+        "embedding": embedding_model or "(unknown)",
+        "collection": collection_name,
     }
 
 
 async def expand_with_partition_ids(
-    es: infra.elasticsearch.service.AsyncElasticsearch, video_ids: list[str],
+    es: infra.elasticsearch.service.AsyncElasticsearch,
+    video_ids: list[str],
 ) -> list[str]:
     """`video_ids` plus every known partition id (`"{vid}#p{n}"`) whose
     `parent_video_id` is one of them — looked up from
@@ -663,17 +713,17 @@ async def expand_with_partition_ids(
         return []
     try:
         with infra.elasticsearch.service.operation_span(
-            index = infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS,
-            top_k = min(10000, max(200, len(video_ids) * 10)),
-            operation = "partition_expand",
+            index=infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS,
+            top_k=min(10000, max(200, len(video_ids) * 10)),
+            operation="partition_expand",
         ):
             resp = await es.search(
-                index = infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS,
-                size  = min(10000, max(200, len(video_ids) * 10)),
+                index=infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS,
+                size=min(10000, max(200, len(video_ids) * 10)),
                 # `parent_video_id` is a keyword in the current versioned
                 # mapping, so exact partition matching uses the field directly.
-                query = {"terms": {"parent_video_id": list(video_ids)}},
-                _source = ["video_id"],
+                query={"terms": {"parent_video_id": list(video_ids)}},
+                _source=["video_id"],
             )
         partition_ids = {
             h["_source"]["video_id"]
@@ -690,7 +740,9 @@ async def expand_with_partition_ids(
     return list(set(video_ids) | partition_ids)
 
 
-async def _find_all_ycs_collections(qdrant: infra.qdrant.service.AsyncQdrantClient) -> list[str]:
+async def _find_all_ycs_collections(
+    qdrant: infra.qdrant.service.AsyncQdrantClient,
+) -> list[str]:
     """Every REAL Qdrant collection that could hold YCS video data —
     the bare `params.QDRANT_COLLECTION` name (if it's still a literal, pre-
     migration collection) plus every versioned physical collection any
@@ -712,13 +764,14 @@ async def _find_all_ycs_collections(qdrant: infra.qdrant.service.AsyncQdrantClie
         return [params.QDRANT_COLLECTION]
     prefix = f"{params.QDRANT_COLLECTION}__"
     return [
-        c.name for c in collections.collections
+        c.name
+        for c in collections.collections
         if c.name == params.QDRANT_COLLECTION or c.name.startswith(prefix)
     ] or [params.QDRANT_COLLECTION]
 
 
 async def delete_points_for_videos(
-    qdrant:    infra.qdrant.service.AsyncQdrantClient,
+    qdrant: infra.qdrant.service.AsyncQdrantClient,
     video_ids: list[str],
 ) -> dict[str, Any]:
     """Best-effort delete of every Qdrant point whose payload
@@ -755,18 +808,20 @@ async def delete_points_for_videos(
     for name in target_collections:
         try:
             result = await qdrant.delete(
-                collection_name = name,
-                points_selector = infra.qdrant.service.models.FilterSelector(
-                    filter = infra.qdrant.service.models.Filter(
-                        must = [
+                collection_name=name,
+                points_selector=infra.qdrant.service.models.FilterSelector(
+                    filter=infra.qdrant.service.models.Filter(
+                        must=[
                             infra.qdrant.service.models.FieldCondition(
-                                key = "video_id",
-                                match = infra.qdrant.service.models.MatchAny(any = list(video_ids)),
+                                key="video_id",
+                                match=infra.qdrant.service.models.MatchAny(
+                                    any=list(video_ids)
+                                ),
                             ),
                         ],
                     ),
                 ),
-                wait = True,
+                wait=True,
             )
             per_collection[name] = str(getattr(result, "status", "unknown"))
         except Exception as e:
@@ -781,8 +836,8 @@ async def delete_points_for_videos(
         f"(incl. any known partitions): {per_collection}"
     )
     out: dict[str, Any] = {
-        "qdrant_deleted":             len(video_ids) if per_collection else 0,
-        "qdrant_collections_swept":  per_collection,
+        "qdrant_deleted": len(video_ids) if per_collection else 0,
+        "qdrant_collections_swept": per_collection,
     }
     if errors:
         out["qdrant_errors"] = errors
@@ -820,13 +875,18 @@ async def _already_current(
     """
     try:
         points, next_offset = await qdrant.scroll(
-            collection_name = params.QDRANT_COLLECTION,
-            scroll_filter = infra.qdrant.service.models.Filter(must = [
-                infra.qdrant.service.models.FieldCondition(key = "video_id", match = infra.qdrant.service.models.MatchAny(any = [video_id])),
-            ]),
-            limit = 256,
-            with_payload = ["content_hash", "index_profile_fingerprint", "lang"],
-            with_vectors = False,
+            collection_name=params.QDRANT_COLLECTION,
+            scroll_filter=infra.qdrant.service.models.Filter(
+                must=[
+                    infra.qdrant.service.models.FieldCondition(
+                        key="video_id",
+                        match=infra.qdrant.service.models.MatchAny(any=[video_id]),
+                    ),
+                ]
+            ),
+            limit=256,
+            with_payload=["content_hash", "index_profile_fingerprint", "lang"],
+            with_vectors=False,
         )
     except Exception:
         return False
@@ -838,39 +898,47 @@ async def _already_current(
     )
     if not current:
         return False
-    language_mismatch = any((point.payload or {}).get("lang") != lang for point in points)
+    language_mismatch = any(
+        (point.payload or {}).get("lang") != lang for point in points
+    )
     while next_offset is not None and not language_mismatch:
         try:
             points, next_offset = await qdrant.scroll(
-                collection_name = params.QDRANT_COLLECTION,
-                scroll_filter = infra.qdrant.service.models.Filter(must = [
-                    infra.qdrant.service.models.FieldCondition(
-                        key = "video_id",
-                        match = infra.qdrant.service.models.MatchAny(any = [video_id]),
-                    ),
-                ]),
-                offset = next_offset,
-                limit = 256,
-                with_payload = ["lang"],
-                with_vectors = False,
+                collection_name=params.QDRANT_COLLECTION,
+                scroll_filter=infra.qdrant.service.models.Filter(
+                    must=[
+                        infra.qdrant.service.models.FieldCondition(
+                            key="video_id",
+                            match=infra.qdrant.service.models.MatchAny(any=[video_id]),
+                        ),
+                    ]
+                ),
+                offset=next_offset,
+                limit=256,
+                with_payload=["lang"],
+                with_vectors=False,
             )
         except Exception:
             # Repair the whole video's payload when a complete scan cannot
             # confirm that every chunk already has the requested language.
             language_mismatch = True
             break
-        language_mismatch = any((point.payload or {}).get("lang") != lang for point in points)
+        language_mismatch = any(
+            (point.payload or {}).get("lang") != lang for point in points
+        )
     if language_mismatch:
         await qdrant.set_payload(
-            collection_name = params.QDRANT_COLLECTION,
-            payload = {"lang": lang},
-            points = infra.qdrant.service.models.FilterSelector(
-                filter = infra.qdrant.service.models.Filter(must = [
-                    infra.qdrant.service.models.FieldCondition(
-                        key = "video_id",
-                        match = infra.qdrant.service.models.MatchAny(any = [video_id]),
-                    ),
-                ]),
+            collection_name=params.QDRANT_COLLECTION,
+            payload={"lang": lang},
+            points=infra.qdrant.service.models.FilterSelector(
+                filter=infra.qdrant.service.models.Filter(
+                    must=[
+                        infra.qdrant.service.models.FieldCondition(
+                            key="video_id",
+                            match=infra.qdrant.service.models.MatchAny(any=[video_id]),
+                        ),
+                    ]
+                ),
             ),
         )
         logger.info(
@@ -881,7 +949,11 @@ async def _already_current(
 
 
 async def _flush_buffer(
-    redis: infra.valkey.service.ValkeyClient, qdrant: infra.qdrant.service.AsyncQdrantClient, extract_id: str, *, drain_all: bool = False,
+    redis: infra.valkey.service.ValkeyClient,
+    qdrant: infra.qdrant.service.AsyncQdrantClient,
+    extract_id: str,
+    *,
+    drain_all: bool = False,
 ) -> int:
     """Lock-guarded pop-and-upsert. Returns points upserted (0 if
     another caller was already flushing, or the buffer was empty).
@@ -893,7 +965,10 @@ async def _flush_buffer(
     final drain retries them. The embed call itself gets 3 attempts
     with backoff before giving up for this flush."""
     lock = infra.valkey.service.Lock(
-        redis, keys.qdrant_flush_lock_key(extract_id), timeout = 60, blocking_timeout = 0,
+        redis,
+        keys.qdrant_flush_lock_key(extract_id),
+        timeout=60,
+        blocking_timeout=0,
     )
     acquired = await lock.acquire()
     if not acquired:
@@ -921,7 +996,7 @@ async def _flush_buffer(
         # still running (that gap is what let a Stop click aimed at an
         # unrelated phase kill an in-flight drain with no warning).
         draining_key = keys.qdrant_draining_key(extract_id)
-        await redis.set(draining_key, "1", ex = 120)
+        await redis.set(draining_key, "1", ex=120)
 
         async def _requeue(why: str) -> None:
             # Put popped chunks BACK at the front of the buffer (same
@@ -941,12 +1016,15 @@ async def _flush_buffer(
                     f"failed after {why}: "
                     f"{type(requeue_err).__name__}: {requeue_err}"
                 )
+
         docs: list[Document] = []
         for raw in raw_items:
             text = raw.decode() if isinstance(raw, (bytes, bytearray)) else raw
             try:
                 rec = json.loads(text)
-                docs.append(Document(page_content = rec["page_content"], metadata = rec["metadata"]))
+                docs.append(
+                    Document(page_content=rec["page_content"], metadata=rec["metadata"])
+                )
             except Exception as e:
                 logger.warning(
                     f"[ycs:ingestion:streaming] dropped malformed buffer "
@@ -957,7 +1035,10 @@ async def _flush_buffer(
         try:
             dense_embeddings = domains.ycs.ingestion.source.embeddings.service.create_dense_embeddings()
             sparse_embeddings = domains.ycs.ingestion.source.embeddings.service.create_sparse_embeddings()
-            dimensions, embedding_model = await domains.ycs.ingestion.source.embeddings.service.get_embedding_info()
+            (
+                dimensions,
+                embedding_model,
+            ) = await domains.ycs.ingestion.source.embeddings.service.get_embedding_info()
             collection_name, _ = await ensure_active_collection(
                 qdrant,
                 dimensions,
@@ -993,20 +1074,24 @@ async def _flush_buffer(
             raise last_err
         sparse_vectors = list(sparse_embeddings.embed_documents(texts))
         model_used = dense_embeddings.last_model or ""
-        if model_used != embedding_model or any(len(vector) != dimensions for vector in dense_vectors):
+        if model_used != embedding_model or any(
+            len(vector) != dimensions for vector in dense_vectors
+        ):
             await _requeue("embedding model changed during the request")
-            raise ValueError("the configured embedding model changed during YCS retrieval indexing")
+            raise ValueError(
+                "the configured embedding model changed during YCS retrieval indexing"
+            )
         points = [
             infra.qdrant.service.models.PointStruct(
-                id = keys.point_id(doc.metadata["video_id"], doc.metadata["chunk_index"]),
-                vector = {
+                id=keys.point_id(doc.metadata["video_id"], doc.metadata["chunk_index"]),
+                vector={
                     "dense": dense_vectors[i],
                     "sparse": infra.qdrant.service.models.SparseVector(
-                        indices = sparse_vectors[i].indices,
-                        values =  sparse_vectors[i].values,
+                        indices=sparse_vectors[i].indices,
+                        values=sparse_vectors[i].values,
                     ),
                 },
-                payload = {
+                payload={
                     **domain.build_payload(doc),
                     "embedding_model": model_used,
                     "embedding_dimensions": dimensions,
@@ -1016,9 +1101,10 @@ async def _flush_buffer(
         ]
         try:
             with infra.qdrant.service.upsert_span(
-                collection = collection_name, point_count = len(points),
+                collection=collection_name,
+                point_count=len(points),
             ):
-                await qdrant.upsert(collection_name = collection_name, points = points)
+                await qdrant.upsert(collection_name=collection_name, points=points)
         except Exception:
             # An upsert failure must not lose already-popped chunks.
             await _requeue("upsert failure")
@@ -1045,12 +1131,12 @@ async def _flush_buffer(
 
 
 async def stream_video_to_qdrant(
-    es:            infra.elasticsearch.service.AsyncElasticsearch,
-    qdrant:        infra.qdrant.service.AsyncQdrantClient,
-    redis:         infra.valkey.service.ValkeyClient,
-    video_id:      str,
-    extract_id:    str,
-    chunk_size:    int = chunking_params.CHUNK_SIZE_CHARS,
+    es: infra.elasticsearch.service.AsyncElasticsearch,
+    qdrant: infra.qdrant.service.AsyncQdrantClient,
+    redis: infra.valkey.service.ValkeyClient,
+    video_id: str,
+    extract_id: str,
+    chunk_size: int = chunking_params.CHUNK_SIZE_CHARS,
     chunk_overlap: int = chunking_params.CHUNK_OVERLAP_CHARS,
 ) -> dict[str, Any]:
     """Chunk ONE video's transcript (fresh ES read — this task doesn't
@@ -1061,7 +1147,12 @@ async def stream_video_to_qdrant(
     `_flush_buffer`, only when a flush actually runs)."""
     transcripts = await fetch_transcripts_from_es(es, [video_id])
     if not transcripts:
-        return {"video_id": video_id, "chunks": 0, "skipped": False, "error": "not found in ES"}
+        return {
+            "video_id": video_id,
+            "chunks": 0,
+            "skipped": False,
+            "error": "not found in ES",
+        }
     transcript = transcripts[0] if isinstance(transcripts[0], dict) else {}
     # 2026-09-14: long-video partitioning — carried through every
     # return path below so `qdrant_task/task.py` can route this
@@ -1070,7 +1161,7 @@ async def stream_video_to_qdrant(
     # overwhelming majority (unsplit) videos.
     part_group = {
         "parent_video_id": transcript.get("parent_video_id"),
-        "part_total":       transcript.get("part_total"),
+        "part_total": transcript.get("part_total"),
     }
     metadata_map = await fetch_metadata_from_es(es, [video_id])
     meta = metadata_map.get(video_id, {})
@@ -1087,25 +1178,29 @@ async def stream_video_to_qdrant(
         domain.index_profile_fingerprint(chunk_size, chunk_overlap),
         lang,
     ):
-        logger.info(f"[ycs:ingestion:streaming] {video_id}: unchanged, skipping re-embed")
+        logger.info(
+            f"[ycs:ingestion:streaming] {video_id}: unchanged, skipping re-embed"
+        )
         return {"video_id": video_id, "chunks": 0, "skipped": True, **part_group}
 
-    chunker = domains.ycs.ingestion.source.chunking.domain.create_chunker(chunk_size, chunk_overlap)
+    chunker = domains.ycs.ingestion.source.chunking.domain.create_chunker(
+        chunk_size, chunk_overlap
+    )
     chunks = domains.ycs.ingestion.source.chunking.domain.chunk_transcript(
-        video_id = video_id,
-        content = content,
-        metadata = domain.build_chunk_metadata(
-            lang =         lang,
-            channel_id =   transcript.get("channel_id", ""),
-            title =        meta.get("title", ""),
-            channel =      meta.get("channel", ""),
-            upload_date =  meta.get("upload_date", ""),
-            webpage_url =  meta.get("webpage_url", ""),
-            content_hash = content_hash,
-            chunk_size_chars = chunk_size,
-            chunk_overlap_chars = chunk_overlap,
+        video_id=video_id,
+        content=content,
+        metadata=domain.build_chunk_metadata(
+            lang=lang,
+            channel_id=transcript.get("channel_id", ""),
+            title=meta.get("title", ""),
+            channel=meta.get("channel", ""),
+            upload_date=meta.get("upload_date", ""),
+            webpage_url=meta.get("webpage_url", ""),
+            content_hash=content_hash,
+            chunk_size_chars=chunk_size,
+            chunk_overlap_chars=chunk_overlap,
         ),
-        chunker = chunker,
+        chunker=chunker,
     )
     if not chunks:
         return {"video_id": video_id, "chunks": 0, "skipped": False, **part_group}
@@ -1115,11 +1210,16 @@ async def stream_video_to_qdrant(
     # path). Best-effort.
     try:
         await qdrant.delete(
-            collection_name = params.QDRANT_COLLECTION,
-            points_selector = infra.qdrant.service.models.FilterSelector(
-                filter = infra.qdrant.service.models.Filter(must = [
-                    infra.qdrant.service.models.FieldCondition(key = "video_id", match = infra.qdrant.service.models.MatchAny(any = [video_id])),
-                ]),
+            collection_name=params.QDRANT_COLLECTION,
+            points_selector=infra.qdrant.service.models.FilterSelector(
+                filter=infra.qdrant.service.models.Filter(
+                    must=[
+                        infra.qdrant.service.models.FieldCondition(
+                            key="video_id",
+                            match=infra.qdrant.service.models.MatchAny(any=[video_id]),
+                        ),
+                    ]
+                ),
             ),
         )
     except Exception:
@@ -1134,20 +1234,21 @@ async def stream_video_to_qdrant(
     await redis.expire(buffer_key, params.STREAMING_KEY_TTL_S)
     points_flushed = await _flush_buffer(redis, qdrant, extract_id)
     return {
-        "video_id":       video_id,
-        "chunks":         len(chunks),
-        "skipped":        False,
+        "video_id": video_id,
+        "chunks": len(chunks),
+        "skipped": False,
         "points_flushed": points_flushed,
         **part_group,
     }
 
 
 async def finalize_qdrant_buffer(
-    redis: infra.valkey.service.ValkeyClient, qdrant: infra.qdrant.service.AsyncQdrantClient, extract_id: str,
+    redis: infra.valkey.service.ValkeyClient,
+    qdrant: infra.qdrant.service.AsyncQdrantClient,
+    extract_id: str,
 ) -> int:
     """Called by whichever per-video task turns out to be the LAST one
     for the Qdrant phase (see `source.runtime.pipeline.service.mark_video_done`)
     — drains any remainder below the normal `FLUSH_CHUNKS` threshold so
     the tail of a run isn't silently left unembedded."""
-    return await _flush_buffer(redis, qdrant, extract_id, drain_all = True)
-
+    return await _flush_buffer(redis, qdrant, extract_id, drain_all=True)

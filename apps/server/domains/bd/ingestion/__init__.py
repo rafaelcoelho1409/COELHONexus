@@ -1,4 +1,5 @@
 """Book Ingestion, including AI workflows and source indexing adapters."""
+
 from __future__ import annotations
 
 import importlib

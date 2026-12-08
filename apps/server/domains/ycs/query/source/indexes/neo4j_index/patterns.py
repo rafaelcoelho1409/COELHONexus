@@ -39,8 +39,8 @@ LIMIT  $limit
 
 # All read procedures only — no APOC dep.
 SCHEMA_CYPHER_LABELS = "CALL db.labels() YIELD label RETURN collect(label) AS labels"
-SCHEMA_CYPHER_RELS   = "CALL db.relationshipTypes() YIELD relationshipType RETURN collect(relationshipType) AS rels"
-SCHEMA_CYPHER_PROPS  = (
+SCHEMA_CYPHER_RELS = "CALL db.relationshipTypes() YIELD relationshipType RETURN collect(relationshipType) AS rels"
+SCHEMA_CYPHER_PROPS = (
     "CALL db.schema.nodeTypeProperties() "
     "YIELD nodeLabels, propertyName, propertyTypes "
     "RETURN nodeLabels, propertyName, propertyTypes "

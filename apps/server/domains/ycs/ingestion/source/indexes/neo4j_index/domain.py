@@ -6,6 +6,7 @@ because rapidfuzz IS a library call, but the *decisions* it feeds into
 (canonical-name selection, label-skip filter, embedding-cosine merge
 gate, id coercion, id normalization, obvious-merge shortcut) live here
 so they're trivially testable."""
+
 from __future__ import annotations
 
 import math
@@ -25,10 +26,10 @@ def graph_chunks(content: str, *, chunk_size: int | None = None) -> list[str]:
         return []
     size = chunk_size or config.GRAPH_CHUNK.input_chars
     splitter = RecursiveCharacterTextSplitter(
-        chunk_size = size,
-        chunk_overlap = min(config.GRAPH_CHUNK.overlap_chars, size - 1),
-        add_start_index = True,
-        separators = ["\n\n", "\n", " ", ""],
+        chunk_size=size,
+        chunk_overlap=min(config.GRAPH_CHUNK.overlap_chars, size - 1),
+        add_start_index=True,
+        separators=["\n\n", "\n", " ", ""],
     )
     return [
         chunk.page_content.strip()
@@ -74,7 +75,8 @@ def cosine_similarity(a: Sequence[float], b: Sequence[float]) -> float:
 
 
 def should_merge_by_cosine(
-    cosine: float, cutoff: float = params.EMBED_COSINE_CUTOFF,
+    cosine: float,
+    cutoff: float = params.EMBED_COSINE_CUTOFF,
 ) -> bool:
     """Semantic merge gate — pass iff the cosine clears the empirical
     `EMBED_COSINE_CUTOFF` (default 0.85). Pulled out as a named decision
@@ -102,6 +104,7 @@ def should_merge_by_cosine(
 #                          accent-only / whitespace-only diffs merge
 #                          unconditionally regardless of BGE-M3's
 #                          inconsistent short-string cosine. Fix `E`.
+
 
 def coerce_entity_id(value: Any) -> str:
     """Coerce a graph extraction node `id`
@@ -177,9 +180,7 @@ def normalize_entity_id(value: Any) -> str:
     if not coerced:
         return ""
     decomposed = unicodedata.normalize("NFKD", coerced)
-    stripped = "".join(
-        c for c in decomposed if unicodedata.category(c) != "Mn"
-    )
+    stripped = "".join(c for c in decomposed if unicodedata.category(c) != "Mn")
     folded = stripped.casefold()
     return patterns.WS_RE.sub(" ", folded).strip()
 
@@ -209,14 +210,28 @@ def is_infra_error(err: str | None) -> bool:
     # which is not an application code failure and should still be retried.
     if re.search(r"\b(?:429|500|502|503|504)\b", m):
         return True
-    if any(s in m for s in (
-        "context", "auth", "401", "403", "filter", "schema",
-        "valid", "attributerror", "keyerror", "typeerror",
-    )):
+    if any(
+        s in m
+        for s in (
+            "context",
+            "auth",
+            "401",
+            "403",
+            "filter",
+            "schema",
+            "valid",
+            "attributerror",
+            "keyerror",
+            "typeerror",
+        )
+    ):
         return False
     return (
-        "timeout" in m or "rate" in m or "connection" in m
-        or "overload" in m or "unavailable" in m
+        "timeout" in m
+        or "rate" in m
+        or "connection" in m
+        or "overload" in m
+        or "unavailable" in m
     )
 
 
@@ -225,8 +240,10 @@ def is_overflow_error(err: str | None) -> bool:
     m = (err or "").lower()
     return (
         ("context" in m and "length" in m)
-        or "too many tokens" in m or "max_tokens" in m
-        or "context_length" in m or "contextwindow" in m
+        or "too many tokens" in m
+        or "max_tokens" in m
+        or "context_length" in m
+        or "contextwindow" in m
         or "lengthfinishreasonerror" in m
         or "length limit was reached" in m
         or "graphoutputlimiterror" in m
@@ -235,7 +252,11 @@ def is_overflow_error(err: str | None) -> bool:
 
 
 def _graph_value(candidate: Any, name: str, default: Any = None) -> Any:
-    return candidate.get(name, default) if isinstance(candidate, dict) else getattr(candidate, name, default)
+    return (
+        candidate.get(name, default)
+        if isinstance(candidate, dict)
+        else getattr(candidate, name, default)
+    )
 
 
 def _normalized_excerpt(value: Any) -> str:
@@ -244,22 +265,22 @@ def _normalized_excerpt(value: Any) -> str:
 
 def _contains_normalized_entity(entity_key: str, text_key: str) -> bool:
     return bool(
-        entity_key
-        and re.search(rf"(?<!\w){re.escape(entity_key)}(?!\w)", text_key)
+        entity_key and re.search(rf"(?<!\w){re.escape(entity_key)}(?!\w)", text_key)
     )
 
 
-def _fallback_relation_is_local(source_id: str, target_id: str, transcript: str) -> bool:
+def _fallback_relation_is_local(
+    source_id: str, target_id: str, transcript: str
+) -> bool:
     source_key = normalize_entity_id(source_id)
     target_key = normalize_entity_id(target_id)
     if not source_key or not target_key:
         return False
     for sentence in re.split(r"(?<=[.!?])\s+|\n+", transcript):
         sentence_key = normalize_entity_id(sentence)
-        if (
-            _contains_normalized_entity(source_key, sentence_key)
-            and _contains_normalized_entity(target_key, sentence_key)
-        ):
+        if _contains_normalized_entity(
+            source_key, sentence_key
+        ) and _contains_normalized_entity(target_key, sentence_key):
             return True
     return False
 
@@ -288,14 +309,20 @@ def validate_graph_candidates(
         properties = properties if isinstance(properties, dict) else {}
         evidence_value = properties.get("evidence")
         if isinstance(evidence_value, (list, tuple)):
-            evidence = " ".join(str(item) for item in evidence_value if item is not None).strip()
+            evidence = " ".join(
+                str(item) for item in evidence_value if item is not None
+            ).strip()
         else:
             evidence = str(evidence_value or "").strip()
         if require_evidence:
-            grounded = bool(evidence) and _normalized_excerpt(evidence) in transcript_key
+            grounded = (
+                bool(evidence) and _normalized_excerpt(evidence) in transcript_key
+            )
         else:
             entity_key = normalize_entity_id(entity_id)
-            grounded = _contains_normalized_entity(entity_key, normalize_entity_id(transcript))
+            grounded = _contains_normalized_entity(
+                entity_key, normalize_entity_id(transcript)
+            )
         if (
             not entity_id
             or len(entity_id) > 300
@@ -327,19 +354,24 @@ def validate_graph_candidates(
         source_id = coerce_entity_id(_graph_value(source, "id")).strip()
         target_id = coerce_entity_id(_graph_value(target, "id")).strip()
         relation_type = sanitize_neo4j_label(
-            _graph_value(relation, "type"), fallback = "RELATED_TO",
+            _graph_value(relation, "type"),
+            fallback="RELATED_TO",
         )
         properties = _graph_value(relation, "properties", {})
         properties = properties if isinstance(properties, dict) else {}
         evidence_value = properties.get("evidence")
         if isinstance(evidence_value, (list, tuple)):
-            evidence = " ".join(str(item) for item in evidence_value if item is not None).strip()
+            evidence = " ".join(
+                str(item) for item in evidence_value if item is not None
+            ).strip()
         else:
             evidence = str(evidence_value or "").strip()
         source_node = nodes_by_id.get(source_id.casefold())
         target_node = nodes_by_id.get(target_id.casefold())
         if require_evidence:
-            grounded = bool(evidence) and _normalized_excerpt(evidence) in transcript_key
+            grounded = (
+                bool(evidence) and _normalized_excerpt(evidence) in transcript_key
+            )
         else:
             grounded = _fallback_relation_is_local(source_id, target_id, transcript)
         if (
@@ -362,9 +394,11 @@ def validate_graph_candidates(
             issues.append("The extraction exceeded the relationship limit.")
             continue
         seen_relationships.add(key)
-        accepted_relationships.append({
-            "source_id": source_node["id"],
-            "target_id": target_node["id"],
-            "type": relation_type,
-        })
+        accepted_relationships.append(
+            {
+                "source_id": source_node["id"],
+                "target_id": target_node["id"],
+                "type": relation_type,
+            }
+        )
     return list(nodes_by_id.values()), accepted_relationships, issues

@@ -3,6 +3,7 @@
 agents router to mean "stateless single-turn" — `get_history` /
 `save_turn` short-circuit when the thread is `default` so single-shot
 queries never write to the history table."""
+
 from __future__ import annotations
 
 

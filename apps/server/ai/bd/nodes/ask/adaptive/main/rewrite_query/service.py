@@ -1,4 +1,5 @@
 """Bounded query rewriting after an unsuccessful evidence search."""
+
 from __future__ import annotations
 from ...... import graphs
 
@@ -8,13 +9,16 @@ async def rewrite_queries(
     _runtime,
 ) -> dict:
     max_questions = graphs.ask.adaptive.params.MAX_REWRITE_QUERIES
-    previous_queries = list(dict.fromkeys([
-        *(state.get("retrieval_diagnostics") or {}).get("queries", []),
-        *(state.get("queries") or []),
-    ]))
+    previous_queries = list(
+        dict.fromkeys(
+            [
+                *(state.get("retrieval_diagnostics") or {}).get("queries", []),
+                *(state.get("queries") or []),
+            ]
+        )
+    )
     previous_normalized = {
-        " ".join(str(query).split()).casefold()
-        for query in previous_queries
+        " ".join(str(query).split()).casefold() for query in previous_queries
     }
     queries = []
     for value in state.get("retrieval_followup_queries") or []:
@@ -23,9 +27,7 @@ async def rewrite_queries(
             queries.append(query)
     if not queries and state.get("question"):
         question = " ".join(str(state["question"]).split())
-        queries = [
-            f"Relevant passages addressing: {question}"
-        ]
+        queries = [f"Relevant passages addressing: {question}"]
         if queries[0].casefold() in previous_normalized:
             queries[0] = f"Additional relevant passages about: {question}"
     return {

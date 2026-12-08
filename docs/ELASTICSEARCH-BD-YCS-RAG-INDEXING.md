@@ -10,9 +10,9 @@ owns the knowledge graph.
 | --- | --- | --- | --- |
 | YCS metadata | `coelhonexus-ycs-metadata` | `coelhonexus-ycs-metadata-v1` | Canonical video metadata |
 | YCS transcripts | `coelhonexus-ycs-transcriptions` | `coelhonexus-ycs-transcriptions-v1` | Canonical transcript per video/language or partition |
-| YCS BM25 passages | `coelhonexus-ycs-rag-bm25-passages` | `coelhonexus-ycs-rag-bm25-passages-v1` | BM25-searchable transcript passages with transcript and character-offset provenance |
+| YCS BM25 passages | `coelhonexus-ycs-ingestion-bm25-passages` | `coelhonexus-ycs-ingestion-bm25-passages-v1` | BM25-searchable transcript passages with transcript and character-offset provenance |
 | BD processed pages | `coelhonexus-bd-ingestion` | `coelhonexus-bd-ingestion-v1` | Canonical processed page shown by BD Pages and consumed by Distill |
-| BD BM25 passages | `coelhonexus-bd-rag-bm25-passages` | `coelhonexus-bd-rag-bm25-passages-v1` | BM25-searchable page passages with book, revision, section, and character-offset provenance |
+| BD BM25 passages | `coelhonexus-bd-ingestion-bm25-passages` | `coelhonexus-bd-ingestion-bm25-passages-v1` | BM25-searchable page passages with book, revision, section, and character-offset provenance |
 
 Application code reads and writes through stable aliases. Versioned physical
 names allow a future mapping change to create a new index and move the alias

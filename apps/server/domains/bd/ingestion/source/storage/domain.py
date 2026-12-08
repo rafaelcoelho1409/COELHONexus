@@ -1,4 +1,5 @@
 """Pure helpers (no I/O) — a book's identity and its manifest, the one JSON that says what has been extracted."""
+
 from __future__ import annotations
 from . import params, patterns
 
@@ -30,7 +31,12 @@ def book_title(filename: str, metadata_title: str) -> str:
     title = " ".join((metadata_title or "").split())
     if title:
         return title
-    return patterns.FILENAME_NOISE_RE.sub(" ", patterns.FILENAME_SUFFIX_RE.sub("", filename or "")).strip() or "Untitled book"
+    return (
+        patterns.FILENAME_NOISE_RE.sub(
+            " ", patterns.FILENAME_SUFFIX_RE.sub("", filename or "")
+        ).strip()
+        or "Untitled book"
+    )
 
 
 def parse_json(raw: str | bytes | None, default):
@@ -46,18 +52,18 @@ def parse_json(raw: str | bytes | None, default):
 def new_manifest(*, book_id: str, filename: str, size_bytes: int, now: float) -> dict:
     """A book that has just been uploaded: nothing is known of its content units until the worker opens the file."""
     return {
-        "book_id":    book_id,
-        "title":      book_title(filename, ""),
-        "filename":   filename,
+        "book_id": book_id,
+        "title": book_title(filename, ""),
+        "filename": filename,
         "size_bytes": int(size_bytes),
-        "n_pages":    0,
-        "status":     params.STATUS_QUEUED,
-        "error":      None,
-        "outline":    [],
-        "chapters":   [],
+        "n_pages": 0,
+        "status": params.STATUS_QUEUED,
+        "error": None,
+        "outline": [],
+        "chapters": [],
         "outline_candidates": {},
         "outline_provenance": {},
-        "pages":      [],
+        "pages": [],
         "extraction_id": None,
         "created_at": now,
         "updated_at": now,
@@ -78,58 +84,82 @@ def with_info(
     """The manifest once the file has been opened: its page count, title and outline."""
     return {
         **manifest,
-        "title":      book_title(manifest.get("filename", ""), title),
-        "n_pages":    int(n_pages),
-        "outline":    outline,
-        "chapters":   chapters,
-        "outline_candidates": outline_candidates or manifest.get("outline_candidates", {}),
-        "outline_provenance": outline_provenance or manifest.get("outline_provenance", {}),
+        "title": book_title(manifest.get("filename", ""), title),
+        "n_pages": int(n_pages),
+        "outline": outline,
+        "chapters": chapters,
+        "outline_candidates": outline_candidates
+        or manifest.get("outline_candidates", {}),
+        "outline_provenance": outline_provenance
+        or manifest.get("outline_provenance", {}),
         "updated_at": now,
     }
 
 
-def with_status(manifest: dict, status: str, now: float, error: str | None = None) -> dict:
+def with_status(
+    manifest: dict, status: str, now: float, error: str | None = None
+) -> dict:
     return {**manifest, "status": status, "error": error, "updated_at": now}
 
 
-def with_extraction(manifest: dict, extraction_id: str, now: float, *, reset: bool = False) -> dict:
+def with_extraction(
+    manifest: dict, extraction_id: str, now: float, *, reset: bool = False
+) -> dict:
     """Select the current immutable extraction generation, optionally starting it empty."""
     updated = {**manifest, "extraction_id": extraction_id, "updated_at": now}
     if reset:
-        updated.update(pages = [], status = params.STATUS_QUEUED, error = None)
+        updated.update(pages=[], status=params.STATUS_QUEUED, error=None)
     return updated
 
 
 def legacy_extraction_id(manifest: dict) -> str:
     """Stable ID for the one pre-run-layout extraction of a legacy book."""
-    payload = json.dumps(manifest, sort_keys = True, separators = params.MANIFEST_JSON_SEPARATORS, default = str)
+    payload = json.dumps(
+        manifest,
+        sort_keys=True,
+        separators=params.MANIFEST_JSON_SEPARATORS,
+        default=str,
+    )
     digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
     return f"legacy-{digest}"
 
 
 def page_entry(
-    *, page_no: int, key: str, chars: int, headings: int, tables: int, pictures: int, formulas: int,
-    figures: list[str], section_path: list[str], heading_evidence: list[dict] | None = None,
+    *,
+    page_no: int,
+    key: str,
+    chars: int,
+    headings: int,
+    tables: int,
+    pictures: int,
+    formulas: int,
+    figures: list[str],
+    section_path: list[str],
+    heading_evidence: list[dict] | None = None,
 ) -> dict:
     """One extracted page as the manifest lists it (the page itself is in its own object)."""
     return {
-        "page":         int(page_no),
-        "key":          key,
-        "chars":        int(chars),
-        "headings":     int(headings),
+        "page": int(page_no),
+        "key": key,
+        "chars": int(chars),
+        "headings": int(headings),
         "heading_evidence": [
             {
-                "level": max(1, min(row["level"] if type(row.get("level")) is int else 1, 8)),
+                "level": max(
+                    1, min(row["level"] if type(row.get("level")) is int else 1, 8)
+                ),
                 "title": " ".join(row["title"].split())[:180],
             }
             for row in (heading_evidence or [])
-            if isinstance(row, dict) and isinstance(row.get("title"), str) and row["title"].strip()
+            if isinstance(row, dict)
+            and isinstance(row.get("title"), str)
+            and row["title"].strip()
         ][:32],
         "heading_evidence_captured": True,
-        "tables":       int(tables),
-        "pictures":     int(pictures),
-        "formulas":     int(formulas),
-        "figures":      figures,
+        "tables": int(tables),
+        "pictures": int(pictures),
+        "formulas": int(formulas),
+        "figures": figures,
         "section_path": section_path,
     }
 
@@ -144,6 +174,7 @@ def with_outline(
     now: float,
 ) -> dict:
     """Update the selected structure and every page's derived section path together."""
+
     def section_path(page_number: int) -> list[str]:
         stack = []
         for entry in outline:
@@ -177,7 +208,11 @@ def with_pages(manifest: dict, entries: list[dict], now: float) -> dict:
     """The manifest with `entries` added, a page extracted again replacing its old entry; pages stay in book order."""
     by_page = {entry["page"]: entry for entry in manifest.get("pages", [])}
     by_page.update({entry["page"]: entry for entry in entries})
-    return {**manifest, "pages": [by_page[page] for page in sorted(by_page)], "updated_at": now}
+    return {
+        **manifest,
+        "pages": [by_page[page] for page in sorted(by_page)],
+        "updated_at": now,
+    }
 
 
 def done_pages(manifest: dict) -> set[int]:
@@ -185,23 +220,25 @@ def done_pages(manifest: dict) -> set[int]:
 
 
 def entry_for_page(manifest: dict, page_no: int) -> dict | None:
-    return next((entry for entry in manifest.get("pages", []) if entry["page"] == page_no), None)
+    return next(
+        (entry for entry in manifest.get("pages", []) if entry["page"] == page_no), None
+    )
 
 
 def library_row(manifest: dict) -> dict:
     """A book as the library lists it: no outline, no page list."""
     return {
-        "book_id":    manifest["book_id"],
-        "title":      manifest.get("title", ""),
-        "filename":   manifest.get("filename", ""),
+        "book_id": manifest["book_id"],
+        "title": manifest.get("title", ""),
+        "filename": manifest.get("filename", ""),
         "size_bytes": manifest.get("size_bytes", 0),
-        "n_pages":    manifest.get("n_pages", 0),
+        "n_pages": manifest.get("n_pages", 0),
         "pages_done": len(manifest.get("pages", [])),
-        "status":     manifest.get("status", params.STATUS_QUEUED),
+        "status": manifest.get("status", params.STATUS_QUEUED),
         "created_at": manifest.get("created_at", 0.0),
         "updated_at": manifest.get("updated_at", 0.0),
     }
 
 
 def newest_first(rows: list[dict]) -> list[dict]:
-    return sorted(rows, key = lambda row: row.get("updated_at", 0.0), reverse = True)
+    return sorted(rows, key=lambda row: row.get("updated_at", 0.0), reverse=True)

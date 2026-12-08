@@ -16,7 +16,7 @@ def check_patches(
     this specialist, and `target_text` must be copied exactly from the supplied Markdown.
     """
     results = []
-    for number, patch in enumerate(patches, start = 1):
+    for number, patch in enumerate(patches, start=1):
         outcome = runtime.context.check_patch(
             patch.issue_id,
             patch.risk,

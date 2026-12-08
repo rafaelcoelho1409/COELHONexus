@@ -1,4 +1,5 @@
 """Extract source-supported learning units from a bounded source batch."""
+
 from __future__ import annotations
 from . import service
 from ....... import graphs
@@ -21,7 +22,9 @@ async def extract_unit(
                 ref["unit_id"],
                 "running",
             )
-            output = await service.extract_unit(dependencies, {**graph_state, "unit_ref": ref})
+            output = await service.extract_unit(
+                dependencies, {**graph_state, "unit_ref": ref}
+            )
             await graphs.service.report_node_item_progress(
                 dependencies.progress_callback,
                 "extract_unit",
@@ -35,5 +38,5 @@ async def extract_unit(
         dependencies.progress_callback,
         "extract_unit",
         execute,
-        controls = dependencies.controls,
+        controls=dependencies.controls,
     )

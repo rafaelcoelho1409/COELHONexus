@@ -24,8 +24,10 @@ Cache stores the PROMPT OBJECT (template + version), keyed by (name, label),
 TTL-bounded so live updates show up within `ttl_s` seconds. Substitution
 happens per call (variables can change per invocation).
 """
+
 from __future__ import annotations
-from . import domain, params, service
+import infra
+from . import domain, params
 
 import functools
 import logging
@@ -47,18 +49,18 @@ _MISS = object()
 def get_prompt(
     name: str,
     *,
-    label:     str = params.BD_PROMPT_LABEL,
+    label: str = params.BD_PROMPT_LABEL,
     variables: dict | None = None,
-    fallback:  str | None = None,
-    ttl_s:     int = params.PROMPT_CACHE_TTL_S,
+    fallback: str | None = None,
+    ttl_s: int = params.PROMPT_CACHE_TTL_S,
 ) -> str | None:
     """Fetch a label-deployed prompt template from LangFuse, compile with
     variables, return the rendered string. Returns `fallback` on any
     failure — caller may pass None to indicate it has its own local
     rendering path."""
-    client = service.get_client()
+    client = infra.langfuse.service.get_client()
     if client is None:
-        service.set_prompt_reference(None)
+        infra.langfuse.service.set_prompt_reference(None)
         return fallback
 
     cache_key = f"{name}::{label}"
@@ -70,12 +72,12 @@ def get_prompt(
             prompt = cached[1]
 
     if prompt is _MISS:
-        service.set_prompt_reference(None)
+        infra.langfuse.service.set_prompt_reference(None)
         return fallback
 
     if prompt is None:
         try:
-            prompt = client.get_prompt(name, label = label)
+            prompt = client.get_prompt(name, label=label)
         except Exception as e:
             logger.debug(
                 f"[langfuse] get_prompt({name!r}, label={label!r}) failed: "
@@ -83,24 +85,24 @@ def get_prompt(
             )
             with _cache_lock:
                 _cache[cache_key] = (now + ttl_s, _MISS)
-            service.set_prompt_reference(None)
+            infra.langfuse.service.set_prompt_reference(None)
             return fallback
         with _cache_lock:
             _cache[cache_key] = (now + ttl_s, prompt)
 
     try:
-        service.set_prompt_reference({
-            "name": getattr(prompt, "name", name),
-            "version": getattr(prompt, "version", None),
-        })
+        infra.langfuse.service.set_prompt_reference(
+            {
+                "name": getattr(prompt, "name", name),
+                "version": getattr(prompt, "version", None),
+            }
+        )
         if variables:
             return prompt.compile(**variables)
         return getattr(prompt, "prompt", None) or fallback
     except Exception as e:
-        service.set_prompt_reference(None)
-        logger.debug(
-            f"[langfuse] compile({name!r}) failed: {type(e).__name__}: {e}"
-        )
+        infra.langfuse.service.set_prompt_reference(None)
+        logger.debug(f"[langfuse] compile({name!r}) failed: {type(e).__name__}: {e}")
         return fallback
 
 
@@ -135,7 +137,9 @@ def seed_missing_prompts(
 
 
 def ensure_prompts(
-    mapping: dict[str, str], *, label: str = params.BD_PROMPT_LABEL,
+    mapping: dict[str, str],
+    *,
+    label: str = params.BD_PROMPT_LABEL,
 ) -> dict[str, str]:
     """Idempotent bootstrap for a feature's LangFuse-managed prompts —
     same "create if missing" role as `bootstrap_neo4j()`'s `IF NOT
@@ -153,18 +157,21 @@ def ensure_prompts(
     editable going forward.
 
     Returns {name: "created" | "exists" | "error: ..."}."""
-    client = service.get_client()
+    client = infra.langfuse.service.get_client()
     if client is None:
         return {name: "error: no langfuse client" for name in mapping}
     results: dict[str, str] = {}
     for name, text in mapping.items():
         try:
-            client.get_prompt(name, label = label)
+            client.get_prompt(name, label=label)
             results[name] = "exists"
         except Exception:
             try:
                 client.create_prompt(
-                    name = name, prompt = text, type = "text", labels = [label],
+                    name=name,
+                    prompt=text,
+                    type="text",
+                    labels=[label],
                 )
                 results[name] = "created"
                 logger.info(f"[langfuse] prompt created: {name!r} (label={label!r})")
@@ -213,6 +220,7 @@ def with_langfuse_override(
     When a template IS published under `feature.agent.writer / production`,
     every call uses it with the kwargs substituted in.
     """
+
     def _coerce(v):
         if isinstance(v, (str, int, float, bool)) or v is None:
             return v
@@ -228,13 +236,15 @@ def with_langfuse_override(
                 vars_only = {k: _coerce(v) for k, v in kwargs.items()}
                 rendered = get_prompt(
                     prompt_name,
-                    label     = label,
-                    variables = vars_only,
+                    label=label,
+                    variables=vars_only,
                 )
                 if rendered:
                     return rendered
             except Exception:
                 pass
             return fn(*args, **kwargs)
+
         return wrapper
+
     return deco

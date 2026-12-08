@@ -1,11 +1,14 @@
 """YCS ingestion route helpers and migration guard."""
+
 from __future__ import annotations
 import domains, infra
 
 from fastapi import HTTPException
 
 
-async def _raise_if_embedding_migration_needed(include_transcription: bool = True) -> None:
+async def _raise_if_embedding_migration_needed(
+    include_transcription: bool = True,
+) -> None:
     """2026-09-15: gate for the embedding-migration flow
     (`domains.ycs.ingestion.source.indexes.qdrant_index.migration`) — blocks dispatching a NEW
     ingestion run while the corpus is split across two embedding models
@@ -29,8 +32,8 @@ async def _raise_if_embedding_migration_needed(include_transcription: bool = Tru
     mismatch = await domains.ycs.ingestion.source.indexes.qdrant_index.migration.service.check_migration_needed_now()
     if mismatch is not None:
         raise HTTPException(
-            status_code = 423,
-            detail = {
+            status_code=423,
+            detail={
                 "error": "embedding_migration_required",
                 "message": (
                     f"The configured embedding model changed from "

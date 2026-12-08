@@ -1,4 +1,5 @@
 """Generate, validate, and repair read-only BD retrieval queries."""
+
 from __future__ import annotations
 import ai, domains, infra
 from .. import source

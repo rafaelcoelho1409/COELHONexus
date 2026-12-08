@@ -1,7 +1,8 @@
 """Compile the root Book Distiller workflow from direct nodes and subgraphs."""
+
 from __future__ import annotations
 import domains
-from .. import entities, service, states, subgraphs
+from .. import entities, states, subgraphs
 from ..... import nodes
 
 from typing import Any
@@ -11,7 +12,9 @@ from langgraph.graph import END, START, StateGraph
 
 def _route_start(state: states.DistillRunState) -> str:
     """Route resumed runs to the owning root stage or its containing subgraph."""
-    next_node = nodes.distill.book_distillation.subgraphs.unit_extraction.prepare_units.node.after_start(state)
+    next_node = nodes.distill.book_distillation.subgraphs.unit_extraction.prepare_units.node.after_start(
+        state
+    )
     return {
         "prepare_units": "unit_extraction",
         "prepare_chapters": "chapter_guides",
@@ -24,19 +27,24 @@ def distill_graph(checkpointer: Any | None = None):
     """Compile the resumable Distill workflow with bounded provider retries."""
     workflow = StateGraph(
         states.DistillRunState,
-        context_schema = entities.DistillDependencies,
+        context_schema=entities.DistillDependencies,
     )
-    provider_retry_policy = service.provider_retry_policy()
+
     def add_node(name, action):
         workflow.add_node(
             name,
             domains.settings.observability.service.trace_bd_node(
-                "distill", "book_distillation", name, action,
+                "distill",
+                "book_distillation",
+                name,
+                action,
             ),
         )
 
     # Subgraph
-    add_node("unit_extraction", subgraphs.unit_extraction.graphs.unit_extraction_graph())
+    add_node(
+        "unit_extraction", subgraphs.unit_extraction.graphs.unit_extraction_graph()
+    )
     # Subgraph
     add_node("chapter_guides", subgraphs.chapter_guides.graphs.chapter_guides_graph())
     add_node(
@@ -58,7 +66,9 @@ def distill_graph(checkpointer: Any | None = None):
         ["unit_extraction", "chapter_guides", "publish_report"],
     )
     workflow.add_edge("unit_extraction", "chapter_guides")
-    workflow.add_edge("chapter_guides", domains.bd.distill.ai.params.PARALLEL_DISPATCH_NODE)
+    workflow.add_edge(
+        "chapter_guides", domains.bd.distill.ai.params.PARALLEL_DISPATCH_NODE
+    )
     workflow.add_conditional_edges(
         domains.bd.distill.ai.params.PARALLEL_DISPATCH_NODE,
         nodes.distill.book_distillation.main.dispatch_parallel_stages.node.dispatch_parallel_stages,
@@ -70,4 +80,4 @@ def distill_graph(checkpointer: Any | None = None):
     workflow.add_edge("book_retrieval", "book_report")
     workflow.add_edge("book_report", "publish_report")
     workflow.add_edge("publish_report", END)
-    return workflow.compile(checkpointer = checkpointer)
+    return workflow.compile(checkpointer=checkpointer)

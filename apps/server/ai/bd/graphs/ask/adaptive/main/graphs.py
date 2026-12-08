@@ -1,5 +1,8 @@
 """Compile the root adaptive Ask workflow from its direct nodes."""
+
 from __future__ import annotations
+from typing import Any
+
 import domains
 from .. import entities, states, subgraphs
 from ..... import nodes
@@ -7,19 +10,24 @@ from ..... import nodes
 from langgraph.graph import END, START, StateGraph
 
 
-def adaptive_ask_graph():
+def adaptive_ask_graph(*, checkpointer: Any | None = None):
     """Compile the book-scoped planning, retrieval, and answer workflow."""
     workflow = StateGraph(
         states.AdaptiveAskState,
-        context_schema = entities.AskContext,
+        context_schema=entities.AskContext,
     )
+
     def add_node(name, action):
         workflow.add_node(
             name,
             domains.settings.observability.service.trace_bd_node(
-                "ask", "adaptive", name, action,
+                "ask",
+                "adaptive",
+                name,
+                action,
             ),
         )
+
     add_node(
         "plan_research",
         nodes.ask.adaptive.main.plan_research.node.plan_research,
@@ -83,4 +91,4 @@ def adaptive_ask_graph():
     workflow.add_edge("synthesize", "critic")
     workflow.add_edge("critic", "format_citations")
     workflow.add_edge("format_citations", END)
-    return workflow.compile()
+    return workflow.compile(checkpointer=checkpointer)

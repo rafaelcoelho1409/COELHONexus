@@ -1,4 +1,5 @@
 """Nodes attached directly to the root Book Distiller graph."""
+
 from __future__ import annotations
 
 from . import (

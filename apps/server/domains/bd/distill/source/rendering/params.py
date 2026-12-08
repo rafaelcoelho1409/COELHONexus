@@ -1,4 +1,5 @@
 """Limits for report rendering and PDF artifacts."""
+
 from __future__ import annotations
 
 HTML_TYPE = "text/html; charset=utf-8"

@@ -56,7 +56,8 @@ DEFAULT_BATCH_SIZE = 3
 # 3 trades a little peak throughput for meaningfully fewer 429/504
 # retries at that scale.
 EXTRACT_CONCURRENCY = max(
-    1, int(os.environ.get("YCS_NEO4J_CONCURRENCY", "3") or "3"),
+    1,
+    int(os.environ.get("YCS_NEO4J_CONCURRENCY", "3") or "3"),
 )
 
 # Hard upper bound for one Docling Graph batch. Individual LLM requests
@@ -64,7 +65,8 @@ EXTRACT_CONCURRENCY = max(
 # watchdog also covers pipeline overhead and a possible evidence retry.
 # The semaphore lease below derives from this value automatically.
 GRAPH_BATCH_TIMEOUT_S = max(
-    300.0, float(os.environ.get("YCS_NEO4J_BATCH_WATCHDOG_S", "700") or "700"),
+    300.0,
+    float(os.environ.get("YCS_NEO4J_BATCH_WATCHDOG_S", "700") or "700"),
 )
 
 # 2026-09-14: EXTRACT_CONCURRENCY only ever gated an in-process
@@ -145,14 +147,16 @@ WRITE_TIMEOUT_S = 120.0
 EMBED_COSINE_CUTOFF = 0.85
 
 # Numeric/date labels: high fuzz ratio ≠ same entity (e.g. "$100k" vs "$1M").
-NUMERIC_LABELS_SKIP: frozenset[str] = frozenset({
-    "Money",
-    "Money amount",
-    "Cost",
-    "Number",
-    "Date",
-    "Currency",
-})
+NUMERIC_LABELS_SKIP: frozenset[str] = frozenset(
+    {
+        "Money",
+        "Money amount",
+        "Cost",
+        "Number",
+        "Date",
+        "Currency",
+    }
+)
 
 SCHEMA_DISCOVERY_SAMPLE_COUNT = 3
 SCHEMA_DISCOVERY_SAMPLE_CHAR_CAP = 10000

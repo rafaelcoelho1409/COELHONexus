@@ -2,6 +2,7 @@
 
 Deprecated parsed these inline; we lift them per `docs/CODE-CONVENTIONS.md`
 §2 (`patterns.py` = pre-compiled regex at module scope)."""
+
 from __future__ import annotations
 
 import re

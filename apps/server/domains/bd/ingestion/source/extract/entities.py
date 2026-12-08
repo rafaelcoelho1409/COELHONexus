@@ -12,6 +12,7 @@ class Heading:
 @dataclass(frozen=True, slots=True)
 class Figure:
     """A picture extracted from a PDF page. `bbox` is None when Docling has no page geometry."""
+
     page_no: int
     index: int
     name: str
@@ -34,6 +35,7 @@ class PageExtract:
 @dataclass(frozen=True, slots=True)
 class SliceResult:
     """One PDF page slice with its pages, figures and structured document."""
+
     pages: tuple[PageExtract, ...]
     figures: tuple[Figure, ...]
     structured: dict | None

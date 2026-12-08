@@ -296,6 +296,46 @@
         }
       }
     },
+    "/api/v1/bd/agents/turns/{turn_id}/resume": {
+      "post": {
+        "tags": [
+          "Book Distiller"
+        ],
+        "summary": "Resume Turn",
+        "operationId": "post_bd_agents_turns_turn_id_resume",
+        "parameters": [
+          {
+            "name": "turn_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Turn Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/bd/agents/usage/{thread_id}": {
       "get": {
         "tags": [
@@ -3617,6 +3657,47 @@
                   "additionalProperties": true,
                   "title": "Response Post Ycs Agents Turns Turn Id Cancel"
                 }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ycs/ask/turns/{turn_id}/resume": {
+      "post": {
+        "tags": [
+          "YCS Ask"
+        ],
+        "summary": "Resume Turn Endpoint",
+        "description": "Continue an interrupted Ask graph from its most recent checkpoint.",
+        "operationId": "post_ycs_ask_turns_turn_id_resume",
+        "parameters": [
+          {
+            "name": "turn_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Turn Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           },

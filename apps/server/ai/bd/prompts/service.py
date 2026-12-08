@@ -1,4 +1,5 @@
 """Local-first prompt catalog and Langfuse-managed prompt resolution for BD."""
+
 from __future__ import annotations
 import domains
 
@@ -22,7 +23,9 @@ def local_prompt_catalog() -> dict[str, str]:
     catalog: dict[str, str] = {}
     PROMPT_ROOT = Path(__file__).parent
     for path in sorted(PROMPT_ROOT.rglob("SYSTEM.md")):
-        key = path.parent.relative_to(PROMPT_ROOT).as_posix().replace("/", ".")
-        name = f"bd.{key}"
+        parts = path.parent.relative_to(PROMPT_ROOT).parts
+        feature = parts[0]
+        prompt = ".".join(parts[1:]) if len(parts) > 1 else "drafter"
+        name = f"coelhonexus.bd.{feature}.prompt.{prompt}"
         catalog[name] = path.read_text(encoding="utf-8").strip()
     return catalog

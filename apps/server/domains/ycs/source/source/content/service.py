@@ -4,6 +4,7 @@ The "Imperative Shell" for the content-search subsystem. Reads top-to-
 bottom; every pure step delegates to `domain.*`; every side effect
 (subprocess, log, clock) is named explicitly here.
 """
+
 from __future__ import annotations
 import domains
 from . import domain, errors, params, schemas
@@ -38,7 +39,9 @@ class YtDlpSearchService:
         self._buffer_limit = buffer_limit
 
     async def _run(
-        self, args: list[str], timeout_s: float | None = None,
+        self,
+        args: list[str],
+        timeout_s: float | None = None,
     ) -> str:
         """Spawn `yt-dlp ...`, return stdout (UTF-8 decoded). Raises
         errors.YtDlpTimeoutError / errors.YtDlpSubprocessError on failure."""
@@ -46,15 +49,16 @@ class YtDlpSearchService:
         started = time.monotonic()
         proc = await asyncio.create_subprocess_exec(
             *args,
-            stdout = asyncio.subprocess.PIPE,
-            stderr = asyncio.subprocess.PIPE,
-            limit = self._buffer_limit,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            limit=self._buffer_limit,
         )
         try:
             stdout, stderr = await asyncio.wait_for(
-                proc.communicate(), timeout = effective,
+                proc.communicate(),
+                timeout=effective,
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             proc.kill()
             try:
                 await proc.wait()
@@ -66,7 +70,7 @@ class YtDlpSearchService:
 
         elapsed = time.monotonic() - started
         if proc.returncode != 0:
-            err = stderr.decode("utf-8", errors = "replace")
+            err = stderr.decode("utf-8", errors="replace")
             logger.info(
                 f"[yt-dlp] FAIL {elapsed:.2f}s rc={proc.returncode} "
                 f"stderr={err[:200]!r}"
@@ -74,7 +78,7 @@ class YtDlpSearchService:
             raise errors.YtDlpSubprocessError(err, proc.returncode or -1)
 
         logger.info(f"[yt-dlp] OK {elapsed:.2f}s out={len(stdout)} bytes")
-        return stdout.decode("utf-8", errors = "replace")
+        return stdout.decode("utf-8", errors="replace")
 
     async def search(self, req: schemas.SearchRequest) -> schemas.SearchResponse:
         """End-to-end: build args (pure) → run subprocess → normalize entries
@@ -82,18 +86,18 @@ class YtDlpSearchService:
         conditions = domain.build_match_conditions(req)
         fetch_count = domain.effective_fetch_count(req.max_results, conditions)
         args = domain.build_search_args(
-            query = req.query,
-            fetch_count = fetch_count,
-            sort_by_date = req.sort_by_date,
-            conditions = conditions,
-            date_after = req.date_after,
-            date_before = req.date_before,
-            age_limit = req.age_limit,
+            query=req.query,
+            fetch_count=fetch_count,
+            sort_by_date=req.sort_by_date,
+            conditions=conditions,
+            date_after=req.date_after,
+            date_before=req.date_before,
+            age_limit=req.age_limit,
             # Routes channel/playlist filters to the search-URL extractor
             # (`youtube.com/results?...&sp=<type>`). `ytsearch:` is
             # video-only, so a channel-name query like "Raiam Santos
             # McArn" would otherwise return 0 channel hits.
-            kind_filter = req.kind_filter,
+            kind_filter=req.kind_filter,
         )
 
         logger.info(
@@ -103,7 +107,7 @@ class YtDlpSearchService:
         )
         started = time.monotonic()
         async with self._semaphore:
-            stdout = await self._run(args, timeout_s = params.SEARCH_TIMEOUT_S)
+            stdout = await self._run(args, timeout_s=params.SEARCH_TIMEOUT_S)
         elapsed = time.monotonic() - started
 
         try:
@@ -138,8 +142,8 @@ class YtDlpSearchService:
         # entries without a date fall to the bottom.
         if req.sort_by_date:
             snippets.sort(
-                key = lambda s: s.upload_date or "00000000",
-                reverse = True,
+                key=lambda s: s.upload_date or "00000000",
+                reverse=True,
             )
 
         # Channel/playlist video-count fan-out. Each channel/playlist
@@ -158,20 +162,19 @@ class YtDlpSearchService:
             f"elapsed={elapsed:.2f}s"
         )
         return schemas.SearchResponse(
-            query = req.query,
-            total = len(snippets),
-            results = snippets,
-            fetched_for = fetch_count,
-            elapsed_s = round(elapsed, 3),
+            query=req.query,
+            total=len(snippets),
+            results=snippets,
+            fetched_for=fetch_count,
+            elapsed_s=round(elapsed, 3),
         )
-
 
     async def enumerate_videos(
         self,
-        source:    str,          # "channel" | "playlist"
+        source: str,  # "channel" | "playlist"
         raw_input: str,
-        limit:     int  = 100,
-        offset:    int  = 0,
+        limit: int = 100,
+        offset: int = 0,
     ) -> schemas.EnumerationResponse:
         """List videos in ONE channel or playlist with pagination. Used
         by the redesigned Channel + Playlist tabs to render a master+row
@@ -202,16 +205,16 @@ class YtDlpSearchService:
             "--flat-playlist",
             "--dump-single-json",
             "--no-warnings",
-            "--playlist-items", f"{lo}:{hi}",
+            "--playlist-items",
+            f"{lo}:{hi}",
             target_url,
         ]
         logger.info(
-            f"[ycs:enumerate] source={source} target={target_url!r} "
-            f"items={lo}-{hi}"
+            f"[ycs:enumerate] source={source} target={target_url!r} items={lo}-{hi}"
         )
         started = time.monotonic()
         async with self._semaphore:
-            stdout = await self._run(args, timeout_s = params.SEARCH_TIMEOUT_S)
+            stdout = await self._run(args, timeout_s=params.SEARCH_TIMEOUT_S)
         elapsed = time.monotonic() - started
 
         try:
@@ -249,9 +252,7 @@ class YtDlpSearchService:
         # already IS the channel, so we mirror it.
         chan = data.get("channel") or (title if source == "channel" else None)
 
-        has_more = (
-            total_n is not None and (offset + len(snippets)) < total_n
-        ) or (
+        has_more = (total_n is not None and (offset + len(snippets)) < total_n) or (
             # Fallback: if we got exactly `limit` items and total is
             # unknown, assume there are more.
             total_n is None and len(snippets) >= (hi - lo + 1)
@@ -262,20 +263,20 @@ class YtDlpSearchService:
             f"page_items={len(snippets)} total={total_n} elapsed={elapsed:.2f}s"
         )
         return schemas.EnumerationResponse(
-            source    = source,
-            source_id = raw_input,
-            title     = title,
-            channel   = chan,
-            total     = total_n,
-            offset    = int(offset),
-            limit     = max(1, min(int(limit), 500)),
-            has_more  = has_more,
-            items     = snippets,
+            source=source,
+            source_id=raw_input,
+            title=title,
+            channel=chan,
+            total=total_n,
+            offset=int(offset),
+            limit=max(1, min(int(limit), 500)),
+            has_more=has_more,
+            items=snippets,
         )
 
     async def enumerate_all_video_ids(
         self,
-        source:    str,          # "channel" | "playlist"
+        source: str,  # "channel" | "playlist"
         raw_input: str,
     ) -> list[str]:
         """Walk the ENTIRE channel/playlist in one yt-dlp call, returning
@@ -307,16 +308,16 @@ class YtDlpSearchService:
             "yt-dlp",
             "--flat-playlist",
             "--no-warnings",
-            "--print", "%(id)s",
+            "--print",
+            "%(id)s",
             target_url,
         ]
-        logger.info(
-            f"[ycs:enumerate-all] source={source} target={target_url!r}"
-        )
+        logger.info(f"[ycs:enumerate-all] source={source} target={target_url!r}")
         started = time.monotonic()
         async with self._semaphore:
             stdout = await self._run(
-                args, timeout_s = params.ENUMERATE_ALL_TIMEOUT_S,
+                args,
+                timeout_s=params.ENUMERATE_ALL_TIMEOUT_S,
             )
         elapsed = time.monotonic() - started
 
@@ -338,8 +339,8 @@ class YtDlpSearchService:
     async def preview_videos(
         self,
         video_ids: list[str],
-        limit:     int = 100,
-        offset:    int = 0,
+        limit: int = 100,
+        offset: int = 0,
     ) -> schemas.EnumerationResponse:
         """Fetch yt-dlp metadata for a list of video IDs and project
         into the same schemas.EnumerationResponse shape Channel/Playlist tabs
@@ -358,15 +359,15 @@ class YtDlpSearchService:
         page_ids = ids[lo:hi]
         if not page_ids:
             return schemas.EnumerationResponse(
-                source    = "videos",
-                source_id = "",
-                title     = None,
-                channel   = None,
-                total     = total,
-                offset    = lo,
-                limit     = max(1, min(int(limit), 500)),
-                has_more  = False,
-                items     = [],
+                source="videos",
+                source_id="",
+                title=None,
+                channel=None,
+                total=total,
+                offset=lo,
+                limit=max(1, min(int(limit), 500)),
+                has_more=False,
+                items=[],
             )
 
         extractor = domains.ycs.ingestion.source.extract.service.get_extractor()
@@ -381,27 +382,28 @@ class YtDlpSearchService:
         for v in videos:
             d = v.model_dump() if hasattr(v, "model_dump") else dict(v)
             normalized = {
-                "id":              d.get("id") or "",
-                "kind":            "video",
-                "title":           d.get("title"),
-                "url":             d.get("webpage_url") or f"https://www.youtube.com/watch?v={d.get('id', '')}",
-                "duration":        d.get("duration"),
+                "id": d.get("id") or "",
+                "kind": "video",
+                "title": d.get("title"),
+                "url": d.get("webpage_url")
+                or f"https://www.youtube.com/watch?v={d.get('id', '')}",
+                "duration": d.get("duration"),
                 "duration_string": d.get("duration_string"),
-                "view_count":      d.get("view_count"),
-                "like_count":      d.get("like_count"),
-                "channel":         d.get("channel"),
-                "channel_id":      d.get("channel_id"),
-                "channel_url":     d.get("channel_url"),
-                "thumbnail":       (
+                "view_count": d.get("view_count"),
+                "like_count": d.get("like_count"),
+                "channel": d.get("channel"),
+                "channel_id": d.get("channel_id"),
+                "channel_url": d.get("channel_url"),
+                "thumbnail": (
                     domain._absolutize_thumbnail_url(d.get("thumbnail_url") or "")
                     or domain.pick_best_thumbnail(d.get("thumbnails"))
                 ),
-                "description":     d.get("description"),
-                "upload_date":     d.get("upload_date"),
-                "timestamp":         d.get("timestamp"),
+                "description": d.get("description"),
+                "upload_date": d.get("upload_date"),
+                "timestamp": d.get("timestamp"),
                 "release_timestamp": d.get("release_timestamp"),
-                "live_status":     d.get("live_status"),
-                "availability":    d.get("availability"),
+                "live_status": d.get("live_status"),
+                "availability": d.get("availability"),
             }
             if not normalized["id"]:
                 continue
@@ -424,15 +426,15 @@ class YtDlpSearchService:
             f"slice={lo}:{hi} elapsed={elapsed:.2f}s"
         )
         return schemas.EnumerationResponse(
-            source    = "videos",
-            source_id = "",
-            title     = "Pasted videos",
-            channel   = None,
-            total     = total,
-            offset    = lo,
-            limit     = max(1, min(int(limit), 500)),
-            has_more  = (lo + len(page_ids)) < total,
-            items     = snippets,
+            source="videos",
+            source_id="",
+            title="Pasted videos",
+            channel=None,
+            total=total,
+            offset=lo,
+            limit=max(1, min(int(limit), 500)),
+            has_more=(lo + len(page_ids)) < total,
+            items=snippets,
         )
 
     async def _probe_video_count(self, probe_url: str) -> int | None:
@@ -444,12 +446,13 @@ class YtDlpSearchService:
             "yt-dlp",
             "--flat-playlist",
             "--dump-single-json",
-            "--playlist-items", "1",
+            "--playlist-items",
+            "1",
             "--no-warnings",
             probe_url,
         ]
         try:
-            stdout = await self._run(args, timeout_s = 15.0)
+            stdout = await self._run(args, timeout_s=15.0)
         except Exception as e:
             logger.info(f"[ycs:search] count-probe FAIL {probe_url}: {e}")
             return None
@@ -464,7 +467,8 @@ class YtDlpSearchService:
             return None
 
     async def _populate_video_counts(
-        self, snippets: list[schemas.VideoSnippet],
+        self,
+        snippets: list[schemas.VideoSnippet],
     ) -> None:
         """In-place fill of `video_count` for every channel/playlist
         snippet. Probes run in parallel under the same semaphore that
@@ -492,7 +496,7 @@ class YtDlpSearchService:
 
         await asyncio.gather(
             *[_one(s, u) for s, u in probe_targets],
-            return_exceptions = False,
+            return_exceptions=False,
         )
 
 

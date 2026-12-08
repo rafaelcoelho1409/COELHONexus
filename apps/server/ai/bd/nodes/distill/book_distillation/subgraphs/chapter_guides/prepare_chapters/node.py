@@ -1,4 +1,5 @@
 """Prepare chapter inputs and route chapter synthesis batches."""
+
 from __future__ import annotations
 import domains
 from ....... import graphs
@@ -19,24 +20,26 @@ async def prepare_chapters(
             len(graph_state.get("completed_units", [])),
         )
 
-        async def report_unit_progress(unit_id: str, status: str, total_count: int) -> None:
+        async def report_unit_progress(
+            unit_id: str, status: str, total_count: int
+        ) -> None:
             await graphs.service.report_node_item_progress(
                 dependencies.progress_callback,
                 "prepare_chapters",
                 unit_id,
                 status,
-                total_count = total_count,
+                total_count=total_count,
             )
 
         result = await domains.bd.distill.ai.synthesize.service.prepare_chapters(
             dependencies.storage,
             graph_state,
-            on_unit_progress = report_unit_progress,
+            on_unit_progress=report_unit_progress,
         )
         await graphs.service.report(
             dependencies.progress_callback,
-            kind = "chapter_plan",
-            total_chapters = len(result.get("chapter_group_refs", [])),
+            kind="chapter_plan",
+            total_chapters=len(result.get("chapter_group_refs", [])),
         )
         await graphs.service.report_node_work_plan(
             dependencies.progress_callback,
@@ -64,5 +67,5 @@ async def prepare_chapters(
         dependencies.progress_callback,
         "prepare_chapters",
         execute,
-        controls = dependencies.controls,
+        controls=dependencies.controls,
     )

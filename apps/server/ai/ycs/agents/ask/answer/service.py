@@ -1,7 +1,8 @@
 """Shared YCS transcript-grounded answer-generation service."""
+
 from __future__ import annotations
 import domains
-from .. import schemas, service as ask_service
+from .. import schemas, service
 from .... import skills
 from . import agent
 
@@ -18,18 +19,18 @@ def _render_supported_claims(answer, records: list[dict], claim_limit: int):
     evidence_ids: list[str] = []
     for claim in answer.claims[:claim_limit]:
         text = str(claim.text or "").strip()
-        claim_ids = list(dict.fromkeys(
-            str(item) for item in claim.evidence_ids
-            if str(item) in available_ids
-        ))
+        claim_ids = list(
+            dict.fromkeys(
+                str(item) for item in claim.evidence_ids if str(item) in available_ids
+            )
+        )
         if not text or not claim_ids:
             continue
         new_ids = [item for item in claim_ids if item not in evidence_ids]
         if len(evidence_ids) + len(new_ids) > 12:
-            new_ids = new_ids[:12 - len(evidence_ids)]
+            new_ids = new_ids[: 12 - len(evidence_ids)]
             claim_ids = [
-                item for item in claim_ids
-                if item in evidence_ids or item in new_ids
+                item for item in claim_ids if item in evidence_ids or item in new_ids
             ]
         if not claim_ids:
             continue
@@ -55,7 +56,7 @@ async def generate_fast_answer(state: dict, answerer) -> dict:
 async def generate_structured_answer(state: dict, answerer, *, mode: str) -> dict:
     """Generate atomic video claims tied to graded transcript passages."""
     domains.settings.llm_counter.service.set_node(
-        node = "synthesize" if mode == "deep" else "generate"
+        node="synthesize" if mode == "deep" else "generate"
     )
     grading_failed = bool(state.get("grading_error_type"))
     documents = (
@@ -71,8 +72,7 @@ async def generate_structured_answer(state: dict, answerer, *, mode: str) -> dic
         documents = list(state.get("pre_grade_documents") or [])[:12]
         used_pre_grade_candidates = bool(documents)
     records = [
-        domains.ycs.ask.ai.evidence.domain.evidence_record(item)
-        for item in documents
+        domains.ycs.ask.ai.evidence.domain.evidence_record(item) for item in documents
     ]
     question = str(state.get("question") or "")
     corpus_wide = domains.ycs.ask.ai.retriever.domain.asks_for_corpus_wide_coverage(
@@ -102,7 +102,8 @@ async def generate_structured_answer(state: dict, answerer, *, mode: str) -> dic
     } - {""}
     scope_coverage = (
         "complete"
-        if graph_scope_video_count and len(candidate_video_ids) >= graph_scope_video_count
+        if graph_scope_video_count
+        and len(candidate_video_ids) >= graph_scope_video_count
         else "partial"
         if graph_scope_video_count
         else "unknown"
@@ -117,9 +118,11 @@ async def generate_structured_answer(state: dict, answerer, *, mode: str) -> dic
             f" The indexed graph scope contains {graph_scope_video_count} videos, and the evidence "
             f"provided here represents {len(candidate_video_ids)}; explicitly describe the answer "
             "as partial if any indexed videos are unrepresented."
-            if graph_scope_video_count else ""
+            if graph_scope_video_count
+            else ""
         )
-        if corpus_wide else ""
+        if corpus_wide
+        else ""
     )
     # Coverage describes how much of the user's requested scope the corpus
     # supports; it does not mean that every retained passage is irrelevant.
@@ -167,11 +170,13 @@ async def generate_structured_answer(state: dict, answerer, *, mode: str) -> dic
         ),
     }
     try:
-        answer = await ask_service.invoke(
-            answerer, schemas.EvidenceAnswer, payload,
-            skill_files = skills.service.files_for("ask_answerer"),
+        answer = await service.invoke(
+            answerer,
+            schemas.EvidenceAnswer,
+            payload,
+            skill_files=skills.service.files_for("ask_answerer"),
         )
-    except Exception as error:  # noqa: BLE001 — return a safe state when generation fails.
+    except Exception as error:
         logger.exception("YCS Ask %s answer generation failed", mode.title())
         return {
             "generation": (
@@ -180,7 +185,7 @@ async def generate_structured_answer(state: dict, answerer, *, mode: str) -> dic
             ),
             "evidence_ids": [],
             "generation_claims": [],
-            "generation_error_type": ask_service.failure_type(error),
+            "generation_error_type": service.failure_type(error),
             "generation_recovery_attempted": False,
             "generation_used_pre_grade_candidates": used_pre_grade_candidates,
         }
@@ -208,9 +213,11 @@ async def generate_structured_answer(state: dict, answerer, *, mode: str) -> dic
             ),
         }
         try:
-            answer = await ask_service.invoke(
-                answerer, schemas.EvidenceAnswer, recovery_payload,
-                skill_files = skills.service.files_for("ask_answerer"),
+            answer = await service.invoke(
+                answerer,
+                schemas.EvidenceAnswer,
+                recovery_payload,
+                skill_files=skills.service.files_for("ask_answerer"),
             )
             rendered, claims, selected_ids = _render_supported_claims(
                 answer, records, min(claim_limit, 4)
@@ -230,7 +237,8 @@ async def generate_structured_answer(state: dict, answerer, *, mode: str) -> dic
         return {
             "generation": (
                 "I could not verify a direct answer from the retrieved video transcripts."
-                if records else "No indexed transcript evidence was retrieved for this question."
+                if records
+                else "No indexed transcript evidence was retrieved for this question."
             ),
             "generation_abstention_reason": "no_supported_claims",
             "evidence_ids": [],

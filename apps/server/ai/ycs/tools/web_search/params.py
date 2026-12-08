@@ -1,4 +1,5 @@
 """Tuning values for the YCS web-search tool."""
+
 from __future__ import annotations
 
 

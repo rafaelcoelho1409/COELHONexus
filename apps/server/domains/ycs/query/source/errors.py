@@ -1,5 +1,5 @@
-"""ycs/query — exceptions for the raw-DSL read-only safety guards.
-"""
+"""ycs/query — exceptions for the raw-DSL read-only safety guards."""
+
 from __future__ import annotations
 
 

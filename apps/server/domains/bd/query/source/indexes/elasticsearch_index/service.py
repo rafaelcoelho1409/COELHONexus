@@ -1,4 +1,5 @@
 """Read-only Elasticsearch query and schema operations for BD."""
+
 from __future__ import annotations
 import infra
 from ... import domain, errors, params
@@ -16,7 +17,7 @@ async def run_raw_query(body_text: str) -> dict[str, Any]:
     try:
         parsed = domain.parse_elasticsearch_body(body_text)
     except errors.QueryNotAllowed as error:
-        return domain.raw_response(backend, ok = False, error = str(error))
+        return domain.raw_response(backend, ok=False, error=str(error))
 
     started = time.monotonic()
     notes = []
@@ -25,17 +26,19 @@ async def run_raw_query(body_text: str) -> dict[str, Any]:
     try:
         client = infra.elasticsearch.service.get_es()
         result = await client.search(
-            index = ",".join(params.ELASTICSEARCH_INDEX_NAMES),
-            body = parsed.body,
+            index=",".join(params.ELASTICSEARCH_INDEX_NAMES),
+            body=parsed.body,
         )
     except Exception as error:  # noqa: BLE001 - backend failures belong in the query result envelope.
-        logger.warning(f"[bd:query:elasticsearch] failed: {type(error).__name__}: {error}")
+        logger.warning(
+            f"[bd:query:elasticsearch] failed: {type(error).__name__}: {error}"
+        )
         return domain.raw_response(
             backend,
-            ok = False,
-            error = f"{type(error).__name__}: {str(error)[:300]}",
-            notes = notes,
-            took_ms = int((time.monotonic() - started) * 1000),
+            ok=False,
+            error=f"{type(error).__name__}: {str(error)[:300]}",
+            notes=notes,
+            took_ms=int((time.monotonic() - started) * 1000),
         )
 
     raw_hits = result.get("hits", {}).get("hits", [])
@@ -48,21 +51,30 @@ async def run_raw_query(body_text: str) -> dict[str, Any]:
         section_path = source_fields.get("section_path") or []
         if isinstance(section_path, list):
             section_path = " › ".join(str(section) for section in section_path)
-        summary = source_fields.get("title") or section_path or source_fields.get("book_id") or item.get("_id", "")
+        summary = (
+            source_fields.get("title")
+            or section_path
+            or source_fields.get("book_id")
+            or item.get("_id", "")
+        )
         hits.append({"summary": str(summary), "raw": item})
     return domain.raw_response(
         backend,
-        notes = notes,
-        took_ms = int((time.monotonic() - started) * 1000),
-        total = int(total or 0),
-        hits = hits,
+        notes=notes,
+        took_ms=int((time.monotonic() - started) * 1000),
+        total=int(total or 0),
+        hits=hits,
     )
 
 
 async def query_schema() -> dict[str, Any]:
     mappings = {
-        infra.elasticsearch.keys.INDEX_BD_INGESTION: infra.elasticsearch.schemas.BD_INGESTION_MAPPING["mappings"],
-        infra.elasticsearch.keys.INDEX_BD_RAG_PASSAGES: infra.elasticsearch.schemas.BD_RAG_PASSAGES_MAPPING["mappings"],
+        infra.elasticsearch.keys.INDEX_BD_INGESTION: infra.elasticsearch.schemas.BD_INGESTION_MAPPING[
+            "mappings"
+        ],
+        infra.elasticsearch.keys.INDEX_BD_RAG_PASSAGES: infra.elasticsearch.schemas.BD_RAG_PASSAGES_MAPPING[
+            "mappings"
+        ],
     }
     indices: dict[str, Any] = {}
     live_mapping_count = 0
@@ -83,16 +95,20 @@ async def query_schema() -> dict[str, Any]:
         mapping = mappings[name]
         doc_count = None
         try:
-            live = await client.indices.get_mapping(index = name)
+            live = await client.indices.get_mapping(index=name)
             mapping = (live.get(name) or {}).get("mappings") or mapping
             live_mapping_count += 1
         except Exception as error:  # noqa: BLE001 - keep the declared mapping if ES is unavailable.
-            logger.debug(f"[bd:query:schema:elasticsearch] mapping lookup failed for {name}: {error}")
+            logger.debug(
+                f"[bd:query:schema:elasticsearch] mapping lookup failed for {name}: {error}"
+            )
         try:
-            count = await client.count(index = name)
+            count = await client.count(index=name)
             doc_count = int(count.get("count", 0))
         except Exception as error:  # noqa: BLE001 - schema remains useful when counts are unavailable.
-            logger.debug(f"[bd:query:schema:elasticsearch] count lookup failed for {name}: {error}")
+            logger.debug(
+                f"[bd:query:schema:elasticsearch] count lookup failed for {name}: {error}"
+            )
         indices[name] = {"mappings": mapping, "doc_count": doc_count}
     return {
         "indices": indices,
@@ -114,12 +130,15 @@ async def validate_query(body_text: str) -> tuple[bool, str | None]:
         parsed = domain.parse_elasticsearch_body(body_text)
         client = infra.elasticsearch.service.get_es()
         result = await client.indices.validate_query(
-            index = ",".join(params.ELASTICSEARCH_INDEX_NAMES),
-            body = {"query": parsed.body.get("query", {"match_all": {}})},
-            explain = True,
+            index=",".join(params.ELASTICSEARCH_INDEX_NAMES),
+            body={"query": parsed.body.get("query", {"match_all": {}})},
+            explain=True,
         )
     except Exception as error:  # noqa: BLE001 - return backend validation details for one repair attempt.
-        return False, f"Elasticsearch rejected query validation: {type(error).__name__}: {str(error)[:300]}"
+        return (
+            False,
+            f"Elasticsearch rejected query validation: {type(error).__name__}: {str(error)[:300]}",
+        )
     if result.get("valid", False):
         return True, None
     explanations = result.get("explanations") or []
@@ -128,4 +147,7 @@ async def validate_query(body_text: str) -> tuple[bool, str | None]:
         for item in explanations
         if isinstance(item, dict) and (item.get("error") or item.get("explanation"))
     )
-    return False, f"Elasticsearch marked the query invalid{': ' + details if details else '.'}"
+    return (
+        False,
+        f"Elasticsearch marked the query invalid{': ' + details if details else '.'}",
+    )

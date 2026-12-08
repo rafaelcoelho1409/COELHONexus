@@ -41,7 +41,7 @@ spec:
             - -A
             - infra.celery.service:app
             - worker
-            # Suffixed queue names (e.g. "llm-local") prevent dev/prod cross-steal on shared Valkey.
+            # Environment-scoped names (e.g. "coelhonexus-ycs-local") prevent dev/prod cross-steal on shared Valkey.
             - -Q
             - {{- $env := .Values.environment -}}{{- $queues := splitList "," .Values.celery.queues -}}{{- $suffixed := list -}}{{- range $queues -}}{{- $suffixed = append $suffixed (printf "%s-%s" . $env) -}}{{- end }} {{ join "," $suffixed }}
             - -c

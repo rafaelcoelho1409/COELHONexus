@@ -1,4 +1,5 @@
 """Thin LangGraph node for bounded page repair and output persistence."""
+
 from __future__ import annotations
 from . import service
 from ....... import graphs
@@ -21,7 +22,7 @@ async def repair_pages(
             runtime.context.write_artifact,
             runtime.context.specialists,
             runtime.context.progress_callback,
-            patch_verifier = runtime.context.patch_verifier,
-            read_source_page_image = runtime.context.read_source_page_image,
+            patch_verifier=runtime.context.patch_verifier,
+            read_source_page_image=runtime.context.read_source_page_image,
         ),
     )

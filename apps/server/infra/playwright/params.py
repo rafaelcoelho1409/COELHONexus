@@ -1,4 +1,5 @@
 """Playwright browser-service endpoints (CDP over HTTP) + CDP helper tunables."""
+
 from __future__ import annotations
 
 import os
@@ -14,8 +15,8 @@ CDP_HEADED = os.environ.get(
     "http://playwright.playwright.svc.cluster.local:9222",
 )
 
-CDP_PROBE_TIMEOUT_S = 10   # /json/version, /json/list
-CDP_CLOSE_TIMEOUT_S = 5    # /json/close/<id>
+CDP_PROBE_TIMEOUT_S = 10  # /json/version, /json/list
+CDP_CLOSE_TIMEOUT_S = 5  # /json/close/<id>
 CDP_BLANK_PAGE_PROBE_TIMEOUT_S = 5
 
 # Non-page targets that pile up on the long-lived sidecar and crash `connect_over_cdp`.

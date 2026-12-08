@@ -16,6 +16,7 @@ Env vars (init no-ops when OTEL_EXPORTER_OTLP_ENDPOINT is unset):
   OTEL_SERVICE_VERSION          → default `1.0.0`
   OTEL_RESOURCE_ATTRIBUTES      → comma-separated `k=v` extras
 """
+
 from __future__ import annotations
 import infra
 from . import domain, entities, keys, params
@@ -26,6 +27,7 @@ import logging
 from collections.abc import Callable, Iterator, Mapping
 
 from opentelemetry import baggage, context, metrics, trace
+from opentelemetry.trace import Status, StatusCode
 from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import (
     OTLPMetricExporter,
 )
@@ -56,6 +58,9 @@ logger = logging.getLogger(__name__)
 _otel_initialized: bool = False
 _tracer = None
 _meter = None
+_tracer_provider = None
+_meter_provider = None
+_otel_shutdown = False
 _instruments: dict = {}
 
 
@@ -65,6 +70,7 @@ _instruments: dict = {}
 # invariant, not orchestration — this just wires the shared instance onto
 # the noisy loggers.
 # ---------------------------------------------------------------------------
+
 
 def quiet_otel_export_logs() -> None:
     """Idempotent — same filter instance reused so Celery-fork re-init
@@ -76,10 +82,11 @@ def quiet_otel_export_logs() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Resource + exporter builders — Alloy (gRPC) and LangFuse v3 (HTTP). Each is
+# Resource + exporter builders — Alloy (gRPC) and Langfuse (HTTP). Each is
 # best-effort: failure logs + returns False so a flaky backend doesn't block
 # init.
 # ---------------------------------------------------------------------------
+
 
 def build_resource() -> Resource:
     attrs: dict = {
@@ -89,9 +96,9 @@ def build_resource() -> Resource:
         "service.namespace": params.SERVICE_NAMESPACE,
     }
     if params.GIT_SHA:
-        attrs["service.git_sha"] = params.GIT_SHA
+        attrs[keys.BUILD_GIT_SHA] = params.GIT_SHA
     if params.HELM_CHART_VERSION:
-        attrs["service.helm_chart_version"] = params.HELM_CHART_VERSION
+        attrs[keys.BUILD_HELM_CHART_VERSION] = params.HELM_CHART_VERSION
     if params.RESOURCE_ATTRIBUTES:
         attrs.update(domain.parse_resource_attributes(params.RESOURCE_ATTRIBUTES))
     return Resource.create(attrs)
@@ -111,9 +118,7 @@ def add_alloy_exporter(tracer_provider) -> bool:
     """gRPC OTLP → Alloy → LGTM."""
     endpoint = params.OTLP_ENDPOINT
     if not endpoint:
-        logger.info(
-            "[otel] OTEL_EXPORTER_OTLP_ENDPOINT unset — Alloy export disabled"
-        )
+        logger.info("[otel] OTEL_EXPORTER_OTLP_ENDPOINT unset — Alloy export disabled")
         return False
     try:
         exporter = GRPCOTLPSpanExporter(
@@ -138,15 +143,23 @@ class FilterSpanProcessor(SpanProcessor):
     """Processor-side gate: forwards only spans `keep(name, attributes)` accepts.
     Reduces queue pressure before the authoritative `FilterSpanExporter`."""
 
-    def __init__(self, inner: SpanProcessor, keep: Callable[[str, Mapping], bool]) -> None:
+    def __init__(
+        self,
+        inner: SpanProcessor,
+        keep: Callable[[str, Mapping], bool],
+        span_keep: Callable[[object], bool] | None = None,
+    ) -> None:
         self._inner = inner
         self._keep = keep
+        self._span_keep = span_keep
 
     def on_start(self, span, parent_context=None):
         self._inner.on_start(span, parent_context)
 
     def on_end(self, span) -> None:
-        if self._keep(span.name or "", dict(span.attributes or {})):
+        keep_attributes = self._keep(span.name or "", dict(span.attributes or {}))
+        keep_span = self._span_keep is None or self._span_keep(span)
+        if keep_attributes and keep_span:
             self._inner.on_end(span)
 
     def shutdown(self) -> None:
@@ -160,14 +173,22 @@ class FilterSpanExporter(SpanExporter):
     """Last gate before export; spans `keep(name, attributes)` rejects are
     dropped here."""
 
-    def __init__(self, inner: SpanExporter, keep: Callable[[str, Mapping], bool]) -> None:
+    def __init__(
+        self,
+        inner: SpanExporter,
+        keep: Callable[[str, Mapping], bool],
+        span_keep: Callable[[object], bool] | None = None,
+    ) -> None:
         self._inner = inner
         self._keep = keep
+        self._span_keep = span_keep
 
     def export(self, spans) -> SpanExportResult:
         kept = tuple(
-            span for span in spans
+            span
+            for span in spans
             if self._keep(span.name or "", dict(span.attributes or {}))
+            and (self._span_keep is None or self._span_keep(span))
         )
         if not kept:
             return SpanExportResult.SUCCESS
@@ -190,21 +211,28 @@ def add_filtered_http_exporter(
     headers: dict[str, str],
     timeout_s: int,
     keep: Callable[[str, Mapping], bool],
+    span_keep: Callable[[object], bool] | None = None,
 ) -> None:
     """OTLP/HTTP export of only the spans `keep` accepts, batched with the shared
     BatchSpanProcessor settings. The backend adapter (e.g. `infra.langfuse`)
     owns the endpoint, credentials and the keep policy; this owns the mechanics."""
-    raw_exporter = HTTPOTLPSpanExporter(endpoint=endpoint, headers=headers, timeout=timeout_s)
+    raw_exporter = HTTPOTLPSpanExporter(
+        endpoint=endpoint, headers=headers, timeout=timeout_s
+    )
     tracer_provider.add_span_processor(
         FilterSpanProcessor(
-            BatchSpanProcessor(FilterSpanExporter(raw_exporter, keep), **_bsp_kwargs()),
+            BatchSpanProcessor(
+                FilterSpanExporter(raw_exporter, keep, span_keep), **_bsp_kwargs()
+            ),
             keep,
+            span_keep,
         )
     )
 
 
 def add_metric_exporter() -> None:
     """gRPC OTLP metrics → Alloy. LangFuse doesn't ingest metrics."""
+    global _meter_provider
     endpoint = params.OTLP_ENDPOINT
     if not endpoint:
         return
@@ -220,18 +248,17 @@ def add_metric_exporter() -> None:
             resource=build_resource(),
             metric_readers=[reader],
         )
+        _meter_provider = provider
         metrics.set_meter_provider(provider)
         logger.info("[otel] metric exporter attached → Alloy gRPC OTLP")
     except Exception as e:
         logger.warning(
-            f"[otel] failed to attach metric exporter "
-            f"({type(e).__name__}: {e})"
+            f"[otel] failed to attach metric exporter ({type(e).__name__}: {e})"
         )
 
 
 # ---------------------------------------------------------------------------
-# Baggage propagation — stamp cross-cutting identifiers (study_id, channel_id,
-# digest_id, tenant, arm_name, session_id, user_id) into the active OTel
+# Baggage propagation — stamp cross-cutting context identifiers into the active OTel
 # context so every child span auto-inherits them. No kwargs threading through
 # 10 layers.
 #
@@ -244,6 +271,7 @@ def add_metric_exporter() -> None:
 # entries onto span attributes. Without it baggage still propagates through
 # context but won't appear on spans.
 # ---------------------------------------------------------------------------
+
 
 def get_baggage_processor():
     """Return a BaggageSpanProcessor mirroring keys.ALLOWED_BAGGAGE_KEYS
@@ -271,7 +299,8 @@ def bag_context(**kwargs: str | None) -> Iterator[None]:
     for key, value in kwargs.items():
         if value is None:
             continue
-        ctx = baggage.set_baggage(key, str(value), context=ctx)
+        baggage_key = keys.BAGGAGE_CONTEXT_KEYS.get(key, key)
+        ctx = baggage.set_baggage(baggage_key, str(value), context=ctx)
     token = context.attach(ctx)
     try:
         yield
@@ -290,6 +319,7 @@ def bag_context(**kwargs: str | None) -> Iterator[None]:
 # — recorders treat it as a no-op.
 # ---------------------------------------------------------------------------
 
+
 def _ensure_instruments() -> dict:
     if _instruments:
         return _instruments
@@ -297,8 +327,11 @@ def _ensure_instruments() -> dict:
         meter = get_meter()
         for spec in entities.INSTRUMENTS:
             kwargs = domain.instrument_kwargs(spec.name, spec.description, spec.unit)
-            factory = (meter.create_counter if spec.kind == "counter"
-                       else meter.create_histogram)
+            factory = (
+                meter.create_counter
+                if spec.kind == "counter"
+                else meter.create_histogram
+            )
             _instruments[spec.key] = factory(**kwargs)
         logger.info(f"[otel-metrics] {len(_instruments)} instruments registered")
     except Exception as e:
@@ -314,6 +347,7 @@ def get_instrument(key: str):
 # ---------------------------------------------------------------------------
 # Bootstrap
 # ---------------------------------------------------------------------------
+
 
 def _instrument_libraries() -> None:
     """Auto-instrument httpx/logging/celery once per process.
@@ -339,7 +373,7 @@ def init_otel(also_instrument_fastapi_app=None) -> bool:
     """Bootstrap SDK with dual export. Idempotent. `also_instrument_fastapi_app`
     is the FastAPI() instance to auto-instrument (passed from lifespan AFTER
     the app is built; Celery workers skip it)."""
-    global _otel_initialized, _tracer, _meter
+    global _otel_initialized, _tracer, _meter, _tracer_provider
 
     if _otel_initialized:
         if also_instrument_fastapi_app is not None:
@@ -357,6 +391,7 @@ def init_otel(also_instrument_fastapi_app=None) -> bool:
 
         resource = build_resource()
         tracer_provider = TracerProvider(resource=resource)
+        _tracer_provider = tracer_provider
 
         if (bsp := get_baggage_processor()) is not None:
             tracer_provider.add_span_processor(bsp)
@@ -367,12 +402,14 @@ def init_otel(also_instrument_fastapi_app=None) -> bool:
 
         trace.set_tracer_provider(tracer_provider)
         _tracer = trace.get_tracer(
-            params.INSTRUMENTATION_SCOPE_NAME, params.INSTRUMENTATION_SCOPE_VERSION,
+            params.INSTRUMENTATION_SCOPE_NAME,
+            params.INSTRUMENTATION_SCOPE_VERSION,
         )
 
         add_metric_exporter()
         _meter = metrics.get_meter(
-            params.INSTRUMENTATION_SCOPE_NAME, params.INSTRUMENTATION_SCOPE_VERSION,
+            params.INSTRUMENTATION_SCOPE_NAME,
+            params.INSTRUMENTATION_SCOPE_VERSION,
         )
 
         _instrument_libraries()
@@ -388,14 +425,55 @@ def init_otel(also_instrument_fastapi_app=None) -> bool:
                 logger.warning(f"[otel] FastAPI instrumentation failed: {e}")
 
         _otel_initialized = True
-        exporters = domain.active_exporter_names(alloy_ok=alloy_ok, langfuse_ok=langfuse_ok)
+        exporters = domain.active_exporter_names(
+            alloy_ok=alloy_ok, langfuse_ok=langfuse_ok
+        )
         logger.info(
             f"[otel] initialized — exporters=[{', '.join(exporters) or 'none'}]"
         )
         return True
-    except Exception as e:
-        logger.exception(f"[otel] init failed: {type(e).__name__}: {e}")
+    except Exception:
+        logger.exception("[otel] init failed")
         return False
+
+
+def shutdown_otel(timeout_millis: int = 5000) -> None:
+    """Flush and stop process-local OTel exporters during graceful shutdown."""
+    global _otel_shutdown
+    if _otel_shutdown:
+        return
+    _otel_shutdown = True
+
+    providers = tuple(
+        provider
+        for provider in (_tracer_provider, _meter_provider)
+        if provider is not None
+    )
+    for provider in providers:
+        force_flush = getattr(provider, "force_flush", None)
+        if not callable(force_flush):
+            continue
+        try:
+            if not force_flush(timeout_millis=timeout_millis):
+                logger.warning("[otel] exporter flush timed out during shutdown")
+        except Exception as error:
+            logger.warning(
+                "[otel] exporter flush failed during shutdown (%s)",
+                type(error).__name__,
+            )
+
+    try:
+        infra.langfuse.service.shutdown()
+    except Exception as error:
+        logger.warning("[otel] Langfuse SDK shutdown failed (%s)", type(error).__name__)
+
+    for provider in providers:
+        try:
+            provider.shutdown()
+        except Exception as error:
+            logger.warning(
+                "[otel] provider shutdown failed (%s)", type(error).__name__
+            )
 
 
 def get_tracer():
@@ -444,9 +522,13 @@ def current_trace_id() -> str | None:
 # the domains and the other infra modules used to copy.
 # ---------------------------------------------------------------------------
 
+
 @contextlib.contextmanager
 def client_span(
-    name: str, attributes: Mapping[str, object] | None = None, *, kind = None,
+    name: str,
+    attributes: Mapping[str, object] | None = None,
+    *,
+    kind=None,
 ) -> Iterator[object | None]:
     """Span `name` (CLIENT kind unless `kind` says otherwise) around a call to an
     external system. None-valued attributes are dropped. On an exception the span
@@ -457,14 +539,16 @@ def client_span(
         return
     with tracer.start_as_current_span(
         name,
-        kind       = kind if kind is not None else trace.SpanKind.CLIENT,
-        attributes = {k: v for k, v in (attributes or {}).items() if v is not None},
+        kind=kind if kind is not None else trace.SpanKind.CLIENT,
+        attributes={k: v for k, v in (attributes or {}).items() if v is not None},
+        record_exception=False,
+        set_status_on_exception=False,
     ) as span:
         try:
             yield span
         except Exception as e:
             span.set_attribute("error.type", type(e).__name__)
-            span.record_exception(e)
+            span.set_status(Status(StatusCode.ERROR))
             raise
 
 
@@ -506,14 +590,20 @@ def node_tracer(
     Each call of a decorated node becomes a top-level span `<span_prefix>.<name>`
     (workflow-node kind, kept by the LangFuse gate) carrying `<prefix>.node`, the
     attributes `state_attrs(state)` returns (each prefixed `<prefix>.`), and
-    `<prefix>.ok` / `.error_type` / `.error_message` on completion. `context`, when
+    `<prefix>.ok` / `.error_type` on completion. `prefix` is the
+    full `coelhonexus.<product>.<feature>` namespace. `context`, when
     given, is a context-manager factory `(state, node_name)` entered around the whole
     call, spans or not, so model usage remains attributable."""
+
     def traced(name: str) -> Callable:
         def decorator(fn: Callable) -> Callable:
             @functools.wraps(fn)
             async def wrapper(state: dict, *args, **kwargs):
-                with context(state, name) if context is not None else contextlib.nullcontext():
+                with (
+                    context(state, name)
+                    if context is not None
+                    else contextlib.nullcontext()
+                ):
                     tracer = get_tracer()
                     if tracer is None:
                         # OTel not initialized (local dev without env) — run node without tracing.
@@ -528,7 +618,10 @@ def node_tracer(
                         infra.langfuse.keys.OBS_META_STAGE: stage,
                     }
                     with tracer.start_as_current_span(
-                        f"{span_prefix}.{name}", attributes = attrs,
+                        f"{span_prefix}.{name}",
+                        attributes=attrs,
+                        record_exception=False,
+                        set_status_on_exception=False,
                     ) as span:
                         try:
                             result = await fn(state, *args, **kwargs)
@@ -537,11 +630,13 @@ def node_tracer(
                         except Exception as e:
                             span.set_attribute(f"{prefix}.ok", False)
                             span.set_attribute(f"{prefix}.error_type", type(e).__name__)
-                            span.set_attribute(f"{prefix}.error_message", str(e)[:200])
-                            span.record_exception(e)
+                            span.set_status(Status(StatusCode.ERROR))
                             raise
+
             return wrapper
+
         return decorator
+
     return traced
 
 

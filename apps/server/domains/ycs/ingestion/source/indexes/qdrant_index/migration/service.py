@@ -33,6 +33,7 @@ alias transparently. `create_alias` re-points an alias that already
 exists (no separate delete needed) but 409s if the alias NAME collides
 with a REAL collection — so cutover only needs to pre-delete when
 `QDRANT_COLLECTION` is still a real (pre-migration) collection."""
+
 from __future__ import annotations
 import domains, infra
 import domains.ycs.ingestion.source.indexes.qdrant_index.migration.task
@@ -69,12 +70,16 @@ async def check_migration_needed_now() -> dict[str, str] | None:
     Qdrant needs to share this ONE check, not re-derive it per router."""
     qdrant = _build_qdrant()
     try:
-        return await check_migration_needed(qdrant, domains.settings.embeddings.service.get_configured_model())
+        return await check_migration_needed(
+            qdrant, domains.settings.embeddings.service.get_configured_model()
+        )
     finally:
         await qdrant.close()
 
 
-async def get_active_collection_name(qdrant: infra.qdrant.service.AsyncQdrantClient) -> str:
+async def get_active_collection_name(
+    qdrant: infra.qdrant.service.AsyncQdrantClient,
+) -> str:
     """The REAL physical collection `QDRANT_COLLECTION` currently
     resolves to — read-only, informational (Settings page "current
     collection" display). Returns the literal `QDRANT_COLLECTION` name
@@ -83,14 +88,19 @@ async def get_active_collection_name(qdrant: infra.qdrant.service.AsyncQdrantCli
     try:
         resp = await qdrant.get_aliases()
         for a in resp.aliases:
-            if a.alias_name == domains.ycs.ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION:
+            if (
+                a.alias_name
+                == domains.ycs.ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION
+            ):
                 return a.collection_name
     except Exception as e:
         logger.debug(f"[ycs:embedding_migration] alias lookup failed: {e}")
     return domains.ycs.ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION
 
 
-async def check_migration_needed(qdrant: infra.qdrant.service.AsyncQdrantClient, configured_pinned_id: str) -> dict[str, str] | None:
+async def check_migration_needed(
+    qdrant: infra.qdrant.service.AsyncQdrantClient, configured_pinned_id: str
+) -> dict[str, str] | None:
     """None if nothing needs migrating (no active collection yet, its
     stored model already matches, or the user is in "auto" mode —
     explicitly opted OUT of the strict-consistency guarantee, so drift
@@ -102,18 +112,22 @@ async def check_migration_needed(qdrant: infra.qdrant.service.AsyncQdrantClient,
     if (
         not configured_pinned_id
         or configured_pinned_id.strip().lower() == "auto"
-        or not await qdrant.collection_exists(domains.ycs.ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION)
+        or not await qdrant.collection_exists(
+            domains.ycs.ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION
+        )
     ):
         return None
     try:
         points, _ = await qdrant.scroll(
-            collection_name = domains.ycs.ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION,
-            limit = 1,
-            with_payload = ["embedding_model"],
-            with_vectors = False,
+            collection_name=domains.ycs.ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION,
+            limit=1,
+            with_payload=["embedding_model"],
+            with_vectors=False,
         )
     except Exception as e:
-        logger.warning(f"[ycs:embedding_migration] check failed: {type(e).__name__}: {e}")
+        logger.warning(
+            f"[ycs:embedding_migration] check failed: {type(e).__name__}: {e}"
+        )
         return None
     if not points:
         return None
@@ -157,19 +171,27 @@ async def start_migration(
     existing = await get_migration_state(redis)
     if existing and existing.get("status") == "running":
         return existing
-    physical = domain.physical_collection_name(domains.ycs.ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION, to_model, dimensions)
+    physical = domain.physical_collection_name(
+        domains.ycs.ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION,
+        to_model,
+        dimensions,
+    )
     # Fresh collection — `ensure_collection`'s model-mismatch guard can
     # never fire here (nothing stored yet to mismatch against).
-    await domains.ycs.ingestion.source.indexes.qdrant_index.service.ensure_collection(qdrant, dimensions, to_model, collection_name = physical)
+    await domains.ycs.ingestion.source.indexes.qdrant_index.service.ensure_collection(
+        qdrant, dimensions, to_model, collection_name=physical
+    )
     state = {
-        "status":              "running",
-        "from_model":          from_model,
-        "to_model":            to_model,
+        "status": "running",
+        "from_model": from_model,
+        "to_model": to_model,
         "physical_collection": physical,
-        "task_id":             "",
-        "started_at":          time.time(),
+        "task_id": "",
+        "started_at": time.time(),
     }
-    await redis.set(keys.migration_state_key(), json.dumps(state), ex = params.MIGRATION_STATE_TTL_S)
+    await redis.set(
+        keys.migration_state_key(), json.dumps(state), ex=params.MIGRATION_STATE_TTL_S
+    )
     logger.info(
         f"[ycs:embedding_migration] started: {from_model!r} -> {to_model!r} "
         f"(physical={physical!r})"
@@ -182,7 +204,9 @@ async def set_migration_task_id(redis: Any, task_id: str) -> None:
     if not state:
         return
     state["task_id"] = task_id
-    await redis.set(keys.migration_state_key(), json.dumps(state), ex = params.MIGRATION_STATE_TTL_S)
+    await redis.set(
+        keys.migration_state_key(), json.dumps(state), ex=params.MIGRATION_STATE_TTL_S
+    )
 
 
 async def dispatch_migration(
@@ -205,14 +229,24 @@ async def dispatch_migration(
     re-embed task's OWN id as what callers poll, so live progress is
     visible immediately."""
     state = await start_migration(
-        redis, qdrant, from_model = from_model, to_model = to_model, dimensions = dimensions,
+        redis,
+        qdrant,
+        from_model=from_model,
+        to_model=to_model,
+        dimensions=dimensions,
     )
     if state.get("task_id"):
         return state  # already dispatched (idempotency hit in start_migration)
 
     physical = state["physical_collection"]
-    sig = domains.ycs.ingestion.source.indexes.qdrant_index.tasks.task.ingest_to_qdrant.si(video_ids = None, collection_name = physical)
-    sig.link(domains.ycs.ingestion.source.indexes.qdrant_index.migration.task.finalize_embedding_migration.si(physical))
+    sig = domains.ycs.ingestion.source.indexes.qdrant_index.tasks.task.ingest_to_qdrant.si(
+        video_ids=None, collection_name=physical
+    )
+    sig.link(
+        domains.ycs.ingestion.source.indexes.qdrant_index.migration.task.finalize_embedding_migration.si(
+            physical
+        )
+    )
     result = sig.apply_async()
 
     await set_migration_task_id(redis, result.id)
@@ -220,7 +254,9 @@ async def dispatch_migration(
     return state
 
 
-async def cutover(redis: Any, qdrant: infra.qdrant.service.AsyncQdrantClient, physical_collection: str) -> None:
+async def cutover(
+    redis: Any, qdrant: infra.qdrant.service.AsyncQdrantClient, physical_collection: str
+) -> None:
     """Atomically re-point the `QDRANT_COLLECTION` alias at the newly
     migrated physical collection, then clear migration state. Safe to
     call whether `QDRANT_COLLECTION` is currently a real (pre-migration)
@@ -228,17 +264,25 @@ async def cutover(redis: Any, qdrant: infra.qdrant.service.AsyncQdrantClient, ph
     entirely — see this module's docstring for the verified Qdrant
     behavior this relies on."""
     real_names = {c.name for c in (await qdrant.get_collections()).collections}
-    if domains.ycs.ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION in real_names:
-        await qdrant.delete_collection(domains.ycs.ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION)
+    if (
+        domains.ycs.ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION
+        in real_names
+    ):
+        await qdrant.delete_collection(
+            domains.ycs.ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION
+        )
     with infra.qdrant.service.admin_span(
-        operation = "update_collection_aliases",
-        collection = domains.ycs.ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION,
+        operation="update_collection_aliases",
+        collection=domains.ycs.ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION,
     ):
         await qdrant.update_collection_aliases(
-            change_aliases_operations = [
-                infra.qdrant.service.models.CreateAliasOperation(create_alias = infra.qdrant.service.models.CreateAlias(
-                    collection_name = physical_collection, alias_name = domains.ycs.ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION,
-                )),
+            change_aliases_operations=[
+                infra.qdrant.service.models.CreateAliasOperation(
+                    create_alias=infra.qdrant.service.models.CreateAlias(
+                        collection_name=physical_collection,
+                        alias_name=domains.ycs.ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION,
+                    )
+                ),
             ],
         )
     await redis.delete(keys.migration_state_key())

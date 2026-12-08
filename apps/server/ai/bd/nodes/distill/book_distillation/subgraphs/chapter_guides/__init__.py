@@ -1,4 +1,5 @@
 """Nodes owned by the chapter guides subgraph."""
+
 from __future__ import annotations
 
 from . import (

@@ -1,4 +1,5 @@
 """Transient state for one YCS adaptive Ask run."""
+
 from __future__ import annotations
 
 import operator
@@ -7,7 +8,7 @@ from typing import Annotated, TypedDict
 from langchain_core.documents import Document
 
 
-class AdaptiveAskState(TypedDict, total = False):
+class AdaptiveAskState(TypedDict, total=False):
     question: str
     thread_id: str
     turn_id: str

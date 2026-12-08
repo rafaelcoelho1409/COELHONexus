@@ -1,4 +1,5 @@
 """Book-scoped cleanup across the BD retrieval projections."""
+
 from __future__ import annotations
 
 import asyncio
@@ -15,11 +16,11 @@ async def delete_book(book_id: str) -> dict[str, int]:
     )
     results = await asyncio.gather(
         *(delete_store(book_id) for _name, delete_store in stores),
-        return_exceptions = True,
+        return_exceptions=True,
     )
     deleted: dict[str, int] = {}
     errors: dict[str, str] = {}
-    for (name, _delete_store), result in zip(stores, results, strict = True):
+    for (name, _delete_store), result in zip(stores, results, strict=True):
         if isinstance(result, asyncio.CancelledError):
             raise result
         if isinstance(result, Exception):

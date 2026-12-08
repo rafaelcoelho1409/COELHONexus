@@ -23,9 +23,16 @@ class ChapterStructureInferenceTests(unittest.TestCase):
 
         self.assertEqual([chapter["first_page"] for chapter in inferred], [4, 12, 19])
         self.assertEqual(len(inferred), 3)
-        self.assertTrue(all(chapter["structure_inference"] == "sequential_numbered_page_headings" for chapter in inferred))
+        self.assertTrue(
+            all(
+                chapter["structure_inference"] == "sequential_numbered_page_headings"
+                for chapter in inferred
+            )
+        )
 
-    def test_unnumbered_fallback_uses_only_repeated_top_level_heading_evidence(self) -> None:
+    def test_unnumbered_fallback_uses_only_repeated_top_level_heading_evidence(
+        self,
+    ) -> None:
         inferred = self.domain.infer_heading_chapter_structure(
             {
                 2: ["Introduction", "The opening subsection"],
@@ -37,11 +44,14 @@ class ChapterStructureInferenceTests(unittest.TestCase):
             {2: [2, 3], 7: [2, 3], 13: [2, 3]},
         )
 
-        self.assertEqual([item["title"] for item in inferred], [
-            "Introduction",
-            "Principles of Strategy",
-            "Applying the Method",
-        ])
+        self.assertEqual(
+            [item["title"] for item in inferred],
+            [
+                "Introduction",
+                "Principles of Strategy",
+                "Applying the Method",
+            ],
+        )
         self.assertEqual(inferred[0]["last_page"], 6)
 
     def test_repeated_heading_fallback_requires_three_distinct_pages(self) -> None:
@@ -53,10 +63,16 @@ class ChapterStructureInferenceTests(unittest.TestCase):
 
         self.assertEqual(inferred, [])
 
-    def test_arbitration_retains_usable_outline_and_preserves_both_candidates(self) -> None:
+    def test_arbitration_retains_usable_outline_and_preserves_both_candidates(
+        self,
+    ) -> None:
         source = [{"title": "Part One", "first_page": 1, "last_page": 40}]
         inferred = [
-            {"title": f"Chapter {index}", "first_page": index * 10, "last_page": index * 10 + 9}
+            {
+                "title": f"Chapter {index}",
+                "first_page": index * 10,
+                "last_page": index * 10 + 9,
+            }
             for index in range(1, 4)
         ]
 
@@ -70,10 +86,16 @@ class ChapterStructureInferenceTests(unittest.TestCase):
         self.assertEqual(resolution["chapters"], source)
         self.assertEqual(resolution["inferred_chapters_candidate"], inferred)
 
-    def test_arbitration_uses_richer_page_backed_candidate_for_collapsed_outline(self) -> None:
+    def test_arbitration_uses_richer_page_backed_candidate_for_collapsed_outline(
+        self,
+    ) -> None:
         source = [{"title": "The whole book", "first_page": 1, "last_page": 40}]
         inferred = [
-            {"title": f"Chapter {index}", "first_page": index * 10, "last_page": index * 10 + 9}
+            {
+                "title": f"Chapter {index}",
+                "first_page": index * 10,
+                "last_page": index * 10 + 9,
+            }
             for index in range(1, 4)
         ]
 

@@ -8,4 +8,6 @@ SYSTEM_PROMPT = (
 
 
 def get_system_prompt() -> str:
-    return service.get_system_prompt("bd.ingestion.page_auditor", SYSTEM_PROMPT)
+    return service.get_system_prompt(
+        "coelhonexus.bd.ingestion.prompt.page_auditor", SYSTEM_PROMPT
+    )

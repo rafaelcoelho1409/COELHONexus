@@ -1,4 +1,5 @@
 """Build deterministic chapter-search execution and replay inputs."""
+
 from __future__ import annotations
 import domains
 
@@ -18,11 +19,13 @@ def prepare_retrieval(
     replay_targets = {*source_names, "persist_search_results"}
     if replay_target in replay_targets:
         if isinstance(persisted_context, dict):
-            output.update({
-                key: persisted_context[key]
-                for key in domains.bd.distill.ai.retrieval_context.domain.PERSISTED_FIELDS
-                if key in persisted_context
-            })
+            output.update(
+                {
+                    key: persisted_context[key]
+                    for key in domains.bd.distill.ai.retrieval_context.domain.PERSISTED_FIELDS
+                    if key in persisted_context
+                }
+            )
         output["retrieval_sources_to_run"] = (
             [replay_target] if replay_target in source_names else []
         )

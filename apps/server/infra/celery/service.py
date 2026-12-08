@@ -14,6 +14,7 @@ The log-record bootstrap below mirrors `main.py`'s on purpose instead
 of importing it: the worker cannot import the FastAPI app (it would
 pull the whole web lifespan into every fork).
 """
+
 from __future__ import annotations
 import domains, infra
 
@@ -56,7 +57,7 @@ from . import keys, params
 
 from celery import Celery, chain, group
 from celery.result import AsyncResult
-from celery.signals import worker_process_init
+from celery.signals import worker_process_init, worker_process_shutdown
 from celery.utils.log import get_task_logger
 
 
@@ -105,14 +106,16 @@ def revoke(task_id: str, **kwargs) -> None:
 def inspect_task_by_args(task_name: str, task_args: tuple[str, ...]) -> str | None:
     """Return active, reserved, or absent when worker inspection is complete; None means unknown."""
     try:
-        inspector = app.control.inspect(timeout = 2.0)
+        inspector = app.control.inspect(timeout=2.0)
         workers = inspector.ping()
         if not workers:
             return None
         active = inspector.active()
         reserved = inspector.reserved()
     except Exception as error:
-        logger.warning("[celery] task inspection failed (%s: %s)", type(error).__name__, error)
+        logger.warning(
+            "[celery] task inspection failed (%s: %s)", type(error).__name__, error
+        )
         return None
     if active is None or reserved is None:
         return None
@@ -164,7 +167,23 @@ def _worker_process_init(**_kwargs) -> None:
         )
 
 
+@worker_process_shutdown.connect(weak=False)
+def _worker_process_shutdown(**_kwargs) -> None:
+    try:
+        infra.opentelemetry.service.shutdown_otel()
+    except Exception as error:
+        logger.warning(
+            "[worker-shutdown] OTel shutdown failed (%s)", type(error).__name__
+        )
+
+
 # Public surface for the rest of the code (the re-exports are intentional).
 __all__ = [
-    "AsyncResult", "app", "chain", "get_result", "get_task_logger", "group", "revoke",
+    "AsyncResult",
+    "app",
+    "chain",
+    "get_result",
+    "get_task_logger",
+    "group",
+    "revoke",
 ]

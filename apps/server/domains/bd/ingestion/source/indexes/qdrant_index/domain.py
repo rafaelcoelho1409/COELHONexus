@@ -1,4 +1,5 @@
 """Stable identifiers for dense and sparse vector records."""
+
 from __future__ import annotations
 from . import params
 from ... import chunking
@@ -22,7 +23,9 @@ def index_profile() -> dict[str, object]:
 
 
 def index_profile_fingerprint() -> str:
-    encoded = json.dumps(index_profile(), ensure_ascii = False, sort_keys = True, separators = (",", ":"))
+    encoded = json.dumps(
+        index_profile(), ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
@@ -44,7 +47,9 @@ def point_id(
 ) -> str:
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     profile_segment = f":{profile_fingerprint}" if profile_fingerprint else ""
-    return str(uuid.uuid5(
-        uuid.NAMESPACE_URL,
-        f"bd:{book_id}:{agentic_run_id}:{revision}:{page}:{chunk}:{digest}{profile_segment}",
-    ))
+    return str(
+        uuid.uuid5(
+            uuid.NAMESPACE_URL,
+            f"bd:{book_id}:{agentic_run_id}:{revision}:{page}:{chunk}:{digest}{profile_segment}",
+        )
+    )

@@ -1,4 +1,5 @@
 """Pure validation and transformation rules for BD Distill synthesis."""
+
 from __future__ import annotations
 import domains
 from . import patterns
@@ -17,7 +18,7 @@ def book_synthesis_context(
     ]
     selected_ids: list[str] = []
     seen_ids: set[str] = set()
-    for offset in range(max((len(ids) for ids in ids_by_guide), default = 0)):
+    for offset in range(max((len(ids) for ids in ids_by_guide), default=0)):
         for ids in ids_by_guide:
             if offset >= len(ids):
                 continue
@@ -56,8 +57,13 @@ def _book_citation_ids(value: Any) -> list[str]:
     def visit(item: Any) -> None:
         if isinstance(item, dict):
             for key, child in item.items():
-                if key in domains.bd.distill.ai.params.BOOK_CITATION_FIELDS and isinstance(child, list):
-                    found.extend(unit_id for unit_id in child if isinstance(unit_id, str))
+                if (
+                    key in domains.bd.distill.ai.params.BOOK_CITATION_FIELDS
+                    and isinstance(child, list)
+                ):
+                    found.extend(
+                        unit_id for unit_id in child if isinstance(unit_id, str)
+                    )
                 else:
                     visit(child)
         elif isinstance(item, list):
@@ -71,16 +77,28 @@ def _book_citation_ids(value: Any) -> list[str]:
 def _filter_book_summary(value: Any, allowed_ids: set[str]) -> Any:
     """Remove summary claims whose citations are outside the compact prompt evidence set."""
     if isinstance(value, list):
-        return [filtered for item in value if (filtered := _filter_book_summary(item, allowed_ids)) is not None]
+        return [
+            filtered
+            for item in value
+            if (filtered := _filter_book_summary(item, allowed_ids)) is not None
+        ]
     if not isinstance(value, dict):
         return value
 
     filtered = {}
     for key, item in value.items():
         if key in domains.bd.distill.ai.params.BOOK_CITATION_FIELDS:
-            retained = list(dict.fromkeys(
-                unit_id for unit_id in item if isinstance(unit_id, str) and unit_id in allowed_ids
-            )) if isinstance(item, list) else []
+            retained = (
+                list(
+                    dict.fromkeys(
+                        unit_id
+                        for unit_id in item
+                        if isinstance(unit_id, str) and unit_id in allowed_ids
+                    )
+                )
+                if isinstance(item, list)
+                else []
+            )
             if retained:
                 filtered[key] = retained
             continue
@@ -90,18 +108,26 @@ def _filter_book_summary(value: Any, allowed_ids: set[str]) -> Any:
 
     if "learning_unit_ids" in value and not filtered.get("learning_unit_ids"):
         return None
-    if "overview_learning_unit_ids" in value and not filtered.get("overview_learning_unit_ids"):
+    if "overview_learning_unit_ids" in value and not filtered.get(
+        "overview_learning_unit_ids"
+    ):
         filtered.pop("overview", None)
         filtered.pop("overview_attribution", None)
-    if "central_thesis_learning_unit_ids" in value and not filtered.get("central_thesis_learning_unit_ids"):
+    if "central_thesis_learning_unit_ids" in value and not filtered.get(
+        "central_thesis_learning_unit_ids"
+    ):
         filtered.pop("central_thesis", None)
         filtered.pop("central_thesis_attribution", None)
-    if "recommendation_learning_unit_ids" in value and not filtered.get("recommendation_learning_unit_ids"):
+    if "recommendation_learning_unit_ids" in value and not filtered.get(
+        "recommendation_learning_unit_ids"
+    ):
         return None
     return filtered
 
 
-def chapter_required_text_ids(synthesis: domains.bd.distill.ai.schemas.ChapterSynthesis) -> set[str]:
+def chapter_required_text_ids(
+    synthesis: domains.bd.distill.ai.schemas.ChapterSynthesis,
+) -> set[str]:
     """Collect IDs for required chapter prose, leaving optional visuals independently checkable."""
     ids = set(synthesis.overview_learning_unit_ids)
     for lesson in [*synthesis.lessons, *synthesis.open_questions]:
@@ -124,42 +150,52 @@ def fallback_chapter_synthesis(
         title = unit.get("title")
         claim = unit.get("claim")
         explanation = unit.get("explanation")
-        if not all(isinstance(value, str) and value.strip() for value in (unit_id, title)):
+        if not all(
+            isinstance(value, str) and value.strip() for value in (unit_id, title)
+        ):
             continue
         if not isinstance(explanation, str) or not explanation.strip():
             explanation = claim if isinstance(claim, str) else ""
         if not explanation.strip():
             continue
-        claim_text = claim.strip() if isinstance(claim, str) and claim.strip() else explanation.strip()
+        claim_text = (
+            claim.strip()
+            if isinstance(claim, str) and claim.strip()
+            else explanation.strip()
+        )
         lesson_text = _bounded_text(f"{claim_text} {explanation.strip()}", 3000)
         attribution = unit.get("attribution")
         if attribution not in ("book", "agent_inference"):
             attribution = "book"
-        lessons.append(domains.bd.distill.ai.schemas.ChapterLesson(
-            title = _bounded_text(title.strip(), 180),
-            explanation = lesson_text,
-            attribution = attribution,
-            learning_unit_ids = [unit_id],
-        ))
+        lessons.append(
+            domains.bd.distill.ai.schemas.ChapterLesson(
+                title=_bounded_text(title.strip(), 180),
+                explanation=lesson_text,
+                attribution=attribution,
+                learning_unit_ids=[unit_id],
+            )
+        )
         overview_attributions.append(attribution)
 
     if not lessons:
         raise ValueError("verified learning units cannot produce a chapter fallback")
 
     return domains.bd.distill.ai.schemas.ChapterSynthesis(
-        overview = "This section is summarized by the verified lessons below.",
-        overview_attribution = "agent_inference" if "agent_inference" in overview_attributions else "book",
-        overview_learning_unit_ids = [lesson.learning_unit_ids[0] for lesson in lessons],
-        lessons = lessons,
-        open_questions = [],
-        learning_objectives = [],
-        practice_items = [],
-        source_figures = [],
-        diagrams = [],
-        equations = [],
-        charts = [],
-        timelines = [],
-        maps = [],
+        overview="This section is summarized by the verified lessons below.",
+        overview_attribution="agent_inference"
+        if "agent_inference" in overview_attributions
+        else "book",
+        overview_learning_unit_ids=[lesson.learning_unit_ids[0] for lesson in lessons],
+        lessons=lessons,
+        open_questions=[],
+        learning_objectives=[],
+        practice_items=[],
+        source_figures=[],
+        diagrams=[],
+        equations=[],
+        charts=[],
+        timelines=[],
+        maps=[],
     )
 
 
@@ -167,7 +203,7 @@ def _bounded_text(value: str, limit: int) -> str:
     normalized = " ".join(value.split())
     if len(normalized) <= limit:
         return normalized
-    return normalized[:limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+    return normalized[: limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
 
 
 def chapter_citation_issues(
@@ -190,7 +226,10 @@ def chapter_citation_issues(
     )
     fields.extend(
         [
-            (f"learning_objectives[{index}].learning_unit_ids", objective.learning_unit_ids)
+            (
+                f"learning_objectives[{index}].learning_unit_ids",
+                objective.learning_unit_ids,
+            )
             for index, objective in enumerate(synthesis.learning_objectives)
         ]
     )
@@ -213,7 +252,9 @@ def repair_chapter_citations(
 ) -> tuple[domains.bd.distill.ai.schemas.ChapterSynthesis, list[str]]:
     """Keep only resolvable prose citations and omit lessons left without support."""
     if not available_ids:
-        raise ValueError("chapter synthesis cannot be repaired without input learning-unit IDs")
+        raise ValueError(
+            "chapter synthesis cannot be repaired without input learning-unit IDs"
+        )
 
     review_flags: list[str] = []
 
@@ -224,9 +265,13 @@ def repair_chapter_citations(
         item_label = "lesson" if field == "lessons" else "open question"
         retained = []
         for item in items:
-            valid_ids = list(dict.fromkeys(
-                unit_id for unit_id in item.learning_unit_ids if unit_id in available_ids
-            ))
+            valid_ids = list(
+                dict.fromkeys(
+                    unit_id
+                    for unit_id in item.learning_unit_ids
+                    if unit_id in available_ids
+                )
+            )
             unknown_count = len(set(item.learning_unit_ids) - available_ids)
             if unknown_count:
                 review_flags.append(
@@ -237,16 +282,20 @@ def repair_chapter_citations(
                     f"Omitted {item_label} without a resolvable source citation: {item.title}."
                 )
                 continue
-            retained.append(item.model_copy(update = {"learning_unit_ids": valid_ids}))
+            retained.append(item.model_copy(update={"learning_unit_ids": valid_ids}))
         return retained
 
     lessons = retain_supported(synthesis.lessons, "lessons")
     open_questions = retain_supported(synthesis.open_questions, "open_questions")
     learning_objectives = []
     for objective in synthesis.learning_objectives:
-        valid_ids = list(dict.fromkeys(
-            unit_id for unit_id in objective.learning_unit_ids if unit_id in available_ids
-        ))
+        valid_ids = list(
+            dict.fromkeys(
+                unit_id
+                for unit_id in objective.learning_unit_ids
+                if unit_id in available_ids
+            )
+        )
         if not valid_ids:
             review_flags.append(
                 f"Omitted objective without a resolvable source citation: {objective.objective_id}."
@@ -256,44 +305,68 @@ def repair_chapter_citations(
             review_flags.append(
                 f"Removed unresolved citations from objective {objective.objective_id}."
             )
-        learning_objectives.append(objective.model_copy(update = {"learning_unit_ids": valid_ids}))
+        learning_objectives.append(
+            objective.model_copy(update={"learning_unit_ids": valid_ids})
+        )
     allowed_objective_ids = {item.objective_id for item in learning_objectives}
     practice_items = []
     for item in synthesis.practice_items:
-        valid_ids = list(dict.fromkeys(
-            unit_id for unit_id in item.learning_unit_ids if unit_id in available_ids
-        ))
-        valid_objective_ids = list(dict.fromkeys(
-            objective_id for objective_id in item.objective_ids if objective_id in allowed_objective_ids
-        ))
+        valid_ids = list(
+            dict.fromkeys(
+                unit_id
+                for unit_id in item.learning_unit_ids
+                if unit_id in available_ids
+            )
+        )
+        valid_objective_ids = list(
+            dict.fromkeys(
+                objective_id
+                for objective_id in item.objective_ids
+                if objective_id in allowed_objective_ids
+            )
+        )
         if not valid_ids or not valid_objective_ids:
             review_flags.append(
                 f"Omitted practice item without resolvable objective and source citations: {item.practice_id}."
             )
             continue
-        if len(valid_ids) != len(item.learning_unit_ids) or len(valid_objective_ids) != len(item.objective_ids):
+        if len(valid_ids) != len(item.learning_unit_ids) or len(
+            valid_objective_ids
+        ) != len(item.objective_ids):
             review_flags.append(
                 f"Removed unresolved citations from practice item {item.practice_id}."
             )
-        practice_items.append(item.model_copy(update = {
-            "learning_unit_ids": valid_ids,
-            "objective_ids": valid_objective_ids,
-        }))
-    overview_ids = list(dict.fromkeys(
-        unit_id for unit_id in synthesis.overview_learning_unit_ids if unit_id in available_ids
-    ))
-    unknown_overview_count = len(set(synthesis.overview_learning_unit_ids) - available_ids)
+        practice_items.append(
+            item.model_copy(
+                update={
+                    "learning_unit_ids": valid_ids,
+                    "objective_ids": valid_objective_ids,
+                }
+            )
+        )
+    overview_ids = list(
+        dict.fromkeys(
+            unit_id
+            for unit_id in synthesis.overview_learning_unit_ids
+            if unit_id in available_ids
+        )
+    )
+    unknown_overview_count = len(
+        set(synthesis.overview_learning_unit_ids) - available_ids
+    )
     if unknown_overview_count:
         review_flags.append(
             f"Removed {unknown_overview_count} unresolved citation(s) from the overview."
         )
     overview_attribution = synthesis.overview_attribution
     if not overview_ids:
-        overview_ids = list(dict.fromkeys(
-            unit_id
-            for item in [*lessons, *open_questions]
-            for unit_id in item.learning_unit_ids
-        ))
+        overview_ids = list(
+            dict.fromkeys(
+                unit_id
+                for item in [*lessons, *open_questions]
+                for unit_id in item.learning_unit_ids
+            )
+        )
         if not overview_ids:
             # The overview summarizes this supplied section; broad source refs are safer than
             # attaching an invented ID or failing all otherwise completed chapter work.
@@ -303,14 +376,16 @@ def repair_chapter_citations(
             "Rebuilt overview citations from resolvable section sources; review its attribution."
         )
 
-    repaired = synthesis.model_copy(update = {
-        "overview_attribution": overview_attribution,
-        "overview_learning_unit_ids": overview_ids,
-        "lessons": lessons,
-        "open_questions": open_questions,
-        "learning_objectives": learning_objectives,
-        "practice_items": practice_items,
-    })
+    repaired = synthesis.model_copy(
+        update={
+            "overview_attribution": overview_attribution,
+            "overview_learning_unit_ids": overview_ids,
+            "lessons": lessons,
+            "open_questions": open_questions,
+            "learning_objectives": learning_objectives,
+            "practice_items": practice_items,
+        }
+    )
     return repaired, review_flags
 
 
@@ -369,10 +444,12 @@ def merge_visual_artifacts(
     data to it leaves nested diagrams, charts, and other structures as dictionaries,
     while downstream checks expect their typed schema objects.
     """
-    return domains.bd.distill.ai.schemas.ChapterSynthesis.model_validate({
-        **synthesis.model_dump(mode = "python"),
-        **visuals.model_dump(mode = "python"),
-    })
+    return domains.bd.distill.ai.schemas.ChapterSynthesis.model_validate(
+        {
+            **synthesis.model_dump(mode="python"),
+            **visuals.model_dump(mode="python"),
+        }
+    )
 
 
 def visual_evidence_issues(
@@ -410,21 +487,29 @@ def visual_evidence_issues(
                     issue = "diagram edge cites an unavailable learning unit"
                     break
                 if not _evidence_matches(edge.evidence, edge.learning_unit_ids, by_id):
-                    issue = "diagram edge evidence does not match its cited learning units"
+                    issue = (
+                        "diagram edge evidence does not match its cited learning units"
+                    )
                     break
         if issue is not None:
             issues.append(("diagram", index, diagram.title, issue))
 
     for index, equation in enumerate(synthesis.equations):
         issue = None
-        if not set(equation.learning_unit_ids) <= available_ids or not _evidence_matches(
-            equation.evidence, equation.learning_unit_ids, by_id,
+        if not set(
+            equation.learning_unit_ids
+        ) <= available_ids or not _evidence_matches(
+            equation.evidence,
+            equation.learning_unit_ids,
+            by_id,
         ):
             issue = "equation evidence does not match its cited learning units"
         numeric_tokens = patterns.NUMBER_RE.findall(equation.latex)
         if issue is None:
             for token in numeric_tokens:
-                if not _number_occurs_in_evidence(float(token.rstrip("%").replace(",", "")), equation.evidence):
+                if not _number_occurs_in_evidence(
+                    float(token.rstrip("%").replace(",", "")), equation.evidence
+                ):
                     issue = "equation contains a number absent from its cited evidence"
                     break
         if issue is not None:
@@ -444,7 +529,9 @@ def visual_evidence_issues(
             if not set(row.learning_unit_ids) <= available_ids:
                 issue = "chart row cites an unavailable learning unit"
                 break
-            if row.evidence and not _evidence_matches(row.evidence, row.learning_unit_ids, by_id):
+            if row.evidence and not _evidence_matches(
+                row.evidence, row.learning_unit_ids, by_id
+            ):
                 issue = "chart row evidence does not match its cited learning units"
                 break
             for quote in row.external_evidence:
@@ -462,7 +549,9 @@ def visual_evidence_issues(
             for value in row.values.values():
                 if isinstance(value, (int, float)) and not isinstance(value, bool):
                     if not _number_occurs_in_evidence(value, row_evidence):
-                        issue = "chart row contains a number absent from its cited evidence"
+                        issue = (
+                            "chart row contains a number absent from its cited evidence"
+                        )
                         break
                 elif isinstance(value, str) and not any(
                     _normalize_evidence_quote(value).casefold()
@@ -481,7 +570,9 @@ def visual_evidence_issues(
                 issue = "timeline event cites an unavailable learning unit"
                 break
             if not _evidence_matches(event.evidence, event.learning_unit_ids, by_id):
-                issue = "timeline event evidence does not match its cited learning units"
+                issue = (
+                    "timeline event evidence does not match its cited learning units"
+                )
                 break
         if issue is not None:
             issues.append(("timeline", index, timeline.title, issue))
@@ -493,14 +584,18 @@ def visual_evidence_issues(
             if not set(properties.learning_unit_ids) <= available_ids:
                 issue = "map feature cites an unavailable learning unit"
                 break
-            if not _evidence_matches(properties.evidence, properties.learning_unit_ids, by_id):
+            if not _evidence_matches(
+                properties.evidence, properties.learning_unit_ids, by_id
+            ):
                 issue = "map feature evidence does not match its cited learning units"
                 break
             if any(
                 not _number_occurs_in_evidence(value, properties.evidence)
                 for value in _coordinate_values(feature.geometry.coordinates)
             ):
-                issue = "map coordinates contain a number absent from the cited evidence"
+                issue = (
+                    "map coordinates contain a number absent from the cited evidence"
+                )
                 break
         if issue is not None:
             issues.append(("map", index, map_spec.title, issue))
@@ -512,21 +607,35 @@ def omit_unsupported_visuals(
     issues: list[tuple[str, int, str, str]],
 ) -> tuple[domains.bd.distill.ai.schemas.ChapterSynthesis, list[str]]:
     invalid = {(kind, index) for kind, index, _, _ in issues}
-    updated = synthesis.model_copy(update = {
-        "diagrams": [
-            item for index, item in enumerate(synthesis.diagrams) if ("diagram", index) not in invalid
-        ],
-        "equations": [
-            item for index, item in enumerate(synthesis.equations) if ("equation", index) not in invalid
-        ],
-        "charts": [
-            item for index, item in enumerate(synthesis.charts) if ("chart", index) not in invalid
-        ],
-        "timelines": [
-            item for index, item in enumerate(synthesis.timelines) if ("timeline", index) not in invalid
-        ],
-        "maps": [item for index, item in enumerate(synthesis.maps) if ("map", index) not in invalid],
-    })
+    updated = synthesis.model_copy(
+        update={
+            "diagrams": [
+                item
+                for index, item in enumerate(synthesis.diagrams)
+                if ("diagram", index) not in invalid
+            ],
+            "equations": [
+                item
+                for index, item in enumerate(synthesis.equations)
+                if ("equation", index) not in invalid
+            ],
+            "charts": [
+                item
+                for index, item in enumerate(synthesis.charts)
+                if ("chart", index) not in invalid
+            ],
+            "timelines": [
+                item
+                for index, item in enumerate(synthesis.timelines)
+                if ("timeline", index) not in invalid
+            ],
+            "maps": [
+                item
+                for index, item in enumerate(synthesis.maps)
+                if ("map", index) not in invalid
+            ],
+        }
+    )
     notes = [
         f"Omitted unsupported {kind} '{title}' ({reason})."
         for kind, _, title, reason in issues
@@ -534,7 +643,9 @@ def omit_unsupported_visuals(
     return updated, notes
 
 
-def subsection_paths(unit_ids: list[str], refs_by_unit: dict[str, dict[str, Any]]) -> list[list[str]]:
+def subsection_paths(
+    unit_ids: list[str], refs_by_unit: dict[str, dict[str, Any]]
+) -> list[list[str]]:
     paths = {
         tuple(path)
         for unit_id in unit_ids
@@ -544,7 +655,9 @@ def subsection_paths(unit_ids: list[str], refs_by_unit: dict[str, dict[str, Any]
     return [list(path) for path in sorted(paths)]
 
 
-def book_summary(synthesis: domains.bd.distill.ai.schemas.BookSynthesis) -> dict[str, Any]:
+def book_summary(
+    synthesis: domains.bd.distill.ai.schemas.BookSynthesis,
+) -> dict[str, Any]:
     result = {
         "central_thesis": synthesis.central_thesis[:1200],
         "central_thesis_attribution": synthesis.central_thesis_attribution,
@@ -578,5 +691,5 @@ def book_summary(synthesis: domains.bd.distill.ai.schemas.BookSynthesis) -> dict
         ],
     }
     if synthesis.decision_brief is not None:
-        result["decision_brief"] = synthesis.decision_brief.model_dump(mode = "json")
+        result["decision_brief"] = synthesis.decision_brief.model_dump(mode="json")
     return result

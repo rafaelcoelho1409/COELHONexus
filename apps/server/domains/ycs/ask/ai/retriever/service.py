@@ -7,6 +7,7 @@ uniformly. Per docs/CODE-CONVENTIONS.md §8's strict-merge policy, source
 adapters with the same role live together in this `service.py`; deterministic
 ranking and evidence rules live in `domain.py`.
 """
+
 from __future__ import annotations
 import domains, infra
 from . import domain, params, prompts, schemas
@@ -21,6 +22,7 @@ from langchain_core.embeddings import Embeddings
 
 
 logger = logging.getLogger(__name__)
+
 
 # Elasticsearch — lexical passage retriever
 class ElasticsearchRetriever:
@@ -50,9 +52,9 @@ class ElasticsearchRetriever:
                 "bool": {
                     "must": {
                         "multi_match": {
-                            "query":  query,
+                            "query": query,
                             "fields": ["content"],
-                            "type":   "best_fields",
+                            "type": "best_fields",
                         },
                     },
                     "filter": {"terms": {"channel_id": channel_ids}},
@@ -61,9 +63,9 @@ class ElasticsearchRetriever:
         else:
             es_query = {
                 "multi_match": {
-                    "query":  query,
+                    "query": query,
                     "fields": ["content"],
-                    "type":   "best_fields",
+                    "type": "best_fields",
                 },
             }
 
@@ -72,19 +74,31 @@ class ElasticsearchRetriever:
             max(self.top_k, int(candidate_limit or self.top_k)),
         )
         with infra.elasticsearch.service.operation_span(
-            index                = infra.elasticsearch.keys.INDEX_YCS_RAG_PASSAGES,
-            top_k                = search_limit,
-            channel_filter_count = len(channel_ids) if channel_ids else 0,
+            index=infra.elasticsearch.keys.INDEX_YCS_RAG_PASSAGES,
+            top_k=search_limit,
+            channel_filter_count=len(channel_ids) if channel_ids else 0,
         ):
             results = await self.es.search(
-                index = infra.elasticsearch.keys.INDEX_YCS_RAG_PASSAGES,
-                query = es_query,
-                size = search_limit,
-                _source = [
-                    "video_id", "transcript_id", "parent_video_id", "lang", "content", "channel_id",
-                    "chunk_index", "total_chunks", "source_char_start", "source_char_end",
-                    "part_index", "part_total", "chunking_policy_version",
-                    "chunk_size_chars", "chunk_overlap_chars", "index_profile_fingerprint",
+                index=infra.elasticsearch.keys.INDEX_YCS_RAG_PASSAGES,
+                query=es_query,
+                size=search_limit,
+                _source=[
+                    "video_id",
+                    "transcript_id",
+                    "parent_video_id",
+                    "lang",
+                    "content",
+                    "channel_id",
+                    "chunk_index",
+                    "total_chunks",
+                    "source_char_start",
+                    "source_char_end",
+                    "part_index",
+                    "part_total",
+                    "chunking_policy_version",
+                    "chunk_size_chars",
+                    "chunk_overlap_chars",
+                    "index_profile_fingerprint",
                 ],
             )
         hits = results["hits"]["hits"]
@@ -96,31 +110,35 @@ class ElasticsearchRetriever:
             src = hit["_source"]
             video_id = src["video_id"]
             meta = metadata_map.get(video_id, {})
-            documents.append(Document(
-                page_content = src.get("content", ""),
-                metadata = {
-                    "video_id":    video_id,
-                    "parent_video_id": src.get("parent_video_id", video_id),
-                    "lang":        src.get("lang", "en"),
-                    "title":       meta.get("title", ""),
-                    "channel":     meta.get("channel", ""),
-                    "channel_id":  src.get("channel_id", ""),
-                    "upload_date": meta.get("upload_date", ""),
-                    "webpage_url": meta.get("webpage_url", ""),
-                    "chunk_index": src.get("chunk_index"),
-                    "total_chunks": src.get("total_chunks"),
-                    "source_char_start": src.get("source_char_start"),
-                    "source_char_end": src.get("source_char_end"),
-                    "part_index": src.get("part_index"),
-                    "part_total": src.get("part_total"),
-                    "chunking_policy_version": src.get("chunking_policy_version"),
-                    "chunk_size_chars": src.get("chunk_size_chars"),
-                    "chunk_overlap_chars": src.get("chunk_overlap_chars"),
-                    "index_profile_fingerprint": src.get("index_profile_fingerprint"),
-                    "score":       hit["_score"],
-                    "source":      "elasticsearch",
-                },
-            ))
+            documents.append(
+                Document(
+                    page_content=src.get("content", ""),
+                    metadata={
+                        "video_id": video_id,
+                        "parent_video_id": src.get("parent_video_id", video_id),
+                        "lang": src.get("lang", "en"),
+                        "title": meta.get("title", ""),
+                        "channel": meta.get("channel", ""),
+                        "channel_id": src.get("channel_id", ""),
+                        "upload_date": meta.get("upload_date", ""),
+                        "webpage_url": meta.get("webpage_url", ""),
+                        "chunk_index": src.get("chunk_index"),
+                        "total_chunks": src.get("total_chunks"),
+                        "source_char_start": src.get("source_char_start"),
+                        "source_char_end": src.get("source_char_end"),
+                        "part_index": src.get("part_index"),
+                        "part_total": src.get("part_total"),
+                        "chunking_policy_version": src.get("chunking_policy_version"),
+                        "chunk_size_chars": src.get("chunk_size_chars"),
+                        "chunk_overlap_chars": src.get("chunk_overlap_chars"),
+                        "index_profile_fingerprint": src.get(
+                            "index_profile_fingerprint"
+                        ),
+                        "score": hit["_score"],
+                        "source": "elasticsearch",
+                    },
+                )
+            )
 
         # Keep passage BM25 as the precision-first path. When it returns only
         # a handful of chunks, search full transcripts too: a query can span
@@ -204,8 +222,13 @@ class ElasticsearchRetriever:
                 query=transcript_query,
                 size=search_limit,
                 _source=[
-                    "video_id", "parent_video_id", "channel_id", "lang", "content",
-                    "part_index", "part_total",
+                    "video_id",
+                    "parent_video_id",
+                    "channel_id",
+                    "lang",
+                    "content",
+                    "part_index",
+                    "part_total",
                 ],
             )
 
@@ -228,26 +251,28 @@ class ElasticsearchRetriever:
                 continue
             excerpt, char_start, char_end = domain.query_excerpt(content, query)
             metadata = metadata_map.get(video_id, {})
-            documents.append(Document(
-                page_content=excerpt,
-                metadata={
-                    "video_id": video_id,
-                    "parent_video_id": source.get("parent_video_id") or video_id,
-                    "lang": source.get("lang", "en"),
-                    "title": metadata.get("title", ""),
-                    "channel": metadata.get("channel", ""),
-                    "channel_id": source.get("channel_id", ""),
-                    "upload_date": metadata.get("upload_date", ""),
-                    "webpage_url": metadata.get("webpage_url", ""),
-                    "source_char_start": char_start,
-                    "source_char_end": char_end,
-                    "part_index": source.get("part_index"),
-                    "part_total": source.get("part_total"),
-                    "score": hit.get("_score", 0.0),
-                    "retrieval_level": "full_transcript_fallback",
-                    "source": "elasticsearch",
-                },
-            ))
+            documents.append(
+                Document(
+                    page_content=excerpt,
+                    metadata={
+                        "video_id": video_id,
+                        "parent_video_id": source.get("parent_video_id") or video_id,
+                        "lang": source.get("lang", "en"),
+                        "title": metadata.get("title", ""),
+                        "channel": metadata.get("channel", ""),
+                        "channel_id": source.get("channel_id", ""),
+                        "upload_date": metadata.get("upload_date", ""),
+                        "webpage_url": metadata.get("webpage_url", ""),
+                        "source_char_start": char_start,
+                        "source_char_end": char_end,
+                        "part_index": source.get("part_index"),
+                        "part_total": source.get("part_total"),
+                        "score": hit.get("_score", 0.0),
+                        "retrieval_level": "full_transcript_fallback",
+                        "source": "elasticsearch",
+                    },
+                )
+            )
         logger.info(
             "[ycs:es] passage miss fallback hits=%d query_chars=%d",
             len(documents),
@@ -275,11 +300,13 @@ class ElasticsearchRetriever:
         if not video_ids:
             return {}
         with infra.elasticsearch.service.operation_span(
-            index                = infra.elasticsearch.keys.INDEX_METADATA,
-            top_k                = len(video_ids),
-            operation            = "metadata_lookup",
+            index=infra.elasticsearch.keys.INDEX_METADATA,
+            top_k=len(video_ids),
+            operation="metadata_lookup",
         ):
-            return await domains.ycs.ingestion.source.indexes.qdrant_index.service.fetch_metadata_from_es(self.es, video_ids)
+            return await domains.ycs.ingestion.source.indexes.qdrant_index.service.fetch_metadata_from_es(
+                self.es, video_ids
+            )
 
 
 # Qdrant — dense + sparse RRF hybrid retriever (Phase 2)
@@ -335,46 +362,48 @@ class QdrantHybridRetriever:
         query_filter: infra.qdrant.service.models.Filter | None = None
         if channel_ids:
             query_filter = infra.qdrant.service.models.Filter(
-                must = [
+                must=[
                     infra.qdrant.service.models.FieldCondition(
-                        key = "channel_id",
-                        match = infra.qdrant.service.models.MatchAny(any = channel_ids),
+                        key="channel_id",
+                        match=infra.qdrant.service.models.MatchAny(any=channel_ids),
                     ),
                 ],
             )
 
         prefetch: list[infra.qdrant.service.models.Prefetch] = [
             infra.qdrant.service.models.Prefetch(
-                query =  dense_vector,
-                using =  "dense",
-                limit =  search_limit * 2,
-                filter = query_filter,
+                query=dense_vector,
+                using="dense",
+                limit=search_limit * 2,
+                filter=query_filter,
             ),
         ]
         if sparse_vector is not None:
             prefetch.append(
                 infra.qdrant.service.models.Prefetch(
-                    query = infra.qdrant.service.models.SparseVector(
-                        indices = sparse_vector.indices,
-                        values =  sparse_vector.values,
+                    query=infra.qdrant.service.models.SparseVector(
+                        indices=sparse_vector.indices,
+                        values=sparse_vector.values,
                     ),
-                    using =  "sparse",
-                    limit =  search_limit * 2,
-                    filter = query_filter,
+                    using="sparse",
+                    limit=search_limit * 2,
+                    filter=query_filter,
                 ),
             )
 
         with infra.qdrant.service.operation_span(
-            collection           = domains.ycs.ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION,
-            top_k                = search_limit,
-            channel_filter_count = len(channel_ids) if channel_ids else 0,
+            collection=domains.ycs.ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION,
+            top_k=search_limit,
+            channel_filter_count=len(channel_ids) if channel_ids else 0,
         ):
             results = await self.qdrant.query_points(
-                collection_name = domains.ycs.ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION,
-                prefetch = prefetch,
-                query = infra.qdrant.service.models.FusionQuery(fusion = infra.qdrant.service.models.Fusion.RRF),
-                limit = search_limit,
-                with_payload = True,
+                collection_name=domains.ycs.ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION,
+                prefetch=prefetch,
+                query=infra.qdrant.service.models.FusionQuery(
+                    fusion=infra.qdrant.service.models.Fusion.RRF
+                ),
+                limit=search_limit,
+                with_payload=True,
                 # 2026-09-15 (SOTA follow-up): explicit search-time
                 # exploration. Server default `ef == ef_construct`
                 # couples search to build quality; 128 is the
@@ -384,38 +413,41 @@ class QdrantHybridRetriever:
                 # it takes effect automatically as the corpus grows
                 # past 10k points toward HNSW. (1.16.1 names this
                 # `search_params`; per-prefetch `params` left default.)
-                search_params = infra.qdrant.service.models.SearchParams(hnsw_ef = 128),
+                search_params=infra.qdrant.service.models.SearchParams(hnsw_ef=128),
             )
 
         documents: list[Document] = []
         for point in results.points:
             payload = point.payload or {}
-            documents.append(Document(
-                page_content = payload.get("content", ""),
-                metadata = {
-                    "video_id":     payload.get("video_id", ""),
-                    "parent_video_id": (
-                        payload.get("parent_video_id")
-                        or domains.ycs.ingestion.source.domain.parent_video_id(
-                            str(payload.get("video_id") or "")
-                        )
-                    ),
-                    "chunk_index":  payload.get("chunk_index", 0),
-                    "title":        payload.get("title", ""),
-                    "channel":      payload.get("channel", ""),
-                    "channel_id":   payload.get("channel_id", ""),
-                    "upload_date":  payload.get("upload_date", ""),
-                    "webpage_url":  payload.get("webpage_url", ""),
-                    "lang":         payload.get("lang", "en"),
-                    "score":        point.score,
-                    "source":       "qdrant_hybrid",
-                },
-            ))
+            documents.append(
+                Document(
+                    page_content=payload.get("content", ""),
+                    metadata={
+                        "video_id": payload.get("video_id", ""),
+                        "parent_video_id": (
+                            payload.get("parent_video_id")
+                            or domains.ycs.ingestion.source.domain.parent_video_id(
+                                str(payload.get("video_id") or "")
+                            )
+                        ),
+                        "chunk_index": payload.get("chunk_index", 0),
+                        "title": payload.get("title", ""),
+                        "channel": payload.get("channel", ""),
+                        "channel_id": payload.get("channel_id", ""),
+                        "upload_date": payload.get("upload_date", ""),
+                        "webpage_url": payload.get("webpage_url", ""),
+                        "lang": payload.get("lang", "en"),
+                        "score": point.score,
+                        "source": "qdrant_hybrid",
+                    },
+                )
+            )
         await self._backfill_missing_metadata(documents)
         return documents
 
     async def _backfill_missing_metadata(
-        self, documents: list[Document],
+        self,
+        documents: list[Document],
     ) -> None:
         """Patch citation metadata for any document whose Qdrant
         payload has one or more fields stored empty — live-
@@ -447,7 +479,9 @@ class QdrantHybridRetriever:
         ]
         if not missing_ids:
             return
-        fetched = await domains.ycs.ingestion.source.indexes.qdrant_index.service.fetch_metadata_from_es(self.es_client, missing_ids)
+        fetched = await domains.ycs.ingestion.source.indexes.qdrant_index.service.fetch_metadata_from_es(
+            self.es_client, missing_ids
+        )
         for doc in documents:
             vid = doc.metadata.get("video_id")
             meta = fetched.get(vid)
@@ -497,7 +531,7 @@ def fetch_entity_inventory(graph: infra.neo4j.service.Neo4jGraph) -> list[str]:
             "WHERE eid IS NOT NULL AND trim(toString(eid)) <> '' "
             "RETURN DISTINCT toString(eid) AS name "
             "LIMIT $limit",
-            params = {"limit": params.INVENTORY_MAX_IDS},
+            params={"limit": params.INVENTORY_MAX_IDS},
         )
         items = [r["name"] for r in rows if r.get("name")]
         _inventory_cache["ts"] = now
@@ -545,16 +579,16 @@ def _ensure_entity_text_index(graph: infra.neo4j.service.Neo4jGraph) -> None:
             f"{type(e).__name__}: {str(e)[:150]}"
         )
 
+
 # Older graph imports can contain list-valued entity IDs (e.g.
 # `['Dubai', 'UAE']`) — the `valueType` check normalizes them to their
 # first element. Neo4j-5+ syntax.
 _NORMALIZE_ID = (
-    'CASE WHEN valueType(e.id) STARTS WITH "LIST" '
-    'THEN head(e.id) ELSE e.id END'
+    'CASE WHEN valueType(e.id) STARTS WITH "LIST" THEN head(e.id) ELSE e.id END'
 )
 _NORMALIZE_NEIGHBOR_ID = (
     'CASE WHEN valueType(neighbor.id) STARTS WITH "LIST" '
-    'THEN head(neighbor.id) ELSE neighbor.id END'
+    "THEN head(neighbor.id) ELSE neighbor.id END"
 )
 
 
@@ -624,14 +658,15 @@ class Neo4jRetriever:
             # selection must never fall through to an unscoped graph query.
             return [], "no_entities"
 
-        if (
-            domain.asks_for_corpus_wide_coverage(effective_scope)
-            or domain.asks_for_channel_comparison(effective_scope)
-        ):
+        if domain.asks_for_corpus_wide_coverage(
+            effective_scope
+        ) or domain.asks_for_channel_comparison(effective_scope):
             try:
                 documents = self._retrieve_corpus_graph(
                     resolved_video_ids or [],
-                    require_recurring=domain.asks_for_corpus_wide_coverage(effective_scope),
+                    require_recurring=domain.asks_for_corpus_wide_coverage(
+                        effective_scope
+                    ),
                 )
             except Exception as error:
                 logger.warning(
@@ -641,7 +676,7 @@ class Neo4jRetriever:
                 )
                 return [], "traversal_failed"
             await self._attach_video_metadata(documents)
-            return documents[:self.top_k * 3], ("ok" if documents else "no_entities")
+            return documents[: self.top_k * 3], ("ok" if documents else "no_entities")
 
         try:
             entities = await self._extract_entities(query)
@@ -672,12 +707,11 @@ class Neo4jRetriever:
                     )
         except Exception as e:
             logger.warning(
-                f"[ycs:neo4j] traversal failed: "
-                f"{type(e).__name__}: {str(e)[:200]}"
+                f"[ycs:neo4j] traversal failed: {type(e).__name__}: {str(e)[:200]}"
             )
             return [], "traversal_failed"
         await self._attach_video_metadata(documents)
-        return documents[:self.top_k], ("ok" if documents else "no_entities")
+        return documents[: self.top_k], ("ok" if documents else "no_entities")
 
     async def _video_ids_for_channels(self, channel_ids: list[str]) -> list[str]:
         """Resolve selected channels to canonical video IDs via metadata ES.
@@ -701,11 +735,13 @@ class Neo4jRetriever:
                 size=10_000,
                 _source=["id"],
             )
-        return list(dict.fromkeys(
-            str(hit.get("_id") or (hit.get("_source") or {}).get("id") or "")
-            for hit in response.get("hits", {}).get("hits", [])
-            if hit.get("_id") or (hit.get("_source") or {}).get("id")
-        ))
+        return list(
+            dict.fromkeys(
+                str(hit.get("_id") or (hit.get("_source") or {}).get("id") or "")
+                for hit in response.get("hits", {}).get("hits", [])
+                if hit.get("_id") or (hit.get("_source") or {}).get("id")
+            )
+        )
 
     def _retrieve_corpus_graph(
         self,
@@ -837,33 +873,37 @@ class Neo4jRetriever:
                 f"within an indexed graph scope of {scope_video_count} videos.\n"
                 f"Transcript evidence: {snippet}"
             )
-            documents.append(Document(
-                page_content=page_content,
-                metadata={
-                    "video_id": video_id,
-                    "parent_video_id": evidence.get("parent_video_id") or video_id,
-                    "channel": evidence.get("channel") or "",
-                    "entity_id": entity_id,
-                    "entity_name": entity_name,
-                    "entity_type": entity_type,
-                    "graph_video_count": video_count,
-                    "graph_channel_count": channel_count,
-                    "graph_scope_video_count": scope_video_count,
-                    "source": "neo4j_graph",
-                    "match_type": "corpus_topic_coverage",
-                },
-            ))
+            documents.append(
+                Document(
+                    page_content=page_content,
+                    metadata={
+                        "video_id": video_id,
+                        "parent_video_id": evidence.get("parent_video_id") or video_id,
+                        "channel": evidence.get("channel") or "",
+                        "entity_id": entity_id,
+                        "entity_name": entity_name,
+                        "entity_type": entity_type,
+                        "graph_video_count": video_count,
+                        "graph_channel_count": channel_count,
+                        "graph_scope_video_count": scope_video_count,
+                        "source": "neo4j_graph",
+                        "match_type": "corpus_topic_coverage",
+                    },
+                )
+            )
         return documents
 
     async def _attach_video_metadata(self, documents: list[Document]) -> None:
         """Hydrate citation metadata from YCS's canonical video index."""
         if not self.es_client or not documents:
             return
-        video_ids = list(dict.fromkeys(
-            str(document.metadata.get("video_id") or "")
-            for document in documents
-            if document.metadata.get("video_id")
-        ))
+        video_ids = list(
+            dict.fromkeys(
+                str(document.metadata.get("video_id") or "")
+                for document in documents
+                if document.metadata.get("video_id")
+            )
+        )
         if not video_ids:
             return
         try:
@@ -900,10 +940,10 @@ class Neo4jRetriever:
         # `rag/standard/nodes/hallucination/node.py` for the rationale.
         chain = prompts.ENTITY_EXTRACTION_PROMPT | self.llm.with_structured_output(
             schemas.ExtractedEntities,
-            include_raw = True,
+            include_raw=True,
         )
         try:
-            domains.settings.llm_counter.service.set_node(node = "neo4j_entity_extract")
+            domains.settings.llm_counter.service.set_node(node="neo4j_entity_extract")
             # Provide only relevant graph spellings. The previous full
             # inventory prompt led the extractor to return broad lists of
             # unrelated graph vocabulary for generic questions.
@@ -913,9 +953,9 @@ class Neo4jRetriever:
             )
             hint = (
                 "Relevant graph-name candidates (use only when they match "
-                "the question):\n"
-                + "\n".join(f"- {name}" for name in known)
-                if known else ""
+                "the question):\n" + "\n".join(f"- {name}" for name in known)
+                if known
+                else ""
             )
             payload = {"query": query, "known_entities": hint}
 
@@ -965,7 +1005,9 @@ class Neo4jRetriever:
             )
             raw_entities = domain.entity_values_from_result(result)
             if raw_entities is None:
-                raise ValueError("entity extraction returned no supported structured payload")
+                raise ValueError(
+                    "entity extraction returned no supported structured payload"
+                )
             entities = domain.clean_extracted_entities(raw_entities, query)
             logger.info(f"[ycs:neo4j] extracted entities: {entities}")
             return entities
@@ -1001,7 +1043,7 @@ class Neo4jRetriever:
             entity_patterns,
             channel_ids,
             channel_video_ids or [],
-            fuzzy = False,
+            fuzzy=False,
         )
         if documents:
             return documents
@@ -1017,7 +1059,7 @@ class Neo4jRetriever:
             pats,
             channel_ids,
             channel_video_ids or [],
-            fuzzy = True,
+            fuzzy=True,
         )
 
     def _lookup(
@@ -1054,72 +1096,68 @@ class Neo4jRetriever:
 
         cypher_params: dict = {
             "entities": entity_patterns,
-            "limit":    self.top_k * 2,
+            "limit": self.top_k * 2,
             "channel_video_ids": channel_video_ids,
         }
         # Tier predicate: exact-`IN` normally, substring-`CONTAINS` on the
         # fallback pass. `eid` is bound by the preceding WITH in both UNION
         # branches, so one fragment serves both sites.
         entity_pred = (
-            "WHERE any(_fpat IN $entities "
-            "WHERE toLower(toString(eid)) CONTAINS _fpat) "
-            if fuzzy else
-            "WHERE toLower(toString(eid)) IN $entities "
+            "WHERE any(_fpat IN $entities WHERE toLower(toString(eid)) CONTAINS _fpat) "
+            if fuzzy
+            else "WHERE toLower(toString(eid)) IN $entities "
         )
 
         try:
             with infra.neo4j.service.query_span(
-                operation         = "entity_lookup",
-                statement_summary = "MATCH __Entity__ + Document/Video + UNION 1-hop",
+                operation="entity_lookup",
+                statement_summary="MATCH __Entity__ + Document/Video + UNION 1-hop",
             ):
                 results = self.graph.query(
-                # 1) Direct entity match + source documents.
-                f"MATCH (e:__Entity__:{domains.ycs.source.source.indexes.neo4j_index.params.SOURCE_LABEL}) "
-                "WHERE e.id IS NOT NULL "
-                f"WITH e, ({_NORMALIZE_ID}) AS eid "
-                f"{entity_pred}"
-                f"OPTIONAL MATCH (e)<-[r]-(doc:Document:{domains.ycs.source.source.indexes.neo4j_index.params.SOURCE_LABEL}) "
-                f"OPTIONAL MATCH (e)<-[r2]-(v:Video:{domains.ycs.source.source.indexes.neo4j_index.params.SOURCE_LABEL}) "
-                "WITH e, eid, doc, v, r, r2 "
-                + channel_filter +
-                "RETURN "
-                "  COALESCE(doc.text, toString(eid)) AS content, "
-                "  COALESCE(doc.video_id, v.id, '') AS video_id, "
-                "  COALESCE(doc.parent_video_id, doc.video_id, v.id, '') AS parent_video_id, "
-                "  COALESCE(doc.title, v.title, '') AS title, "
-                "  COALESCE(doc.webpage_url, v.webpage_url, '') AS webpage_url, "
-                "  toString(eid) AS entity_id, "
-                "  type(r) AS relationship, "
-                "  'direct' AS match_type "
-                "LIMIT $limit "
-                "UNION "
-                # 2) One-hop neighbors: entities connected to matched ones.
-                f"MATCH (e:__Entity__:{domains.ycs.source.source.indexes.neo4j_index.params.SOURCE_LABEL}) "
-                "WHERE e.id IS NOT NULL "
-                f"WITH e, ({_NORMALIZE_ID}) AS eid "
-                f"{entity_pred}"
-                f"MATCH (e)-[r]-(neighbor:__Entity__:{domains.ycs.source.source.indexes.neo4j_index.params.SOURCE_LABEL}) "
-                "WHERE e <> neighbor "
-                f"OPTIONAL MATCH (neighbor)<--(doc:Document:{domains.ycs.source.source.indexes.neo4j_index.params.SOURCE_LABEL}) "
-                f"OPTIONAL MATCH (neighbor)<--(v:Video:{domains.ycs.source.source.indexes.neo4j_index.params.SOURCE_LABEL}) "
-                f"WITH neighbor, doc, v, r, e, eid, ({_NORMALIZE_NEIGHBOR_ID}) AS nid "
-                + channel_filter_onehop +
-                "RETURN "
-                "  COALESCE(doc.text, toString(nid) + ' (' + type(r) + ' ' + toString(eid) + ')') AS content, "
-                "  COALESCE(doc.video_id, v.id, '') AS video_id, "
-                "  COALESCE(doc.parent_video_id, doc.video_id, v.id, '') AS parent_video_id, "
-                "  COALESCE(doc.title, v.title, '') AS title, "
-                "  COALESCE(doc.webpage_url, v.webpage_url, '') AS webpage_url, "
-                "  toString(nid) AS entity_id, "
-                "  type(r) AS relationship, "
-                "  'one_hop' AS match_type "
-                "LIMIT $limit",
-                params = cypher_params,
+                    # 1) Direct entity match + source documents.
+                    f"MATCH (e:__Entity__:{domains.ycs.source.source.indexes.neo4j_index.params.SOURCE_LABEL}) "
+                    "WHERE e.id IS NOT NULL "
+                    f"WITH e, ({_NORMALIZE_ID}) AS eid "
+                    f"{entity_pred}"
+                    f"OPTIONAL MATCH (e)<-[r]-(doc:Document:{domains.ycs.source.source.indexes.neo4j_index.params.SOURCE_LABEL}) "
+                    f"OPTIONAL MATCH (e)<-[r2]-(v:Video:{domains.ycs.source.source.indexes.neo4j_index.params.SOURCE_LABEL}) "
+                    "WITH e, eid, doc, v, r, r2 " + channel_filter + "RETURN "
+                    "  COALESCE(doc.text, toString(eid)) AS content, "
+                    "  COALESCE(doc.video_id, v.id, '') AS video_id, "
+                    "  COALESCE(doc.parent_video_id, doc.video_id, v.id, '') AS parent_video_id, "
+                    "  COALESCE(doc.title, v.title, '') AS title, "
+                    "  COALESCE(doc.webpage_url, v.webpage_url, '') AS webpage_url, "
+                    "  toString(eid) AS entity_id, "
+                    "  type(r) AS relationship, "
+                    "  'direct' AS match_type "
+                    "LIMIT $limit "
+                    "UNION "
+                    # 2) One-hop neighbors: entities connected to matched ones.
+                    f"MATCH (e:__Entity__:{domains.ycs.source.source.indexes.neo4j_index.params.SOURCE_LABEL}) "
+                    "WHERE e.id IS NOT NULL "
+                    f"WITH e, ({_NORMALIZE_ID}) AS eid "
+                    f"{entity_pred}"
+                    f"MATCH (e)-[r]-(neighbor:__Entity__:{domains.ycs.source.source.indexes.neo4j_index.params.SOURCE_LABEL}) "
+                    "WHERE e <> neighbor "
+                    f"OPTIONAL MATCH (neighbor)<--(doc:Document:{domains.ycs.source.source.indexes.neo4j_index.params.SOURCE_LABEL}) "
+                    f"OPTIONAL MATCH (neighbor)<--(v:Video:{domains.ycs.source.source.indexes.neo4j_index.params.SOURCE_LABEL}) "
+                    f"WITH neighbor, doc, v, r, e, eid, ({_NORMALIZE_NEIGHBOR_ID}) AS nid "
+                    + channel_filter_onehop
+                    + "RETURN "
+                    "  COALESCE(doc.text, toString(nid) + ' (' + type(r) + ' ' + toString(eid) + ')') AS content, "
+                    "  COALESCE(doc.video_id, v.id, '') AS video_id, "
+                    "  COALESCE(doc.parent_video_id, doc.video_id, v.id, '') AS parent_video_id, "
+                    "  COALESCE(doc.title, v.title, '') AS title, "
+                    "  COALESCE(doc.webpage_url, v.webpage_url, '') AS webpage_url, "
+                    "  toString(nid) AS entity_id, "
+                    "  type(r) AS relationship, "
+                    "  'one_hop' AS match_type "
+                    "LIMIT $limit",
+                    params=cypher_params,
                 )
         except Exception as e:
             logger.warning(
-                f"[ycs:neo4j] Cypher query failed: "
-                f"{type(e).__name__}: {str(e)[:200]}"
+                f"[ycs:neo4j] Cypher query failed: {type(e).__name__}: {str(e)[:200]}"
             )
             raise
 
@@ -1131,20 +1169,23 @@ class Neo4jRetriever:
             if not content or not video_id or content in seen_content:
                 continue
             seen_content.add(content)
-            documents.append(Document(
-                page_content = content,
-                metadata = {
-                    "video_id":      row.get("video_id", ""),
-                    "parent_video_id": row.get("parent_video_id") or row.get("video_id", ""),
-                    "channel_id":    row.get("channel_id", ""),
-                    "title":         row.get("title", ""),
-                    "webpage_url":   row.get("webpage_url", ""),
-                    "entity_id":     row.get("entity_id", ""),
-                    "entity_labels": row.get("entity_labels", []),
-                    "relationship":  row.get("relationship", ""),
-                    "source":        "neo4j_graph",
-                },
-            ))
+            documents.append(
+                Document(
+                    page_content=content,
+                    metadata={
+                        "video_id": row.get("video_id", ""),
+                        "parent_video_id": row.get("parent_video_id")
+                        or row.get("video_id", ""),
+                        "channel_id": row.get("channel_id", ""),
+                        "title": row.get("title", ""),
+                        "webpage_url": row.get("webpage_url", ""),
+                        "entity_id": row.get("entity_id", ""),
+                        "entity_labels": row.get("entity_labels", []),
+                        "relationship": row.get("relationship", ""),
+                        "source": "neo4j_graph",
+                    },
+                )
+            )
         return documents
 
 
@@ -1186,7 +1227,9 @@ async def retrieve_source_detailed_by_query(
     resolved_channel_video_ids: list[str] | None = None
     if source == "neo4j" and channel_ids:
         try:
-            resolved_channel_video_ids = await source_retriever._video_ids_for_channels(channel_ids)
+            resolved_channel_video_ids = await source_retriever._video_ids_for_channels(
+                channel_ids
+            )
         except Exception as error:
             logger.warning(
                 "[ycs:retrieval] neo4j channel scope lookup failed: %s: %s",
@@ -1203,33 +1246,34 @@ async def retrieve_source_detailed_by_query(
     failed = False
     document_count = 0
     with infra.opentelemetry.service.client_span(
-        f"ycs.retriever.{source}",
+        f"coelhonexus.ycs.ask.retriever.{source}",
         {
-            "ycs.top_k": source_candidate_limit,
-            "ycs.retrieval.source": source,
+            "coelhonexus.ycs.ask.retriever.top_k": source_candidate_limit,
+            "coelhonexus.ycs.ask.retriever.source": source,
         },
-        kind = infra.opentelemetry.service.SpanKind.INTERNAL,
+        kind=infra.opentelemetry.service.SpanKind.INTERNAL,
     ):
+
         async def retrieve_one(item: str):
             if source in {"elasticsearch", "qdrant"}:
                 return await source_retriever.retrieve(
                     item,
                     channel_ids,
-                    candidate_limit = source_candidate_limit,
+                    candidate_limit=source_candidate_limit,
                 )
             return await source_retriever.retrieve(
                 item,
                 channel_ids,
-                scope_query = effective_scope,
-                channel_video_ids = resolved_channel_video_ids,
+                scope_query=effective_scope,
+                channel_video_ids=resolved_channel_video_ids,
             )
 
         results = await asyncio.gather(
             *(retrieve_one(item) for item in queries),
-            return_exceptions = True,
+            return_exceptions=True,
         )
 
-    for item, result in zip(queries, results, strict = True):
+    for item, result in zip(queries, results, strict=True):
         if isinstance(result, asyncio.CancelledError):
             raise result
         if isinstance(result, BaseException):
@@ -1277,21 +1321,24 @@ async def retrieve_sources(
 ) -> dict[str, dict[str, Any]]:
     """Retrieve all YCS sources concurrently and preserve per-source status."""
     sources = params.RRF_SOURCE_ORDER
-    results = await asyncio.gather(*(
-        retrieve_source_detailed_by_query(
-            retrievers,
-            source,
-            query,
-            channel_ids,
-            extra_queries,
-            skip_arms,
-            scope_query = scope_query or query,
-            top_k = top_k,
-        )
-        for source in sources
-    ), return_exceptions = True)
+    results = await asyncio.gather(
+        *(
+            retrieve_source_detailed_by_query(
+                retrievers,
+                source,
+                query,
+                channel_ids,
+                extra_queries,
+                skip_arms,
+                scope_query=scope_query or query,
+                top_k=top_k,
+            )
+            for source in sources
+        ),
+        return_exceptions=True,
+    )
     output: dict[str, dict[str, Any]] = {}
-    for source, result in zip(sources, results, strict = True):
+    for source, result in zip(sources, results, strict=True):
         if isinstance(result, asyncio.CancelledError):
             raise result
         if isinstance(result, BaseException):
@@ -1354,9 +1401,9 @@ def fuse_source_results(
         ]
         query_documents = domain.fuse_document_rankings(
             ranked_lists,
-            list_weights = weights,
-            rank_constant = params.RRF_RANK_CONSTANT,
-            limit = candidate_limit,
+            list_weights=weights,
+            rank_constant=params.RRF_RANK_CONSTANT,
+            limit=candidate_limit,
         )
         query_rankings.append(query_documents)
         if query_documents:
@@ -1364,27 +1411,31 @@ def fuse_source_results(
 
     fused = domain.fuse_document_rankings(
         query_rankings,
-        rank_constant = params.RRF_RANK_CONSTANT,
-        limit = candidate_limit,
+        rank_constant=params.RRF_RANK_CONSTANT,
+        limit=candidate_limit,
     )
     rerank_candidates = domain.reserve_query_candidates(
         fused,
         documents_by_query,
         queries,
-        depth = params.QUERY_DIVERSITY_DEPTH,
-        limit = min(candidate_limit, max(top_k, params.RERANK_CANDIDATE_COUNT)),
+        depth=params.QUERY_DIVERSITY_DEPTH,
+        limit=min(candidate_limit, max(top_k, params.RERANK_CANDIDATE_COUNT)),
     )
     effective_scope = scope_query or query
     broad_scope = domain.asks_for_corpus_wide_coverage(effective_scope)
     channel_comparison = domain.asks_for_channel_comparison(effective_scope)
-    return _rerank(
-        query,
-        rerank_candidates,
-        top_k = top_k,
-        use_reranker = use_reranker,
-        diversify_by_video = broad_scope or channel_comparison,
-        channel_first = channel_comparison,
-    ), arm_status, documents_by_query
+    return (
+        _rerank(
+            query,
+            rerank_candidates,
+            top_k=top_k,
+            use_reranker=use_reranker,
+            diversify_by_video=broad_scope or channel_comparison,
+            channel_first=channel_comparison,
+        ),
+        arm_status,
+        documents_by_query,
+    )
 
 
 async def retrieve_detailed_by_query(
@@ -1400,9 +1451,9 @@ async def retrieve_detailed_by_query(
 ) -> tuple[list[Document], dict[str, str], dict[str, list[Document]]]:
     """Retrieve, fuse and rerank, retaining a per-query view for graph progress."""
     with infra.opentelemetry.service.client_span(
-        "ycs.retriever.fanout",
-        {"ycs.top_k": top_k},
-        kind = infra.opentelemetry.service.SpanKind.INTERNAL,
+        "coelhonexus.ycs.ask.retriever.fanout",
+        {"coelhonexus.ycs.ask.retriever.top_k": top_k},
+        kind=infra.opentelemetry.service.SpanKind.INTERNAL,
     ):
         source_results = await retrieve_sources(
             retrievers,
@@ -1410,16 +1461,16 @@ async def retrieve_detailed_by_query(
             channel_ids,
             extra_queries,
             skip_arms,
-            scope_query = scope_query or query,
-            top_k = top_k,
+            scope_query=scope_query or query,
+            top_k=top_k,
         )
         return fuse_source_results(
             query,
             extra_queries,
             source_results,
-            scope_query = scope_query,
-            top_k = top_k,
-            use_reranker = use_reranker,
+            scope_query=scope_query,
+            top_k=top_k,
+            use_reranker=use_reranker,
         )
 
 
@@ -1441,9 +1492,9 @@ async def retrieve_detailed(
         channel_ids,
         extra_queries,
         skip_arms,
-        scope_query = scope_query,
-        top_k = top_k,
-        use_reranker = use_reranker,
+        scope_query=scope_query,
+        top_k=top_k,
+        use_reranker=use_reranker,
     )
     return documents, arm_status
 
@@ -1463,8 +1514,8 @@ async def retrieve(
         query,
         channel_ids,
         extra_queries,
-        scope_query = scope_query,
-        top_k = top_k,
+        scope_query=scope_query,
+        top_k=top_k,
     )
     return documents
 
@@ -1484,9 +1535,10 @@ def _rerank(
             domain.diversify_video_evidence(
                 documents,
                 top_k,
-                channel_first = channel_first,
+                channel_first=channel_first,
             )
-            if diversify_by_video else documents
+            if diversify_by_video
+            else documents
         )
         return ranked[:top_k]
 
@@ -1494,20 +1546,20 @@ def _rerank(
     if diversify_by_video:
         rerank_input = domain.diversity_candidate_pool(
             documents,
-            limit = min(len(documents), max(top_k * 3, top_k)),
-            channel_first = channel_first,
+            limit=min(len(documents), max(top_k * 3, top_k)),
+            channel_first=channel_first,
         )
     try:
         ranked = domains.ycs.ask.ai.reranker.service.rerank_documents(
             query,
             rerank_input,
-            top_k = len(rerank_input) if diversify_by_video else top_k,
+            top_k=len(rerank_input) if diversify_by_video else top_k,
         )
         if diversify_by_video:
             ranked = domain.diversify_video_evidence(
                 ranked,
                 top_k,
-                channel_first = channel_first,
+                channel_first=channel_first,
             )
         return ranked[:top_k]
     except Exception as error:
@@ -1520,8 +1572,9 @@ def _rerank(
             domain.diversify_video_evidence(
                 rerank_input,
                 top_k,
-                channel_first = channel_first,
+                channel_first=channel_first,
             )
-            if diversify_by_video else documents
+            if diversify_by_video
+            else documents
         )
         return ranked[:top_k]

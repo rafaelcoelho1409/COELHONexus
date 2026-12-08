@@ -6,6 +6,7 @@ endpoint (Settings page "Embedding" card → `embedding_endpoint`
 as chat, kept as its own independent connection rather than tied to
 chat's — embeddings can point at a different endpoint than chat.
 """
+
 from __future__ import annotations
 import domains
 from . import domain, entities, errors, keys, params
@@ -28,6 +29,7 @@ logger = logging.getLogger(__name__)
 # credential so chat and embeddings can point at different endpoints.
 # ---------------------------------------------------------------------------
 
+
 def _env_first(*names: str, default: str = "") -> str:
     for name in names:
         v = (os.getenv(name) or "").strip()
@@ -37,12 +39,14 @@ def _env_first(*names: str, default: str = "") -> str:
 
 
 _ENV_URL = _env_first(*params.URL_ENVS)
-_ENV_MODEL = _env_first(*params.MODEL_ENVS, default = params.DEFAULT_MODEL) or params.DEFAULT_MODEL
+_ENV_MODEL = (
+    _env_first(*params.MODEL_ENVS, default=params.DEFAULT_MODEL) or params.DEFAULT_MODEL
+)
 
 ENDPOINT = entities.EndpointConfig(
-    base_url = domain.normalize_base_url(_ENV_URL),
-    model    = _ENV_MODEL,
-    api_key  = "dummy",
+    base_url=domain.normalize_base_url(_ENV_URL),
+    model=_ENV_MODEL,
+    api_key="dummy",
 )
 
 _endpoint_resolved_at = 0.0
@@ -58,15 +62,17 @@ def _resolve_endpoint(*, force_store: bool = False) -> entities.EndpointConfig:
         if isinstance(ep, dict):
             url = (ep.get("url") or "").strip() or url
             model = (ep.get("model") or "").strip() or model
-        k = (domains.settings.credentials.service.resolve_key(keys.KEY_ENV) or "").strip()
+        k = (
+            domains.settings.credentials.service.resolve_key(keys.KEY_ENV) or ""
+        ).strip()
         if k:
             key = k
     except Exception as e:
         logger.debug(f"[embedding-endpoint] endpoint resolve store miss: {e}")
     return entities.EndpointConfig(
-        base_url = domain.normalize_base_url(url),
-        model    = model or params.DEFAULT_MODEL,
-        api_key  = key or "dummy",
+        base_url=domain.normalize_base_url(url),
+        model=model or params.DEFAULT_MODEL,
+        api_key=key or "dummy",
     )
 
 
@@ -105,7 +111,9 @@ def _embedding_input_token_limit() -> int | None:
     try:
         limit = int(raw_limit)
     except ValueError as error:
-        raise ValueError("EMBEDDING_MAX_INPUT_TOKENS must be a positive integer") from error
+        raise ValueError(
+            "EMBEDDING_MAX_INPUT_TOKENS must be a positive integer"
+        ) from error
     if limit < 1:
         raise ValueError("EMBEDDING_MAX_INPUT_TOKENS must be a positive integer")
     return limit
@@ -162,7 +170,7 @@ _apply_endpoint(force=True)
 # same endpoint) raises `RuntimeError: Event loop is closed`.
 # Live-confirmed 2026-09-27 on an embed call — entries auto-evict once
 # their loop is garbage-collected.
-_clients: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, object]" = (
+_clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, object] = (
     weakref.WeakKeyDictionary()
 )
 _clients_lock = asyncio.Lock()
@@ -222,6 +230,7 @@ def reset_embedding_client(*args, **kwargs) -> None:
 # Probe — powers the Settings page's "Test" button
 # ---------------------------------------------------------------------------
 
+
 async def embed_probe_async(
     text: str = params.PROBE_TEXT,
     *,
@@ -233,13 +242,15 @@ async def embed_probe_async(
     t0 = time.monotonic()
     try:
         with domains.settings.observability.service.embedding_span(
-            model = ENDPOINT.model, input_count = 1,
+            model=ENDPOINT.model,
+            input_count=1,
         ) as span:
             try:
                 resp = await asyncio.wait_for(
-                    client.embeddings.create(**kwargs), timeout=timeout_s,
+                    client.embeddings.create(**kwargs),
+                    timeout=timeout_s,
                 )
-            except asyncio.TimeoutError as e:
+            except TimeoutError as e:
                 raise errors.EmbeddingTimeoutError(
                     f"embed_probe_async timed out after {timeout_s:.0f}s"
                 ) from e
@@ -247,23 +258,32 @@ async def embed_probe_async(
             vector = list(resp.data[0].embedding) if resp.data else []
             model = getattr(resp, "model", None) or ENDPOINT.model
             domains.settings.observability.service.record_embedding_response(
-                span, model = model, vector_count = len(resp.data or []),
+                span,
+                model=model,
+                vector_count=len(resp.data or []),
             )
     except errors.EmbeddingTimeoutError:
         domains.settings.observability.service.record_gen_ai_call(
-            operation = "embedding", model = ENDPOINT.model, outcome = "timeout",
-            duration_s = time.monotonic() - t0,
+            operation="embedding",
+            model=ENDPOINT.model,
+            outcome="timeout",
+            duration_s=time.monotonic() - t0,
         )
         raise
     except Exception:
         domains.settings.observability.service.record_gen_ai_call(
-            operation = "embedding", model = ENDPOINT.model, outcome = "error",
-            duration_s = time.monotonic() - t0,
+            operation="embedding",
+            model=ENDPOINT.model,
+            outcome="error",
+            duration_s=time.monotonic() - t0,
         )
         raise
 
     domains.settings.observability.service.record_gen_ai_call(
-        operation = "embedding", model = model, outcome = "ok", duration_s = latency_s,
+        operation="embedding",
+        model=model,
+        outcome="ok",
+        duration_s=latency_s,
     )
 
     meta = {
@@ -292,7 +312,8 @@ async def embed_texts_async(
     t0 = time.monotonic()
     try:
         with domains.settings.observability.service.embedding_span(
-            model = ENDPOINT.model, input_count = len(texts),
+            model=ENDPOINT.model,
+            input_count=len(texts),
         ) as span:
             try:
                 resp = await client.embeddings.create(**kwargs)
@@ -301,17 +322,23 @@ async def embed_texts_async(
             data = sorted(resp.data, key=lambda d: d.index)
             model = getattr(resp, "model", None) or ENDPOINT.model
             domains.settings.observability.service.record_embedding_response(
-                span, model = model, vector_count = len(data),
+                span,
+                model=model,
+                vector_count=len(data),
             )
     except Exception:
         domains.settings.observability.service.record_gen_ai_call(
-            operation = "embedding", model = ENDPOINT.model, outcome = "error",
-            duration_s = time.monotonic() - t0,
+            operation="embedding",
+            model=ENDPOINT.model,
+            outcome="error",
+            duration_s=time.monotonic() - t0,
         )
         raise
 
     domains.settings.observability.service.record_gen_ai_call(
-        operation = "embedding", model = model, outcome = "ok",
-        duration_s = time.monotonic() - t0,
+        operation="embedding",
+        model=model,
+        outcome="ok",
+        duration_s=time.monotonic() - t0,
     )
     return [list(d.embedding) for d in data], model

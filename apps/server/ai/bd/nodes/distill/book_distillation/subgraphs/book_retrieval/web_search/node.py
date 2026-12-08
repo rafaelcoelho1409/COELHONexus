@@ -1,4 +1,5 @@
 """Web-search retrieval node for the Distill pipeline."""
+
 from __future__ import annotations
 from . import service
 from ....... import graphs
@@ -15,5 +16,5 @@ async def web_search_retrieval(
         dependencies.progress_callback,
         "web_search",
         lambda: service.retrieve(state, dependencies),
-        controls = dependencies.controls,
+        controls=dependencies.controls,
     )

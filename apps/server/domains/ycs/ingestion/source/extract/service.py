@@ -14,6 +14,7 @@ Public surface (mirrors deprecated `helpers.py:L122-439`):
 NO PERSISTENCE in this layer — Celery tasks (Wave 4) wrap these calls +
 write to Elasticsearch + dispatch the Playwright transcript fetch.
 """
+
 from __future__ import annotations
 import domains, infra
 import domains.ycs.ingestion.source.indexes.qdrant_index.tasks.task
@@ -24,7 +25,8 @@ import asyncio
 import json
 import logging
 import time
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 
 logger = logging.getLogger(__name__)
@@ -45,9 +47,10 @@ class YtDlpExtractor:
         self._default_timeout = default_timeout_s
         self._buffer_limit = buffer_limit
 
-
     async def _run(
-        self, args: list[str], timeout_s: float | None = None,
+        self,
+        args: list[str],
+        timeout_s: float | None = None,
     ) -> str:
         """Spawn `yt-dlp ...`, return stdout. Raises `YtDlpTimeoutError` /
         `YtDlpSubprocessError` (both `domains.ycs.source.source.content.errors`) on failure."""
@@ -55,15 +58,16 @@ class YtDlpExtractor:
         started = time.monotonic()
         proc = await asyncio.create_subprocess_exec(
             *args,
-            stdout = asyncio.subprocess.PIPE,
-            stderr = asyncio.subprocess.PIPE,
-            limit = self._buffer_limit,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            limit=self._buffer_limit,
         )
         try:
             stdout, stderr = await asyncio.wait_for(
-                proc.communicate(), timeout = effective,
+                proc.communicate(),
+                timeout=effective,
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             proc.kill()
             try:
                 await proc.wait()
@@ -71,20 +75,23 @@ class YtDlpExtractor:
                 pass
             elapsed = time.monotonic() - started
             logger.info(f"[yt-dlp] TIMEOUT {elapsed:.2f}s limit={effective}s")
-            raise domains.ycs.source.source.content.errors.YtDlpTimeoutError(f"yt-dlp exceeded {effective}s") from None
+            raise domains.ycs.source.source.content.errors.YtDlpTimeoutError(
+                f"yt-dlp exceeded {effective}s"
+            ) from None
 
         elapsed = time.monotonic() - started
         if proc.returncode != 0:
-            err = stderr.decode("utf-8", errors = "replace")
+            err = stderr.decode("utf-8", errors="replace")
             logger.info(
                 f"[yt-dlp] FAIL {elapsed:.2f}s rc={proc.returncode} "
                 f"stderr={err[:200]!r}"
             )
-            raise domains.ycs.source.source.content.errors.YtDlpSubprocessError(err, proc.returncode or -1)
+            raise domains.ycs.source.source.content.errors.YtDlpSubprocessError(
+                err, proc.returncode or -1
+            )
 
         logger.info(f"[yt-dlp] OK {elapsed:.2f}s out={len(stdout)} bytes")
-        return stdout.decode("utf-8", errors = "replace")
-
+        return stdout.decode("utf-8", errors="replace")
 
     async def extract_video(self, video_id: str) -> schemas.VideoMetadata:
         """Single video, full --dump-json projection."""
@@ -131,7 +138,11 @@ class YtDlpExtractor:
     ) -> tuple[schemas.VideoMetadata | None, str | None]:
         try:
             return await self.extract_video(video_id), None
-        except (domains.ycs.source.source.content.errors.YtDlpTimeoutError, domains.ycs.source.source.content.errors.YtDlpSubprocessError, domains.ycs.source.source.content.errors.YtDlpJsonParseError) as e:
+        except (
+            domains.ycs.source.source.content.errors.YtDlpTimeoutError,
+            domains.ycs.source.source.content.errors.YtDlpSubprocessError,
+            domains.ycs.source.source.content.errors.YtDlpJsonParseError,
+        ) as e:
             summary = self._metadata_error_summary(e)
             logger.info(f"[yt-dlp:batch] skip {video_id}: {summary}")
             return None, summary
@@ -160,14 +171,16 @@ class YtDlpExtractor:
         return f"yt-dlp metadata extraction failed ({type(error).__name__})"
 
     async def extract_playlist(
-        self, playlist_id: str, max_videos: int = 0,
+        self,
+        playlist_id: str,
+        max_videos: int = 0,
     ) -> schemas.PlaylistResult:
         """Full playlist metadata + per-video projections."""
         normalized_id = domain.normalize_playlist_id(playlist_id)
         args = domain.build_playlist_args(normalized_id, max_videos)
         timeout = domain.aggregate_timeout_s(max_videos)
         async with self._semaphore:
-            stdout = await self._run(args, timeout_s = timeout)
+            stdout = await self._run(args, timeout_s=timeout)
         raw = self._parse_json(stdout)
         entries = raw.get("entries") or []
         videos = [
@@ -176,26 +189,28 @@ class YtDlpExtractor:
             if (e or {}).get("id")
         ]
         return schemas.PlaylistResult(
-            playlist_id =          raw.get("id"),
-            playlist_title =       raw.get("title"),
-            playlist_url =         f"https://www.youtube.com/playlist?list={normalized_id}",
-            playlist_description = raw.get("description"),
-            playlist_uploader =    raw.get("uploader"),
-            playlist_uploader_id = raw.get("uploader_id"),
-            playlist_count =       raw.get("playlist_count"),
-            total_videos =         len(videos),
-            videos =               videos,
+            playlist_id=raw.get("id"),
+            playlist_title=raw.get("title"),
+            playlist_url=f"https://www.youtube.com/playlist?list={normalized_id}",
+            playlist_description=raw.get("description"),
+            playlist_uploader=raw.get("uploader"),
+            playlist_uploader_id=raw.get("uploader_id"),
+            playlist_count=raw.get("playlist_count"),
+            total_videos=len(videos),
+            videos=videos,
         )
 
     async def extract_channel(
-        self, channel_id_or_handle: str, max_videos: int = 0,
+        self,
+        channel_id_or_handle: str,
+        max_videos: int = 0,
     ) -> schemas.ChannelResult:
         """Full channel metadata + per-video projections."""
         normalized = domain.normalize_channel_id(channel_id_or_handle)
         args = domain.build_channel_args(normalized, max_videos)
         timeout = domain.aggregate_timeout_s(max_videos)
         async with self._semaphore:
-            stdout = await self._run(args, timeout_s = timeout)
+            stdout = await self._run(args, timeout_s=timeout)
         raw = self._parse_json(stdout)
         entries = raw.get("entries") or []
         videos = [
@@ -209,12 +224,12 @@ class YtDlpExtractor:
             else f"https://www.youtube.com/{normalized}/videos"
         )
         return schemas.ChannelResult(
-            channel_id =       raw.get("id") or normalized,
-            channel_title =    raw.get("title"),
-            channel_url =      url,
-            channel_uploader = raw.get("uploader"),
-            total_videos =     len(videos),
-            videos =           videos,
+            channel_id=raw.get("id") or normalized,
+            channel_title=raw.get("title"),
+            channel_url=url,
+            channel_uploader=raw.get("uploader"),
+            total_videos=len(videos),
+            videos=videos,
         )
 
     @staticmethod
@@ -224,7 +239,9 @@ class YtDlpExtractor:
         try:
             return json.loads(stdout) if stdout.strip() else {}
         except json.JSONDecodeError as e:
-            raise domains.ycs.source.source.content.errors.YtDlpJsonParseError(str(e)) from e
+            raise domains.ycs.source.source.content.errors.YtDlpJsonParseError(
+                str(e)
+            ) from e
 
 
 _extractor: YtDlpExtractor | None = None
@@ -243,6 +260,7 @@ def get_extractor() -> YtDlpExtractor:
 # the async impl passes per-stage dicts so the FastHTML poller can show
 # the current video metadata + phase counters.
 ProgressCb = Callable[[dict[str, Any]], None]
+
 
 async def dispatch_streaming_totals(
     extract_id: str,
@@ -282,11 +300,19 @@ async def dispatch_streaming_totals(
         # Metadata-only run — no downstream work exists. Zero the
         # seeded totals so both stream bars read trivially done
         # instead of dangling at 0/N.
-        redis = domains.ycs.ingestion.source.runtime.pipeline.service.build_valkey_client()
+        redis = (
+            domains.ycs.ingestion.source.runtime.pipeline.service.build_valkey_client()
+        )
         try:
-            await domains.ycs.ingestion.source.runtime.pipeline.service.set_phase_total(redis, extract_id, "neo4j", 0)
-            await domains.ycs.ingestion.source.runtime.pipeline.service.set_phase_total(redis, extract_id, "qdrant", 0)
-            await domains.ycs.ingestion.source.runtime.pipeline.service.maybe_finalize(redis, extract_id)
+            await domains.ycs.ingestion.source.runtime.pipeline.service.set_phase_total(
+                redis, extract_id, "neo4j", 0
+            )
+            await domains.ycs.ingestion.source.runtime.pipeline.service.set_phase_total(
+                redis, extract_id, "qdrant", 0
+            )
+            await domains.ycs.ingestion.source.runtime.pipeline.service.maybe_finalize(
+                redis, extract_id
+            )
         finally:
             await redis.close()
         return
@@ -299,9 +325,12 @@ async def dispatch_streaming_totals(
     # aggregates all of a video's partition completions into exactly
     # one `mark_video_done` call for the parent id — this dedupe here
     # is what that single call is measured against.
-    dispatched_count = len({
-        domains.ycs.ingestion.source.domain.parent_video_id(vid) for vid in (dispatched_ids or [])
-    })
+    dispatched_count = len(
+        {
+            domains.ycs.ingestion.source.domain.parent_video_id(vid)
+            for vid in (dispatched_ids or [])
+        }
+    )
     redis = domains.ycs.ingestion.source.runtime.pipeline.service.build_valkey_client()
     try:
         # 2026-09-15: PIECE-level total (partitions counted
@@ -309,14 +338,31 @@ async def dispatch_streaming_totals(
         # `dispatched_ids` itself, undeduped, is exactly that count.
         # Neo4j-only per scope (Qdrant's bar is unchanged); see
         # `source.runtime.pipeline.keys.phase_piece_total_key`.
-        await domains.ycs.ingestion.source.runtime.pipeline.service.set_phase_piece_total(
-            redis, extract_id, "neo4j", len(dispatched_ids or []),
+        await (
+            domains.ycs.ingestion.source.runtime.pipeline.service.set_phase_piece_total(
+                redis,
+                extract_id,
+                "neo4j",
+                len(dispatched_ids or []),
+            )
         )
-        neo4j_finished, neo4j_total = await domains.ycs.ingestion.source.runtime.pipeline.service.set_phase_total(
-            redis, extract_id, "neo4j", dispatched_count,
+        (
+            neo4j_finished,
+            neo4j_total,
+        ) = await domains.ycs.ingestion.source.runtime.pipeline.service.set_phase_total(
+            redis,
+            extract_id,
+            "neo4j",
+            dispatched_count,
         )
-        qdrant_finished, qdrant_total = await domains.ycs.ingestion.source.runtime.pipeline.service.set_phase_total(
-            redis, extract_id, "qdrant", dispatched_count,
+        (
+            qdrant_finished,
+            qdrant_total,
+        ) = await domains.ycs.ingestion.source.runtime.pipeline.service.set_phase_total(
+            redis,
+            extract_id,
+            "qdrant",
+            dispatched_count,
         )
         # 2026-09-14: either correction — not a skip-mark any more —
         # can itself be the moment its phase completes: every real
@@ -329,12 +375,8 @@ async def dispatch_streaming_totals(
         # minutes each — this function normally runs long before any
         # of them could have finished) — correctness here shouldn't
         # depend on that timing being reliably slow.
-        qdrant_completed_here = (
-            qdrant_total > 0 and qdrant_finished >= qdrant_total
-        )
-        neo4j_completed_here = (
-            neo4j_total > 0 and neo4j_finished >= neo4j_total
-        )
+        qdrant_completed_here = qdrant_total > 0 and qdrant_finished >= qdrant_total
+        neo4j_completed_here = neo4j_total > 0 and neo4j_finished >= neo4j_total
         if qdrant_completed_here:
             qdrant = infra.qdrant.service.new_qdrant()
             try:
@@ -349,7 +391,9 @@ async def dispatch_streaming_totals(
                 # re-queued in the buffer for a future Rerun's drain to
                 # pick up; this run has already reported its true
                 # outcome to Valkey regardless.
-                drained = await domains.ycs.ingestion.source.indexes.qdrant_index.service.finalize_qdrant_buffer(redis, qdrant, extract_id)
+                drained = await domains.ycs.ingestion.source.indexes.qdrant_index.service.finalize_qdrant_buffer(
+                    redis, qdrant, extract_id
+                )
                 logger.info(
                     f"[extract_videos] {extract_id}: totals-correction "
                     f"completed the Qdrant phase — drained {drained} "
@@ -369,7 +413,10 @@ async def dispatch_streaming_totals(
                 # picks it up.
                 if drained and dispatched_ids:
                     await domains.ycs.ingestion.source.runtime.pipeline.service.update_video_extra(
-                        redis, extract_id, "qdrant", dispatched_ids[-1],
+                        redis,
+                        extract_id,
+                        "qdrant",
+                        dispatched_ids[-1],
                         {"points_upserted": drained},
                     )
             except Exception as e:
@@ -392,7 +439,9 @@ async def dispatch_streaming_totals(
             # guards against, just missed here on the first pass.
             try:
                 phase_progress = await domains.ycs.ingestion.source.runtime.pipeline.service.get_phase_progress(
-                    redis, extract_id, "neo4j",
+                    redis,
+                    extract_id,
+                    "neo4j",
                 )
                 neo4j_totals = phase_progress.get("result") or {}
                 nodes_created = neo4j_totals.get("nodes_created", 0)
@@ -407,22 +456,30 @@ async def dispatch_streaming_totals(
                         "found entity resolution already complete"
                     )
                 else:
-                    async with domains.ycs.ingestion.source.runtime.pipeline.service.neo4j_resolution_guard(
-                        redis, extract_id,
-                    ) as resolution_lock:
+                    async with (
+                        domains.ycs.ingestion.source.runtime.pipeline.service.neo4j_resolution_guard(
+                            redis,
+                            extract_id,
+                        ) as resolution_lock
+                    ):
                         if not resolution_lock:
                             logger.info(
                                 f"[extract_videos] {extract_id}: totals-correction "
                                 "entity resolution is already active; skipping duplicate"
                             )
                         else:
-                            neo4j_graph = infra.neo4j.service.new_graph(refresh_schema = False)
+                            neo4j_graph = infra.neo4j.service.new_graph(
+                                refresh_schema=False
+                            )
                             merged = await domains.ycs.ingestion.source.indexes.neo4j_index.service.resolve_entities(
                                 neo4j_graph,
                             )
                             if dispatched_ids:
                                 await domains.ycs.ingestion.source.runtime.pipeline.service.update_video_extra(
-                                    redis, extract_id, "neo4j", dispatched_ids[-1],
+                                    redis,
+                                    extract_id,
+                                    "neo4j",
+                                    dispatched_ids[-1],
                                     {"entities_merged": merged},
                                 )
                             logger.info(
@@ -435,28 +492,32 @@ async def dispatch_streaming_totals(
                     f"[extract_videos] {extract_id}: totals-correction "
                     f"entity resolution failed: {type(e).__name__}: {e}"
                 )
-        await domains.ycs.ingestion.source.runtime.pipeline.service.maybe_finalize(redis, extract_id)
+        await domains.ycs.ingestion.source.runtime.pipeline.service.maybe_finalize(
+            redis, extract_id
+        )
     finally:
         await redis.close()
 
 
 # Async implementations (called via asyncio.run from the Celery tasks)
 async def extract_videos_async(
-    video_ids:             list[str],
+    video_ids: list[str],
     include_transcription: bool,
-    languages:             list[str] | None,
-    progress_cb:           ProgressCb | None = None,
-    extract_id:            str | None        = None,
+    languages: list[str] | None,
+    progress_cb: ProgressCb | None = None,
+    extract_id: str | None = None,
 ) -> dict[str, Any]:
     es = infra.elasticsearch.service.new_es()
     extractor = get_extractor()
     try:
         if progress_cb:
-            progress_cb({
-                "phase":   "metadata",
-                "current": 0,
-                "total":   len(video_ids),
-            })
+            progress_cb(
+                {
+                    "phase": "metadata",
+                    "current": 0,
+                    "total": len(video_ids),
+                }
+            )
         if extract_id and include_transcription and video_ids:
             # 2026-09-14: seed the streaming phase totals UPFRONT so
             # the Qdrant/Neo4j bars track per-video completions IN
@@ -470,8 +531,12 @@ async def extract_videos_async(
             try:
                 _r = domains.ycs.ingestion.source.runtime.pipeline.service.build_valkey_client()
                 try:
-                    await domains.ycs.ingestion.source.runtime.pipeline.service.set_phase_total(_r, extract_id, "neo4j", len(video_ids))
-                    await domains.ycs.ingestion.source.runtime.pipeline.service.set_phase_total(_r, extract_id, "qdrant", len(video_ids))
+                    await domains.ycs.ingestion.source.runtime.pipeline.service.set_phase_total(
+                        _r, extract_id, "neo4j", len(video_ids)
+                    )
+                    await domains.ycs.ingestion.source.runtime.pipeline.service.set_phase_total(
+                        _r, extract_id, "qdrant", len(video_ids)
+                    )
                 finally:
                     await _r.close()
             except Exception as _seed_err:
@@ -481,15 +546,16 @@ async def extract_videos_async(
                 )
         videos = await extractor.extract_batch(video_ids)
         videos_dicts = [
-            v.model_dump(exclude_none = False) if hasattr(v, "model_dump") else v
+            v.model_dump(exclude_none=False) if hasattr(v, "model_dump") else v
             for v in videos
         ]
-        es_metadata = await domains.ycs.ingestion.source.indexes.elasticsearch_index.service.index_videos_to_elasticsearch(es, videos_dicts)
+        es_metadata = await domains.ycs.ingestion.source.indexes.elasticsearch_index.service.index_videos_to_elasticsearch(
+            es, videos_dicts
+        )
         # transcript progress callback uses it to surface the most
         # recently completed video to the UI.
         videos_meta_map: dict[str, dict[str, Any]] = {
-            v["id"]: domain.project_video_meta(v)
-            for v in videos_dicts if v.get("id")
+            v["id"]: domain.project_video_meta(v) for v in videos_dicts if v.get("id")
         }
         # column video list can render with titles + channels
         # immediately — before any transcript fetch finishes. Otherwise
@@ -500,16 +566,17 @@ async def extract_videos_async(
         # REPLACES the dict each call — a one-shot emit would be
         # overwritten before the JS poll lands on it).
         all_items = [
-            videos_meta_map[vid] for vid in video_ids
-            if vid in videos_meta_map
+            videos_meta_map[vid] for vid in video_ids if vid in videos_meta_map
         ]
         if progress_cb:
-            progress_cb({
-                "phase":     "metadata_done",
-                "current":   0,
-                "total":     len(video_ids),
-                "all_items": all_items,
-            })
+            progress_cb(
+                {
+                    "phase": "metadata_done",
+                    "current": 0,
+                    "total": len(video_ids),
+                    "all_items": all_items,
+                }
+            )
         es_transcriptions = {"indexed": 0, "failed": 0}
         # 2026-09-14: declared HERE (not inside `if include_transcription:`
         # below) — both are referenced after that block, in the final
@@ -519,19 +586,19 @@ async def extract_videos_async(
         # function; leaving these to be defined only inside the `if`
         # raised `UnboundLocalError` on a metadata-only
         # (`include_transcription=False`) run.
-        dispatched_ids:     list[str] = []
-        no_transcript_ids:  list[str] = []
+        dispatched_ids: list[str] = []
+        no_transcript_ids: list[str] = []
         if include_transcription:
             valid_ids = [
-                v["id"] for v in videos_dicts
-                if v.get("id") and "error" not in v
+                v["id"] for v in videos_dicts if v.get("id") and "error" not in v
             ]
             video_metadata = {
                 v["id"]: {
-                    "channel_id":  v.get("channel_id"),
+                    "channel_id": v.get("channel_id"),
                     "playlist_id": v.get("playlist_id"),
                 }
-                for v in videos_dicts if v.get("id")
+                for v in videos_dicts
+                if v.get("id")
             }
 
             # 2026-09-14: Neo4j no longer gets one Celery task PER VIDEO.
@@ -571,9 +638,14 @@ async def extract_videos_async(
                     return
                 chunk = neo4j_chunk
                 neo4j_chunk = []
-                neo4j_task = domains.ycs.ingestion.ai.graph_extraction.task.ingest_to_neo4j.si(
-                    chunk, len(chunk), skip_resolution = True, extract_id = extract_id,
-                ).apply_async()
+                neo4j_task = (
+                    domains.ycs.ingestion.ai.graph_extraction.task.ingest_to_neo4j.si(
+                        chunk,
+                        len(chunk),
+                        skip_resolution=True,
+                        extract_id=extract_id,
+                    ).apply_async()
+                )
                 _track_dispatched(neo4j_task.id)
 
             def _track_dispatched(task_id: str) -> None:
@@ -587,9 +659,12 @@ async def extract_videos_async(
                 async def _track() -> None:
                     r = domains.ycs.ingestion.source.runtime.pipeline.service.build_valkey_client()
                     try:
-                        await domains.ycs.ingestion.source.runtime.pipeline.service.track_dispatched_task(r, extract_id, task_id)
+                        await domains.ycs.ingestion.source.runtime.pipeline.service.track_dispatched_task(
+                            r, extract_id, task_id
+                        )
                     finally:
                         await r.close()
+
                 _pending_track_tasks.append(asyncio.ensure_future(_track()))
 
             def _on_video_indexed(vid: str) -> None:
@@ -603,12 +678,17 @@ async def extract_videos_async(
                 # every downstream piece of Valkey bookkeeping shares.
                 dispatched_ids.append(vid)
                 neo4j_chunk.append(vid)
-                if len(neo4j_chunk) >= domains.ycs.ingestion.source.indexes.neo4j_index.params.EXTRACT_CONCURRENCY:
+                if (
+                    len(neo4j_chunk)
+                    >= domains.ycs.ingestion.source.indexes.neo4j_index.params.EXTRACT_CONCURRENCY
+                ):
                     _flush_neo4j_chunk()
                 qdrant_task = domains.ycs.ingestion.source.indexes.qdrant_index.tasks.task.stream_video_to_qdrant.si(
-                    vid, extract_id,
+                    vid,
+                    extract_id,
                 ).apply_async()
                 _track_dispatched(qdrant_task.id)
+
             # Per-video status tracking for the Ingest-page video list.
             # The right-column status pill is derived from these lists:
             #   id in failed_ids                → Failed
@@ -616,7 +696,7 @@ async def extract_videos_async(
             #   id in completed_ids             → Done
             #   else                            → Queued
             completed_ids: list[str] = []
-            failed_ids:    list[str] = []
+            failed_ids: list[str] = []
             # `no_transcript_ids` tracked separately from `failed_ids`
             # (declared at the top of this function, alongside
             # `dispatched_ids`) — a no-transcript video is never a
@@ -627,19 +707,25 @@ async def extract_videos_async(
             # unaffected (still shows via `failed_ids` there — that
             # step IS what made the determination).
             if progress_cb:
-                progress_cb({
-                    "phase":             "transcription",
-                    "current":           0,
-                    "total":             len(valid_ids),
-                    "completed_ids":     list(completed_ids),
-                    "failed_ids":        list(failed_ids),
-                    "no_transcript_ids": list(no_transcript_ids),
-                    "all_items":         all_items,
-                })
+                progress_cb(
+                    {
+                        "phase": "transcription",
+                        "current": 0,
+                        "total": len(valid_ids),
+                        "completed_ids": list(completed_ids),
+                        "failed_ids": list(failed_ids),
+                        "no_transcript_ids": list(no_transcript_ids),
+                        "all_items": all_items,
+                    }
+                )
 
             def _per_video_cb(
-                done: int, total: int, video_id: str | None,
-                success: bool = True, *, no_transcript: bool = False,
+                done: int,
+                total: int,
+                video_id: str | None,
+                success: bool = True,
+                *,
+                no_transcript: bool = False,
             ) -> None:
                 if not progress_cb:
                     return
@@ -651,23 +737,24 @@ async def extract_videos_async(
                     if no_transcript and video_id not in no_transcript_ids:
                         no_transcript_ids.append(video_id)
                 payload: dict[str, Any] = {
-                    "phase":             "transcription",
-                    "current":           done,
-                    "total":             total,
-                    "completed_ids":     list(completed_ids),
-                    "failed_ids":        list(failed_ids),
+                    "phase": "transcription",
+                    "current": done,
+                    "total": total,
+                    "completed_ids": list(completed_ids),
+                    "failed_ids": list(failed_ids),
                     "no_transcript_ids": list(no_transcript_ids),
-                    "all_items":         all_items,
+                    "all_items": all_items,
                 }
                 if video_id and video_id in videos_meta_map:
                     payload["current_item"] = videos_meta_map[video_id]
                 progress_cb(payload)
 
             transcript_service = await domains.ycs.ingestion.source.transcript.service.init_transcript_service(
-                max_concurrent           = domains.ycs.ingestion.source.transcript.params.MAX_CONCURRENT,
-                browser_refresh_interval = 10,
-                max_retries              = 3,
+                max_concurrent=domains.ycs.ingestion.source.transcript.params.MAX_CONCURRENT,
+                browser_refresh_interval=10,
+                max_retries=3,
             )
+
             # 2026-09-14: cooperative-cancel — checked once per Playwright
             # chunk (see `domains.ycs.ingestion.source.transcript.service.fetch_transcriptions_batch`'s `cancel_check`
             # param). A fresh client + raw GET per chunk boundary (every
@@ -680,11 +767,14 @@ async def extract_videos_async(
                     return False
                 r = domains.ycs.ingestion.source.runtime.pipeline.service.build_valkey_client()
                 try:
-                    return await domains.ycs.ingestion.source.runtime.pipeline.service.is_pipeline_cancelled(r, extract_id)
+                    return await domains.ycs.ingestion.source.runtime.pipeline.service.is_pipeline_cancelled(
+                        r, extract_id
+                    )
                 except Exception:
                     return False
                 finally:
                     await r.close()
+
             def _es_index_cb(indexed: int, total: int) -> None:
                 # Phase 2 (ElasticSearch) — separate bar from Phase 1
                 # (Playwright). Chunk-grained by nature (one bulk write
@@ -699,33 +789,36 @@ async def extract_videos_async(
                 if not progress_cb:
                     return
                 try:
-                    progress_cb({
-                        "phase":             "es_indexing",
-                        "current":           indexed,
-                        "total":             total,
-                        "completed_ids":     list(completed_ids),
-                        "failed_ids":        list(failed_ids),
-                        "no_transcript_ids": list(no_transcript_ids),
-                        "all_items":         all_items,
-                    })
+                    progress_cb(
+                        {
+                            "phase": "es_indexing",
+                            "current": indexed,
+                            "total": total,
+                            "completed_ids": list(completed_ids),
+                            "failed_ids": list(failed_ids),
+                            "no_transcript_ids": list(no_transcript_ids),
+                            "all_items": all_items,
+                        }
+                    )
                 except Exception as cb_err:
                     logger.warning(
                         f"[extract_videos] es_index progress_cb raised: "
                         f"{type(cb_err).__name__}: {cb_err}"
                     )
+
             try:
                 trans_stats: dict[str, int] = {}
                 await domains.ycs.ingestion.source.transcript.service.fetch_transcriptions_batch(
                     valid_ids,
-                    transcript_service = transcript_service,
-                    es_client          = es,
-                    languages          = languages,
-                    video_metadata     = video_metadata,
-                    progress_cb        = _per_video_cb if progress_cb else None,
-                    es_progress_cb     = _es_index_cb if progress_cb else None,
-                    on_video_indexed   = _on_video_indexed if extract_id else None,
-                    stats              = trans_stats,
-                    cancel_check       = _cancel_check if extract_id else None,
+                    transcript_service=transcript_service,
+                    es_client=es,
+                    languages=languages,
+                    video_metadata=video_metadata,
+                    progress_cb=_per_video_cb if progress_cb else None,
+                    es_progress_cb=_es_index_cb if progress_cb else None,
+                    on_video_indexed=_on_video_indexed if extract_id else None,
+                    stats=trans_stats,
+                    cancel_check=_cancel_check if extract_id else None,
                 )
                 # 2026-09-13: ES indexing now happens PER-VIDEO inside
                 # `domains.ycs.ingestion.source.transcript.service.fetch_transcriptions_batch` itself (each doc is
@@ -737,12 +830,12 @@ async def extract_videos_async(
                 # re-index that used to happen here on the full
                 # `transcription_docs` list would just be re-writing
                 # the exact same docs a second time — removed.
-                es_transcriptions["indexed"]       = trans_stats.get("fetched_ok", 0)
-                es_transcriptions["failed"]        = trans_stats.get("index_write_failed", 0)
+                es_transcriptions["indexed"] = trans_stats.get("fetched_ok", 0)
+                es_transcriptions["failed"] = trans_stats.get("index_write_failed", 0)
                 # Augment ES indexing counters with cache + fetch
                 # breakdown so the Ingest hint can show
                 # "N cached · M new · K failed".
-                es_transcriptions["cached"]       = trans_stats.get("cached", 0)
+                es_transcriptions["cached"] = trans_stats.get("cached", 0)
                 es_transcriptions["fetch_failed"] = trans_stats.get("fetched_failed", 0)
                 es_transcriptions["no_transcript"] = trans_stats.get("no_transcript", 0)
                 # Flush whatever's left below the domains.ycs.ingestion.source.indexes.neo4j_index.params.EXTRACT_CONCURRENCY
@@ -750,23 +843,25 @@ async def extract_videos_async(
                 # get a Neo4j task at all.
                 _flush_neo4j_chunk()
                 if _pending_track_tasks:
-                    await asyncio.gather(*_pending_track_tasks, return_exceptions = True)
+                    await asyncio.gather(*_pending_track_tasks, return_exceptions=True)
             finally:
                 await domains.ycs.ingestion.source.transcript.service.close_transcript_service()
         if extract_id:
             await dispatch_streaming_totals(
-                extract_id, video_ids, dispatched_ids,
+                extract_id,
+                video_ids,
+                dispatched_ids,
                 include_transcription,
             )
         return {
-            "total_videos":      len(videos_dicts),
-            "metadata":          es_metadata,
-            "transcriptions":    es_transcriptions,
+            "total_videos": len(videos_dicts),
+            "metadata": es_metadata,
+            "transcriptions": es_transcriptions,
             # Surface in the final result too, so a JS poll that lands
             # only AFTER Phase 1 reaches SUCCESS (page reload mid-Phase-2/3,
             # late-tab visit) still gets titles to render the right
             # column with names instead of bare video_ids.
-            "all_items":         all_items,
+            "all_items": all_items,
             "no_transcript_ids": no_transcript_ids,
         }
     finally:
@@ -774,10 +869,10 @@ async def extract_videos_async(
 
 
 async def extract_channel_async(
-    channel_id:            str,
-    max_results:           int,
+    channel_id: str,
+    max_results: int,
     include_transcription: bool,
-    languages:             list[str] | None,
+    languages: list[str] | None,
 ) -> dict[str, Any]:
     es = infra.elasticsearch.service.new_es()
     extractor = get_extractor()
@@ -785,59 +880,62 @@ async def extract_channel_async(
         result = await extractor.extract_channel(channel_id, max_results)
         # ChannelResult schema → dict
         result_dict = (
-            result.model_dump(exclude_none = False)
+            result.model_dump(exclude_none=False)
             if hasattr(result, "model_dump")
             else result
         )
         videos = result_dict.get("videos", [])
         videos_dicts = [
-            v if isinstance(v, dict) else v.model_dump(exclude_none = False)
+            v if isinstance(v, dict) else v.model_dump(exclude_none=False)
             for v in videos
         ]
-        es_metadata = await domains.ycs.ingestion.source.indexes.elasticsearch_index.service.index_videos_to_elasticsearch(es, videos_dicts)
+        es_metadata = await domains.ycs.ingestion.source.indexes.elasticsearch_index.service.index_videos_to_elasticsearch(
+            es, videos_dicts
+        )
         es_transcriptions = {"indexed": 0, "failed": 0}
         if include_transcription:
             valid_ids = [
-                v["id"] for v in videos_dicts
-                if v.get("id") and "error" not in v
+                v["id"] for v in videos_dicts if v.get("id") and "error" not in v
             ]
             channel_id_val = result_dict.get("channel_id")
             video_metadata = {
                 v["id"]: {
-                    "channel_id":  channel_id_val,
+                    "channel_id": channel_id_val,
                     "playlist_id": v.get("playlist_id"),
                 }
-                for v in videos_dicts if v.get("id")
+                for v in videos_dicts
+                if v.get("id")
             }
             transcript_service = await domains.ycs.ingestion.source.transcript.service.init_transcript_service(
-                max_concurrent           = domains.ycs.ingestion.source.transcript.params.MAX_CONCURRENT,
-                browser_refresh_interval = 10,
-                max_retries              = 3,
+                max_concurrent=domains.ycs.ingestion.source.transcript.params.MAX_CONCURRENT,
+                browser_refresh_interval=10,
+                max_retries=3,
             )
             try:
                 trans_stats: dict[str, int] = {}
                 transcription_docs = await domains.ycs.ingestion.source.transcript.service.fetch_transcriptions_batch(
                     valid_ids,
-                    transcript_service = transcript_service,
-                    es_client          = es,
-                    languages          = languages,
-                    video_metadata     = video_metadata,
-                    stats              = trans_stats,
+                    transcript_service=transcript_service,
+                    es_client=es,
+                    languages=languages,
+                    video_metadata=video_metadata,
+                    stats=trans_stats,
                 )
                 if transcription_docs:
                     es_transcriptions = await domains.ycs.ingestion.source.indexes.elasticsearch_index.service.index_transcriptions_to_elasticsearch(
-                        es, transcription_docs,
+                        es,
+                        transcription_docs,
                     )
-                es_transcriptions["cached"]       = trans_stats.get("cached", 0)
+                es_transcriptions["cached"] = trans_stats.get("cached", 0)
                 es_transcriptions["fetch_failed"] = trans_stats.get("fetched_failed", 0)
                 es_transcriptions["no_transcript"] = trans_stats.get("no_transcript", 0)
             finally:
                 await domains.ycs.ingestion.source.transcript.service.close_transcript_service()
         return {
-            "channel_id":     result_dict.get("channel_id"),
-            "channel_name":   result_dict.get("channel_title"),
-            "total_videos":   len(videos_dicts),
-            "metadata":       es_metadata,
+            "channel_id": result_dict.get("channel_id"),
+            "channel_name": result_dict.get("channel_title"),
+            "total_videos": len(videos_dicts),
+            "metadata": es_metadata,
             "transcriptions": es_transcriptions,
         }
     finally:
@@ -845,70 +943,73 @@ async def extract_channel_async(
 
 
 async def extract_playlist_async(
-    playlist_id:           str,
-    max_results:           int,
+    playlist_id: str,
+    max_results: int,
     include_transcription: bool,
-    languages:             list[str] | None,
+    languages: list[str] | None,
 ) -> dict[str, Any]:
     es = infra.elasticsearch.service.new_es()
     extractor = get_extractor()
     try:
         result = await extractor.extract_playlist(playlist_id, max_results)
         result_dict = (
-            result.model_dump(exclude_none = False)
+            result.model_dump(exclude_none=False)
             if hasattr(result, "model_dump")
             else result
         )
         videos = result_dict.get("videos", [])
         videos_dicts = [
-            v if isinstance(v, dict) else v.model_dump(exclude_none = False)
+            v if isinstance(v, dict) else v.model_dump(exclude_none=False)
             for v in videos
         ]
-        es_metadata = await domains.ycs.ingestion.source.indexes.elasticsearch_index.service.index_videos_to_elasticsearch(es, videos_dicts)
+        es_metadata = await domains.ycs.ingestion.source.indexes.elasticsearch_index.service.index_videos_to_elasticsearch(
+            es, videos_dicts
+        )
         es_transcriptions = {"indexed": 0, "failed": 0}
         if include_transcription:
             valid_ids = [
-                v["id"] for v in videos_dicts
-                if v.get("id") and "error" not in v
+                v["id"] for v in videos_dicts if v.get("id") and "error" not in v
             ]
             playlist_id_val = result_dict.get("playlist_id")
             video_metadata = {
                 v["id"]: {
-                    "channel_id":  v.get("channel_id"),
+                    "channel_id": v.get("channel_id"),
                     "playlist_id": playlist_id_val,
                 }
-                for v in videos_dicts if v.get("id")
+                for v in videos_dicts
+                if v.get("id")
             }
             transcript_service = await domains.ycs.ingestion.source.transcript.service.init_transcript_service(
-                max_concurrent           = domains.ycs.ingestion.source.transcript.params.MAX_CONCURRENT,
-                browser_refresh_interval = 10,
-                max_retries              = 3,
+                max_concurrent=domains.ycs.ingestion.source.transcript.params.MAX_CONCURRENT,
+                browser_refresh_interval=10,
+                max_retries=3,
             )
             try:
                 trans_stats: dict[str, int] = {}
                 transcription_docs = await domains.ycs.ingestion.source.transcript.service.fetch_transcriptions_batch(
                     valid_ids,
-                    transcript_service = transcript_service,
-                    es_client          = es,
-                    languages          = languages,
-                    video_metadata     = video_metadata,
-                    stats              = trans_stats,
+                    transcript_service=transcript_service,
+                    es_client=es,
+                    languages=languages,
+                    video_metadata=video_metadata,
+                    stats=trans_stats,
                 )
                 if transcription_docs:
                     es_transcriptions = await domains.ycs.ingestion.source.indexes.elasticsearch_index.service.index_transcriptions_to_elasticsearch(
-                        es, transcription_docs,
+                        es,
+                        transcription_docs,
                     )
-                es_transcriptions["cached"]       = trans_stats.get("cached", 0)
+                es_transcriptions["cached"] = trans_stats.get("cached", 0)
                 es_transcriptions["fetch_failed"] = trans_stats.get("fetched_failed", 0)
                 es_transcriptions["no_transcript"] = trans_stats.get("no_transcript", 0)
             finally:
                 await domains.ycs.ingestion.source.transcript.service.close_transcript_service()
         return {
-            "playlist_id":     result_dict.get("playlist_id"),
-            "playlist_title":  result_dict.get("playlist_title"),
-            "total_videos":    len(videos_dicts),
-            "metadata":        es_metadata,
-            "transcriptions":  es_transcriptions,
+            "playlist_id": result_dict.get("playlist_id"),
+            "playlist_title": result_dict.get("playlist_title"),
+            "total_videos": len(videos_dicts),
+            "metadata": es_metadata,
+            "transcriptions": es_transcriptions,
         }
     finally:
         await es.close()

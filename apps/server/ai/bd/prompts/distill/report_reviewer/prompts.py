@@ -8,4 +8,6 @@ SYSTEM_PROMPT = (
 
 
 def get_system_prompt() -> str:
-    return service.get_system_prompt("bd.distill.report_reviewer", SYSTEM_PROMPT)
+    return service.get_system_prompt(
+        "coelhonexus.bd.distill.prompt.report_reviewer", SYSTEM_PROMPT
+    )

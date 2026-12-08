@@ -1,4 +1,5 @@
 """ycs/ingestion/source/embeddings — exceptions surfaced from the configured embedding endpoint."""
+
 from __future__ import annotations
 
 

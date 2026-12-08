@@ -1,10 +1,11 @@
 """Private state contract for Ask's indexed-book retrieval subgraph."""
+
 from __future__ import annotations
 
 from typing import TypedDict
 
 
-class BookRetrievalState(TypedDict, total = False):
+class BookRetrievalState(TypedDict, total=False):
     question: str
     thread_id: str
     turn_id: str

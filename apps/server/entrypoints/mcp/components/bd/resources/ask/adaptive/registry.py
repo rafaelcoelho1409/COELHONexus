@@ -1,4 +1,5 @@
 """Register the book readiness resource used by BD Ask workflows."""
+
 from __future__ import annotations
 from . import resources
 

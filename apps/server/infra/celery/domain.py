@@ -1,4 +1,5 @@
 """celery domain — pure name builders (no I/O, deterministic)."""
+
 from __future__ import annotations
 
 

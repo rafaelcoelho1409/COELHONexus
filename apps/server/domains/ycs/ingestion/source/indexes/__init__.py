@@ -1,4 +1,5 @@
 """Search-index adapters used by YCS ingestion."""
+
 from __future__ import annotations
 
 import importlib

@@ -1,4 +1,5 @@
 """Fuse transcript source rankings and retain pre-grade evidence."""
+
 from __future__ import annotations
 import domains
 from . import params
@@ -43,9 +44,9 @@ def fuse_sources(state: dict) -> dict:
     )
     query = str(
         state.get("search_query") or planned_queries[0] or state.get("question") or ""
-    )[:domains.ycs.ask.ai.retriever.params.MAX_QUERY_CHARS]
+    )[: domains.ycs.ask.ai.retriever.params.MAX_QUERY_CHARS]
     extra = [
-        str(item)[:domains.ycs.ask.ai.retriever.params.MAX_QUERY_CHARS]
+        str(item)[: domains.ycs.ask.ai.retriever.params.MAX_QUERY_CHARS]
         for item in planned_queries[1:]
     ]
     source_results = {
@@ -53,11 +54,13 @@ def fuse_sources(state: dict) -> dict:
         "qdrant": state.get("qdrant_results") or {},
         "neo4j": state.get("neo4j_results") or {},
     }
-    documents, arm_status, documents_by_query = domains.ycs.ask.ai.retriever.service.fuse_source_results(
-        query,
-        extra,
-        source_results,
-        scope_query = str(state.get("question") or query),
+    documents, arm_status, documents_by_query = (
+        domains.ycs.ask.ai.retriever.service.fuse_source_results(
+            query,
+            extra,
+            source_results,
+            scope_query=str(state.get("question") or query),
+        )
     )
     update = _finalize_retrieval(
         state,
@@ -68,9 +71,9 @@ def fuse_sources(state: dict) -> dict:
     # Do not retain each source's full candidate matrix in the root
     # checkpointer; only the fused/graded pool and Deep facet previews persist.
     update.update(
-        elasticsearch_results = {},
-        qdrant_results = {},
-        neo4j_results = {},
+        elasticsearch_results={},
+        qdrant_results={},
+        neo4j_results={},
     )
     return update
 
@@ -91,9 +94,7 @@ def _finalize_retrieval(
     for arm, status in (arm_status or {}).items():
         if arm == "qdrant" or arm in skipped:
             continue
-        if status == "failed" or (
-            status == "empty" and streaks.get(arm, 0) + 1 >= 2
-        ):
+        if status == "failed" or (status == "empty" and streaks.get(arm, 0) + 1 >= 2):
             skipped.add(arm)
             if status != "failed":
                 streaks.pop(arm, None)
@@ -137,20 +138,21 @@ def _finalize_retrieval(
     if web_status:
         retrieval_statuses["web_search"] = web_status
     domains.ycs.ask.ai.service.record_retrieved_docs(
-        route = str(state.get("route") or "unknown"),
-        mode = str(state.get("mode") or "standard"),
-        count = len(documents),
+        route=str(state.get("route") or "unknown"),
+        mode=str(state.get("mode") or "standard"),
+        count=len(documents),
     )
     merged_pre_grade = _merge_pre_grade(
-        state.get("pre_grade_documents"), documents,
+        state.get("pre_grade_documents"),
+        documents,
     )
     update = {
-        "documents":           documents,
+        "documents": documents,
         "pre_grade_documents": merged_pre_grade,
-        "retrieval_sources":   ordered_sources,
-        "retrieval_statuses":  retrieval_statuses,
-        "skipped_arms":        sorted(skipped),
-        "arm_empty_streaks":   streaks,
+        "retrieval_sources": ordered_sources,
+        "retrieval_statuses": retrieval_statuses,
+        "skipped_arms": sorted(skipped),
+        "arm_empty_streaks": streaks,
     }
     if str(state.get("mode") or "").casefold() == "deep":
         sub_results = []
@@ -167,11 +169,11 @@ def _finalize_retrieval(
                 for document in matches[:2]:
                     metadata = getattr(document, "metadata", None) or {}
                     title = str(metadata.get("title") or "Untitled video").strip()
-                    excerpt = " ".join((getattr(document, "page_content", "") or "").split())
+                    excerpt = " ".join(
+                        (getattr(document, "page_content", "") or "").split()
+                    )
                     if excerpt:
-                        evidence_lines.append(
-                            f"{title}: {excerpt[:260]}"
-                        )
+                        evidence_lines.append(f"{title}: {excerpt[:260]}")
                 answer = "\n".join(evidence_lines) or (
                     "Transcript passages were retrieved for this facet."
                 )
@@ -179,11 +181,13 @@ def _finalize_retrieval(
             else:
                 answer = "No transcript passages were retrieved for this facet."
                 error_kind = "no_docs"
-            sub_results.append({
-                "sub_question": str(sub_question),
-                "answer": answer,
-                "error_kind": error_kind,
-            })
+            sub_results.append(
+                {
+                    "sub_question": str(sub_question),
+                    "answer": answer,
+                    "error_kind": error_kind,
+                }
+            )
         if sub_results:
             update["sub_results"] = sub_results
     return update

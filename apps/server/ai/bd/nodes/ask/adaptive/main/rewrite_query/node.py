@@ -1,4 +1,5 @@
 """LangGraph node wrapper for bounded query rewriting."""
+
 from __future__ import annotations
 from . import service
 from ...... import graphs

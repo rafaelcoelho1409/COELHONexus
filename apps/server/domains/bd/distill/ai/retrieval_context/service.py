@@ -1,4 +1,5 @@
 """Read and persist run-scoped Distill retrieval context."""
+
 from __future__ import annotations
 import domains
 from . import domain
@@ -32,5 +33,5 @@ async def persist_retrieval_context(
     await storage.write(
         domains.bd.distill.ai.keys.retrieval_context_key(book_id, run_id),
         domains.bd.distill.ai.domain.json_body(record),
-        content_type = domains.bd.distill.ai.params.JSON_TYPE,
+        content_type=domains.bd.distill.ai.params.JSON_TYPE,
     )

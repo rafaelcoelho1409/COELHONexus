@@ -1,7 +1,8 @@
 """Read-only context resources for YCS Ask."""
+
 from __future__ import annotations
 
-import infra, domains
+import infra
 
 
 class AdaptiveAskResources:
@@ -12,10 +13,22 @@ class AdaptiveAskResources:
             "application": "ycs",
             "corpus": "Indexed YouTube metadata, transcripts, transcript chunks, and knowledge graph",
             "modes": [
-                {"name": "fast", "description": "Quick direct answer, with retrieval when needed."},
-                {"name": "standard", "description": "Citation-grounded adaptive RAG over YCS sources."},
-                {"name": "deep", "description": "Plan and synthesize parallel research questions."},
-                {"name": "automatic", "description": "Let YCS select the route for the question."},
+                {
+                    "name": "fast",
+                    "description": "Quick direct answer, with retrieval when needed.",
+                },
+                {
+                    "name": "standard",
+                    "description": "Citation-grounded adaptive RAG over YCS sources.",
+                },
+                {
+                    "name": "deep",
+                    "description": "Plan and synthesize parallel research questions.",
+                },
+                {
+                    "name": "automatic",
+                    "description": "Let YCS select the route for the question.",
+                },
             ],
             "tool": "ycs_ask",
             "citation_fields": ["title", "url", "video_id", "chunk_index"],
@@ -47,7 +60,9 @@ class AdaptiveAskResources:
                     },
                 },
             )
-        buckets = response.get("aggregations", {}).get("channels", {}).get("buckets", [])
+        buckets = (
+            response.get("aggregations", {}).get("channels", {}).get("buckets", [])
+        )
         items = []
         for bucket in buckets:
             channel_id = bucket.get("key")
@@ -55,11 +70,13 @@ class AdaptiveAskResources:
                 continue
             hits = bucket.get("sample", {}).get("hits", {}).get("hits", [])
             source = hits[0].get("_source", {}) if hits else {}
-            items.append({
-                "channel_id": channel_id,
-                "channel": source.get("channel") or channel_id,
-                "video_count": bucket.get("doc_count", 0),
-            })
+            items.append(
+                {
+                    "channel_id": channel_id,
+                    "channel": source.get("channel") or channel_id,
+                    "video_count": bucket.get("doc_count", 0),
+                }
+            )
         items.sort(key=lambda item: (-int(item["video_count"] or 0), item["channel"]))
         return {
             "application": "ycs",

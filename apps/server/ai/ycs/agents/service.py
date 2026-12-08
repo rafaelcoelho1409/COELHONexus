@@ -1,4 +1,5 @@
 """Structured-response recovery and invocation for YCS DeepAgents."""
+
 from __future__ import annotations
 import domains
 
@@ -13,7 +14,9 @@ from pydantic import BaseModel, ValidationError
 logger = logging.getLogger(__name__)
 
 
-async def capture_llm_usage(response: object, *, duration_s: float | None = None) -> None:
+async def capture_llm_usage(
+    response: object, *, duration_s: float | None = None
+) -> None:
     """Record usage metadata from a YCS model response without failing the answer."""
     try:
         usage_response = response
@@ -72,23 +75,47 @@ def _usage_response(message: Any) -> Any | None:
         if role not in {"assistant", "ai", "AIMessage"} or not isinstance(usage, dict):
             return None
         response_metadata = message.get("response_metadata")
-        response_metadata = response_metadata if isinstance(response_metadata, dict) else {}
+        response_metadata = (
+            response_metadata if isinstance(response_metadata, dict) else {}
+        )
         additional_kwargs = message.get("additional_kwargs")
-        additional_kwargs = additional_kwargs if isinstance(additional_kwargs, dict) else {}
-        model = next((
-            value for value in (
-                response_metadata.get("model_name"),
-                response_metadata.get("model"),
-                response_metadata.get("ls_model_name"),
-                additional_kwargs.get("model_name"),
-                additional_kwargs.get("model"),
-            ) if isinstance(value, str) and value.strip()
-        ), None)
+        additional_kwargs = (
+            additional_kwargs if isinstance(additional_kwargs, dict) else {}
+        )
+        model = next(
+            (
+                value
+                for value in (
+                    response_metadata.get("model_name"),
+                    response_metadata.get("model"),
+                    response_metadata.get("ls_model_name"),
+                    additional_kwargs.get("model_name"),
+                    additional_kwargs.get("model"),
+                )
+                if isinstance(value, str) and value.strip()
+            ),
+            None,
+        )
         return {"usage": usage, "model": model}
     return message if getattr(message, "usage_metadata", None) else None
 
 
-def structured_or_recovered[Schema: BaseModel](result: Any, schema: type[Schema]) -> Schema | None:
+async def capture_agent_usage(
+    result: Any, *, duration_s: float | None = None
+) -> None:
+    """Record usage for model messages returned by a YCS DeepAgent."""
+    messages = result.get("messages") if isinstance(result, dict) else None
+    if not isinstance(messages, list):
+        return
+    for message in messages:
+        usage_response = _usage_response(message)
+        if usage_response is not None:
+            await capture_llm_usage(usage_response, duration_s=duration_s)
+
+
+def structured_or_recovered[Schema: BaseModel](
+    result: Any, schema: type[Schema]
+) -> Schema | None:
     """Read the typed response, recovering JSON text when a model skips structured output."""
     if not isinstance(result, dict):
         return None
@@ -109,7 +136,11 @@ def structured_or_recovered[Schema: BaseModel](result: Any, schema: type[Schema]
             role = getattr(message, "type", None)
         if role not in {"assistant", "ai", "AIMessage"}:
             continue
-        value = message.get("content") if isinstance(message, dict) else getattr(message, "content", None)
+        value = (
+            message.get("content")
+            if isinstance(message, dict)
+            else getattr(message, "content", None)
+        )
         if isinstance(value, str):
             content = value
             break
@@ -166,17 +197,12 @@ async def ask[Schema: BaseModel](
         return parsed is not None and (check is None or check(parsed))
 
     result = await domains.settings.chat.service.resilient_ainvoke(
-        lambda: agent.ainvoke(request, config = invocation_config or None),
-        attempts = attempts,
-        wait_base_s = wait_base_s,
-        accept = usable,
+        lambda: agent.ainvoke(request, config=invocation_config or None),
+        attempts=attempts,
+        wait_base_s=wait_base_s,
+        accept=usable,
     )
-    messages = result.get("messages") if isinstance(result, dict) else None
-    if isinstance(messages, list):
-        for message in messages:
-            usage_response = _usage_response(message)
-            if usage_response is not None:
-                await capture_llm_usage(usage_response)
+    await capture_agent_usage(result)
     answer = structured_or_recovered(result, schema)
     if answer is None or (check is not None and not check(answer)):
         raise ValueError(f"the YCS agent ended without a valid {schema.__name__}")

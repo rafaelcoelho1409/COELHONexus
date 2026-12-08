@@ -1,4 +1,5 @@
 """Build and normalize retrieval context records for BD Distill."""
+
 from __future__ import annotations
 from .. import entities, params
 
@@ -13,10 +14,10 @@ def source_context(
 ) -> entities.DistillRetrievalContext:
     """Bind Distill run accounting to the ingestion index identity."""
     return entities.DistillRetrievalContext(
-        book_id = book_id,
-        run_id = ingestion_ai_run_id,
-        counter_run_id = counter_run_id,
-        search_session = search_session,
+        book_id=book_id,
+        run_id=ingestion_ai_run_id,
+        counter_run_id=counter_run_id,
+        search_session=search_session,
     )
 
 
@@ -36,7 +37,11 @@ def normalize_persisted_retrieval_context(value: Any) -> dict[str, Any] | None:
         if isinstance(values, dict) and "search_mcp" in values:
             web_search_value = values.get("web_search", values["search_mcp"])
             normalized[field] = {
-                **{key: item for key, item in values.items() if key not in {"search_mcp", "web_search"}},
+                **{
+                    key: item
+                    for key, item in values.items()
+                    if key not in {"search_mcp", "web_search"}
+                },
                 "web_search": web_search_value,
             }
     return normalized
@@ -48,9 +53,11 @@ def persisted_retrieval_record(
 ) -> dict[str, Any]:
     """Build the run-scoped record containing search results and their status."""
     record = {key: state.get(key) for key in params.RETRIEVAL_CONTEXT_RESULT_FIELDS}
-    record.update({
-        key: result_summary[key]
-        for key in params.RETRIEVAL_CONTEXT_RESULT_SUMMARY_FIELDS
-        if key in result_summary
-    })
+    record.update(
+        {
+            key: result_summary[key]
+            for key in params.RETRIEVAL_CONTEXT_RESULT_SUMMARY_FIELDS
+            if key in result_summary
+        }
+    )
     return record

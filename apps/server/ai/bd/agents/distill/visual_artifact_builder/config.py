@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 
-@dataclass(frozen = True, slots = True)
+@dataclass(frozen=True, slots=True)
 class ModelConfig:
     max_output_tokens: int = 5500
     max_retries: int = 0

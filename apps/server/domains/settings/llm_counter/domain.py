@@ -5,6 +5,7 @@ callback payload — LangChain's native `AIMessage.usage_metadata` first, then `
 `AIMessage` (what `ChatOpenAI.ainvoke` returns) and a raw provider / LiteLLM response (`.usage` + `.model`).
 Then the counter layout (`split_counters` ... `build_usage`), the per-context usage payload
 (`payload`, `empty_payload`), the usage delta of one turn (`diff_usage`) and the failure classes."""
+
 from __future__ import annotations
 from . import entities
 
@@ -36,8 +37,12 @@ def _tokens_from_usage(usage: dict) -> tuple[int, int, int]:
     """(in, out, reasoning) from an OpenAI-style usage dict (`prompt_tokens`/`input_tokens`, ...)."""
     tokens_in = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
     tokens_out = int(usage.get("completion_tokens") or usage.get("output_tokens") or 0)
-    details = _as_dict(usage.get("completion_tokens_details") or usage.get("output_tokens_details"))
-    reasoning = int(usage.get("reasoning_tokens") or details.get("reasoning_tokens") or 0)
+    details = _as_dict(
+        usage.get("completion_tokens_details") or usage.get("output_tokens_details")
+    )
+    reasoning = int(
+        usage.get("reasoning_tokens") or details.get("reasoning_tokens") or 0
+    )
     return tokens_in, tokens_out, reasoning
 
 
@@ -76,11 +81,19 @@ def extract_usage(response: Any) -> entities.Usage:
 
     llm_output = getattr(response, "llm_output", None)
     if isinstance(llm_output, dict):
-        models += [llm_output.get("model_name"), llm_output.get("model"), llm_output.get("model_id")]
+        models += [
+            llm_output.get("model_name"),
+            llm_output.get("model"),
+            llm_output.get("model_id"),
+        ]
         usage = _as_dict(llm_output.get("token_usage") or llm_output.get("usage"))
         if usage:
             t_in, t_out, t_reason = _tokens_from_usage(usage)
-            tokens_in, tokens_out, reasoning = t_in or tokens_in, t_out or tokens_out, t_reason or reasoning
+            tokens_in, tokens_out, reasoning = (
+                t_in or tokens_in,
+                t_out or tokens_out,
+                t_reason or reasoning,
+            )
 
     message = _message_of(response)
     if message is not None:
@@ -94,10 +107,13 @@ def extract_usage(response: Any) -> entities.Usage:
         response_meta = getattr(message, "response_metadata", None) or {}
         if isinstance(response_meta, dict):
             models += [
-                response_meta.get("model_name"), response_meta.get("model"),
+                response_meta.get("model_name"),
+                response_meta.get("model"),
                 response_meta.get("ls_model_name"),
             ]
-            raw = response_meta.get("response") or response_meta.get("model_extra") or {}
+            raw = (
+                response_meta.get("response") or response_meta.get("model_extra") or {}
+            )
             if isinstance(raw, dict):
                 models += [raw.get("model"), raw.get("model_name")]
         extra = getattr(message, "additional_kwargs", None)
@@ -105,10 +121,10 @@ def extract_usage(response: Any) -> entities.Usage:
             models += [extra.get("model"), extra.get("model_name")]
 
     return entities.Usage(
-        model = pick_first_real_model(*models),
-        tokens_in = max(0, tokens_in),
-        tokens_out = max(0, tokens_out),
-        reasoning_tokens = max(0, reasoning),
+        model=pick_first_real_model(*models),
+        tokens_in=max(0, tokens_in),
+        tokens_out=max(0, tokens_out),
+        reasoning_tokens=max(0, reasoning),
     )
 
 
@@ -122,15 +138,25 @@ COUNT_FIELDS = ("calls", "tokens_in", "tokens_out", "reasoning_tokens")
 def decode_hash(raw: dict | None) -> dict[str, str]:
     """A redis `HGETALL` reply (bytes or str) as `{str: str}`."""
     return {
-        (k.decode() if isinstance(k, bytes) else k): (v.decode() if isinstance(v, bytes) else v)
+        (k.decode() if isinstance(k, bytes) else k): (
+            v.decode() if isinstance(v, bytes) else v
+        )
         for k, v in (raw or {}).items()
     }
 
 
-def split_counters(counters: dict[str, str]) -> tuple[dict[str, int], dict[str, int], dict[str, dict[str, int]]]:
+def split_counters(
+    counters: dict[str, str],
+) -> tuple[dict[str, int], dict[str, int], dict[str, dict[str, int]]]:
     """`(total, error_kinds, node_fields)` of a decoded run hash; `node_fields` is `{node_id: {field: n}}`."""
-    total = {f: int(counters.get(f"total:{f}", 0) or 0) for f in (*COUNT_FIELDS, "errors")}
-    error_kinds = {k.split(":", 1)[1]: int(v or 0) for k, v in counters.items() if k.startswith("errkind:")}
+    total = {
+        f: int(counters.get(f"total:{f}", 0) or 0) for f in (*COUNT_FIELDS, "errors")
+    }
+    error_kinds = {
+        k.split(":", 1)[1]: int(v or 0)
+        for k, v in counters.items()
+        if k.startswith("errkind:")
+    }
     node_fields: dict[str, dict[str, int]] = {}
     for field, val in counters.items():
         if not field.startswith("node:"):
@@ -155,7 +181,9 @@ def parse_models(raw: dict | None) -> dict[str, dict[str, int]]:
     return by_model
 
 
-def build_usage(counters: dict[str, str], by_model: dict[str, dict[str, dict[str, int]]]) -> dict[str, Any]:
+def build_usage(
+    counters: dict[str, str], by_model: dict[str, dict[str, dict[str, int]]]
+) -> dict[str, Any]:
     """The `{stage, total, error_kinds, by_node}` payload the usage drawer renders. `by_model` is `{node_id: parse_models(...)}`."""
     total, error_kinds, node_fields = split_counters(counters)
     return {
@@ -163,13 +191,18 @@ def build_usage(counters: dict[str, str], by_model: dict[str, dict[str, dict[str
         "total": total,
         "error_kinds": error_kinds,
         "by_node": {
-            node_id: {**{f: int(fields.get(f, 0)) for f in (*COUNT_FIELDS, "errors")}, "by_model": by_model.get(node_id, {})}
+            node_id: {
+                **{f: int(fields.get(f, 0)) for f in (*COUNT_FIELDS, "errors")},
+                "by_model": by_model.get(node_id, {}),
+            }
             for node_id, fields in node_fields.items()
         },
     }
 
 
-def payload(spec: entities.Namespace, run_id: str, usage: dict[str, Any]) -> dict[str, Any]:
+def payload(
+    spec: entities.Namespace, run_id: str, usage: dict[str, Any]
+) -> dict[str, Any]:
     """The usage drawer's payload for one run, shaped by the context's `Namespace`: its id field, and — only when it
     counts failures — `stage`, `errors` and `error_kinds`. `usage` is a `build_usage` result."""
     counts = (*COUNT_FIELDS, "errors") if spec.errors else COUNT_FIELDS
@@ -189,7 +222,16 @@ def payload(spec: entities.Namespace, run_id: str, usage: dict[str, Any]) -> dic
 def empty_payload(spec: entities.Namespace, run_id: str) -> dict[str, Any]:
     """The payload of a run with no counters."""
     counts = (*COUNT_FIELDS, "errors")
-    return payload(spec, run_id, {"stage": None, "total": dict.fromkeys(counts, 0), "error_kinds": {}, "by_node": {}})
+    return payload(
+        spec,
+        run_id,
+        {
+            "stage": None,
+            "total": dict.fromkeys(counts, 0),
+            "error_kinds": {},
+            "by_node": {},
+        },
+    )
 
 
 def model_from_response(response: Any, fallback: str | None = None) -> str:
@@ -227,8 +269,12 @@ def diff_usage(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
     """Pure subtraction between two usage payloads — the delta is exactly the LLM usage that happened between the two
     reads (e.g. one Ask turn), isolated from the thread's running total. Callers must not span an explicit replay reset.
     Backs the Ask page's per-response usage badge."""
+
     def _sub(a: dict[str, Any], b: dict[str, Any]) -> dict[str, int]:
-        return {k: max(0, int(a.get(k, 0) or 0) - int(b.get(k, 0) or 0)) for k in COUNT_FIELDS}
+        return {
+            k: max(0, int(a.get(k, 0) or 0) - int(b.get(k, 0) or 0))
+            for k in COUNT_FIELDS
+        }
 
     total = _sub(after.get("total") or {}, before.get("total") or {})
 

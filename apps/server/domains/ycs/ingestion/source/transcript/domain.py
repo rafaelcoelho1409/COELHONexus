@@ -4,6 +4,7 @@ py` module docstring for the 4-path cascade.
 
 Pure side: no Playwright handle, no async I/O. CDP endpoint resolution lives in
 `infra.playwright.service`."""
+
 from __future__ import annotations
 from . import params
 
@@ -20,38 +21,149 @@ logger = logging.getLogger(__name__)
 @dataclass
 class TranscriptSegment:
     timestamp: str
-    text:      str
+    text: str
 
 
 @dataclass
 class CaptionTrack:
-    language_code:     str
-    name:              str
+    language_code: str
+    name: str
     is_auto_generated: bool
-    base_url:          str
+    base_url: str
 
 
 _LANGUAGE_MARKERS = {
-    "en": frozenset({
-        "about", "after", "also", "and", "are", "because", "been", "being",
-        "but", "can", "could", "did", "does", "for", "from", "had", "has",
-        "have", "her", "him", "his", "how", "into", "its", "more", "not",
-        "our", "should", "some", "than", "that", "the", "their", "them",
-        "there", "these", "they", "this", "those", "through", "was", "were",
-        "what", "when", "where", "which", "who", "will", "with", "would",
-        "you", "your",
-    }),
-    "pt": frozenset({
-        "ainda", "aí", "além", "ao", "aos", "aquela", "aquele", "as", "até",
-        "bem", "com", "como", "da", "das", "de", "dela", "dele", "do", "e",
-        "dos", "ela", "ele", "em", "então", "essa", "esse", "está", "estão",
-        "eu", "foi", "foram", "isso", "já", "mais", "mas", "mesmo", "muito",
-        "na", "nas",
-        "não", "nem", "no", "nos", "nossa", "nosso", "ou", "para", "pela",
-        "o", "pelo", "porque", "por", "qual", "quando", "que", "se", "sem", "ser",
-        "são", "sobre", "sua", "seu", "também", "tem", "uma", "umas", "uns", "vai",
-        "você", "vocês", "é",
-    }),
+    "en": frozenset(
+        {
+            "about",
+            "after",
+            "also",
+            "and",
+            "are",
+            "because",
+            "been",
+            "being",
+            "but",
+            "can",
+            "could",
+            "did",
+            "does",
+            "for",
+            "from",
+            "had",
+            "has",
+            "have",
+            "her",
+            "him",
+            "his",
+            "how",
+            "into",
+            "its",
+            "more",
+            "not",
+            "our",
+            "should",
+            "some",
+            "than",
+            "that",
+            "the",
+            "their",
+            "them",
+            "there",
+            "these",
+            "they",
+            "this",
+            "those",
+            "through",
+            "was",
+            "were",
+            "what",
+            "when",
+            "where",
+            "which",
+            "who",
+            "will",
+            "with",
+            "would",
+            "you",
+            "your",
+        }
+    ),
+    "pt": frozenset(
+        {
+            "ainda",
+            "aí",
+            "além",
+            "ao",
+            "aos",
+            "aquela",
+            "aquele",
+            "as",
+            "até",
+            "bem",
+            "com",
+            "como",
+            "da",
+            "das",
+            "de",
+            "dela",
+            "dele",
+            "do",
+            "e",
+            "dos",
+            "ela",
+            "ele",
+            "em",
+            "então",
+            "essa",
+            "esse",
+            "está",
+            "estão",
+            "eu",
+            "foi",
+            "foram",
+            "isso",
+            "já",
+            "mais",
+            "mas",
+            "mesmo",
+            "muito",
+            "na",
+            "nas",
+            "não",
+            "nem",
+            "no",
+            "nos",
+            "nossa",
+            "nosso",
+            "ou",
+            "para",
+            "pela",
+            "o",
+            "pelo",
+            "porque",
+            "por",
+            "qual",
+            "quando",
+            "que",
+            "se",
+            "sem",
+            "ser",
+            "são",
+            "sobre",
+            "sua",
+            "seu",
+            "também",
+            "tem",
+            "uma",
+            "umas",
+            "uns",
+            "vai",
+            "você",
+            "vocês",
+            "é",
+        }
+    ),
 }
 
 
@@ -63,7 +175,7 @@ def detect_transcript_language(text: str) -> str | None:
     stopword check only overrides that metadata when a long sample has a
     clear signal; otherwise callers should keep YouTube's language code.
     """
-    words = re.findall(r"[^\W\d_]+", text.casefold(), flags = re.UNICODE)
+    words = re.findall(r"[^\W\d_]+", text.casefold(), flags=re.UNICODE)
     if len(words) < 40:
         return None
 
@@ -71,19 +183,15 @@ def detect_transcript_language(text: str) -> str | None:
         language: sum(word in markers for word in words)
         for language, markers in _LANGUAGE_MARKERS.items()
     }
-    ranked = sorted(scores.items(), key = lambda item: item[1], reverse = True)
+    ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)
     (best, best_score), (_, other_score) = ranked
-    if (
-        best_score < 6
-        or best_score - other_score < 5
-        or best_score < other_score * 1.5
-    ):
+    if best_score < 6 or best_score - other_score < 5 or best_score < other_score * 1.5:
         return None
     return best
 
 
 def _select_best_track(
-    tracks:        list[CaptionTrack],
+    tracks: list[CaptionTrack],
     prefer_manual: bool = True,
 ) -> CaptionTrack:
     """Pick the highest-priority track: manual > auto-generated, ties
@@ -107,9 +215,11 @@ def _select_best_track(
     prefer English content for a non-English channel; `sorted` is
     stable, so among equal-tier tracks, YouTube's own returned order
     (`state.get("tracks")` in service.py) decides — no language bias."""
+
     def priority(t: CaptionTrack) -> bool:
         return t.is_auto_generated if prefer_manual else False
-    return sorted(tracks, key = priority)[0]
+
+    return min(tracks, key=priority)
 
 
 def _parse_transcript(raw_text: str) -> list[TranscriptSegment]:
@@ -118,11 +228,7 @@ def _parse_transcript(raw_text: str) -> list[TranscriptSegment]:
     Strict port of helpers.py:L1148-1173. Handles the YouTube `Feb-Apr 2026`
     transcript-panel formats — timestamp line (`mm:ss`), optional duration
     line (`N seconds`), then text lines."""
-    lines = [
-        line.strip()
-        for line in raw_text.split("\n")
-        if line.strip()
-    ]
+    lines = [line.strip() for line in raw_text.split("\n") if line.strip()]
     segments: list[TranscriptSegment] = []
     i = 0
     while i < len(lines) and not re.match(r"^\d+:\d{2}$", lines[i]):
@@ -141,8 +247,8 @@ def _parse_transcript(raw_text: str) -> list[TranscriptSegment]:
             if text_parts:
                 segments.append(
                     TranscriptSegment(
-                        timestamp = timestamp,
-                        text      = " ".join(text_parts),
+                        timestamp=timestamp,
+                        text=" ".join(text_parts),
                     ),
                 )
         else:
@@ -165,10 +271,7 @@ def build_get_panel_params(video_id: str) -> str:
         }
 
     `\\xaa\\x09` is the varint tag for (field=149, wire=2)."""
-    inner = (
-        b"\x0a" + bytes([len(video_id)]) + video_id.encode("ascii")
-        + b"\x18\x01"
-    )
+    inner = b"\x0a" + bytes([len(video_id)]) + video_id.encode("ascii") + b"\x18\x01"
     return base64.b64encode(
         b"\xaa\x09" + bytes([len(inner)]) + inner,
     ).decode("ascii")
@@ -191,10 +294,12 @@ def parse_get_panel_segments(data: Any) -> list[dict]:
             if isinstance(seg, dict):
                 text = (seg.get("simpleText") or "").strip()
                 if text:
-                    segments.append({
-                        "timestamp": seg.get("timestamp") or "",
-                        "text":      text,
-                    })
+                    segments.append(
+                        {
+                            "timestamp": seg.get("timestamp") or "",
+                            "text": text,
+                        }
+                    )
                 return
             for value in node.values():
                 walk(value)
@@ -232,10 +337,12 @@ def parse_get_transcript_segments(data: Any) -> list[dict]:
                         start_ms = 0
                     minutes = start_ms // 60000
                     seconds = (start_ms // 1000) % 60
-                    segments.append({
-                        "timestamp": f"{minutes}:{seconds:02d}",
-                        "text":      text,
-                    })
+                    segments.append(
+                        {
+                            "timestamp": f"{minutes}:{seconds:02d}",
+                            "text": text,
+                        }
+                    )
                 return
             for value in node.values():
                 walk(value)
@@ -248,7 +355,7 @@ def parse_get_transcript_segments(data: Any) -> list[dict]:
 
 
 def _parse_timestamp_s(ts: str) -> float:
-    """"M:SS" or "H:MM:SS" -> seconds. Malformed/empty -> 0.0 (caller
+    """ "M:SS" or "H:MM:SS" -> seconds. Malformed/empty -> 0.0 (caller
     treats a run of zeros as "no real timing data available")."""
     try:
         parts = [int(p) for p in str(ts).strip().split(":")]
@@ -314,8 +421,8 @@ def split_segments_by_gap(
             # increasing rather than emitting an empty slice).
             nearest = min(
                 range(floor_idx + 1, len(times)),
-                key = lambda k: abs(times[k] - ideal_s),
-                default = None,
+                key=lambda k: abs(times[k] - ideal_s),
+                default=None,
             )
             if nearest is None or nearest <= floor_idx:
                 continue
@@ -334,7 +441,8 @@ def split_segments_by_gap(
 
 
 def build_partition_texts(
-    partitions: list[list[dict]], overlap_words: int,
+    partitions: list[list[dict]],
+    overlap_words: int,
 ) -> list[str]:
     """Flatten each partition's segments to text (same `" ".join`
     LangChain-facing shape as the unsplit path), prefixing partitions

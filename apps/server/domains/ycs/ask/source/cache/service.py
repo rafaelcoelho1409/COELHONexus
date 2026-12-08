@@ -4,6 +4,7 @@ Imperative Shell — wraps `redis.asyncio.Redis` with read / write /
 invalidate primitives. Caller passes the Valkey client (consistent
 with the deprecated signature; no module-level singleton).
 """
+
 from __future__ import annotations
 import infra
 from . import keys, params
@@ -49,7 +50,7 @@ async def cache_response(
     key = keys.cache_key(question, mode)
     payload = {**response, "_cached_at": time.time()}
     try:
-        await redis.set(key, json.dumps(payload, ensure_ascii = False), ex = ttl)
+        await redis.set(key, json.dumps(payload, ensure_ascii=False), ex=ttl)
     except Exception as e:
         logger.warning(f"[ycs:cache] set failed: {type(e).__name__}: {e}")
 
@@ -67,7 +68,7 @@ async def invalidate_cache(
             n = await redis.delete(key)
             cleared = int(n or 0)
         else:
-            async for key in redis.scan_iter(match = f"{params.CACHE_PREFIX}*"):
+            async for key in redis.scan_iter(match=f"{params.CACHE_PREFIX}*"):
                 try:
                     await redis.delete(key)
                     cleared += 1

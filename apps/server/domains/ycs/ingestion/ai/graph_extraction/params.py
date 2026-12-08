@@ -1,4 +1,5 @@
 """ycs/ingestion/ai/graph_extraction — tunables (no behavior)."""
+
 from __future__ import annotations
 
 

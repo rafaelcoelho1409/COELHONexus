@@ -1,4 +1,5 @@
 """FastMCP registration boundary for BD Distill tools."""
+
 from __future__ import annotations
 import domains
 from . import params, schemas, tools
@@ -69,7 +70,11 @@ def register_tools(mcp: FastMCP) -> None:
             page_to: Optional inclusive upper bound for processed book pages.
         """
         return await retrieval_handlers.search_elasticsearch(
-            book_id, run_id, query, page_from, page_to,
+            book_id,
+            run_id,
+            query,
+            page_from,
+            page_to,
         )
 
     @mcp.tool(
@@ -98,7 +103,11 @@ def register_tools(mcp: FastMCP) -> None:
             page_to: Optional inclusive upper bound for processed book pages.
         """
         return await retrieval_handlers.search_qdrant(
-            book_id, run_id, query, page_from, page_to,
+            book_id,
+            run_id,
+            query,
+            page_from,
+            page_to,
         )
 
     @mcp.tool(
@@ -114,7 +123,8 @@ def register_tools(mcp: FastMCP) -> None:
         book_id: str,
         run_id: str,
         query: str,
-        intent: domains.bd.ingestion.source.retrieval.schemas.Neo4jQueryIntent | None = None,
+        intent: domains.bd.ingestion.source.retrieval.schemas.Neo4jQueryIntent
+        | None = None,
         page_from: int | None = None,
         page_to: int | None = None,
     ) -> schemas.RetrievalResult:
@@ -129,7 +139,12 @@ def register_tools(mcp: FastMCP) -> None:
             page_to: Optional inclusive upper bound for processed book pages.
         """
         return await retrieval_handlers.search_neo4j(
-            book_id, run_id, query, intent, page_from, page_to,
+            book_id,
+            run_id,
+            query,
+            intent,
+            page_from,
+            page_to,
         )
 
     @mcp.tool(
@@ -169,7 +184,7 @@ def register_tools(mcp: FastMCP) -> None:
     )
     async def start_run(
         book_id: str,
-        idempotency_key: Annotated[str, Field(min_length = 1, max_length = 160)],
+        idempotency_key: Annotated[str, Field(min_length=1, max_length=160)],
         ingestion_ai_run_id: str | None = None,
     ) -> schemas.DistillCommandResult:
         """Queue a full Distill run; reuse the same key if retrying the request.

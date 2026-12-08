@@ -1,4 +1,5 @@
 """Book sources: extraction artifacts and retrieval-index source adapters."""
+
 from __future__ import annotations
 
 import importlib

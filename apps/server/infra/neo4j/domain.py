@@ -1,4 +1,5 @@
 """neo4j domain — pure client-construction helpers (no I/O, deterministic)."""
+
 from __future__ import annotations
 
 

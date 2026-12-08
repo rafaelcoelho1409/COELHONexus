@@ -1,4 +1,5 @@
 """Runtime coordination and observability for YCS ingestion."""
+
 from __future__ import annotations
 
 import importlib

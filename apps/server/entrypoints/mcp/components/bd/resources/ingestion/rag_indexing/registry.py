@@ -1,4 +1,5 @@
 """Register BD Agentic RAG indexing resource templates."""
+
 from __future__ import annotations
 from . import resources
 

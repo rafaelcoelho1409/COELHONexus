@@ -1,4 +1,5 @@
 """Coordinate BD Query access to retrieval stores and saved-query history."""
+
 from __future__ import annotations
 import infra
 from . import domain, indexes, keys, params
@@ -37,27 +38,31 @@ async def run_raw_query(backend: str, body_text: str) -> dict[str, Any]:
     if backend not in params.BACKENDS:
         return domain.raw_response(
             backend,
-            ok = False,
-            error = f"Unsupported backend: {backend}.",
+            ok=False,
+            error=f"Unsupported backend: {backend}.",
         )
     if len(body_text) > params.MAX_QUERY_BODY_CHARS:
         return domain.raw_response(
             backend,
-            ok = False,
-            error = f"Query body exceeds {params.MAX_QUERY_BODY_CHARS} characters.",
+            ok=False,
+            error=f"Query body exceeds {params.MAX_QUERY_BODY_CHARS} characters.",
         )
     try:
         async with asyncio.timeout(params.QUERY_EXECUTION_TIMEOUT_S):
             schema = await query_schema(backend)
-            valid, error = await validate_query(backend, body_text, schema = schema)
+            valid, error = await validate_query(backend, body_text, schema=schema)
             if not valid:
-                return domain.bound_raw_response(domain.raw_response(
-                    backend,
-                    ok = False,
-                    error = error or "Query failed backend validation.",
-                ))
+                return domain.bound_raw_response(
+                    domain.raw_response(
+                        backend,
+                        ok=False,
+                        error=error or "Query failed backend validation.",
+                    )
+                )
             if backend == params.BACKEND_ELASTICSEARCH:
-                response = await indexes.elasticsearch_index.service.run_raw_query(body_text)
+                response = await indexes.elasticsearch_index.service.run_raw_query(
+                    body_text
+                )
             elif backend == params.BACKEND_QDRANT:
                 response = await indexes.qdrant_index.service.run_raw_query(body_text)
             else:
@@ -66,8 +71,8 @@ async def run_raw_query(backend: str, body_text: str) -> dict[str, Any]:
     except TimeoutError:
         return domain.raw_response(
             backend,
-            ok = False,
-            error = f"Query validation and execution exceeded {params.QUERY_EXECUTION_TIMEOUT_S:g} seconds.",
+            ok=False,
+            error=f"Query validation and execution exceeded {params.QUERY_EXECUTION_TIMEOUT_S:g} seconds.",
         )
 
 
@@ -91,7 +96,9 @@ async def validate_query(
     if backend == params.BACKEND_ELASTICSEARCH:
         return await indexes.elasticsearch_index.service.validate_query(body_text)
     if backend == params.BACKEND_QDRANT:
-        return await indexes.qdrant_index.service.validate_query(body_text, schema = schema)
+        return await indexes.qdrant_index.service.validate_query(
+            body_text, schema=schema
+        )
     if backend == params.BACKEND_NEO4J:
         return await indexes.neo4j_index.service.validate_query(body_text)
     return False, f"Unsupported backend: {backend}."
@@ -110,16 +117,16 @@ async def list_query_history(
         **{"db.postgres.table": keys.HISTORY_TABLE_NAME},
     ):
         async with await infra.postgres.service.connect(pg_url) as connection:
-            filters = ["app = %s"]
-            values: list[Any] = [params.APP_BD]
+            filters: list[str] = []
+            values: list[Any] = []
             if backend:
                 filters.append("backend = %s")
                 values.append(backend)
+            where = f" WHERE {' AND '.join(filters)}" if filters else ""
             values.append(limit)
             result = await connection.execute(
-                f"SELECT id, backend, app, body, prompt, favorite, created_at "
-                f"FROM {keys.HISTORY_TABLE_NAME} "
-                f"WHERE {' AND '.join(filters)} "
+                f"SELECT id, backend, body, prompt, favorite, created_at "
+                f"FROM {keys.HISTORY_TABLE_NAME}{where} "
                 "ORDER BY created_at DESC LIMIT %s",
                 tuple(values),
             )
@@ -128,11 +135,11 @@ async def list_query_history(
         {
             "id": int(row[0]),
             "backend": row[1],
-            "app": row[2],
-            "body": row[3],
-            "prompt": row[4] or "",
-            "favorite": bool(row[5]),
-            "created_at": row[6].isoformat() if row[6] is not None else "",
+            "app": params.APP_BD,
+            "body": row[2],
+            "prompt": row[3] or "",
+            "favorite": bool(row[4]),
+            "created_at": row[5].isoformat() if row[5] is not None else "",
         }
         for row in rows
     ]
@@ -154,9 +161,9 @@ async def save_query_history(
         async with await infra.postgres.service.connect(pg_url) as connection:
             result = await connection.execute(
                 f"INSERT INTO {keys.HISTORY_TABLE_NAME} "
-                "(backend, app, body, prompt, favorite) "
-                "VALUES (%s, %s, %s, %s, %s) RETURNING id",
-                (backend, params.APP_BD, body, prompt, False),
+                "(backend, body, prompt, favorite) "
+                "VALUES (%s, %s, %s, %s) RETURNING id",
+                (backend, body, prompt, False),
             )
             row = await result.fetchone()
             await connection.commit()
@@ -172,25 +179,26 @@ async def delete_query_history(pg_url: str, entry_id: int) -> int:
     ):
         async with await infra.postgres.service.connect(pg_url) as connection:
             result = await connection.execute(
-                f"DELETE FROM {keys.HISTORY_TABLE_NAME} WHERE id = %s AND app = %s",
-                (entry_id, params.APP_BD),
+                f"DELETE FROM {keys.HISTORY_TABLE_NAME} WHERE id = %s",
+                (entry_id,),
             )
             await connection.commit()
     return int(getattr(result, "rowcount", 0) or 0)
 
 
 async def _ensure_query_history_table(pg_url: str) -> None:
-    """Create the shared history table and its indexes when first needed."""
+    """Create the BD Query history table and its indexes when first needed."""
     with infra.postgres.service.span(
         "bootstrap",
         **{"db.postgres.table": keys.HISTORY_TABLE_NAME},
     ):
-        async with await infra.postgres.service.connect(pg_url, autocommit = True) as connection:
+        async with await infra.postgres.service.connect(
+            pg_url, autocommit=True
+        ) as connection:
             await connection.execute(f"""
                 CREATE TABLE IF NOT EXISTS {keys.HISTORY_TABLE_NAME} (
                     id           BIGSERIAL PRIMARY KEY,
                     backend      TEXT      NOT NULL,
-                    app          TEXT      NOT NULL DEFAULT 'ycs',
                     body         TEXT      NOT NULL,
                     prompt       TEXT      NOT NULL DEFAULT '',
                     favorite     BOOLEAN   NOT NULL DEFAULT FALSE,
@@ -199,10 +207,10 @@ async def _ensure_query_history_table(pg_url: str) -> None:
                 )
             """)
             await connection.execute(f"""
-                CREATE INDEX IF NOT EXISTS query_history_created_idx
+                CREATE INDEX IF NOT EXISTS bd_query_history_created_idx
                     ON {keys.HISTORY_TABLE_NAME} (created_at DESC)
             """)
             await connection.execute(f"""
-                CREATE INDEX IF NOT EXISTS query_history_backend_idx
+                CREATE INDEX IF NOT EXISTS bd_query_history_backend_idx
                     ON {keys.HISTORY_TABLE_NAME} (backend, created_at DESC)
             """)

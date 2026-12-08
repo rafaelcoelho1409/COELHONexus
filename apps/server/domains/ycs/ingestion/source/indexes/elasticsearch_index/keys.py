@@ -1,4 +1,5 @@
 """Stable identifiers for Elasticsearch transcript passage documents."""
+
 from __future__ import annotations
 
 import hashlib

@@ -1,4 +1,5 @@
 """chat — pure helpers (no I/O, no network, deterministic)."""
+
 from __future__ import annotations
 from . import errors
 
@@ -46,10 +47,12 @@ def rotator_health_url(base_url: str) -> str:
     i = u.find(marker)
     if i < 0:
         return ""
-    return u[: i] + "/llm/routing/health"
+    return u[:i] + "/llm/routing/health"
 
 
-def rotator_wall_extra(base_url: str, timeout_s: float | None, margin_s: float, min_s: float) -> dict:
+def rotator_wall_extra(
+    base_url: str, timeout_s: float | None, margin_s: float, min_s: float
+) -> dict:
     """`extra_body` carrying the per-request cascade budget for a COELHO LLM Rotator
     endpoint (`max_wall_s`, see params.ROTATOR_WALL_MARGIN_S); {} for any other
     OpenAI-compatible endpoint (an unknown body field would be rejected there) or when
@@ -101,7 +104,9 @@ def retry_after_s(exc: BaseException, *, now_s: float | None = None) -> float | 
             retry_at = parsedate_to_datetime(str(value))
             if retry_at.tzinfo is None:
                 return None
-            return max(0.0, retry_at.timestamp() - (time.time() if now_s is None else now_s))
+            return max(
+                0.0, retry_at.timestamp() - (time.time() if now_s is None else now_s)
+            )
         except (TypeError, ValueError, OverflowError):
             return None
 
@@ -118,18 +123,29 @@ def is_transient_provider_error(exc: Exception) -> bool:
     """Whether another request can recover from a provider or transport failure."""
     if not is_provider_error(exc):
         return False
-    if isinstance(exc, (errors.ChatTimeoutError, APIConnectionError, httpx.TransportError)):
+    if isinstance(
+        exc, (errors.ChatTimeoutError, APIConnectionError, httpx.TransportError)
+    ):
         return True
     status_code = getattr(exc, "status_code", None)
-    if status_code in (408, 429) or (isinstance(status_code, int) and 500 <= status_code <= 599):
+    if status_code in (408, 429) or (
+        isinstance(status_code, int) and 500 <= status_code <= 599
+    ):
         return True
     return classify_error(exc) in {"timeout", "rate_limit", "server_error"}
 
 
-_CAPACITY_MARKERS = ("pool exhausted", "pool_exhausted", "no deployments available", "no healthy deployments")
+_CAPACITY_MARKERS = (
+    "pool exhausted",
+    "pool_exhausted",
+    "no deployments available",
+    "no healthy deployments",
+)
 
 
-def capacity_wait_s(exc: BaseException, *, default_s: float, min_s: float, cap_s: float) -> float | None:
+def capacity_wait_s(
+    exc: BaseException, *, default_s: float, min_s: float, cap_s: float
+) -> float | None:
     """Seconds to wait before retrying when the Rotator has no usable arm right now (429 pool_exhausted, litellm's "No deployments available" 500); None for any other
     error. Honors the Retry-After header, else the "try again in N seconds" text, else `default_s`; clipped to [min_s, cap_s]."""
     text = f"{type(exc).__name__} {exc}".lower()
@@ -185,4 +201,6 @@ def build_client_timeout(
     """Per-request httpx timeout — the read ceiling is the call's own
     timeout (falls back to default_s); connect/write/pool are fixed."""
     t = timeout_s or default_s
-    return httpx.Timeout(timeout=t, connect=connect_s, read=t, write=write_s, pool=pool_s)
+    return httpx.Timeout(
+        timeout=t, connect=connect_s, read=t, write=write_s, pool=pool_s
+    )

@@ -1,4 +1,5 @@
 """Limits and tuning values for YCS Ask retrieval and fusion."""
+
 from __future__ import annotations
 
 import math
@@ -16,21 +17,135 @@ MAX_EXTRACTED_ENTITIES = 12
 MAX_RELEVANT_ENTITY_HINTS = 24
 MAX_ENTITY_NAME_CHARS = 120
 
-ENTITY_GENERIC_TERMS = frozenset((
-    "a an across all also any are as at answer answers be by common compare comparison "
-    "content contradiction contradictions cover covers discuss discussed different do "
-    "evidence example examples cited observation observations support supporting "
-    "search searches query queries facet facets research for from how "
-    "in inconsistency inconsistencies key main message messages most of on or pattern "
-    "patterns recurring theme themes the there relationship relationships "
-    "these they their this through terms term takeaway takeaways to "
-    "topic topics what which who why with video videos transcript transcripts question "
-    "thought conteudo conteudos tema temas tematica tematicas topico topicos assunto "
-    "assuntos padrao padroes video videos transcricao transcricoes pergunta perguntas "
-    "resposta respostas todos todas principais discutidos discutidas entre sobre quais "
-    "como recorrente recorrentes contradicao contradicoes inconsistencias comparar "
-    "comparacao comuns mensagens recorrencia"
-).split())
+ENTITY_GENERIC_TERMS = frozenset(
+    [
+        "a",
+        "an",
+        "across",
+        "all",
+        "also",
+        "any",
+        "are",
+        "as",
+        "at",
+        "answer",
+        "answers",
+        "be",
+        "by",
+        "common",
+        "compare",
+        "comparison",
+        "content",
+        "contradiction",
+        "contradictions",
+        "cover",
+        "covers",
+        "discuss",
+        "discussed",
+        "different",
+        "do",
+        "evidence",
+        "example",
+        "examples",
+        "cited",
+        "observation",
+        "observations",
+        "support",
+        "supporting",
+        "search",
+        "searches",
+        "query",
+        "queries",
+        "facet",
+        "facets",
+        "research",
+        "for",
+        "from",
+        "how",
+        "in",
+        "inconsistency",
+        "inconsistencies",
+        "key",
+        "main",
+        "message",
+        "messages",
+        "most",
+        "of",
+        "on",
+        "or",
+        "pattern",
+        "patterns",
+        "recurring",
+        "theme",
+        "themes",
+        "the",
+        "there",
+        "relationship",
+        "relationships",
+        "these",
+        "they",
+        "their",
+        "this",
+        "through",
+        "terms",
+        "term",
+        "takeaway",
+        "takeaways",
+        "to",
+        "topic",
+        "topics",
+        "what",
+        "which",
+        "who",
+        "why",
+        "with",
+        "video",
+        "videos",
+        "transcript",
+        "transcripts",
+        "question",
+        "thought",
+        "conteudo",
+        "conteudos",
+        "tema",
+        "temas",
+        "tematica",
+        "tematicas",
+        "topico",
+        "topicos",
+        "assunto",
+        "assuntos",
+        "padrao",
+        "padroes",
+        "video",
+        "videos",
+        "transcricao",
+        "transcricoes",
+        "pergunta",
+        "perguntas",
+        "resposta",
+        "respostas",
+        "todos",
+        "todas",
+        "principais",
+        "discutidos",
+        "discutidas",
+        "entre",
+        "sobre",
+        "quais",
+        "como",
+        "recorrente",
+        "recorrentes",
+        "contradicao",
+        "contradicoes",
+        "inconsistencias",
+        "comparar",
+        "comparacao",
+        "comuns",
+        "mensagens",
+        "recorrencia",
+    ]
+)
 
 CORPUS_WIDE_QUERY_PHRASES = (
     "all videos",

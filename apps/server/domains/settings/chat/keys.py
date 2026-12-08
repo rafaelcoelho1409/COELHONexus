@@ -1,4 +1,5 @@
 """Chat settings, managed credential, and shared admission keys."""
+
 from __future__ import annotations
 
 

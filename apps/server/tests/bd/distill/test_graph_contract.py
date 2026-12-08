@@ -10,7 +10,11 @@ class DistillGraphContractTests(unittest.TestCase):
         graph = ai.bd.graphs.distill.book_distillation.service.distill_graph()
 
         self.assertEqual(
-            tuple(node for node in domains.bd.distill.ai.params.LANGGRAPH_NODES if node in graph.get_graph().nodes),
+            tuple(
+                node
+                for node in domains.bd.distill.ai.params.LANGGRAPH_NODES
+                if node in graph.get_graph().nodes
+            ),
             domains.bd.distill.ai.params.LANGGRAPH_NODES,
         )
         self.assertIn("unit_extraction", graph.get_graph().nodes)
@@ -47,7 +51,9 @@ class DistillGraphContractTests(unittest.TestCase):
             declared_nodes = {node["id"] for node in declared["nodes"]}
             self.assertEqual(declared_nodes, actual_nodes, graph_id)
 
-            actual_edges = {(edge.source, edge.target, edge.conditional) for edge in actual.edges}
+            actual_edges = {
+                (edge.source, edge.target, edge.conditional) for edge in actual.edges
+            }
             declared_edges = {
                 (edge["source"], edge["target"], edge["conditional"])
                 for edge in declared["edges"]
@@ -57,7 +63,9 @@ class DistillGraphContractTests(unittest.TestCase):
             declared_replayable = {
                 node["id"] for node in declared["nodes"] if node["replayable"]
             }
-            expected_replayable = set(domains.bd.distill.ai.params.GRAPH_NODES) & declared_nodes
+            expected_replayable = (
+                set(domains.bd.distill.ai.params.GRAPH_NODES) & declared_nodes
+            )
             self.assertEqual(declared_replayable, expected_replayable, graph_id)
 
         root = graph_levels["book_distillation"]

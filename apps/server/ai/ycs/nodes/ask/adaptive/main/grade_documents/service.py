@@ -1,4 +1,5 @@
 """YCS transcript evidence grading adapter."""
+
 from __future__ import annotations
 import domains
 from ...... import agents, skills
@@ -52,8 +53,7 @@ def retry_available(state: dict, max_retries: int = 1) -> bool:
             state.get("retrieval_coverage") != "adequate"
             or not state.get("retrieval_sufficient")
         )
-        and int(state.get("retry_count", 0))
-        < max_retries
+        and int(state.get("retry_count", 0)) < max_retries
     )
 
 
@@ -85,10 +85,9 @@ async def grade_structured_evidence(state: dict, grader, *, mode: str) -> dict:
         if len(documents) >= candidate_limit:
             break
     records = [
-        domains.ycs.ask.ai.evidence.domain.evidence_record(item)
-        for item in documents
+        domains.ycs.ask.ai.evidence.domain.evidence_record(item) for item in documents
     ]
-    domains.settings.llm_counter.service.set_node(node = "grade_documents")
+    domains.settings.llm_counter.service.set_node(node="grade_documents")
     base = {
         "documents": [],
         "document_count": 0,
@@ -126,21 +125,25 @@ async def grade_structured_evidence(state: dict, grader, *, mode: str) -> dict:
                 "research_plan": state.get("research_plan", ""),
                 "evidence": grading_records,
             },
-            skill_files = skills.service.files_for("ask_grader"),
+            skill_files=skills.service.files_for("ask_grader"),
         )
         docs_by_id = {item["id"]: doc for item, doc in zip(records, documents)}
-        relevant_ids = list(dict.fromkeys(
-            str(item)
-            for item in assessment.relevant_evidence_ids
-            if str(item) in docs_by_id
-        ))
+        relevant_ids = list(
+            dict.fromkeys(
+                str(item)
+                for item in assessment.relevant_evidence_ids
+                if str(item) in docs_by_id
+            )
+        )
         relevant = [docs_by_id[item] for item in relevant_ids]
         coverage = assessment.coverage
         indexed_video_count, represented_video_count = _corpus_video_coverage(
-            state, relevant,
+            state,
+            relevant,
         )
         missing_video_count = max(
-            0, indexed_video_count - represented_video_count,
+            0,
+            indexed_video_count - represented_video_count,
         )
         current_queries = {
             " ".join(str(query).split()).casefold()
@@ -150,12 +153,14 @@ async def grade_structured_evidence(state: dict, grader, *, mode: str) -> dict:
                 *(state.get("queries") or []),
             ]
         }
-        followups = list(dict.fromkeys(
-            normalized
-            for item in assessment.followup_queries
-            if (normalized := " ".join(str(item).split())[:1000].strip())
-            and normalized.casefold() not in current_queries
-        ))[:2]
+        followups = list(
+            dict.fromkeys(
+                normalized
+                for item in assessment.followup_queries
+                if (normalized := " ".join(str(item).split())[:1000].strip())
+                and normalized.casefold() not in current_queries
+            )
+        )[:2]
         reasoning = str(assessment.reasoning or "")
         if missing_video_count and coverage == "adequate":
             # The grader's content-level judgment cannot call a corpus-wide
@@ -165,7 +170,11 @@ async def grade_structured_evidence(state: dict, grader, *, mode: str) -> dict:
                 f"Evidence represents {represented_video_count} of "
                 f"{indexed_video_count} indexed videos; some remain unrepresented."
             )
-        if missing_video_count and coverage in {"partial", "insufficient"} and not followups:
+        if (
+            missing_video_count
+            and coverage in {"partial", "insufficient"}
+            and not followups
+        ):
             followups = [
                 (
                     "Find additional transcript evidence from videos not yet represented for: "
@@ -196,7 +205,7 @@ async def grade_structured_evidence(state: dict, grader, *, mode: str) -> dict:
             {**state, **result}
         )
         return result
-    except Exception as error:  # noqa: BLE001 — failed grading must fail closed.
+    except Exception as error:
         logger.exception("YCS Ask %s evidence grading failed", mode.title())
         error_type = agents.ask.service.failure_type(error)
         return {

@@ -1,4 +1,5 @@
 """Validate retrieval-index state and construct the published pointer."""
+
 from __future__ import annotations
 import domains
 
@@ -14,11 +15,15 @@ def published_pointer(
     published_at: float,
 ) -> dict[str, Any]:
     if type(attempt) is not int or attempt < 1:
-        raise ValueError("the retrieval-index publication attempt must be a positive integer")
+        raise ValueError(
+            "the retrieval-index publication attempt must be a positive integer"
+        )
     if state.get("elasticsearch_document_count") != state.get("processed_page_count"):
         raise ValueError("the full-text index does not contain every processed page")
     if state.get("elasticsearch_passage_count", 0) < 1:
-        raise ValueError("the full-text passage index contains no processed-book passages")
+        raise ValueError(
+            "the full-text passage index contains no processed-book passages"
+        )
     if state.get("elasticsearch_passage_count") != state.get("qdrant_point_count"):
         raise ValueError("the Elasticsearch and Qdrant passage counts do not match")
     if state.get("qdrant_point_count", 0) < 1:
@@ -32,7 +37,9 @@ def published_pointer(
         or processed_key != state["processed_book_key"]
         or processed_sha256 != state["processed_book_sha256"]
     ):
-        raise ValueError("the processed-book revision changed while its retrieval index was being built")
+        raise ValueError(
+            "the processed-book revision changed while its retrieval index was being built"
+        )
 
     return {
         "book_id": state["book_id"],
@@ -53,7 +60,9 @@ def published_pointer(
         "qdrant_chunking_version": domains.bd.ingestion.source.chunking.params.QDRANT_CHUNKING_VERSION,
         "qdrant_chunk_size_chars": domains.bd.ingestion.source.chunking.params.CHUNK_SIZE,
         "qdrant_chunk_overlap_chars": domains.bd.ingestion.source.chunking.params.CHUNK_OVERLAP,
-        "qdrant_chunk_separators": list(domains.bd.ingestion.source.chunking.params.QDRANT_CHUNK_SEPARATORS),
+        "qdrant_chunk_separators": list(
+            domains.bd.ingestion.source.chunking.params.QDRANT_CHUNK_SEPARATORS
+        ),
         "qdrant_sparse_model": domains.bd.ingestion.source.indexes.qdrant_index.params.SPARSE_MODEL_NAME,
         "qdrant_index_profile_fingerprint": domains.bd.ingestion.source.indexes.qdrant_index.domain.index_profile_fingerprint(),
         "published_at": published_at,

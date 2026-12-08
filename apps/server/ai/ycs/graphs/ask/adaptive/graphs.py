@@ -1,4 +1,5 @@
 """YCS Ask graph factory kept at the API's established import path."""
+
 from __future__ import annotations
 
 from typing import Any

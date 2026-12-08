@@ -6,6 +6,7 @@ LangFuse span gate lives in `infra.langfuse.domain`.) Everything here takes
 plain data in and returns plain data out — no OTel SDK objects, no env
 reads, no clocks — so it's unit-testable without mocks.
 """
+
 from __future__ import annotations
 import infra
 from . import keys
@@ -13,6 +14,7 @@ from . import keys
 import logging
 
 # --- Baggage ------------------------------------------------------------------
+
 
 def is_allowed_baggage_key(key: str) -> bool:
     """Allow-list gate for BaggageSpanProcessor (see keys.ALLOWED_BAGGAGE_KEYS
@@ -22,6 +24,7 @@ def is_allowed_baggage_key(key: str) -> bool:
 
 
 # --- Resource / exporter string transforms ------------------------------------
+
 
 def parse_resource_attributes(raw: str) -> dict[str, str]:
     """Parse an OTEL_RESOURCE_ATTRIBUTES-style `k=v,k2=v2` string into a dict.
@@ -40,6 +43,7 @@ def is_insecure_endpoint(endpoint: str) -> bool:
 
 
 # --- Metrics --------------------------------------------------------------
+
 
 def instrument_kwargs(name: str, description: str, unit: str = "") -> dict:
     """Build the create_counter/create_histogram kwargs for one MetricSpec."""
@@ -60,6 +64,7 @@ def active_exporter_names(*, alloy_ok: bool, langfuse_ok: bool) -> list[str]:
 
 
 # --- Logging --------------------------------------------------------------
+
 
 def dedupe_key(record: logging.LogRecord) -> tuple:
     """Cache key for the export-failure log dampener — collapses messages

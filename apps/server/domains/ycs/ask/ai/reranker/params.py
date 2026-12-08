@@ -1,4 +1,5 @@
 """ycs/ask/reranker — FlashRank tunables."""
+
 from __future__ import annotations
 
 

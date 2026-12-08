@@ -1,4 +1,5 @@
 """playwright domain — pure CDP URL / target helpers (no I/O, deterministic)."""
+
 from __future__ import annotations
 from . import params
 
@@ -18,7 +19,8 @@ def ws_url_from(cdp_http_url: str, debugger_url: str) -> str:
 def stale_targets(targets: list[dict]) -> list[dict]:
     """Targets from CDP `/json/list` that are non-page leftovers with an id."""
     return [
-        t for t in targets
+        t
+        for t in targets
         if t.get("type", "") in params.STALE_TARGET_TYPES and t.get("id", "")
     ]
 
@@ -26,7 +28,8 @@ def stale_targets(targets: list[dict]) -> list[dict]:
 def top_level_blank_page_targets(targets: list[dict]) -> list[dict]:
     """Potential orphaned top-level blank pages that can stall Playwright's attach."""
     return [
-        target for target in targets
+        target
+        for target in targets
         if (
             target.get("type") == "page"
             and target.get("url") == "about:blank"

@@ -1,4 +1,5 @@
 """embeddings keys — settings-blob key + managed credential name (no behavior)."""
+
 from __future__ import annotations
 
 

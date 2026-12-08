@@ -1,4 +1,5 @@
 """Deterministic routing rules for the retrieval-index graph."""
+
 from __future__ import annotations
 
 from typing import Any

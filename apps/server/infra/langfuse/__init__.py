@@ -17,6 +17,7 @@ Every entry point fails soft: when the LangFuse package, network, or
 credentials are absent, callers get a graceful no-op + a debug log line,
 never an exception. The pipeline must never break because LangFuse is down.
 """
+
 from __future__ import annotations
 
 from . import (

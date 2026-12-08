@@ -1,4 +1,5 @@
 """LangGraph research-planning node and route selection."""
+
 from __future__ import annotations
 from . import service
 from ...... import graphs
@@ -19,6 +20,8 @@ async def plan_research(
     )
 
 
-def route_after_plan(graph_state: graphs.ask.adaptive.states.AdaptiveAskState) -> Literal["conversation", "book"]:
+def route_after_plan(
+    graph_state: graphs.ask.adaptive.states.AdaptiveAskState,
+) -> Literal["conversation", "book"]:
     """Keep corpus-free conversation out of the retrieval and verification path."""
     return "conversation" if graph_state.get("intent") == "conversation" else "book"

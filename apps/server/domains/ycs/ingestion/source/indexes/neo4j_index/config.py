@@ -1,10 +1,11 @@
 """Configuration for bounded YCS graph extraction inputs."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 
-@dataclass(frozen = True, slots = True)
+@dataclass(frozen=True, slots=True)
 class GraphChunkConfig:
     """Chunk and overflow-recovery limits for transcript graph extraction."""
 

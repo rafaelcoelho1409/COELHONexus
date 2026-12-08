@@ -1,10 +1,11 @@
 """Qdrant collection and streaming-index settings for YCS ingestion."""
+
 from __future__ import annotations
 
 
 # Stable Qdrant alias used by YCS retrieval and maintenance. Physical
 # collections use this prefix plus the normalized model and vector size.
-QDRANT_COLLECTION = "coelhonexus-ycs-rag"
+QDRANT_COLLECTION = "coelhonexus-ycs-ingestion"
 
 QDRANT_INDEX_PROFILE_VERSION = "1"
 

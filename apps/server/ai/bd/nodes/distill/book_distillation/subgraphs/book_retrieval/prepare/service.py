@@ -1,4 +1,5 @@
 """Load saved retrieval state and prepare chapter-search execution."""
+
 from __future__ import annotations
 import domains
 from . import domain
@@ -22,7 +23,7 @@ async def prepare_retrieval(
         )
     return domain.prepare_retrieval(
         state,
-        research_enabled = dependencies.research_enabled,
-        source_names = source_names,
-        persisted_context = persisted_context,
+        research_enabled=dependencies.research_enabled,
+        source_names=source_names,
+        persisted_context=persisted_context,
     )

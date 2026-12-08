@@ -10,6 +10,7 @@ The writers:
 
 Transcript passage documents use the same default chunker as Qdrant and are
 written beside canonical transcripts in one refresh-waiting bulk request."""
+
 from __future__ import annotations
 import domains, infra
 from . import params
@@ -53,11 +54,13 @@ async def index_videos_to_elasticsearch(
     start_time = time.time()
     try:
         with infra.elasticsearch.service.operation_span(
-            index = index, top_k = len(operations) // 2, operation = "bulk_index",
+            index=index,
+            top_k=len(operations) // 2,
+            operation="bulk_index",
         ):
             response = await es_client.bulk(
-                operations = operations,
-                refresh = params.BULK_REFRESH,
+                operations=operations,
+                refresh=params.BULK_REFRESH,
             )
         elapsed = time.time() - start_time
         indexed_ids: list[str] = []
@@ -65,7 +68,9 @@ async def index_videos_to_elasticsearch(
         for video, item in zip(valid_videos, response.get("items", [])):
             video_id = str(video["id"])
             status = item.get("index", {}).get("status")
-            (indexed_ids if status in params.INDEXED_STATUSES else failed_ids).append(video_id)
+            (indexed_ids if status in params.INDEXED_STATUSES else failed_ids).append(
+                video_id
+            )
         accounted_ids = set(indexed_ids) | set(failed_ids)
         failed_ids.extend(
             str(video["id"])
@@ -75,21 +80,19 @@ async def index_videos_to_elasticsearch(
         indexed = len(indexed_ids)
         failed = len(failed_ids)
         logger.info(
-            f"[elasticsearch] indexed={indexed} failed={failed} "
-            f"time={elapsed:.2f}s",
+            f"[elasticsearch] indexed={indexed} failed={failed} time={elapsed:.2f}s",
         )
         return {
             "indexed": indexed,
-            "failed":  failed,
-            "errors":  response.get("errors", False),
+            "failed": failed,
+            "errors": response.get("errors", False),
             "indexed_ids": indexed_ids,
             "failed_ids": failed_ids,
         }
     except Exception as e:
         elapsed = time.time() - start_time
         logger.info(
-            f"[elasticsearch] ERROR time={elapsed:.2f}s "
-            f"error={str(e)[:200]}",
+            f"[elasticsearch] ERROR time={elapsed:.2f}s error={str(e)[:200]}",
         )
         return {
             "indexed": 0,
@@ -123,7 +126,9 @@ async def index_transcriptions_to_elasticsearch(
             continue
         valid_transcriptions.append(trans)
         video_id = str(trans.get("video_id") or "")
-        passages = domains.ycs.ingestion.source.indexes.elasticsearch_index.domain.transcript_passages(trans, chunker)
+        passages = domains.ycs.ingestion.source.indexes.elasticsearch_index.domain.transcript_passages(
+            trans, chunker
+        )
         status_by_transcript[str(doc_id)] = {
             "video_id": video_id,
             "canonical_ok": False,
@@ -135,7 +140,9 @@ async def index_transcriptions_to_elasticsearch(
         operations.append(trans)
         write_records.append((str(doc_id), "canonical"))
         for passage in passages:
-            operations.append({"index": {"_index": passage_index, "_id": passage["_id"]}})
+            operations.append(
+                {"index": {"_index": passage_index, "_id": passage["_id"]}}
+            )
             operations.append(passage["_source"])
             write_records.append((str(doc_id), "passage"))
     if not operations:
@@ -151,25 +158,31 @@ async def index_transcriptions_to_elasticsearch(
     try:
         transcript_ids = list(status_by_transcript)
         stale_passages_deleted = 0
-        if transcript_ids and await es_client.indices.exists(index = passage_index):
+        if transcript_ids and await es_client.indices.exists(index=passage_index):
             deleted = await es_client.delete_by_query(
-                index = passage_index,
-                query = {"terms": {"transcript_id": transcript_ids}},
-                conflicts = "proceed",
-                refresh = False,
+                index=passage_index,
+                query={"terms": {"transcript_id": transcript_ids}},
+                conflicts="proceed",
+                refresh=False,
             )
             if deleted.get("timed_out") or deleted.get("failures"):
-                raise RuntimeError("Elasticsearch could not remove stale transcript passages")
+                raise RuntimeError(
+                    "Elasticsearch could not remove stale transcript passages"
+                )
             stale_passages_deleted = int(deleted.get("deleted", 0) or 0)
         with infra.elasticsearch.service.operation_span(
-            index = index, top_k = len(valid_transcriptions), operation = "bulk_index",
+            index=index,
+            top_k=len(valid_transcriptions),
+            operation="bulk_index",
         ):
             response = await es_client.bulk(
-                operations = operations,
-                refresh = params.BULK_REFRESH,
+                operations=operations,
+                refresh=params.BULK_REFRESH,
             )
-        if stale_passages_deleted and not any(kind == "passage" for _, kind in write_records):
-            await es_client.indices.refresh(index = passage_index)
+        if stale_passages_deleted and not any(
+            kind == "passage" for _, kind in write_records
+        ):
+            await es_client.indices.refresh(index=passage_index)
         elapsed = time.time() - start_time
         response_items = response.get("items", [])
         for (transcript_id, kind), item in zip(write_records, response_items):
@@ -181,28 +194,35 @@ async def index_transcriptions_to_elasticsearch(
                 result["canonical_ok"] = True
             else:
                 result["passages_ok"] += 1
-        for transcript_id, _kind in write_records[len(response_items):]:
+        for transcript_id, _kind in write_records[len(response_items) :]:
             status_by_transcript[transcript_id]["failed"] = True
 
         successful = {
-            transcript_id for transcript_id, result in status_by_transcript.items()
+            transcript_id
+            for transcript_id, result in status_by_transcript.items()
             if result["canonical_ok"]
             and result["passages_ok"] == result["passages_expected"]
             and not result["failed"]
         }
-        indexed_ids = list(dict.fromkeys(
-            str(result["video_id"])
-            for transcript_id, result in status_by_transcript.items()
-            if transcript_id in successful and result["video_id"]
-        ))
-        failed_ids = list(dict.fromkeys(
-            str(result["video_id"])
-            for transcript_id, result in status_by_transcript.items()
-            if transcript_id not in successful and result["video_id"]
-        ))
+        indexed_ids = list(
+            dict.fromkeys(
+                str(result["video_id"])
+                for transcript_id, result in status_by_transcript.items()
+                if transcript_id in successful and result["video_id"]
+            )
+        )
+        failed_ids = list(
+            dict.fromkeys(
+                str(result["video_id"])
+                for transcript_id, result in status_by_transcript.items()
+                if transcript_id not in successful and result["video_id"]
+            )
+        )
         indexed = len(successful)
         failed = len(valid_transcriptions) - indexed
-        passages_indexed = sum(result["passages_ok"] for result in status_by_transcript.values())
+        passages_indexed = sum(
+            result["passages_ok"] for result in status_by_transcript.values()
+        )
         errors = bool(response.get("errors", False) or failed)
         logger.info(
             f"[elasticsearch] OK indexed={indexed} failed={failed} "
@@ -211,33 +231,34 @@ async def index_transcriptions_to_elasticsearch(
         )
         return {
             "indexed": indexed,
-            "failed":  failed,
+            "failed": failed,
             "passages_indexed": passages_indexed,
-            "errors":  errors,
+            "errors": errors,
             "indexed_ids": list(dict.fromkeys(indexed_ids)),
             "failed_ids": list(dict.fromkeys(failed_ids)),
         }
     except Exception as e:
         elapsed = time.time() - start_time
         logger.info(
-            f"[elasticsearch] ERROR time={elapsed:.2f}s "
-            f"error={str(e)[:200]}",
+            f"[elasticsearch] ERROR time={elapsed:.2f}s error={str(e)[:200]}",
         )
         return {
             "indexed": 0,
-            "failed":  len(valid_transcriptions),
+            "failed": len(valid_transcriptions),
             "passages_indexed": 0,
-            "failed_ids": list(dict.fromkeys(
-                str(transcript["video_id"])
-                for transcript in valid_transcriptions
-                if transcript.get("video_id")
-            )),
-            "error":   str(e),
+            "failed_ids": list(
+                dict.fromkeys(
+                    str(transcript["video_id"])
+                    for transcript in valid_transcriptions
+                    if transcript.get("video_id")
+                )
+            ),
+            "error": str(e),
         }
 
 
 async def delete_videos_from_es(
-    es:        infra.elasticsearch.service.AsyncElasticsearch,
+    es: infra.elasticsearch.service.AsyncElasticsearch,
     video_ids: list[str],
 ) -> dict[str, Any]:
     """Best-effort delete of the supplied video_ids from metadata,
@@ -270,33 +291,53 @@ async def delete_videos_from_es(
         return {"metadata_deleted": 0, "transcripts_deleted": 0, "passages_deleted": 0}
     out: dict[str, Any] = {}
     queries: tuple[tuple[str, str, dict], ...] = (
-        ("metadata",    infra.elasticsearch.keys.INDEX_METADATA,        {"ids": {"values": list(video_ids)}}),
-        ("transcripts", infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS,  {"bool": {"should": [
-            {"terms": {"video_id":                 list(video_ids)}},
-            # The fresh mapping stores `parent_video_id` as a keyword.
-            {"terms": {"parent_video_id": list(video_ids)}},
-        ]}}),
-        ("passages", infra.elasticsearch.keys.INDEX_YCS_RAG_PASSAGES, {"bool": {"should": [
-            {"terms": {"video_id": list(video_ids)}},
-            {"terms": {"parent_video_id": list(video_ids)}},
-        ]}}),
+        (
+            "metadata",
+            infra.elasticsearch.keys.INDEX_METADATA,
+            {"ids": {"values": list(video_ids)}},
+        ),
+        (
+            "transcripts",
+            infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS,
+            {
+                "bool": {
+                    "should": [
+                        {"terms": {"video_id": list(video_ids)}},
+                        # The fresh mapping stores `parent_video_id` as a keyword.
+                        {"terms": {"parent_video_id": list(video_ids)}},
+                    ]
+                }
+            },
+        ),
+        (
+            "passages",
+            infra.elasticsearch.keys.INDEX_YCS_RAG_PASSAGES,
+            {
+                "bool": {
+                    "should": [
+                        {"terms": {"video_id": list(video_ids)}},
+                        {"terms": {"parent_video_id": list(video_ids)}},
+                    ]
+                }
+            },
+        ),
     )
     for index_label, index_name, query in queries:
         try:
             with infra.elasticsearch.service.operation_span(
-                index = index_name, top_k = len(video_ids), operation = "delete_by_query",
+                index=index_name,
+                top_k=len(video_ids),
+                operation="delete_by_query",
             ):
                 resp = await es.delete_by_query(
-                    index = index_name,
-                    query = query,
-                    refresh = False,
-                    conflicts = "proceed",
+                    index=index_name,
+                    query=query,
+                    refresh=False,
+                    conflicts="proceed",
                 )
             n = int(resp.get("deleted", 0) or 0)
             out[f"{index_label}_deleted"] = n
-            logger.info(
-                f"[elasticsearch:wipe] {index_name}: deleted {n} doc(s)"
-            )
+            logger.info(f"[elasticsearch:wipe] {index_name}: deleted {n} doc(s)")
         except Exception as e:
             logger.warning(
                 f"[elasticsearch:wipe] {index_name} failed: "
@@ -305,13 +346,14 @@ async def delete_videos_from_es(
             out[f"{index_label}_deleted"] = 0
             out[f"{index_label}_error"] = str(e)[:200]
     indexes_to_refresh = [
-        index_name for index_name in (
+        index_name
+        for index_name in (
             infra.elasticsearch.keys.INDEX_METADATA,
             infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS,
             infra.elasticsearch.keys.INDEX_YCS_RAG_PASSAGES,
         )
-        if await es.indices.exists(index = index_name)
+        if await es.indices.exists(index=index_name)
     ]
     if indexes_to_refresh:
-        await es.indices.refresh(index = indexes_to_refresh)
+        await es.indices.refresh(index=indexes_to_refresh)
     return out

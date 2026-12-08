@@ -7,5 +7,6 @@ Public surface (verbatim deprecated):
   fetch_transcriptions_batch(...) — cache-aware batch driver
   TranscriptSegment, CaptionTrack — dataclasses
   TranscriptError — base exception"""
+
 from __future__ import annotations
 from . import domain, errors, params, service

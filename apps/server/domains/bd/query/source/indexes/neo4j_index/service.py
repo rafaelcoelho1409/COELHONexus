@@ -1,4 +1,5 @@
 """Read-only Neo4j query and schema operations for BD."""
+
 from __future__ import annotations
 import infra
 from ... import domain, params
@@ -16,11 +17,11 @@ async def run_raw_query(body_text: str) -> dict[str, Any]:
     body_text = domain.normalize_neo4j_query(body_text)
     valid, error = domain.check_query_body(backend, body_text)
     if not valid:
-        return domain.raw_response(backend, ok = False, error = error)
+        return domain.raw_response(backend, ok=False, error=error)
 
     started = time.monotonic()
     try:
-        async with infra.neo4j.service.session(default_access_mode = "READ") as session:
+        async with infra.neo4j.service.session(default_access_mode="READ") as session:
             result = await session.run(body_text)
             records = []
             truncated = False
@@ -33,9 +34,9 @@ async def run_raw_query(body_text: str) -> dict[str, Any]:
         logger.warning(f"[bd:query:neo4j] failed: {type(error).__name__}: {error}")
         return domain.raw_response(
             backend,
-            ok = False,
-            error = f"{type(error).__name__}: {str(error)[:400]}",
-            took_ms = int((time.monotonic() - started) * 1000),
+            ok=False,
+            error=f"{type(error).__name__}: {str(error)[:400]}",
+            took_ms=int((time.monotonic() - started) * 1000),
         )
 
     hits = []
@@ -45,10 +46,12 @@ async def run_raw_query(body_text: str) -> dict[str, Any]:
             for key, value in record.items()
             if value is not None
         )
-        hits.append({
-            "summary": summary or "(empty row)",
-            "raw": domain.neo4j_jsonify(record),
-        })
+        hits.append(
+            {
+                "summary": summary or "(empty row)",
+                "raw": domain.neo4j_jsonify(record),
+            }
+        )
     notes = []
     if truncated:
         notes.append(
@@ -57,10 +60,10 @@ async def run_raw_query(body_text: str) -> dict[str, Any]:
         )
     return domain.raw_response(
         backend,
-        notes = notes,
-        took_ms = int((time.monotonic() - started) * 1000),
-        total = None if truncated else len(hits),
-        hits = hits,
+        notes=notes,
+        took_ms=int((time.monotonic() - started) * 1000),
+        total=None if truncated else len(hits),
+        hits=hits,
     )
 
 
@@ -71,7 +74,7 @@ async def validate_query(body_text: str) -> tuple[bool, str | None]:
     if not valid:
         return False, error
     try:
-        async with infra.neo4j.service.session(default_access_mode = "READ") as session:
+        async with infra.neo4j.service.session(default_access_mode="READ") as session:
             result = await session.run(f"EXPLAIN {body_text}")
             summary = await result.consume()
         schema_warnings = [
@@ -88,12 +91,24 @@ async def validate_query(body_text: str) -> tuple[bool, str | None]:
         ]
         if schema_warnings:
             details = "; ".join(
-                str(getattr(notification, "description", "Unknown graph label, relationship, or property"))
+                str(
+                    getattr(
+                        notification,
+                        "description",
+                        "Unknown graph label, relationship, or property",
+                    )
+                )
                 for notification in schema_warnings
             )
-            return False, f"Neo4j query does not match the live graph schema: {details[:300]}"
+            return (
+                False,
+                f"Neo4j query does not match the live graph schema: {details[:300]}",
+            )
     except Exception as error:  # noqa: BLE001 - return backend validation details for one repair attempt.
-        return False, f"Neo4j rejected the query plan: {type(error).__name__}: {str(error)[:300]}"
+        return (
+            False,
+            f"Neo4j rejected the query plan: {type(error).__name__}: {str(error)[:300]}",
+        )
     return True, None
 
 
@@ -104,8 +119,7 @@ async def query_schema() -> dict[str, Any]:
         "node_labels": list(params.NEO4J_NODE_LABELS),
         "node_properties": {
             label: [
-                {"name": name, "types": [value_type]}
-                for name, value_type in properties
+                {"name": name, "types": [value_type]} for name, value_type in properties
             ]
             for label, properties in params.NEO4J_NODE_PROPERTIES_BY_LABEL.items()
         },
@@ -133,7 +147,7 @@ async def query_schema() -> dict[str, Any]:
         "live_data_available": False,
     }
     try:
-        async with infra.neo4j.service.session(default_access_mode = "READ") as session:
+        async with infra.neo4j.service.session(default_access_mode="READ") as session:
             entity_result = await session.run("""
                 MATCH (entity:COELHONexus:BD:Entity)
                 WHERE entity.entity_type IS NOT NULL
@@ -153,8 +167,7 @@ async def query_schema() -> dict[str, Any]:
                 LIMIT 100
             """)
             schema["observed_semantic_relationship_types"] = [
-                row["relationshipType"]
-                async for row in relationship_result
+                row["relationshipType"] async for row in relationship_result
             ]
             book_result = await session.run("""
                 MATCH (book:COELHONexus:BD:Book)
@@ -173,5 +186,7 @@ async def query_schema() -> dict[str, Any]:
                 or schema["book_samples"]
             )
     except Exception as error:  # noqa: BLE001 - retain the index contract if live samples are unavailable.
-        logger.warning(f"[bd:query:schema:neo4j] live value lookup failed: {type(error).__name__}: {error}")
+        logger.warning(
+            f"[bd:query:schema:neo4j] live value lookup failed: {type(error).__name__}: {error}"
+        )
     return schema

@@ -1,4 +1,5 @@
 """Replayable live events for Book Distiller agentic ingestion runs."""
+
 from __future__ import annotations
 import infra
 from . import keys, params
@@ -17,9 +18,9 @@ async def emit(book_id: str, agentic_run_id: str, kind: str, **fields: Any) -> N
         keys.event_channel(book_id, agentic_run_id),
         keys.snapshot_key(book_id, agentic_run_id),
         {"kind": kind, "ts": time.time(), **fields},
-        snapshot_max_events = params.SNAPSHOT_MAX_EVENTS,
-        snapshot_ttl_s = params.SNAPSHOT_TTL_S,
-        error_label = f"[bd-agentic-progress] emit failed for {book_id}/{agentic_run_id} kind={kind!r}",
+        snapshot_max_events=params.SNAPSHOT_MAX_EVENTS,
+        snapshot_ttl_s=params.SNAPSHOT_TTL_S,
+        error_label=f"[bd-agentic-progress] emit failed for {book_id}/{agentic_run_id} kind={kind!r}",
     )
 
 
@@ -31,11 +32,17 @@ async def clear_events(book_id: str, agentic_run_id: str) -> None:
 
 async def request_cancel(book_id: str, agentic_run_id: str) -> None:
     async with infra.valkey.service.client() as redis:
-        await redis.set(keys.cancel_key(book_id, agentic_run_id), "1", ex = params.SNAPSHOT_TTL_S)
+        await redis.set(
+            keys.cancel_key(book_id, agentic_run_id), "1", ex=params.SNAPSHOT_TTL_S
+        )
 
 
-async def cancel_requested(redis: infra.valkey.service.ValkeyClient, book_id: str, agentic_run_id: str) -> bool:
-    return await infra.valkey.service.flag_is_set(redis, keys.cancel_key(book_id, agentic_run_id))
+async def cancel_requested(
+    redis: infra.valkey.service.ValkeyClient, book_id: str, agentic_run_id: str
+) -> bool:
+    return await infra.valkey.service.flag_is_set(
+        redis, keys.cancel_key(book_id, agentic_run_id)
+    )
 
 
 async def clear_cancel(book_id: str, agentic_run_id: str) -> None:
@@ -64,7 +71,9 @@ async def run_execution_lock_is_held(
     agentic_run_id: str,
 ) -> bool:
     """Check whether a Celery worker still owns the single-writer lease for this run."""
-    return bool(await redis.exists(keys.run_execution_lock_key(book_id, agentic_run_id)))
+    return bool(
+        await redis.exists(keys.run_execution_lock_key(book_id, agentic_run_id))
+    )
 
 
 async def owns_run_execution_lock(
@@ -74,7 +83,9 @@ async def owns_run_execution_lock(
     owner: str,
 ) -> bool:
     """Verify the exact worker token still owns the single-writer lease."""
-    current_owner = await redis.get(keys.run_execution_lock_key(book_id, agentic_run_id))
+    current_owner = await redis.get(
+        keys.run_execution_lock_key(book_id, agentic_run_id)
+    )
     if isinstance(current_owner, bytes):
         current_owner = current_owner.decode()
     return current_owner == owner
@@ -119,6 +130,6 @@ def subscribe(
     return infra.valkey.service.subscribe_events(
         keys.event_channel(book_id, agentic_run_id),
         keys.snapshot_key(book_id, agentic_run_id),
-        replay = replay,
-        poll_interval_s = poll_interval_s,
+        replay=replay,
+        poll_interval_s=poll_interval_s,
     )

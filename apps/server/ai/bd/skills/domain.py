@@ -17,8 +17,22 @@ def source_for(agent_name: str) -> str:
 
 
 def langfuse_name_for(agent_name: str) -> str:
-    """Stable Langfuse name for the checked-in skill role."""
-    return "bd-" + folder_for(agent_name).replace("/", "-")
+    """Return the feature-scoped Langfuse name for a checked-in skill."""
+    parts = folder_for(agent_name).split("/")
+    feature = parts[0]
+    skill = ".".join(part.replace("-", "_") for part in parts[1:])
+    return f"coelhonexus.bd.{feature}.skill.{skill}"
+
+
+def skill_metadata_name(content: str, fallback_name: str) -> str:
+    """Keep the DeepAgents skill identifier independent from its Langfuse asset name."""
+    if content.startswith("---\n"):
+        end = content.find("\n---\n", 4)
+        if end >= 0:
+            for line in content[4:end].splitlines():
+                if line.startswith("name:"):
+                    return line.partition(":")[2].strip().strip("\"'")
+    return fallback_name
 
 
 def description_from_skill(content: str, fallback_name: str) -> str:
@@ -43,7 +57,7 @@ def with_langfuse_metadata(
     name: str,
     description: str,
 ) -> str:
-    """Add or update the Langfuse name and description in skill frontmatter."""
+    """Add or update skill frontmatter without coupling its name to Langfuse."""
     content = content.lstrip()
     if not content.startswith("---\n"):
         return (
@@ -69,4 +83,4 @@ def with_langfuse_metadata(
             f"description: {json.dumps(description, ensure_ascii=False)}",
         )
     metadata_text = "\n".join(metadata)
-    return f"---\n{metadata_text}\n---{content[closing + 4:]}"
+    return f"---\n{metadata_text}\n---{content[closing + 4 :]}"

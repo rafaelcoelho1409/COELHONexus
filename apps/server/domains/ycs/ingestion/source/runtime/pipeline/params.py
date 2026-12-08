@@ -8,6 +8,7 @@ streaming fan-out (`extract/task.py`'s `_on_video_indexed`) now calls
 video — the "batch of N, batch_size=1 for per-video progress" tradeoff
 this constant used to encode no longer applies; every dispatch already
 IS one video."""
+
 from __future__ import annotations
 
 

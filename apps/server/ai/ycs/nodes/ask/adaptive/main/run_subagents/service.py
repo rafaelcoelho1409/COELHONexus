@@ -1,8 +1,7 @@
 """Bounded, retrieval-only evidence fan-out for YCS Deep Ask."""
+
 from __future__ import annotations
-import ai
-import domains
-from ai.ycs.agents.ask.telemetry import traced
+import ai, domains, infra
 from . import params
 
 import asyncio
@@ -15,7 +14,16 @@ from langgraph.config import get_stream_writer
 logger = logging.getLogger(__name__)
 
 
-@traced("ycs.ask.deep_evidence")
+@infra.opentelemetry.service.node_tracer(
+    prefix="coelhonexus.ycs.ask",
+    workflow="coelhonexus.ycs.ask",
+    stage="ask",
+    span_prefix="coelhonexus.ycs.ask.node",
+    state_attrs=lambda state: {
+        "thread_id": state.get("thread_id") or "",
+        "question.chars": len(state.get("question") or ""),
+    },
+)("deep_evidence")
 async def retrieve_subquestion_evidence(
     payload: dict,
     retrievers,
@@ -52,17 +60,17 @@ async def retrieve_subquestion_evidence(
         }
 
     try:
-        domains.settings.llm_counter.service.set_node(node = "subagent_retrieve")
+        domains.settings.llm_counter.service.set_node(node="subagent_retrieve")
         documents, _ = await asyncio.wait_for(
             domains.ycs.ask.ai.retriever.service.retrieve_detailed(
                 retrievers,
                 sub_q,
                 channel_ids,
-                scope_query = parent_q,
+                scope_query=parent_q,
             ),
-            timeout = params.DEEP_EVIDENCE_RETRIEVE_TIMEOUT_S,
+            timeout=params.DEEP_EVIDENCE_RETRIEVE_TIMEOUT_S,
         )
-    except asyncio.TimeoutError:
+    except TimeoutError:
         logger.warning(
             f"[ycs:ask:subagent] evidence retrieval timed out for "
             f"sub_q={sub_q[:80]!r} after "
@@ -91,15 +99,19 @@ async def retrieve_subquestion_evidence(
         documents = documents or []
         citations = ai.ycs.nodes.ask.adaptive.main.format_citations.domain.format_evidence_citations(
             documents
-        )[:params.DEEP_EVIDENCE_MAX_CITATIONS]
-        sources = sorted({
-            str((getattr(document, "metadata", None) or {}).get("source", "unknown"))
-            for document in documents
-        })
+        )[: params.DEEP_EVIDENCE_MAX_CITATIONS]
+        sources = sorted(
+            {
+                str(
+                    (getattr(document, "metadata", None) or {}).get("source", "unknown")
+                )
+                for document in documents
+            }
+        )
         domains.ycs.ask.ai.service.record_retrieved_docs(
-            route = route,
-            mode = "deep",
-            count = len(documents),
+            route=route,
+            mode="deep",
+            count=len(documents),
         )
         evidence = [
             "- "
@@ -130,18 +142,18 @@ async def retrieve_subquestion_evidence(
             )
 
     domains.ycs.ask.ai.service.record_subquestion(
-        route = route,
-        outcome = item["error_kind"] or "success",
+        route=route,
+        outcome=item["error_kind"] or "success",
     )
     return {"sub_results": [item]}
 
 
 async def run_subagents_bounded(
-    sub_questions:   list[str],
+    sub_questions: list[str],
     *,
     run_one,
-    deadline_s:      float,
-    route:           str = "search",
+    deadline_s: float,
+    route: str = "search",
 ) -> dict:
     """Fan out `run_one(sub_q)` over every sub-question with an OUTER
     wall-clock deadline, instead of relying purely on LangGraph's
@@ -195,17 +207,16 @@ async def run_subagents_bounded(
                 f"[ycs:ask:subagent] bounded fan-out: sub_q={q[:60]!r} "
                 f"raised {_ename}: {e}"
             )
-            domains.ycs.ask.ai.service.record_subquestion(route = route, outcome = "hard_error")
+            domains.ycs.ask.ai.service.record_subquestion(
+                route=route, outcome="hard_error"
+            )
             return {
-                "sub_question":      q,
-                "answer": (
-                    f"_(this sub-question failed with an error: "
-                    f"`{_ename}`.)_"
-                ),
-                "citations":         [],
-                "grounded":          False,
+                "sub_question": q,
+                "answer": (f"_(this sub-question failed with an error: `{_ename}`.)_"),
+                "citations": [],
+                "grounded": False,
                 "retrieval_sources": [],
-                "error_kind":        "hard_error",
+                "error_kind": "hard_error",
             }
 
     sub_results: list[dict] = []
@@ -218,8 +229,9 @@ async def run_subagents_bounded(
             if _budget <= 0:
                 break
             done, _pending = await asyncio.wait(
-                remaining_tasks.keys(), timeout = _budget,
-                return_when = asyncio.FIRST_COMPLETED,
+                remaining_tasks.keys(),
+                timeout=_budget,
+                return_when=asyncio.FIRST_COMPLETED,
             )
             if not done:
                 break  # budget expired with nothing new settling
@@ -235,7 +247,7 @@ async def run_subagents_bounded(
         # slots for results nobody will read. Cancel + settle, re-raise.
         for t in remaining_tasks:
             t.cancel()
-        await asyncio.gather(*remaining_tasks.keys(), return_exceptions = True)
+        await asyncio.gather(*remaining_tasks.keys(), return_exceptions=True)
         raise
 
     if remaining_tasks:
@@ -247,7 +259,9 @@ async def run_subagents_bounded(
         )
         for t, q in list(remaining_tasks.items()):
             t.cancel()
-            domains.ycs.ask.ai.service.record_subquestion(route = route, outcome = "deadline")
+            domains.ycs.ask.ai.service.record_subquestion(
+                route=route, outcome="deadline"
+            )
             item = {
                 "sub_question": q,
                 "answer": (
@@ -257,16 +271,16 @@ async def run_subagents_bounded(
                     "may give this one enough time, or land on a "
                     "faster rotator arm.)_"
                 ),
-                "citations":         [],
-                "grounded":          False,
+                "citations": [],
+                "grounded": False,
                 "retrieval_sources": [],
-                "error_kind":        "deadline",
+                "error_kind": "deadline",
             }
             sub_results.append(item)
             _emit_live(item)
         # Let the cancellations actually settle before returning — an
         # un-awaited cancelled task keeps running in the background,
         # burning rotator slots for a result nobody will see.
-        await asyncio.gather(*remaining_tasks.keys(), return_exceptions = True)
+        await asyncio.gather(*remaining_tasks.keys(), return_exceptions=True)
 
     return {"sub_results": sub_results}

@@ -1,4 +1,5 @@
 """Bounds for BD Query MCP operations."""
+
 from __future__ import annotations
 
 MAX_PROMPT_CHARS = 4_000

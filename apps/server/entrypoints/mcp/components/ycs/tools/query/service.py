@@ -1,4 +1,5 @@
 """YCS Query FastMCP adapters over the existing query and DeepAgent services."""
+
 from __future__ import annotations
 import domains
 from . import params, schemas
@@ -32,8 +33,10 @@ def backend_catalog() -> schemas.QueryBackendCatalog:
         ),
         "qdrant": (
             "Qdrant read-operation JSON body",
-            "YCS transcript chunks in the configured dense-vector collection; "
-            "natural-language search text is embedded with the configured model",
+            (
+                "YCS transcript chunks in the configured dense-vector collection; "
+                "natural-language search text is embedded with the configured model"
+            ),
             query.params.QDRANT_DEFAULT_LIMIT,
         ),
         "neo4j": (
@@ -62,28 +65,47 @@ async def read_schema(backend: str) -> schemas.QuerySchemaSnapshot:
     if backend not in query.params.BACKENDS:
         raise ValueError(f"Unsupported YCS Query backend: {backend}.")
     cached_schema = await query.service.query_schema(backend, request=None)
-    schema_data = {key: value for key, value in cached_schema.items() if key != "cached_at"}
+    schema_data = {
+        key: value for key, value in cached_schema.items() if key != "cached_at"
+    }
     namespace = query.service.namespaces()["matrix"][query.params.APP_YCS][backend]
     if backend == query.params.BACKEND_ES:
         indices = schema_data.get("indices", {})
-        live_data = any(
-            isinstance(item, dict) and _as_count(item.get("doc_count")) > 0
-            for item in indices.values()
-        ) if isinstance(indices, dict) else False
-        live_schema = bool(indices) and all(
-            isinstance(item, dict) and "error" not in item
-            for item in indices.values()
-        ) if isinstance(indices, dict) else False
+        live_data = (
+            any(
+                isinstance(item, dict) and _as_count(item.get("doc_count")) > 0
+                for item in indices.values()
+            )
+            if isinstance(indices, dict)
+            else False
+        )
+        live_schema = (
+            bool(indices)
+            and all(
+                isinstance(item, dict) and "error" not in item
+                for item in indices.values()
+            )
+            if isinstance(indices, dict)
+            else False
+        )
     elif backend == query.params.BACKEND_QDRANT:
         collections = schema_data.get("collections", [])
-        live_data = any(
-            isinstance(item, dict) and _as_count(item.get("points_count")) > 0
-            for item in collections
-        ) if isinstance(collections, list) else False
-        live_schema = bool(collections) and all(
-            isinstance(item, dict) and "error" not in item
-            for item in collections
-        ) if isinstance(collections, list) else False
+        live_data = (
+            any(
+                isinstance(item, dict) and _as_count(item.get("points_count")) > 0
+                for item in collections
+            )
+            if isinstance(collections, list)
+            else False
+        )
+        live_schema = (
+            bool(collections)
+            and all(
+                isinstance(item, dict) and "error" not in item for item in collections
+            )
+            if isinstance(collections, list)
+            else False
+        )
     else:
         node_samples = schema_data.get("node_samples") or {}
         live_data = (
@@ -115,7 +137,9 @@ async def _validate(backend: str, query_text: str) -> tuple[bool, str | None, st
     query = domains.ycs.query.source
     cached_schema = await query.service.query_schema(backend, request=None)
     schema = {key: value for key, value in cached_schema.items() if key != "cached_at"}
-    valid, error = await query.service.validate_query(backend, query_text, schema=schema)
+    valid, error = await query.service.validate_query(
+        backend, query_text, schema=schema
+    )
     return valid, error, _fingerprint(schema)
 
 
@@ -129,7 +153,9 @@ async def draft_query(
         raise ValueError(f"Unsupported YCS Query backend: {backend}.")
     prompt = user_request.strip()
     if not prompt or len(prompt) > params.MAX_PROMPT_CHARS:
-        raise ValueError(f"user_request must contain between 1 and {params.MAX_PROMPT_CHARS} characters")
+        raise ValueError(
+            f"user_request must contain between 1 and {params.MAX_PROMPT_CHARS} characters"
+        )
     if len(previous_query) > params.MAX_QUERY_CHARS:
         raise ValueError("previous_query exceeds the YCS Query body size limit")
 
@@ -159,7 +185,7 @@ async def draft_query(
             raise RuntimeError(str(event.get("error") or "YCS Query generation failed"))
     if draft is None:
         raise RuntimeError("The YCS Query agent returned no completed draft")
-    candidate = str(draft.get("final") or "")[:params.MAX_QUERY_CHARS]
+    candidate = str(draft.get("final") or "")[: params.MAX_QUERY_CHARS]
     valid, error = bool(draft.get("ok")), draft.get("error")
     if valid:
         error = query.service.result_limit_error(backend, candidate)
@@ -168,7 +194,9 @@ async def draft_query(
         backend=backend,
         query=candidate,
         valid=valid,
-        validation_error=(str(error)[:params.MAX_VALIDATION_ERROR_CHARS] if error else None),
+        validation_error=(
+            str(error)[: params.MAX_VALIDATION_ERROR_CHARS] if error else None
+        ),
         model=model_name,
         attempts=max(1, min(2, int(draft.get("attempts") or 1))),
         schema_fingerprint=_fingerprint(schema),
@@ -178,12 +206,16 @@ async def draft_query(
 async def validate_query(backend: str, query_text: str) -> schemas.QueryValidation:
     query_text = query_text.strip()
     if not query_text or len(query_text) > params.MAX_QUERY_CHARS:
-        raise ValueError(f"query must contain between 1 and {params.MAX_QUERY_CHARS} characters")
+        raise ValueError(
+            f"query must contain between 1 and {params.MAX_QUERY_CHARS} characters"
+        )
     valid, error, fingerprint = await _validate(backend, query_text)
     return schemas.QueryValidation(
         backend=backend,
         valid=valid,
-        validation_error=(str(error)[:params.MAX_VALIDATION_ERROR_CHARS] if error else None),
+        validation_error=(
+            str(error)[: params.MAX_VALIDATION_ERROR_CHARS] if error else None
+        ),
         schema_fingerprint=fingerprint,
     )
 
@@ -191,7 +223,9 @@ async def validate_query(backend: str, query_text: str) -> schemas.QueryValidati
 async def run_query(backend: str, query_text: str) -> schemas.QueryRunResult:
     query_text = query_text.strip()
     if not query_text or len(query_text) > params.MAX_QUERY_CHARS:
-        raise ValueError(f"query must contain between 1 and {params.MAX_QUERY_CHARS} characters")
+        raise ValueError(
+            f"query must contain between 1 and {params.MAX_QUERY_CHARS} characters"
+        )
     response = await domains.ycs.query.source.service.run_raw_query(
         backend,
         app="ycs",
@@ -206,10 +240,14 @@ def _bound_result(response: dict[str, Any]) -> dict[str, Any]:
         "backend": str(response.get("backend") or "")[:64],
         "app": "ycs",
         "ok": bool(response.get("ok")),
-        "error": str(response["error"])[:500] if response.get("error") is not None else None,
+        "error": str(response["error"])[:500]
+        if response.get("error") is not None
+        else None,
         "notes": [str(note)[:500] for note in (response.get("notes") or [])[:20]],
         "took_ms": max(0, int(response.get("took_ms") or 0)),
-        "total": max(0, response["total"]) if isinstance(response.get("total"), int) else None,
+        "total": max(0, response["total"])
+        if isinstance(response.get("total"), int)
+        else None,
         "hits": [],
         "truncated": False,
     }
@@ -217,7 +255,7 @@ def _bound_result(response: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(raw_hits, list):
         raw_hits = []
     bounded["truncated"] = len(raw_hits) > params.MAX_QUERY_RESULT_HITS
-    for hit in raw_hits[:params.MAX_QUERY_RESULT_HITS]:
+    for hit in raw_hits[: params.MAX_QUERY_RESULT_HITS]:
         if not isinstance(hit, dict):
             hit = {"summary": str(hit), "raw": {}}
         safe, truncated = _bound_value(hit, depth=0)
@@ -225,16 +263,33 @@ def _bound_result(response: dict[str, Any]) -> dict[str, Any]:
         bounded["hits"].append(safe)
     if bounded["truncated"]:
         bounded["notes"] = bounded["notes"][:19]
-        bounded["notes"].append("Some query output was truncated to keep the MCP response within safe limits.")
-    while len(json.dumps(bounded, ensure_ascii=False, default=str).encode("utf-8")) > params.MAX_QUERY_RESULT_BYTES and bounded["hits"]:
+        bounded["notes"].append(
+            "Some query output was truncated to keep the MCP response within safe limits."
+        )
+    while (
+        len(json.dumps(bounded, ensure_ascii=False, default=str).encode("utf-8"))
+        > params.MAX_QUERY_RESULT_BYTES
+        and bounded["hits"]
+    ):
         bounded["hits"].pop()
         bounded["truncated"] = True
-    if bounded["truncated"] and not any("truncated" in note.lower() for note in bounded["notes"]):
-        bounded["notes"].append("Some query output was truncated to keep the MCP response within safe limits.")
-    if len(json.dumps(bounded, ensure_ascii=False, default=str).encode("utf-8")) > params.MAX_QUERY_RESULT_BYTES:
+    if bounded["truncated"] and not any(
+        "truncated" in note.lower() for note in bounded["notes"]
+    ):
+        bounded["notes"].append(
+            "Some query output was truncated to keep the MCP response within safe limits."
+        )
+    if (
+        len(json.dumps(bounded, ensure_ascii=False, default=str).encode("utf-8"))
+        > params.MAX_QUERY_RESULT_BYTES
+    ):
         bounded["hits"] = []
-        bounded["error"] = bounded["error"] or "Query output exceeded the MCP response limit."
-        bounded["notes"] = ["Query output was truncated to keep the MCP response within safe limits."]
+        bounded["error"] = (
+            bounded["error"] or "Query output exceeded the MCP response limit."
+        )
+        bounded["notes"] = [
+            "Query output was truncated to keep the MCP response within safe limits."
+        ]
         bounded["truncated"] = True
     return bounded
 
@@ -242,7 +297,7 @@ def _bound_result(response: dict[str, Any]) -> dict[str, Any]:
 def _bound_value(value: Any, *, depth: int) -> tuple[Any, bool]:
     if isinstance(value, str):
         if len(value) > params.MAX_QUERY_OUTPUT_STRING_CHARS:
-            return value[:params.MAX_QUERY_OUTPUT_STRING_CHARS] + "…", True
+            return value[: params.MAX_QUERY_OUTPUT_STRING_CHARS] + "…", True
         return value, False
     if value is None or isinstance(value, (bool, int, float)):
         return value, False
@@ -273,5 +328,5 @@ def _bound_value(value: Any, *, depth: int) -> tuple[Any, bool]:
         return _bound_value(value.value, depth=depth + 1)
     rendered = str(value)
     if len(rendered) > params.MAX_QUERY_OUTPUT_STRING_CHARS:
-        return rendered[:params.MAX_QUERY_OUTPUT_STRING_CHARS] + "…", True
+        return rendered[: params.MAX_QUERY_OUTPUT_STRING_CHARS] + "…", True
     return rendered, False

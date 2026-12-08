@@ -1,16 +1,16 @@
 """Plan YCS transcript searches using the same mode budgets as BD Ask."""
+
 from __future__ import annotations
-from ai.ycs.agents.service import capture_llm_usage, record_llm_failure
-from ai.ycs.prompts.service import resolve_prompt
-import ai
-import domains
-from . import params, prompts, schemas
-from .. import domain
+import ai, domains
+from . import params
+from ...... import agents, prompts
 
 import asyncio
 import logging
 import re
 import time
+
+from langchain_core.messages import HumanMessage
 
 
 logger = logging.getLogger(__name__)
@@ -56,26 +56,60 @@ def _requests_external_information(question: str) -> bool:
     normalized = re.sub(r"[^a-z0-9]+", " ", question.casefold()).strip()
     words = set(normalized.split())
     freshness = {
-        "latest", "current", "currently", "recent", "recently", "today", "now",
-        "newest", "breaking", "news",
+        "latest",
+        "current",
+        "currently",
+        "recent",
+        "recently",
+        "today",
+        "now",
+        "newest",
+        "breaking",
+        "news",
     }
     phrases = (
-        "up to date", "as of", "this year", "this month", "what s new",
-        "search the web", "search web", "search online", "search the internet",
-        "search internet", "look online", "look it up online", "find online",
-        "check online", "browse online", "research online", "web search",
-        "internet search", "online search", "web sources", "internet sources",
-        "on the web", "on the internet", "use web search", "use the web",
-        "use the internet", "outside the videos", "beyond the videos",
-        "outside sources", "other sources", "compare with", "compare against",
+        "up to date",
+        "as of",
+        "this year",
+        "this month",
+        "what s new",
+        "search the web",
+        "search web",
+        "search online",
+        "search the internet",
+        "search internet",
+        "look online",
+        "look it up online",
+        "find online",
+        "check online",
+        "browse online",
+        "research online",
+        "web search",
+        "internet search",
+        "online search",
+        "web sources",
+        "internet sources",
+        "on the web",
+        "on the internet",
+        "use web search",
+        "use the web",
+        "use the internet",
+        "outside the videos",
+        "beyond the videos",
+        "outside sources",
+        "other sources",
+        "compare with",
+        "compare against",
     )
     explicit_search = re.search(
         r"\b(?:search(?:ing)?|look(?:ing)?|find|check|browse|research)\b"
         r".{0,48}\b(?:web|internet|online)\b",
         normalized,
     )
-    return bool(words & freshness) or explicit_search is not None or any(
-        phrase in normalized for phrase in phrases
+    return (
+        bool(words & freshness)
+        or explicit_search is not None
+        or any(phrase in normalized for phrase in phrases)
     )
 
 
@@ -156,7 +190,7 @@ async def plan_research(state: dict, llm) -> dict:
         )
         candidates = state.get("sub_questions") or []
         secondary = [
-            str(item)[:ai.ycs.nodes.ask.adaptive.main.params.MAX_SUB_QUESTION_CHARS]
+            str(item)[: ai.ycs.nodes.ask.adaptive.main.params.MAX_SUB_QUESTION_CHARS]
             for item in candidates
             if str(item).strip().casefold() != primary_query.casefold()
         ] or [supporting_query]
@@ -168,7 +202,7 @@ async def plan_research(state: dict, llm) -> dict:
         research_plan = "Search the question and one supporting evidence facet."
     else:
         candidates = [
-            str(item)[:ai.ycs.nodes.ask.adaptive.main.params.MAX_SUB_QUESTION_CHARS]
+            str(item)[: ai.ycs.nodes.ask.adaptive.main.params.MAX_SUB_QUESTION_CHARS]
             for item in (state.get("sub_questions") or [])
             if str(item).strip().casefold() != primary_query.casefold()
         ]
@@ -218,41 +252,56 @@ async def plan_fallback(state: dict, llm) -> dict:
             "research_plan": f"Investigating {count} aspects of: {state['question']}",
         }
 
-    chain = resolve_prompt(
-        prompts.PLAN_FALLBACK_PROMPT,
-        "ycs.ask.rag.plan",
-    ) | llm
+    question = str(state.get("question") or "")
+    system_prompt = prompts.ask.fallback_planner.prompts.get_system_prompt()
+    user_messages = [HumanMessage(content=question)]
+    planner_agent = agents.ask.fallback_planner.agent.fallback_planner(
+        llm,
+        system_prompt=system_prompt,
+    )
+    generation_attributes = (
+        domains.settings.observability.service.langfuse_generation_attributes()
+    )
+    invoke_config = (
+        {"metadata": generation_attributes} if generation_attributes else None
+    )
+
     last_error: Exception | None = None
     for attempt in range(1, params.PLAN_FALLBACK_ATTEMPTS + 1):
         try:
             domains.settings.llm_counter.service.set_node(node="plan")
             started_at = time.monotonic()
             try:
-                response = await asyncio.wait_for(
-                    chain.ainvoke({"question": state["question"]}),
+                agent_result = await asyncio.wait_for(
+                    planner_agent.ainvoke(
+                        {"messages": user_messages, "files": {}},
+                        config=invoke_config,
+                    ),
                     timeout=params.PLAN_FALLBACK_TIMEOUT_S,
                 )
             except Exception as error:
-                record_llm_failure(
+                agents.service.record_llm_failure(
                     error,
                     duration_s=time.monotonic() - started_at,
                 )
                 raise
-            await capture_llm_usage(
-                response,
-                duration_s=time.monotonic() - started_at,
+            response_message = _last_assistant_message(agent_result)
+            if response_message is not None:
+                await agents.service.capture_llm_usage(
+                    response_message,
+                    duration_s=time.monotonic() - started_at,
+                )
+            result = agents.service.structured_or_recovered(
+                agent_result,
+                agents.ask.schemas.ResearchPlan,
             )
-            result = domain.parse_json_model_output(
-                response.content,
-                schemas.ResearchPlan,
-            )
-            if result.sub_questions:
+            if result is not None and result.sub_questions:
                 return {
                     "sub_questions": result.sub_questions,
                     "research_plan": result.strategy,
                 }
             last_error = ValueError("planner returned no sub_questions")
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 — retry or use the deterministic fallback.
             last_error = error
         logger.info(
             "[ycs:plan] fallback attempt %d/%d failed: %s: %s",
@@ -266,7 +315,6 @@ async def plan_fallback(state: dict, llm) -> dict:
         "[ycs:plan] fallback planner exhausted %d attempts",
         params.PLAN_FALLBACK_ATTEMPTS,
     )
-    question = str(state.get("question") or "")
     return {
         "sub_questions": [
             f"What patterns emerge regarding: {question}",
@@ -275,3 +323,18 @@ async def plan_fallback(state: dict, llm) -> dict:
         ],
         "research_plan": "Fallback: generic pattern analysis",
     }
+
+
+def _last_assistant_message(result: dict) -> object | None:
+    """Find the latest assistant message for LLM usage accounting."""
+    messages = result.get("messages")
+    if not isinstance(messages, list):
+        return None
+    for message in reversed(messages):
+        if isinstance(message, dict):
+            role = message.get("role") or message.get("type")
+        else:
+            role = getattr(message, "type", None)
+        if role in {"assistant", "ai", "AIMessage"}:
+            return message
+    return None

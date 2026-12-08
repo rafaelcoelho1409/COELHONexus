@@ -12,6 +12,7 @@ only ever touches `domains.ycs` used to pay for other domains too,
 since reaching `domains.ycs` at all required this file to first run
 to completion. Each domain now only imports on first actual access.
 """
+
 from __future__ import annotations
 from typing import TYPE_CHECKING
 import importlib
@@ -21,7 +22,7 @@ if TYPE_CHECKING:
     from . import ycs, bd, settings
 
 
-__all__ = ["ycs", "bd", "settings"]
+__all__ = ["bd", "settings", "ycs"]
 
 
 def __getattr__(name: str):

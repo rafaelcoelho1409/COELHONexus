@@ -1,4 +1,5 @@
 """LangGraph node wrapper for YCS video citation formatting."""
+
 from __future__ import annotations
 
 from . import domain

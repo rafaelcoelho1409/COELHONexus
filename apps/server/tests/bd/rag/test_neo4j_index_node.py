@@ -10,7 +10,9 @@ from ai.bd.nodes.ingestion.rag_indexing.main.neo4j import service
 
 
 class Neo4jIndexNodeTests(unittest.IsolatedAsyncioTestCase):
-    async def test_graph_extractions_run_with_at_most_two_concurrent_calls(self) -> None:
+    async def test_graph_extractions_run_with_at_most_two_concurrent_calls(
+        self,
+    ) -> None:
         active_calls = 0
         max_active_calls = 0
         two_calls_started = asyncio.Event()
@@ -22,7 +24,7 @@ class Neo4jIndexNodeTests(unittest.IsolatedAsyncioTestCase):
             if active_calls == 2:
                 two_calls_started.set()
             try:
-                await asyncio.wait_for(two_calls_started.wait(), timeout = 1)
+                await asyncio.wait_for(two_calls_started.wait(), timeout=1)
                 await asyncio.sleep(0)
                 return {"entities": [], "relationships": []}
             finally:
@@ -33,7 +35,9 @@ class Neo4jIndexNodeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(max_active_calls, 2)
         self.assertEqual(result["neo4j_stage"], "complete")
 
-    async def test_extraction_failure_cancels_sibling_calls_before_graph_writes(self) -> None:
+    async def test_extraction_failure_cancels_sibling_calls_before_graph_writes(
+        self,
+    ) -> None:
         two_calls_started = asyncio.Event()
         sibling_cancelled = asyncio.Event()
         active_calls = 0
@@ -56,8 +60,8 @@ class Neo4jIndexNodeTests(unittest.IsolatedAsyncioTestCase):
 
         _, delete_graph, write_graph = await self._run_index(
             extract,
-            section_titles = ["fail", "wait", "queued"],
-            expect_error = True,
+            section_titles=["fail", "wait", "queued"],
+            expect_error=True,
         )
 
         self.assertTrue(sibling_cancelled.is_set())
@@ -80,16 +84,13 @@ class Neo4jIndexNodeTests(unittest.IsolatedAsyncioTestCase):
             for page_number in range(1, 4)
         ]
         titles = section_titles or ["section"] * len(rows)
-        batches = [
-            (title, [row])
-            for title, row in zip(titles, rows, strict = True)
-        ]
+        batches = [(title, [row]) for title, row in zip(titles, rows, strict=True)]
         progress_callback = AsyncMock()
         context = SimpleNamespace(
             storage=object(),
             graph_extractor=object(),
             progress_callback=progress_callback,
-            cancel_check=AsyncMock(return_value = False),
+            cancel_check=AsyncMock(return_value=False),
         )
         state = {
             "book_id": "book-1",
@@ -99,12 +100,14 @@ class Neo4jIndexNodeTests(unittest.IsolatedAsyncioTestCase):
         storage = domains.bd.ingestion.source.index_storage
         neo4j_index = domains.bd.ingestion.source.indexes.neo4j_index
         delete_graph = AsyncMock()
-        write_graph = AsyncMock(return_value = (0, 0))
+        write_graph = AsyncMock(return_value=(0, 0))
 
         with (
-            patch.object(storage.service, "read_sources", new=AsyncMock(return_value = rows)),
-            patch.object(neo4j_index.domain, "graph_batches", return_value = batches),
-            patch.object(neo4j_index.domain, "build_graph", return_value = ([], [])),
+            patch.object(
+                storage.service, "read_sources", new=AsyncMock(return_value=rows)
+            ),
+            patch.object(neo4j_index.domain, "graph_batches", return_value=batches),
+            patch.object(neo4j_index.domain, "build_graph", return_value=([], [])),
             patch.object(neo4j_index.service, "delete_graph", new=delete_graph),
             patch.object(neo4j_index.service, "write_graph", new=write_graph),
             patch.object(service, "extract_graph_facts", new=extract),

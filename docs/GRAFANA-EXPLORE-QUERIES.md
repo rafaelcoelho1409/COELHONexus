@@ -33,43 +33,43 @@ Select the datasource from the top-left dropdown, paste the query, and hit Run.
 
 **Ask run rate by route and outcome**
 ```promql
-sum by (route, mode, outcome) (rate(ycs_ask_run_total[30m]))
+sum by (coelhonexus_ycs_ask_route, coelhonexus_ycs_ask_mode, coelhonexus_ycs_ask_outcome) (rate(coelhonexus_ycs_ask_runs_total[30m]))
 ```
 
 **Ask p95 wall time by mode**
 ```promql
-histogram_quantile(0.95, sum by (le, mode) (rate(ycs_ask_run_duration_seconds_bucket[1h])))
+histogram_quantile(0.95, sum by (le, coelhonexus_ycs_ask_mode) (rate(coelhonexus_ycs_ask_run_duration_seconds_bucket[1h])))
 ```
 
 **Grounded answer rate (%)**
 ```promql
-sum(rate(ycs_grounded_total[1h]))
-/ clamp_min(sum(rate(ycs_ask_run_total[1h])), 0.001) * 100
+sum(rate(coelhonexus_ycs_ask_grounded_answers_total[1h]))
+/ clamp_min(sum(rate(coelhonexus_ycs_ask_runs_total[1h])), 0.001) * 100
 ```
 
 **Docs retrieved vs graded — retrieval funnel**
 ```promql
-sum by (mode) (rate(ycs_retrieved_docs_sum[30m]))
-/ clamp_min(sum by (mode) (rate(ycs_retrieved_docs_count[30m])), 0.001)
+sum by (coelhonexus_ycs_ask_mode) (rate(coelhonexus_ycs_ask_documents_retrieved_sum[30m]))
+/ clamp_min(sum by (coelhonexus_ycs_ask_mode) (rate(coelhonexus_ycs_ask_documents_retrieved_count[30m])), 0.001)
 ```
 ```promql
-sum by (mode) (rate(ycs_graded_docs_sum[30m]))
-/ clamp_min(sum by (mode) (rate(ycs_graded_docs_count[30m])), 0.001)
+sum by (coelhonexus_ycs_ask_mode) (rate(coelhonexus_ycs_ask_documents_graded_sum[30m]))
+/ clamp_min(sum by (coelhonexus_ycs_ask_mode) (rate(coelhonexus_ycs_ask_documents_graded_count[30m])), 0.001)
 ```
 
 **Citation count p95 per answer**
 ```promql
-histogram_quantile(0.95, sum by (le, mode) (rate(ycs_citation_count_bucket[1h])))
+histogram_quantile(0.95, sum by (le, coelhonexus_ycs_ask_mode) (rate(coelhonexus_ycs_ask_citations_bucket[1h])))
 ```
 
 **Query rewrite rate**
 ```promql
-sum(rate(ycs_rewrite_total[30m]))
+sum(rate(coelhonexus_ycs_ask_query_rewrites_total[30m]))
 ```
 
 **Sub-question outcomes (deep mode)**
 ```promql
-sum by (outcome) (rate(ycs_subquestion_total[30m]))
+sum by (coelhonexus_ycs_ask_outcome) (rate(coelhonexus_ycs_ask_subquestions_total[30m]))
 ```
 
 ---
@@ -143,8 +143,8 @@ sum by (client, server) (rate(traces_service_graph_request_failed_total[5m]))
 
 **YCS grounded rate (target: >80%)**
 ```promql
-sum(max_over_time(ycs_grounded_total[24h]))
-/ clamp_min(sum(max_over_time(ycs_ask_run_total[24h])), 1) * 100
+sum(max_over_time(coelhonexus_ycs_ask_grounded_answers_total[24h]))
+/ clamp_min(sum(max_over_time(coelhonexus_ycs_ask_runs_total[24h])), 1) * 100
 ```
 
 ---
@@ -322,7 +322,12 @@ sum by (service_name) (
 
 **All YCS ask root spans**
 ```traceql
-{ name=~"ycs.node.*" }
+{ name="coelhonexus.ycs.ask.run" }
+```
+
+**All YCS ask node spans**
+```traceql
+{ name=~"coelhonexus.ycs.ask.node.*" }
 ```
 
 **YCS Qdrant retrieval spans**
@@ -347,12 +352,12 @@ sum by (service_name) (
 
 **YCS smart fanout retriever spans**
 ```traceql
-{ name="ycs.retriever.smart_fanout" }
+{ name="coelhonexus.ycs.ask.retriever.fanout" }
 ```
 
 **Slow YCS asks (>30s)**
 ```traceql
-{ name=~"ycs.node.*" && duration>30s }
+{ name=~"coelhonexus.ycs.ask.node.*" && duration>30s }
 ```
 
 ---

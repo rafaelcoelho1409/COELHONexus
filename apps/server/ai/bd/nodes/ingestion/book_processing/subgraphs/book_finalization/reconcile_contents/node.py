@@ -1,4 +1,5 @@
 """Thin LangGraph wrapper for canonical contents construction."""
+
 from __future__ import annotations
 import domains
 from ....... import graphs

@@ -1,9 +1,11 @@
 """YCS Ask application workflows, runtime builders, and cancellation helpers."""
+
 from __future__ import annotations
 import ai, domains, infra
 from . import domain, keys, params, schemas
 
 import asyncio, json, logging, time
+from typing import Any
 
 from fastapi import HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -17,14 +19,14 @@ async def mark_turn_cancelled(turn_id: int) -> None:
     cancelled_turn_ids.add(turn_id)
     try:
         async with infra.valkey.service.client(
-            connect_timeout_s = params.CANCEL_VALKEY_TIMEOUT_S,
-            op_timeout_s = params.CANCEL_VALKEY_TIMEOUT_S,
+            connect_timeout_s=params.CANCEL_VALKEY_TIMEOUT_S,
+            op_timeout_s=params.CANCEL_VALKEY_TIMEOUT_S,
         ) as redis:
             await infra.valkey.service.set_flag(
                 redis,
                 keys.cancel_flag_key(turn_id),
                 params.CANCEL_FLAG_TTL_S,
-                error_label = f"[ycs:cancel] Valkey flag failed for turn_id={turn_id}",
+                error_label=f"[ycs:cancel] Valkey flag failed for turn_id={turn_id}",
             )
     except Exception as error:
         logger.warning(
@@ -58,8 +60,8 @@ async def clear_turn_cancelled(
         return
     try:
         async with infra.valkey.service.client(
-            connect_timeout_s = params.CANCEL_VALKEY_TIMEOUT_S,
-            op_timeout_s = params.CANCEL_VALKEY_TIMEOUT_S,
+            connect_timeout_s=params.CANCEL_VALKEY_TIMEOUT_S,
+            op_timeout_s=params.CANCEL_VALKEY_TIMEOUT_S,
         ) as client:
             await infra.valkey.service.clear_flag(client, keys.cancel_flag_key(turn_id))
     except Exception as error:
@@ -69,7 +71,24 @@ async def clear_turn_cancelled(
         )
 
 
-async def build_runtime_from_request(request: Request):
+async def _release_active_turn_lock(turn_id: int | None) -> None:
+    if turn_id is None:
+        return
+    try:
+        async with infra.valkey.service.client() as client:
+            await client.delete(keys.active_turn_lock_key(turn_id))
+    except Exception as error:
+        logger.warning(
+            f"[ycs:ask] active-turn lock cleanup failed for turn_id={turn_id}: "
+            f"{type(error).__name__}: {error}"
+        )
+
+
+async def build_runtime_from_request(
+    request: Request,
+    *,
+    checkpointer: Any | None = None,
+):
     """Build the adaptive Ask runtime from request-scoped dependencies.
 
     The graph topology is reusable; models and retrieval services are passed
@@ -84,13 +103,14 @@ async def build_runtime_from_request(request: Request):
         model=app.state.llm,
         neo4j_graph=app.state.neo4j_graph,
         fast_model=getattr(app.state, "llm_fast", None),
+        checkpointer=checkpointer,
     )
 
 
 def build_deprecated_llm_chain():
     """Backward-compat name kept for `main.py` lifespan importers."""
     return domains.settings.chat.service.build_chat_model(
-        timeout_s    = 600.0,
+        timeout_s=600.0,
     )
 
 
@@ -100,8 +120,8 @@ def build_fast_llm_chain():
     cost/latency tails. Timeout comfortably above direct_answer's
     90s node bound (the node governs, this is backstop)."""
     return domains.settings.chat.service.build_chat_model(
-        timeout_s    = 120.0,
-        max_tokens   = 350,
+        timeout_s=120.0,
+        max_tokens=350,
     )
 
 
@@ -120,200 +140,277 @@ async def search(
             cached["_from_cache"] = True
             return cached
     history = await domains.ycs.ask.source.conversation.service.get_history(
-        request.app.state.pg_url, payload.thread_id,
+        request.app.state.pg_url,
+        payload.thread_id,
     )
-    runtime = await build_runtime_from_request(request)
+    turn_id = await domains.ycs.ask.source.conversation.service.insert_turn(
+        request.app.state.pg_url,
+        payload.thread_id,
+        payload.question,
+    )
+    try:
+        checkpointer = (
+            infra.postgres.service.get_checkpointer() if turn_id is not None else None
+        )
+        runtime = await build_runtime_from_request(request, checkpointer=checkpointer)
+    except Exception:
+        if turn_id is not None:
+            await domains.ycs.ask.source.conversation.service.delete_turn(
+                request.app.state.pg_url,
+                turn_id,
+            )
+        raise
     graph, graph_context = runtime.graph, runtime.context
     initial_state = {
-        "question":             payload.question,
-        "thread_id":            payload.thread_id or domains.ycs.ask.source.conversation.params.DEFAULT_THREAD_ID,
-        "route":                "search",
-        "contextualized":       False,
-        "intent":               "",
-        "mode":                 "",
-        "force_mode":           payload.force_mode or "",
+        "question": payload.question,
+        "thread_id": payload.thread_id
+        or domains.ycs.ask.source.conversation.params.DEFAULT_THREAD_ID,
+        "route": "search",
+        "contextualized": False,
+        "intent": "",
+        "mode": "",
+        "force_mode": payload.force_mode or "",
         "conversation_history": history,
-        "channel_ids":          payload.channel_ids or [],
-        "generation":           "",
-        "citations":            [],
-        "grounded":             False,
-        "retrieval_sources":    [],
-        "retry_count":          0,
-        "search_query":         payload.question,
-        "sub_questions":        [],
-        "sub_results":          [],
-        "research_plan":        "",
-        "confidence_score":     0.0,
+        "channel_ids": payload.channel_ids or [],
+        "generation": "",
+        "citations": [],
+        "grounded": False,
+        "retrieval_sources": [],
+        "retry_count": 0,
+        "search_query": payload.question,
+        "sub_questions": [],
+        "sub_results": [],
+        "research_plan": "",
+        "confidence_score": 0.0,
     }
     config = {
         "configurable": {
-            "thread_id":   payload.thread_id,
+            "thread_id": (
+                domains.ycs.ask.source.conversation.keys.checkpoint_thread_id(turn_id)
+                if turn_id is not None
+                else payload.thread_id
+            ),
             "max_retries": payload.max_retries,
         },
         "recursion_limit": 100,
-        "callbacks": [c for c in (infra.langfuse.service.build_langchain_callback(),) if c is not None],
     }
     try:
-        _sess_id  = payload.thread_id or "default"
+        _sess_id = payload.thread_id or "default"
         # 2026-09-15: every graph call runs under this thread key so the
         # per-conversation LLM-usage counter accumulates across nodes.
         # Sync + stream both set it; ingestion's extract_id path is
         # unchanged (different context altogether).
-        domains.settings.llm_counter.service.set_context(ns = "ycs", run_id = _sess_id)  # nodes tag themselves (set_node) before calling
+        domains.settings.llm_counter.service.set_context(
+            ns="ycs", run_id=_sess_id
+        )  # nodes tag themselves (set_node) before calling
         # 2026-09-16: pre-turn snapshot for the per-response usage badge
         # (see `_llm_diff_usage` below, mirroring the stream endpoint's
         # `_usage_before`/`_stamp_usage`).
         try:
-            _usage_before = await domains.settings.llm_counter.service.read_counters("ycs", _sess_id)
+            _usage_before = await domains.settings.llm_counter.service.read_counters(
+                "ycs", _sess_id
+            )
         except Exception:
             _usage_before = None
-        _user_id  = (payload.channel_ids or ["default"])[0]
+        _user_id = (payload.channel_ids or ["default"])[0]
         _trace_id = None  # captured inside the ask span; returned for /feedback
         t0 = time.monotonic()
-        with infra.langfuse.service.session(
-            "ycs",
-            session_id = _sess_id,
-            user_id    = _user_id,
-            channel_id = _user_id,
-        ):
-            with infra.opentelemetry.service.get_tracer().start_as_current_span(
-                "ycs.ask.run",
-                attributes = {
+        with (
+            infra.langfuse.service.session(
+                "coelhonexus.ycs.ask",
+                session_id=_sess_id,
+                user_id=_user_id,
+                channel_id=_user_id,
+            ),
+            infra.opentelemetry.service.get_tracer().start_as_current_span(
+                "coelhonexus.ycs.ask.run",
+                attributes={
                     infra.langfuse.keys.KEEP: True,
                     infra.langfuse.keys.KIND: "workflow_root",
-                    infra.langfuse.keys.TRACE_NAME: "ycs.ask.run",
-                    "ycs.route":         "search",
-                    "ycs.thread_id":     _sess_id,
-                    "ycs.question_chars": len(payload.question),
-                    "ycs.force_mode":    payload.force_mode or "",
-                    "ycs.channel_count": len(payload.channel_ids or []),
-                    infra.langfuse.keys.OBS_META_WORKFLOW: "ycs_ask",
+                    infra.langfuse.keys.TRACE_NAME: "coelhonexus.ycs.ask.run",
+                    "coelhonexus.ycs.ask.route": "search",
+                    "coelhonexus.ycs.ask.thread_id": _sess_id,
+                    "coelhonexus.ycs.ask.question.chars": len(payload.question),
+                    "coelhonexus.ycs.ask.force_mode": payload.force_mode or "",
+                    "coelhonexus.ycs.ask.channel.count": len(payload.channel_ids or []),
+                    infra.langfuse.keys.OBS_META_WORKFLOW: "coelhonexus.ycs.ask",
                 },
-            ):
-                infra.langfuse.service.set_current_span_langfuse_io(input_data = domain.langfuse_ycs_input(
-                    question = payload.question,
-                    route = "search",
-                    force_mode = payload.force_mode or "",
-                    channel_ids = list(payload.channel_ids or []),
-                ))
-                infra.langfuse.service.set_current_span_langfuse_trace_metadata({
-                    "pipeline": "ycs_ask",
+            ),
+        ):
+            infra.langfuse.service.set_current_span_langfuse_io(
+                input_data=domain.langfuse_ycs_input(
+                    question=payload.question,
+                    route="search",
+                    force_mode=payload.force_mode or "",
+                    channel_ids=list(payload.channel_ids or []),
+                )
+            )
+            infra.langfuse.service.set_current_span_langfuse_trace_metadata(
+                {
+                    "pipeline": "coelhonexus.ycs.ask",
                     "route": "search",
                     "thread_id": _sess_id,
                     "channel_id": _user_id,
                     "force_mode": payload.force_mode or "",
-                })
-                infra.langfuse.service.set_current_span_langfuse_observation_metadata({
+                }
+            )
+            infra.langfuse.service.set_current_span_langfuse_observation_metadata(
+                {
                     "route": "search",
                     "channel_count": len(payload.channel_ids or []),
-                })
-                _trace_id = infra.opentelemetry.service.current_trace_id()
-                try:
-                    _deadline = params.ASK_DEADLINE_S.get(
-                        (payload.force_mode or "").lower(),
-                        params.ASK_DEADLINE_DEFAULT_S,
+                }
+            )
+            _trace_id = infra.opentelemetry.service.current_trace_id()
+            try:
+                _deadline = params.ASK_DEADLINE_S.get(
+                    (payload.force_mode or "").lower(),
+                    params.ASK_DEADLINE_DEFAULT_S,
+                )
+                with (
+                    domains.settings.observability.service.langfuse_callback_scope(
+                        config,
+                        app="ycs",
+                        feature="ask",
+                    ) as invocation_config,
+                    domains.settings.observability.service.langfuse_asset_scope("ycs"),
+                ):
+                    try:
+                        result = await asyncio.wait_for(
+                            graph.ainvoke(
+                                initial_state,
+                                config=invocation_config,
+                                context=graph_context,
+                            ),
+                            timeout=_deadline,
+                        )
+                    except TimeoutError:
+                        # Global deadline hit — one bounded fallback pass
+                        # instead of grinding until the client disconnects.
+                        _fb = await ai.ycs.nodes.ask.adaptive.main.generate.service.fallback_answer(
+                            {
+                                "question": payload.question,
+                                "conversation_history": history,
+                                "pre_grade_documents": [],
+                                "documents": [],
+                            },
+                            request.app.state.llm,
+                        )
+                        result = {
+                            "generation": _fb.get("generation", ""),
+                            "mode": payload.force_mode or "standard",
+                            "citations": _fb.get("citations", []),
+                            "grounded": False,
+                            "retrieval_sources": [],
+                            "retry_count": 0,
+                            "search_query": payload.question,
+                            "_deadline_hit": True,
+                        }
+            except Exception as e:
+                infra.langfuse.service.set_current_span_langfuse_io(
+                    output_data=domain.langfuse_ycs_output(
+                        status="error",
+                        answer="",
+                        mode=payload.force_mode or "unknown",
+                        grounded=False,
+                        citations=[],
+                        error=str(e),
                     )
-                    with domains.settings.observability.service.langfuse_asset_scope("ycs"):
-                        try:
-                            result = await asyncio.wait_for(
-                                graph.ainvoke(
-                                    initial_state,
-                                    config=config,
-                                    context=graph_context,
-                                ),
-                                timeout = _deadline,
-                            )
-                        except asyncio.TimeoutError:
-                            # Global deadline hit — one bounded fallback pass
-                            # instead of grinding until the client disconnects.
-                            _fb = await ai.ycs.agents.ask.answer.fallback_answer.service.fallback_answer(
-                                {
-                                    "question":             payload.question,
-                                    "conversation_history": history,
-                                    "pre_grade_documents":  [],
-                                    "documents":            [],
-                                },
-                                request.app.state.llm,
-                            )
-                            result = {
-                                "generation":        _fb.get("generation", ""),
-                                "mode":              payload.force_mode or "standard",
-                                "citations":         _fb.get("citations", []),
-                                "grounded":          False,
-                                "retrieval_sources": [],
-                                "retry_count":       0,
-                                "search_query":      payload.question,
-                                "_deadline_hit":     True,
-                            }
-                except Exception as e:
-                    infra.langfuse.service.set_current_span_langfuse_io(output_data = domain.langfuse_ycs_output(
-                        status = "error",
-                        answer = "",
-                        mode = payload.force_mode or "unknown",
-                        grounded = False,
-                        citations = [],
-                        error = str(e),
-                    ))
-                    raise
-                infra.langfuse.service.set_current_span_langfuse_io(output_data = domain.langfuse_ycs_output(
-                    status = "done",
-                    answer = str(result.get("generation") or ""),
-                    mode = str(result.get("mode") or payload.force_mode or "standard"),
-                    grounded = bool(result.get("grounded")),
-                    citations = list(result.get("citations") or []),
-                    sub_questions = result.get("sub_questions"),
-                    confidence_score = result.get("confidence_score"),
-                ))
+                )
+                raise
+            infra.langfuse.service.set_current_span_langfuse_io(
+                output_data=domain.langfuse_ycs_output(
+                    status="done",
+                    answer=str(result.get("generation") or ""),
+                    mode=str(result.get("mode") or payload.force_mode or "standard"),
+                    grounded=bool(result.get("grounded")),
+                    citations=list(result.get("citations") or []),
+                    sub_questions=result.get("sub_questions"),
+                    confidence_score=result.get("confidence_score"),
+                )
+            )
         domains.ycs.ask.ai.service.record_ask_run(
-            route = "search",
-            mode = str(result.get("mode") or payload.force_mode or "standard"),
-            outcome = "deadline" if result.get("_deadline_hit") else "done",
-            grounded = bool(result.get("grounded")),
-            duration_s = max(time.monotonic() - t0, 0.0),
-            citation_count = len(result.get("citations") or []),
+            route="search",
+            mode=str(result.get("mode") or payload.force_mode or "standard"),
+            outcome="deadline" if result.get("_deadline_hit") else "done",
+            grounded=bool(result.get("grounded")),
+            duration_s=max(time.monotonic() - t0, 0.0),
+            citation_count=len(result.get("citations") or []),
         )
     except Exception as e:
+        if turn_id is not None:
+            try:
+                await domains.ycs.ask.source.conversation.service.update_turn_answer(
+                    request.app.state.pg_url,
+                    turn_id,
+                    "(pipeline failed before generating an answer)",
+                    payload.force_mode or "",
+                    thinking_state={"graph": {"status": "failed"}},
+                )
+            except Exception:
+                logger.exception("[ycs:search] failed to persist interrupted turn")
         domains.ycs.ask.ai.service.record_ask_run(
-            route = "search",
-            mode = payload.force_mode or "unknown",
-            outcome = "error",
-            grounded = False,
+            route="search",
+            mode=payload.force_mode or "unknown",
+            outcome="error",
+            grounded=False,
         )
         raise HTTPException(
-            status_code = 500,
-            detail      = f"Agent error: {str(e)}",
+            status_code=500,
+            detail=f"Agent error: {e!s}",
         )
     mode = result.get("mode", "standard")
     usage: dict = {"total": {}, "by_model": {}}
     if _usage_before is not None:
         try:
             usage = domains.settings.llm_counter.domain.diff_usage(
-                _usage_before, await domains.settings.llm_counter.service.read_counters("ycs", _sess_id),
+                _usage_before,
+                await domains.settings.llm_counter.service.read_counters(
+                    "ycs", _sess_id
+                ),
             )
         except Exception:
             pass
     response = {
-        "answer":             result.get("generation", "No answer generated."),
-        "mode":               mode,
-        "citations":          result.get("citations", []),
-        "grounded":           result.get("grounded", False),
-        "retrieval_sources":  result.get("retrieval_sources", []),
-        "retry_count":        result.get("retry_count", 0),
-        "search_query":       result.get("search_query", payload.question),
-        "usage":              usage,
+        "answer": result.get("generation", "No answer generated."),
+        "mode": mode,
+        "citations": result.get("citations", []),
+        "grounded": result.get("grounded", False),
+        "retrieval_sources": result.get("retrieval_sources", []),
+        "retry_count": result.get("retry_count", 0),
+        "search_query": result.get("search_query", payload.question),
+        "usage": usage,
     }
     if _trace_id is not None:
         response["trace_id"] = _trace_id
     if mode == "deep":
-        response["sub_questions"]    = result.get("sub_questions", [])
+        response["sub_questions"] = result.get("sub_questions", [])
         response["confidence_score"] = result.get("confidence_score", 0.0)
-    await domains.ycs.ask.source.conversation.service.save_turn(
-        request.app.state.pg_url,
-        payload.thread_id,
-        payload.question,
-        response["answer"],
-        mode,
-    )
+    if turn_id is None:
+        await domains.ycs.ask.source.conversation.service.save_turn(
+            request.app.state.pg_url,
+            payload.thread_id,
+            payload.question,
+            response["answer"],
+            mode,
+        )
+    else:
+        await domains.ycs.ask.source.conversation.service.update_turn_answer(
+            request.app.state.pg_url,
+            turn_id,
+            response["answer"],
+            mode,
+            thinking_state={"graph": {"status": "done"}},
+        )
+        response["turn_id"] = turn_id
+        try:
+            await infra.postgres.service.delete_checkpoint_thread(
+                domains.ycs.ask.source.conversation.keys.checkpoint_thread_id(turn_id)
+            )
+        except Exception:
+            logger.exception(
+                "[ycs:search] completed checkpoint cleanup failed turn_id=%s",
+                turn_id,
+            )
     if not payload.thread_id or payload.thread_id == "default":
         await domains.ycs.ask.source.cache.service.cache_response(
             request.app.state.valkey_aio,
@@ -324,7 +421,7 @@ async def search(
             # requests (read key: question-only) never hit their own
             # writes (question+resolved-mode). The payload's internal
             # "mode" field still carries the resolved mode.
-            mode = payload.force_mode,
+            mode=payload.force_mode,
         )
     return response
 
@@ -332,57 +429,46 @@ async def search(
 async def search_stream(
     payload: schemas.RAGSearchRequest,
     request: Request,
+    *,
+    resume_turn_id: int | None = None,
 ) -> StreamingResponse:
     """Streaming agentic RAG via SSE; one event per node completion; saves final answer to Postgres."""
-    history = await domains.ycs.ask.source.conversation.service.get_history(
-        request.app.state.pg_url, payload.thread_id,
+    saved_turn = None
+    if resume_turn_id is not None:
+        saved_turn = (
+            await domains.ycs.ask.source.conversation.service.get_turn_for_resume(
+                request.app.state.pg_url,
+                resume_turn_id,
+            )
+        )
+        if saved_turn is None:
+            raise HTTPException(status_code=404, detail="Ask turn not found")
+        if saved_turn["thread_id"] != payload.thread_id:
+            raise HTTPException(status_code=409, detail="Ask turn scope does not match")
+    history = (
+        []
+        if resume_turn_id is not None
+        else await domains.ycs.ask.source.conversation.service.get_history(
+            request.app.state.pg_url,
+            payload.thread_id,
+        )
     )
     # Thread scope is frozen to the first turn's channel_ids; enforce server-side so hand-crafted POSTs can't bypass.
-    locked_scope = await domains.ycs.ask.source.conversation.service.get_thread_locked_scope(
-        request.app.state.pg_url, payload.thread_id,
+    locked_scope = (
+        await domains.ycs.ask.source.conversation.service.get_thread_locked_scope(
+            request.app.state.pg_url,
+            payload.thread_id,
+        )
     )
     effective_channel_ids = (
-        locked_scope if locked_scope is not None
-        else (list(payload.channel_ids or []))
+        locked_scope if locked_scope is not None else (list(payload.channel_ids or []))
     )
-    if (locked_scope is not None
-        and set(locked_scope) != set(payload.channel_ids or [])):
+    if locked_scope is not None and set(locked_scope) != set(payload.channel_ids or []):
         logger.info(
             f"[ycs:stream] thread {payload.thread_id} scope is locked to "
             f"{locked_scope!r}; ignoring caller-supplied "
             f"channel_ids={payload.channel_ids!r}"
         )
-    runtime = await build_runtime_from_request(request)
-    graph, graph_context = runtime.graph, runtime.context
-    initial_state = {
-        "question":             payload.question,
-        "thread_id":            payload.thread_id or domains.ycs.ask.source.conversation.params.DEFAULT_THREAD_ID,
-        "route":                "search_stream",
-        "contextualized":       False,
-        "intent":               "",
-        "mode":                 "",
-        "force_mode":           payload.force_mode or "",
-        "conversation_history": history,
-        "channel_ids":          effective_channel_ids,
-        "generation":           "",
-        "citations":            [],
-        "grounded":             False,
-        "retrieval_sources":    [],
-        "retry_count":          0,
-        "search_query":         payload.question,
-        "sub_questions":        list(payload.sub_questions or []),
-        "sub_results":          [],
-        "research_plan":        "",
-        "confidence_score":     0.0,
-    }
-    config = {
-        "configurable": {
-            "thread_id":   payload.thread_id,
-            "max_retries": payload.max_retries,
-        },
-        "recursion_limit": 100,
-        "callbacks": [c for c in (infra.langfuse.service.build_langchain_callback(),) if c is not None],
-    }
     # 2026-09-15: stream-side answer cache (parity with sync `/search`).
     # Stateless turns only (same condition as sync), never a caller-
     # planned request. Hit → replay the cached answer as `generate` +
@@ -390,7 +476,8 @@ async def search_stream(
     # from any node event); the turn is still persisted to Postgres so
     # history stays consistent.
     if (
-        (not payload.thread_id or payload.thread_id == "default")
+        resume_turn_id is None
+        and (not payload.thread_id or payload.thread_id == "default")
         and not (payload.sub_questions or [])
     ):
         _hit = await domains.ycs.ask.source.cache.service.get_cached_response(
@@ -399,13 +486,16 @@ async def search_stream(
             payload.force_mode,
         )
         if _hit and _hit.get("answer"):
+
             async def _replay_cached():
                 _hit_turn_id: int | None = None
                 try:
-                    _hit_turn_id = await domains.ycs.ask.source.conversation.service.insert_turn(
-                        request.app.state.pg_url,
-                        payload.thread_id,
-                        payload.question,
+                    _hit_turn_id = (
+                        await domains.ycs.ask.source.conversation.service.insert_turn(
+                            request.app.state.pg_url,
+                            payload.thread_id,
+                            payload.question,
+                        )
                     )
                 except Exception:
                     pass
@@ -416,13 +506,15 @@ async def search_stream(
                 )
                 yield (
                     "data: "
-                    + json.dumps({
-                        "node":      "generate",
-                        "generation": _hit.get("answer", ""),
-                        "mode":       _hit.get("mode", "standard"),
-                        "grounded":   _hit.get("grounded", True),
-                        "citations":  _hit.get("citations", []),
-                    })
+                    + json.dumps(
+                        {
+                            "node": "generate",
+                            "generation": _hit.get("answer", ""),
+                            "mode": _hit.get("mode", "standard"),
+                            "grounded": _hit.get("grounded", True),
+                            "citations": _hit.get("citations", []),
+                        }
+                    )
                     + "\n\n"
                 )
                 if _hit_turn_id is not None:
@@ -432,95 +524,202 @@ async def search_stream(
                             _hit_turn_id,
                             _hit.get("answer", ""),
                             _hit.get("mode") or "standard",
-                            thinking_state = {
+                            thinking_state={
                                 "duration_ms": 0,
-                                "cached":      True,
+                                "cached": True,
                             },
                         )
                     except Exception:
                         pass
                 yield (
                     "data: "
-                    + json.dumps({
-                        "node":        "end",
-                        "status":      "complete",
-                        "duration_ms": 0,
-                    })
+                    + json.dumps(
+                        {
+                            "node": "end",
+                            "status": "complete",
+                            "duration_ms": 0,
+                        }
+                    )
                     + "\n\n"
                 )
 
             return StreamingResponse(
-                _replay_cached(), media_type = "text/event-stream",
+                _replay_cached(),
+                media_type="text/event-stream",
             )
 
-    turn_id: int | None = None
+    turn_id: int | None = resume_turn_id
+    if turn_id is None:
+        try:
+            turn_id = await domains.ycs.ask.source.conversation.service.insert_turn(
+                request.app.state.pg_url,
+                payload.thread_id,
+                payload.question,
+            )
+        except Exception as e:
+            logger.warning(
+                f"[ycs:stream] turn placeholder insert failed: {type(e).__name__}: {e}"
+            )
+
+    if turn_id is not None:
+        try:
+            async with infra.valkey.service.client() as redis:
+                acquired = await redis.set(
+                    keys.active_turn_lock_key(turn_id),
+                    "1",
+                    ex=params.ACTIVE_TURN_LOCK_TTL_S,
+                    nx=True,
+                )
+        except Exception as error:
+            if resume_turn_id is None:
+                await domains.ycs.ask.source.conversation.service.delete_turn(
+                    request.app.state.pg_url,
+                    turn_id,
+                )
+            raise HTTPException(
+                status_code=503,
+                detail="Ask execution coordination is unavailable",
+            ) from error
+        if not acquired:
+            if resume_turn_id is None:
+                await domains.ycs.ask.source.conversation.service.delete_turn(
+                    request.app.state.pg_url,
+                    turn_id,
+                )
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "This Ask turn is already running"
+                    if resume_turn_id is None
+                    else "This Ask turn is already being resumed"
+                ),
+            )
+
     try:
-        turn_id = await domains.ycs.ask.source.conversation.service.insert_turn(
-            request.app.state.pg_url,
-            payload.thread_id,
-            payload.question,
+        checkpointer = (
+            infra.postgres.service.get_checkpointer() if turn_id is not None else None
         )
-    except Exception as e:
-        logger.warning(
-            f"[ycs:stream] turn placeholder insert failed: "
-            f"{type(e).__name__}: {e}"
-        )
+        runtime = await build_runtime_from_request(request, checkpointer=checkpointer)
+    except Exception:
+        if turn_id is not None and resume_turn_id is None:
+            await domains.ycs.ask.source.conversation.service.delete_turn(
+                request.app.state.pg_url,
+                turn_id,
+            )
+        if turn_id is not None:
+            await _release_active_turn_lock(turn_id)
+        raise
+    graph, graph_context = runtime.graph, runtime.context
+    initial_state = {
+        "question": payload.question,
+        "thread_id": payload.thread_id
+        or domains.ycs.ask.source.conversation.params.DEFAULT_THREAD_ID,
+        "route": "search_stream",
+        "contextualized": False,
+        "intent": "",
+        "mode": "",
+        "force_mode": payload.force_mode or "",
+        "conversation_history": history,
+        "channel_ids": effective_channel_ids,
+        "generation": "",
+        "citations": [],
+        "grounded": False,
+        "retrieval_sources": [],
+        "retry_count": 0,
+        "search_query": payload.question,
+        "sub_questions": list(payload.sub_questions or []),
+        "sub_results": [],
+        "research_plan": "",
+        "confidence_score": 0.0,
+    }
+    config = {
+        "configurable": {
+            "thread_id": (
+                domains.ycs.ask.source.conversation.keys.checkpoint_thread_id(turn_id)
+                if turn_id is not None
+                else payload.thread_id
+            ),
+            "max_retries": payload.max_retries,
+        },
+        "recursion_limit": 100,
+    }
+    resume_state: dict = {}
+    if resume_turn_id is not None:
+        try:
+            snapshot = await graph.aget_state(config)
+            if not snapshot.next:
+                raise HTTPException(
+                    status_code=409,
+                    detail="This Ask turn has no pending checkpoint to resume",
+                )
+            resume_state = dict(snapshot.values or {})
+            initial_state = resume_state
+        except Exception:
+            await _release_active_turn_lock(resume_turn_id)
+            raise
 
     _STAGE_ORDER = ["retrieve", "grade", "generate", "verify"]
     _NODE_STAGE_ACTION: dict[str, tuple[str, str]] = {
-        "contextualize":       ("retrieve", "Resolving prior context"),
-        "classify_query":      ("retrieve", "Classifying intent"),
-        "retrieve":            ("retrieve", "Searching transcripts"),
-        "prepare_retrieval":   ("retrieve", "Preparing transcript searches"),
-        "elasticsearch":       ("retrieve", "Searching Elasticsearch"),
-        "qdrant":              ("retrieve", "Searching Qdrant"),
-        "neo4j":               ("retrieve", "Searching Neo4j"),
-        "fuse_evidence":       ("retrieve", "Combining transcript evidence"),
-        "rewrite_query":       ("retrieve", "Refining query"),
-        "plan_research":       ("retrieve", "Planning sub-questions"),
-        "web_search":          ("retrieve", "Searching online sources"),
-        "run_subagents":       ("retrieve", "Researching sub-questions"),
-        "run_subagent":        ("retrieve", "Researching sub-question"),
-        "grade_documents":     ("grade",    "Grading documents"),
-        "direct_answer":       ("generate", "Composing answer"),
-        "run_standard":        ("generate", "Running standard pipeline"),
-        "generate":            ("generate", "Writing answer"),
-        "fallback_answer":     ("generate", "Writing an answer from available context"),
-        "synthesize":          ("generate", "Synthesizing findings"),
-        "check_hallucination": ("verify",   "Verifying grounding"),
-        "corroborate":         ("verify",   "Checking external support"),
-        "format_citations":    ("verify",   "Formatting citations"),
-        "critic":              ("verify",   "Assessing confidence"),
+        "contextualize": ("retrieve", "Resolving prior context"),
+        "classify_query": ("retrieve", "Classifying intent"),
+        "retrieve": ("retrieve", "Searching transcripts"),
+        "prepare_retrieval": ("retrieve", "Preparing transcript searches"),
+        "elasticsearch": ("retrieve", "Searching Elasticsearch"),
+        "qdrant": ("retrieve", "Searching Qdrant"),
+        "neo4j": ("retrieve", "Searching Neo4j"),
+        "fuse_evidence": ("retrieve", "Combining transcript evidence"),
+        "rewrite_query": ("retrieve", "Refining query"),
+        "plan_research": ("retrieve", "Planning sub-questions"),
+        "web_search": ("retrieve", "Searching online sources"),
+        "run_subagents": ("retrieve", "Researching sub-questions"),
+        "run_subagent": ("retrieve", "Researching sub-question"),
+        "grade_documents": ("grade", "Grading documents"),
+        "direct_answer": ("generate", "Composing answer"),
+        "run_standard": ("generate", "Running standard pipeline"),
+        "generate": ("generate", "Writing answer"),
+        "fallback_answer": ("generate", "Writing an answer from available context"),
+        "synthesize": ("generate", "Synthesizing findings"),
+        "check_hallucination": ("verify", "Verifying grounding"),
+        "corroborate": ("verify", "Checking external support"),
+        "format_citations": ("verify", "Formatting citations"),
+        "critic": ("verify", "Assessing confidence"),
     }
 
     def _thinking_apply(state: dict, node_name: str, update: dict) -> dict:
         mode = str(update.get("mode", state.get("mode") or "standard")).casefold()
         mode_route = mode if mode in {"fast", "standard", "deep"} else "standard"
-        graph = state.setdefault("graph", {
-            "route": "",
-            "active_node": None,
-            "active_nodes": [],
-            "visited_nodes": [],
-            "retrieval_sources": [],
-            "retrieval_statuses": {},
-            "status": "running",
-        })
+        graph = state.setdefault(
+            "graph",
+            {
+                "route": "",
+                "active_node": None,
+                "active_nodes": [],
+                "visited_nodes": [],
+                "retrieval_sources": [],
+                "retrieval_statuses": {},
+                "status": "running",
+            },
+        )
         graph["active_node"] = node_name
         graph["status"] = "running"
         if node_name not in graph["visited_nodes"]:
             graph["visited_nodes"].append(node_name)
-        if update.get("intent") == "conversation" or update.get("route") == "conversation":
+        if (
+            update.get("intent") == "conversation"
+            or update.get("route") == "conversation"
+        ):
             graph["route"] = "conversation"
-        elif update.get("intent") == "external_search" or update.get("route") == "external_search":
+        elif (
+            update.get("intent") == "external_search"
+            or update.get("route") == "external_search"
+        ):
             graph["route"] = "external_search"
         elif update.get("route") in {"fast", "standard", "deep"}:
             graph["route"] = update["route"]
-        elif update.get("intent") == "corpus":
-            if graph.get("route") not in {"external_search", "conversation"}:
-                graph["route"] = mode_route
-        elif update.get("mode"):
-            if graph.get("route") not in {"external_search", "conversation"}:
-                graph["route"] = mode_route
+        elif (update.get("intent") == "corpus" or update.get("mode")) and graph.get(
+            "route"
+        ) not in {"external_search", "conversation"}:
+            graph["route"] = mode_route
         if node_name in {
             "retrieve",
             "retrieve_evidence",
@@ -561,10 +760,14 @@ async def search_stream(
             retrieval_statuses = graph.setdefault("retrieval_statuses", {})
             raw_status = str(update["external_search_status"]).casefold()
             normalized_status = (
-                "ok" if raw_status in {"ok", "complete", "completed", "success", "available"}
-                else "empty" if raw_status in {"empty", "no_results", "no_results_found"}
-                else "skipped" if raw_status in {"not_requested", "skipped"}
-                else "failed" if raw_status != "pending"
+                "ok"
+                if raw_status in {"ok", "complete", "completed", "success", "available"}
+                else "empty"
+                if raw_status in {"empty", "no_results", "no_results_found"}
+                else "skipped"
+                if raw_status in {"not_requested", "skipped"}
+                else "failed"
+                if raw_status != "pending"
                 else "pending"
             )
             retrieval_statuses.setdefault("web_search", normalized_status)
@@ -580,9 +783,8 @@ async def search_stream(
                         "confidence_score": None,
                     }
                     state["deep"] = deep
-                deep["research_plan"] = (
-                    update.get("research_plan")
-                    or deep.get("research_plan", "")
+                deep["research_plan"] = update.get("research_plan") or deep.get(
+                    "research_plan", ""
                 )
                 deep["sub_questions"] = [
                     {
@@ -613,15 +815,17 @@ async def search_stream(
                     full_answer = latest.get("answer", "") or ""
                     if not full_answer.strip():
                         full_answer = (
-                            "_(this sub-question completed but "
-                            "produced no answer.)_"
+                            "_(this sub-question completed but produced no answer.)_"
                         )
                     error_kind = latest.get("error_kind") or ""
                     result_status = (
-                        "deadline" if error_kind == "deadline" else
-                        "empty" if error_kind == "no_docs" else
-                        "failed" if error_kind else
-                        "done"
+                        "deadline"
+                        if error_kind == "deadline"
+                        else "empty"
+                        if error_kind == "no_docs"
+                        else "failed"
+                        if error_kind
+                        else "done"
                     )
                     for sq in deep["sub_questions"]:
                         if sq.get("question") == target:
@@ -632,24 +836,31 @@ async def search_stream(
                             sq["grounded"] = bool(latest.get("grounded", False))
                             sq["result_kind"] = latest.get("result_kind") or "answer"
                             sq["citations"] = latest.get("citations") or []
-                            sq["retrieval_sources"] = latest.get("retrieval_sources") or []
+                            sq["retrieval_sources"] = (
+                                latest.get("retrieval_sources") or []
+                            )
                             break
                 # Piggyback on every sub_results event to keep the retrieve label updated (N/M done).
                 stages = state.setdefault("stages", {})
                 rs = stages.setdefault(
-                    "retrieve", {"status": "active", "action": ""},
+                    "retrieve",
+                    {"status": "active", "action": ""},
                 )
                 settled = sum(
-                    1 for sq in deep["sub_questions"]
-                    if sq.get("status") in {
-                        "done", "failed", "deadline", "empty", "cancelled",
+                    1
+                    for sq in deep["sub_questions"]
+                    if sq.get("status")
+                    in {
+                        "done",
+                        "failed",
+                        "deadline",
+                        "empty",
+                        "cancelled",
                     }
                 )
                 total = len(deep["sub_questions"])
                 rs["status"] = "active"
-                rs["action"] = (
-                    f"Researching sub-questions ({settled}/{total} settled)"
-                )
+                rs["action"] = f"Researching sub-questions ({settled}/{total} settled)"
         if update.get("confidence_score") is not None:
             deep = state.get("deep")
             if isinstance(deep, dict):
@@ -664,11 +875,14 @@ async def search_stream(
             cur["status"] = "done"
             cur["action"] = ""
         graph = state.setdefault("graph", {})
-        graph.update(active_node = None, active_nodes = [], status = graph_status)
+        graph.update(active_node=None, active_nodes=[], status=graph_status)
         deep = state.get("deep")
         if isinstance(deep, dict) and isinstance(deep.get("sub_questions"), list):
             for sub_question in deep["sub_questions"]:
-                if not isinstance(sub_question, dict) or sub_question.get("status") != "queued":
+                if (
+                    not isinstance(sub_question, dict)
+                    or sub_question.get("status") != "queued"
+                ):
                     continue
                 was_cancelled = graph_status == "cancelled"
                 status = "cancelled" if was_cancelled else "failed"
@@ -697,7 +911,9 @@ async def search_stream(
             state["citations"] = citations
 
     async def _stamp_usage(
-        state: dict, thread_id: str, before: dict | None,
+        state: dict,
+        thread_id: str,
+        before: dict | None,
     ) -> None:
         """Diff live counters against the `before` snapshot taken at
         turn start and write the delta into state["usage"] — same
@@ -708,8 +924,12 @@ async def search_stream(
         if before is None:
             return
         try:
-            after = await domains.settings.llm_counter.service.read_counters("ycs", thread_id)
-            state["usage"] = domains.settings.llm_counter.domain.diff_usage(before, after)
+            after = await domains.settings.llm_counter.service.read_counters(
+                "ycs", thread_id
+            )
+            state["usage"] = domains.settings.llm_counter.domain.diff_usage(
+                before, after
+            )
         except Exception as e:
             logger.warning(
                 f"[ycs:stream] usage stamp failed thread_id={thread_id}: "
@@ -717,93 +937,109 @@ async def search_stream(
             )
 
     async def event_generator():
-        _sess_id = payload.thread_id or domains.ycs.ask.source.conversation.params.DEFAULT_THREAD_ID
+        _sess_id = (
+            payload.thread_id
+            or domains.ycs.ask.source.conversation.params.DEFAULT_THREAD_ID
+        )
         _user_id = (effective_channel_ids or ["default"])[0]
         cancel_client = None
         # 2026-09-15: same thread-tagging as sync `/search` so the
         # conversation-level usage counter captures this stream too.
-        domains.settings.llm_counter.service.set_context(ns = "ycs", run_id = _sess_id)
+        domains.settings.llm_counter.service.set_context(ns="ycs", run_id=_sess_id)
         # 2026-09-16: pre-turn snapshot for the per-response usage badge
         # (`_stamp_usage` diffs against this at every terminal branch).
         # `None` on failure — `_stamp_usage` no-ops rather than stamping
         # a misleading delta off a missing baseline.
         try:
-            _usage_before = await domains.settings.llm_counter.service.read_counters("ycs", _sess_id)
+            _usage_before = await domains.settings.llm_counter.service.read_counters(
+                "ycs", _sess_id
+            )
         except Exception:
             _usage_before = None
         _session_cm = infra.langfuse.service.session(
-            "ycs",
-            session_id = _sess_id,
-            user_id    = _user_id,
-            channel_id = _user_id,
+            "coelhonexus.ycs.ask",
+            session_id=_sess_id,
+            user_id=_user_id,
+            channel_id=_user_id,
         )
         _session_cm.__enter__()
         _span_cm = infra.opentelemetry.service.get_tracer().start_as_current_span(
-            "ycs.ask.stream.run",
-            attributes = {
+            "coelhonexus.ycs.ask.stream.run",
+            attributes={
                 infra.langfuse.keys.KEEP: True,
                 infra.langfuse.keys.KIND: "workflow_root",
-                infra.langfuse.keys.TRACE_NAME: "ycs.ask.stream.run",
-                "ycs.route":         "search_stream",
-                "ycs.thread_id":     _sess_id,
-                "ycs.question_chars": len(payload.question),
-                "ycs.force_mode":    payload.force_mode or "",
-                "ycs.channel_count": len(effective_channel_ids or []),
-                infra.langfuse.keys.OBS_META_WORKFLOW: "ycs_ask",
+                infra.langfuse.keys.TRACE_NAME: "coelhonexus.ycs.ask.stream.run",
+                "coelhonexus.ycs.ask.route": "search_stream",
+                "coelhonexus.ycs.ask.thread_id": _sess_id,
+                "coelhonexus.ycs.ask.question.chars": len(payload.question),
+                "coelhonexus.ycs.ask.force_mode": payload.force_mode or "",
+                "coelhonexus.ycs.ask.channel.count": len(effective_channel_ids or []),
+                infra.langfuse.keys.OBS_META_WORKFLOW: "coelhonexus.ycs.ask",
             },
         )
         _span_cm.__enter__()
-        infra.langfuse.service.set_current_span_langfuse_io(input_data = domain.langfuse_ycs_input(
-            question = payload.question,
-            route = "search_stream",
-            force_mode = payload.force_mode or "",
-            channel_ids = list(effective_channel_ids or []),
-        ))
-        infra.langfuse.service.set_current_span_langfuse_trace_metadata({
-            "pipeline": "ycs_ask",
-            "route": "search_stream",
-            "thread_id": _sess_id,
-            "channel_id": _user_id,
-            "force_mode": payload.force_mode or "",
-        })
-        infra.langfuse.service.set_current_span_langfuse_observation_metadata({
-            "route": "search_stream",
-            "channel_count": len(effective_channel_ids or []),
-        })
-        last_generation = ""
-        last_mode       = ""
-        last_citations: list = []
-        last_grounded = False
-        t_run_start     = time.monotonic()
-        last_persist_t  = t_run_start
+        infra.langfuse.service.set_current_span_langfuse_io(
+            input_data=domain.langfuse_ycs_input(
+                question=payload.question,
+                route="search_stream",
+                force_mode=payload.force_mode or "",
+                channel_ids=list(effective_channel_ids or []),
+            )
+        )
+        infra.langfuse.service.set_current_span_langfuse_trace_metadata(
+            {
+                "pipeline": "coelhonexus.ycs.ask",
+                "route": "search_stream",
+                "thread_id": _sess_id,
+                "channel_id": _user_id,
+                "force_mode": payload.force_mode or "",
+            }
+        )
+        infra.langfuse.service.set_current_span_langfuse_observation_metadata(
+            {
+                "route": "search_stream",
+                "channel_count": len(effective_channel_ids or []),
+            }
+        )
+        last_generation = str(resume_state.get("generation") or "")
+        last_mode = str(resume_state.get("mode") or "")
+        last_citations: list = list(resume_state.get("citations") or [])
+        last_grounded = bool(resume_state.get("grounded"))
+        t_run_start = time.monotonic()
+        last_persist_t = t_run_start
         first_persist_done = False
-        thinking_state: dict = {
-            "stages":      {
-                "retrieve": {
-                    "status": "active",
-                    "action": (
-                        "Resolving prior context"
-                        if history else
-                        "Classifying intent"
-                    ),
+        thinking_state: dict = dict((saved_turn or {}).get("thinking_state") or {})
+        if not thinking_state:
+            thinking_state = {
+                "stages": {
+                    "retrieve": {
+                        "status": "active",
+                        "action": (
+                            "Resolving prior context"
+                            if history
+                            else "Classifying intent"
+                        ),
+                    },
+                    "grade": {"status": "queued", "action": ""},
+                    "generate": {"status": "queued", "action": ""},
+                    "verify": {"status": "queued", "action": ""},
                 },
-                "grade":    {"status": "queued", "action": ""},
-                "generate": {"status": "queued", "action": ""},
-                "verify":   {"status": "queued", "action": ""},
-            },
-            "mode":        "",
-            "channel_ids": list(effective_channel_ids),
-            "graph":       {
-                "route": "",
-                "active_node": "plan_research",
-                "active_nodes": ["plan_research"],
-                "visited_nodes": [],
-                "retrieval_sources": [],
-                "status": "running",
-            },
-        }
+                "mode": "",
+                "channel_ids": list(effective_channel_ids),
+                "graph": {
+                    "route": "",
+                    "active_node": "plan_research",
+                    "active_nodes": ["plan_research"],
+                    "visited_nodes": [],
+                    "retrieval_sources": [],
+                    "status": "running",
+                },
+            }
+        if saved_turn is not None:
+            graph_snapshot = thinking_state.setdefault("graph", {})
+            graph_snapshot.update(status="running")
         cancelled = False
-        stalled   = False
+        stalled = False
         deadline_hit = False
         producer_task: asyncio.Task | None = None
         producer_cleanup_started = False
@@ -817,34 +1053,36 @@ async def search_stream(
                 task.cancel()
             try:
                 await asyncio.wait_for(
-                    asyncio.gather(task, return_exceptions = True),
-                    timeout = 5.0,
+                    asyncio.gather(task, return_exceptions=True),
+                    timeout=5.0,
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 logger.warning(
                     f"[ycs:stream] graph producer cleanup timed out "
                     f"on turn_id={turn_id}"
                 )
             producer_cleanup_started = True
+
         # 2026-09-15 stream-side global deadline (parity with sync
         # `/search`'s per-mode table): the silence watchdog below only
         # catches a hung producer — a grinding producer (events flowing,
         # no progress) needs a wall-clock bound too.
         _stream_deadline_s = params.ASK_DEADLINE_S.get(
-            (payload.force_mode or "").lower(), params.ASK_DEADLINE_DEFAULT_S,
+            (payload.force_mode or "").lower(),
+            params.ASK_DEADLINE_DEFAULT_S,
         )
         # Heartbeat in the main loop, not a background task — CancelledError would silently kill a background coroutine.
         # DEEP sub-agents yield zero parent events for 5-15 min; ticks prevent false stall detection.
-        hb_seq                  = 0
-        heartbeats_since_event  = 0
+        hb_seq = 0
+        heartbeats_since_event = 0
         _MAX_HEARTBEATS_BEFORE_WATCHDOG = int(
             params.LANGGRAPH_WATCHDOG_S / params.STREAM_PERSIST_INTERVAL_S
         )
         try:
             try:
                 cancel_client = infra.valkey.service.new_valkey(
-                    connect_timeout_s = service.CANCEL_VALKEY_TIMEOUT_S,
-                    op_timeout_s = service.CANCEL_VALKEY_TIMEOUT_S,
+                    connect_timeout_s=params.CANCEL_VALKEY_TIMEOUT_S,
+                    op_timeout_s=params.CANCEL_VALKEY_TIMEOUT_S,
                 )
             except Exception as error:
                 logger.warning(
@@ -863,12 +1101,22 @@ async def search_stream(
 
             async def _producer_stream():
                 try:
-                    with infra.langfuse.service.session(
-                        "ycs",
-                        session_id = _sess_id,
-                        user_id    = _user_id,
-                        channel_id = _user_id,
-                    ), domains.settings.observability.service.langfuse_asset_scope("ycs"):
+                    with (
+                        infra.langfuse.service.session(
+                            "coelhonexus.ycs.ask",
+                            session_id=_sess_id,
+                            user_id=_user_id,
+                            channel_id=_user_id,
+                        ),
+                        domains.settings.observability.service.langfuse_asset_scope(
+                            "ycs"
+                        ),
+                        domains.settings.observability.service.langfuse_callback_scope(
+                            config,
+                            app="ycs",
+                            feature="ask",
+                        ) as invocation_config,
+                    ):
                         # 2026-09-16: ["updates","custom"] — "updates" carries
                         # the per-node patches as before; "custom" carries
                         # per-sub-question live finishes from
@@ -877,10 +1125,10 @@ async def search_stream(
                         # a mode list, astream yields (mode, payload)
                         # tuples instead of bare update dicts.
                         async for ev in graph.astream(
-                            initial_state,
-                            config      = config,
-                            context     = graph_context,
-                            stream_mode = ["updates", "custom"],
+                            None if resume_turn_id is not None else initial_state,
+                            config=invocation_config,
+                            context=graph_context,
+                            stream_mode=["updates", "custom"],
                         ):
                             if (
                                 isinstance(ev, tuple)
@@ -912,9 +1160,7 @@ async def search_stream(
                     if await request.is_disconnected():
                         cancelled = True
                         break
-                    if (
-                        time.monotonic() - t_run_start
-                    ) > _stream_deadline_s:
+                    if (time.monotonic() - t_run_start) > _stream_deadline_s:
                         logger.warning(
                             f"[ycs:stream] deadline: "
                             f"{int(_stream_deadline_s)}s wall exceeded on "
@@ -926,9 +1172,9 @@ async def search_stream(
                     try:
                         kind, queue_payload = await asyncio.wait_for(
                             event_queue.get(),
-                            timeout = params.STREAM_PERSIST_INTERVAL_S,
+                            timeout=params.STREAM_PERSIST_INTERVAL_S,
                         )
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         heartbeats_since_event += 1
                         if heartbeats_since_event >= _MAX_HEARTBEATS_BEFORE_WATCHDOG:
                             logger.warning(
@@ -948,12 +1194,14 @@ async def search_stream(
                                 await asyncio.wait_for(
                                     domains.ycs.ask.source.conversation.service.update_turn_answer(
                                         request.app.state.pg_url,
-                                        turn_id, last_generation, last_mode,
-                                        thinking_state = snap,
+                                        turn_id,
+                                        last_generation,
+                                        last_mode,
+                                        thinking_state=snap,
                                     ),
-                                    timeout = params.PERSIST_TIMEOUT_S,
+                                    timeout=params.PERSIST_TIMEOUT_S,
                                 )
-                            except (asyncio.TimeoutError, Exception) as e:
+                            except (TimeoutError, Exception) as e:
                                 logger.warning(
                                     f"[ycs:stream] heartbeat persist "
                                     f"failed: {type(e).__name__}: {e}"
@@ -980,7 +1228,9 @@ async def search_stream(
                             if not isinstance(node_name, str) or not node_name:
                                 continue
                             thinking_state = _thinking_apply(
-                                thinking_state, node_name, {},
+                                thinking_state,
+                                node_name,
+                                {},
                             )
                             graph_state = thinking_state.setdefault("graph", {})
                             active_nodes = list(graph_state.get("active_nodes") or [])
@@ -989,8 +1239,12 @@ async def search_stream(
                                     active_nodes.append(node_name)
                                 graph_state["active_node"] = node_name
                             else:
-                                active_nodes = [item for item in active_nodes if item != node_name]
-                                graph_state["active_node"] = active_nodes[-1] if active_nodes else None
+                                active_nodes = [
+                                    item for item in active_nodes if item != node_name
+                                ]
+                                graph_state["active_node"] = (
+                                    active_nodes[-1] if active_nodes else None
+                                )
                             graph_state["active_nodes"] = active_nodes
                             progress_update = domain.serialize_update(node_name, {})
                             progress_update["node_status"] = node_status
@@ -1006,7 +1260,8 @@ async def search_stream(
                         # skipped, never fatal.
                         _item = (
                             queue_payload.get("sub_result")
-                            if isinstance(queue_payload, dict) else None
+                            if isinstance(queue_payload, dict)
+                            else None
                         )
                         if not isinstance(_item, dict):
                             continue
@@ -1019,49 +1274,56 @@ async def search_stream(
                         if not isinstance(update, dict):
                             yield f"data: {json.dumps({'node': node_name})}\n\n"
                             continue
-                        if "generation" in update and update["generation"]:
+                        if update.get("generation"):
                             last_generation = update["generation"]
-                        if "mode" in update and update["mode"]:
+                        if update.get("mode"):
                             last_mode = update["mode"]
                         if isinstance(update.get("citations"), list):
                             last_citations = update["citations"]
                         if update.get("grounded") is not None:
                             last_grounded = bool(update.get("grounded"))
                         thinking_state = _thinking_apply(
-                            thinking_state, node_name, update,
+                            thinking_state,
+                            node_name,
+                            update,
                         )
                         graph_state = thinking_state.setdefault("graph", {})
                         active_nodes = [
-                            item for item in (graph_state.get("active_nodes") or [])
+                            item
+                            for item in (graph_state.get("active_nodes") or [])
                             if item != node_name
                         ]
                         graph_state["active_nodes"] = active_nodes
-                        graph_state["active_node"] = active_nodes[-1] if active_nodes else None
+                        graph_state["active_node"] = (
+                            active_nodes[-1] if active_nodes else None
+                        )
                         serializable_update = domain.serialize_update(
-                            node_name, update,
+                            node_name,
+                            update,
                         )
                         serializable_update["graph"] = thinking_state.get("graph")
-                        yield (
-                            f"data: {json.dumps(serializable_update)}\n\n"
-                        )
+                        yield (f"data: {json.dumps(serializable_update)}\n\n")
                         now_t = time.monotonic()
                         should_persist = turn_id is not None and (
                             not first_persist_done
-                            or now_t - last_persist_t >= params.STREAM_PERSIST_INTERVAL_S
+                            or now_t - last_persist_t
+                            >= params.STREAM_PERSIST_INTERVAL_S
                         )
                         if should_persist:
                             try:
                                 await asyncio.wait_for(
                                     domains.ycs.ask.source.conversation.service.update_turn_answer(
                                         request.app.state.pg_url,
-                                        turn_id, last_generation, last_mode,
-                                        thinking_state = thinking_state,
+                                        turn_id,
+                                        last_generation,
+                                        last_mode,
+                                        thinking_state=thinking_state,
                                     ),
-                                    timeout = params.PERSIST_TIMEOUT_S,
+                                    timeout=params.PERSIST_TIMEOUT_S,
                                 )
                                 last_persist_t = now_t
                                 first_persist_done = True
-                            except (asyncio.TimeoutError, Exception) as e:
+                            except (TimeoutError, Exception) as e:
                                 logger.warning(
                                     f"[ycs:stream] incremental persist "
                                     f"failed: {type(e).__name__}: {e}"
@@ -1069,24 +1331,37 @@ async def search_stream(
                 if cancelled or deadline_hit or stalled:
                     await _stop_graph_producer()
                 if cancelled:
-                    logger.info(
-                        f"[ycs:stream] cancelled mid-flight turn_id={turn_id}"
-                    )
+                    if turn_id is not None:
+                        try:
+                            await infra.postgres.service.delete_checkpoint_thread(
+                                domains.ycs.ask.source.conversation.keys.checkpoint_thread_id(
+                                    turn_id
+                                )
+                            )
+                        except Exception:
+                            logger.exception(
+                                "[ycs:stream] cancelled checkpoint cleanup failed "
+                                "turn_id=%s",
+                                turn_id,
+                            )
+                    logger.info(f"[ycs:stream] cancelled mid-flight turn_id={turn_id}")
                     domains.ycs.ask.ai.service.record_ask_run(
-                        route = "search_stream",
-                        mode = last_mode or payload.force_mode or "unknown",
-                        outcome = "cancelled",
-                        grounded = last_grounded,
-                        duration_s = max(time.monotonic() - t_run_start, 0.0),
-                        citation_count = len(last_citations),
+                        route="search_stream",
+                        mode=last_mode or payload.force_mode or "unknown",
+                        outcome="cancelled",
+                        grounded=last_grounded,
+                        duration_s=max(time.monotonic() - t_run_start, 0.0),
+                        citation_count=len(last_citations),
                     )
-                    infra.langfuse.service.set_current_span_langfuse_io(output_data = domain.langfuse_ycs_output(
-                        status = "cancelled",
-                        answer = last_generation,
-                        mode = last_mode or payload.force_mode or "unknown",
-                        grounded = last_grounded,
-                        citations = last_citations,
-                    ))
+                    infra.langfuse.service.set_current_span_langfuse_io(
+                        output_data=domain.langfuse_ycs_output(
+                            status="cancelled",
+                            answer=last_generation,
+                            mode=last_mode or payload.force_mode or "unknown",
+                            grounded=last_grounded,
+                            citations=last_citations,
+                        )
+                    )
                     yield (
                         "data: "
                         + json.dumps({"node": "end", "status": "cancelled"})
@@ -1105,12 +1380,12 @@ async def search_stream(
                     # text below. Merged into one branch.)
                     if not last_generation:
                         try:
-                            _fb = await ai.ycs.agents.ask.answer.fallback_answer.service.fallback_answer(
+                            _fb = await ai.ycs.nodes.ask.adaptive.main.generate.service.fallback_answer(
                                 {
-                                    "question":             payload.question,
+                                    "question": payload.question,
                                     "conversation_history": history,
-                                    "pre_grade_documents":  [],
-                                    "documents":            [],
+                                    "pre_grade_documents": [],
+                                    "documents": [],
                                 },
                                 request.app.state.llm,
                             )
@@ -1120,12 +1395,14 @@ async def search_stream(
                             last_grounded = False
                             yield (
                                 "data: "
-                                + json.dumps({
-                                    "node":       "fallback_answer",
-                                    "generation": last_generation,
-                                    "citations":  last_citations,
-                                    "grounded":   last_grounded,
-                                })
+                                + json.dumps(
+                                    {
+                                        "node": "fallback_answer",
+                                        "generation": last_generation,
+                                        "citations": last_citations,
+                                        "grounded": last_grounded,
+                                    }
+                                )
                                 + "\n\n"
                             )
                         except Exception as e:
@@ -1139,59 +1416,71 @@ async def search_stream(
                             )
                     if turn_id is not None:
                         try:
-                            thinking_state = _thinking_finalize(thinking_state, "failed")
+                            thinking_state = _thinking_finalize(
+                                thinking_state, "failed"
+                            )
                             _stamp_duration(thinking_state, t_run_start)
                             await _stamp_usage(
-                                thinking_state, _sess_id, _usage_before,
+                                thinking_state,
+                                _sess_id,
+                                _usage_before,
                             )
                             _stamp_citations(thinking_state, last_citations)
                             await asyncio.wait_for(
                                 domains.ycs.ask.source.conversation.service.update_turn_answer(
                                     request.app.state.pg_url,
-                                    turn_id, last_generation, last_mode,
-                                    thinking_state = thinking_state,
+                                    turn_id,
+                                    last_generation,
+                                    last_mode,
+                                    thinking_state=thinking_state,
                                 ),
-                                timeout = params.PERSIST_TIMEOUT_S,
+                                timeout=params.PERSIST_TIMEOUT_S,
                             )
-                        except (asyncio.TimeoutError, Exception) as e:
+                        except (TimeoutError, Exception) as e:
                             logger.warning(
                                 f"[ycs:stream] deadline finalize failed: "
                                 f"{type(e).__name__}: {e}"
                             )
                     domains.ycs.ask.ai.service.record_ask_run(
-                        route = "search_stream",
-                        mode = last_mode or payload.force_mode or "unknown",
-                        outcome = "deadline",
-                        grounded = last_grounded,
-                        duration_s = max(time.monotonic() - t_run_start, 0.0),
-                        citation_count = len(last_citations),
+                        route="search_stream",
+                        mode=last_mode or payload.force_mode or "unknown",
+                        outcome="deadline",
+                        grounded=last_grounded,
+                        duration_s=max(time.monotonic() - t_run_start, 0.0),
+                        citation_count=len(last_citations),
                     )
-                    infra.langfuse.service.set_current_span_langfuse_io(output_data = domain.langfuse_ycs_output(
-                        status = "done",
-                        answer = last_generation,
-                        mode = last_mode or payload.force_mode or "unknown",
-                        grounded = last_grounded,
-                        citations = last_citations,
-                        sub_questions = (
-                            (thinking_state.get("deep") or {}).get("sub_questions")
-                            if isinstance(thinking_state.get("deep"), dict) else
-                            None
-                        ),
-                        confidence_score = (
-                            (thinking_state.get("deep") or {}).get("confidence_score")
-                            if isinstance(thinking_state.get("deep"), dict) else
-                            None
-                        ),
-                    ))
+                    infra.langfuse.service.set_current_span_langfuse_io(
+                        output_data=domain.langfuse_ycs_output(
+                            status="done",
+                            answer=last_generation,
+                            mode=last_mode or payload.force_mode or "unknown",
+                            grounded=last_grounded,
+                            citations=last_citations,
+                            sub_questions=(
+                                (thinking_state.get("deep") or {}).get("sub_questions")
+                                if isinstance(thinking_state.get("deep"), dict)
+                                else None
+                            ),
+                            confidence_score=(
+                                (thinking_state.get("deep") or {}).get(
+                                    "confidence_score"
+                                )
+                                if isinstance(thinking_state.get("deep"), dict)
+                                else None
+                            ),
+                        )
+                    )
                     yield (
                         "data: "
-                        + json.dumps({
-                            "node":        "end",
-                            "status":      "deadline",
-                            "graph":       thinking_state.get("graph"),
-                            "duration_ms": thinking_state.get("duration_ms"),
-                            "usage":       thinking_state.get("usage"),
-                        })
+                        + json.dumps(
+                            {
+                                "node": "end",
+                                "status": "deadline",
+                                "graph": thinking_state.get("graph"),
+                                "duration_ms": thinking_state.get("duration_ms"),
+                                "usage": thinking_state.get("usage"),
+                            }
+                        )
                         + "\n\n"
                     )
                 elif stalled:
@@ -1204,79 +1493,112 @@ async def search_stream(
                     )
                     if turn_id is not None:
                         try:
-                            thinking_state = _thinking_finalize(thinking_state, "failed")
+                            thinking_state = _thinking_finalize(
+                                thinking_state, "failed"
+                            )
                             _stamp_duration(thinking_state, t_run_start)
                             await _stamp_usage(
-                                thinking_state, _sess_id, _usage_before,
+                                thinking_state,
+                                _sess_id,
+                                _usage_before,
                             )
                             _stamp_citations(thinking_state, last_citations)
                             await asyncio.wait_for(
                                 domains.ycs.ask.source.conversation.service.update_turn_answer(
                                     request.app.state.pg_url,
-                                    turn_id, sentinel, last_mode,
-                                    thinking_state = thinking_state,
+                                    turn_id,
+                                    sentinel,
+                                    last_mode,
+                                    thinking_state=thinking_state,
                                 ),
-                                timeout = params.PERSIST_TIMEOUT_S,
+                                timeout=params.PERSIST_TIMEOUT_S,
                             )
-                        except (asyncio.TimeoutError, Exception) as e:
+                        except (TimeoutError, Exception) as e:
                             logger.warning(
                                 f"[ycs:stream] watchdog finalize "
                                 f"failed: {type(e).__name__}: {e}"
                             )
                     domains.ycs.ask.ai.service.record_ask_run(
-                        route = "search_stream",
-                        mode = last_mode or payload.force_mode or "unknown",
-                        outcome = "stalled",
-                        grounded = last_grounded,
-                        duration_s = max(time.monotonic() - t_run_start, 0.0),
-                        citation_count = len(last_citations),
+                        route="search_stream",
+                        mode=last_mode or payload.force_mode or "unknown",
+                        outcome="stalled",
+                        grounded=last_grounded,
+                        duration_s=max(time.monotonic() - t_run_start, 0.0),
+                        citation_count=len(last_citations),
                     )
-                    infra.langfuse.service.set_current_span_langfuse_io(output_data = domain.langfuse_ycs_output(
-                        status = "stalled",
-                        answer = sentinel,
-                        mode = last_mode or payload.force_mode or "unknown",
-                        grounded = last_grounded,
-                        citations = last_citations,
-                    ))
+                    infra.langfuse.service.set_current_span_langfuse_io(
+                        output_data=domain.langfuse_ycs_output(
+                            status="stalled",
+                            answer=sentinel,
+                            mode=last_mode or payload.force_mode or "unknown",
+                            grounded=last_grounded,
+                            citations=last_citations,
+                        )
+                    )
                     yield (
                         "data: "
-                        + json.dumps({
-                            "node":        "end",
-                            "status":      "stalled",
-                            "graph":       thinking_state.get("graph"),
-                            "duration_ms": thinking_state.get("duration_ms"),
-                            "usage":       thinking_state.get("usage"),
-                        })
+                        + json.dumps(
+                            {
+                                "node": "end",
+                                "status": "stalled",
+                                "graph": thinking_state.get("graph"),
+                                "duration_ms": thinking_state.get("duration_ms"),
+                                "usage": thinking_state.get("usage"),
+                            }
+                        )
                         + "\n\n"
                     )
                 else:
                     if turn_id is not None and last_generation:
+                        final_persisted = False
                         try:
                             thinking_state = _thinking_finalize(thinking_state, "done")
                             _stamp_duration(thinking_state, t_run_start)
                             await _stamp_usage(
-                                thinking_state, _sess_id, _usage_before,
+                                thinking_state,
+                                _sess_id,
+                                _usage_before,
                             )
                             _stamp_citations(thinking_state, last_citations)
                             await asyncio.wait_for(
                                 domains.ycs.ask.source.conversation.service.update_turn_answer(
                                     request.app.state.pg_url,
-                                    turn_id, last_generation, last_mode,
-                                    thinking_state = thinking_state,
+                                    turn_id,
+                                    last_generation,
+                                    last_mode,
+                                    thinking_state=thinking_state,
                                 ),
-                                timeout = params.PERSIST_TIMEOUT_S,
+                                timeout=params.PERSIST_TIMEOUT_S,
                             )
-                        except (asyncio.TimeoutError, Exception) as e:
+                            final_persisted = True
+                        except (TimeoutError, Exception) as e:
                             logger.warning(
                                 f"[ycs:stream] final persist failed: "
                                 f"{type(e).__name__}: {e}"
                             )
+                        if final_persisted:
+                            try:
+                                await infra.postgres.service.delete_checkpoint_thread(
+                                    domains.ycs.ask.source.conversation.keys.checkpoint_thread_id(
+                                        turn_id
+                                    )
+                                )
+                            except Exception:
+                                logger.exception(
+                                    "[ycs:stream] completed checkpoint cleanup failed "
+                                    "turn_id=%s",
+                                    turn_id,
+                                )
                     elif turn_id is not None and not last_generation:
                         try:
-                            thinking_state = _thinking_finalize(thinking_state, "failed")
+                            thinking_state = _thinking_finalize(
+                                thinking_state, "failed"
+                            )
                             _stamp_duration(thinking_state, t_run_start)
                             await _stamp_usage(
-                                thinking_state, _sess_id, _usage_before,
+                                thinking_state,
+                                _sess_id,
+                                _usage_before,
                             )
                             _stamp_citations(thinking_state, last_citations)
                             await asyncio.wait_for(
@@ -1285,22 +1607,22 @@ async def search_stream(
                                     turn_id,
                                     "(no response — see Thinking for pipeline status)",
                                     last_mode,
-                                    thinking_state = thinking_state,
+                                    thinking_state=thinking_state,
                                 ),
-                                timeout = params.PERSIST_TIMEOUT_S,
+                                timeout=params.PERSIST_TIMEOUT_S,
                             )
-                        except (asyncio.TimeoutError, Exception) as e:
+                        except (TimeoutError, Exception) as e:
                             logger.warning(
                                 f"[ycs:stream] no-generation finalize "
                                 f"failed: {type(e).__name__}: {e}"
                             )
                     domains.ycs.ask.ai.service.record_ask_run(
-                        route = "search_stream",
-                        mode = last_mode or payload.force_mode or "unknown",
-                        outcome = "done",
-                        grounded = last_grounded,
-                        duration_s = max(time.monotonic() - t_run_start, 0.0),
-                        citation_count = len(last_citations),
+                        route="search_stream",
+                        mode=last_mode or payload.force_mode or "unknown",
+                        outcome="done",
+                        grounded=last_grounded,
+                        duration_s=max(time.monotonic() - t_run_start, 0.0),
+                        citation_count=len(last_citations),
                     )
                     # 2026-09-15: stream-side cache write (read lives at
                     # the top of this endpoint + in sync `/search`). Same
@@ -1316,45 +1638,51 @@ async def search_stream(
                             request.app.state.valkey_aio,
                             payload.question,
                             {
-                                "answer":            last_generation,
-                                "mode":              last_mode or "standard",
-                                "citations":         last_citations,
-                                "grounded":          last_grounded,
+                                "answer": last_generation,
+                                "mode": last_mode or "standard",
+                                "citations": last_citations,
+                                "grounded": last_grounded,
                                 "retrieval_sources": [],
                             },
-                            mode = payload.force_mode,
+                            mode=payload.force_mode,
                         )
                     final_answer = (
                         last_generation
-                        if last_generation else
-                        "(no response — see Thinking for pipeline status)"
+                        if last_generation
+                        else "(no response — see Thinking for pipeline status)"
                     )
-                    infra.langfuse.service.set_current_span_langfuse_io(output_data = domain.langfuse_ycs_output(
-                        status = "done",
-                        answer = final_answer,
-                        mode = last_mode or payload.force_mode or "unknown",
-                        grounded = last_grounded,
-                        citations = last_citations,
-                        sub_questions = (
-                            (thinking_state.get("deep") or {}).get("sub_questions")
-                            if isinstance(thinking_state.get("deep"), dict) else
-                            None
-                        ),
-                        confidence_score = (
-                            (thinking_state.get("deep") or {}).get("confidence_score")
-                            if isinstance(thinking_state.get("deep"), dict) else
-                            None
-                        ),
-                    ))
+                    infra.langfuse.service.set_current_span_langfuse_io(
+                        output_data=domain.langfuse_ycs_output(
+                            status="done",
+                            answer=final_answer,
+                            mode=last_mode or payload.force_mode or "unknown",
+                            grounded=last_grounded,
+                            citations=last_citations,
+                            sub_questions=(
+                                (thinking_state.get("deep") or {}).get("sub_questions")
+                                if isinstance(thinking_state.get("deep"), dict)
+                                else None
+                            ),
+                            confidence_score=(
+                                (thinking_state.get("deep") or {}).get(
+                                    "confidence_score"
+                                )
+                                if isinstance(thinking_state.get("deep"), dict)
+                                else None
+                            ),
+                        )
+                    )
                     yield (
                         "data: "
-                        + json.dumps({
-                            "node":        "end",
-                            "status":      "complete",
-                            "graph":       thinking_state.get("graph"),
-                            "duration_ms": thinking_state.get("duration_ms"),
-                            "usage":       thinking_state.get("usage"),
-                        })
+                        + json.dumps(
+                            {
+                                "node": "end",
+                                "status": "complete",
+                                "graph": thinking_state.get("graph"),
+                                "duration_ms": thinking_state.get("duration_ms"),
+                                "usage": thinking_state.get("usage"),
+                            }
+                        )
                         + "\n\n"
                     )
             finally:
@@ -1366,20 +1694,22 @@ async def search_stream(
                 f"turn_id={turn_id} — scheduling sentinel persist and re-raising"
             )
             domains.ycs.ask.ai.service.record_ask_run(
-                route = "search_stream",
-                mode = last_mode or payload.force_mode or "unknown",
-                outcome = "client_disconnect",
-                grounded = last_grounded,
-                duration_s = max(time.monotonic() - t_run_start, 0.0),
-                citation_count = len(last_citations),
+                route="search_stream",
+                mode=last_mode or payload.force_mode or "unknown",
+                outcome="client_disconnect",
+                grounded=last_grounded,
+                duration_s=max(time.monotonic() - t_run_start, 0.0),
+                citation_count=len(last_citations),
             )
-            infra.langfuse.service.set_current_span_langfuse_io(output_data = domain.langfuse_ycs_output(
-                status = "client_disconnect",
-                answer = last_generation,
-                mode = last_mode or payload.force_mode or "unknown",
-                grounded = last_grounded,
-                citations = last_citations,
-            ))
+            infra.langfuse.service.set_current_span_langfuse_io(
+                output_data=domain.langfuse_ycs_output(
+                    status="client_disconnect",
+                    answer=last_generation,
+                    mode=last_mode or payload.force_mode or "unknown",
+                    grounded=last_grounded,
+                    citations=last_citations,
+                )
+            )
             if turn_id is not None:
                 thinking_state_snapshot = _thinking_finalize(thinking_state, "failed")
                 _stamp_duration(thinking_state_snapshot, t_run_start)
@@ -1387,24 +1717,28 @@ async def search_stream(
                 answer_text = (
                     last_generation
                     or "(stream interrupted — the SSE connection "
-                       "dropped before the answer landed (browser "
-                       "refresh, network blip, or backend restart). "
-                       "Re-ask the question to start fresh.)"
+                    "dropped before the answer landed (browser "
+                    "refresh, network blip, or backend restart). "
+                    "Re-ask the question to start fresh.)"
                 )
+
                 async def _persist_cancellation_sentinel(
-                    pg_url:        str,
-                    tid:           int,
-                    answer:        str,
-                    mode:          str,
+                    pg_url: str,
+                    tid: int,
+                    answer: str,
+                    mode: str,
                     state_snapshot: dict,
                 ):
                     try:
                         await asyncio.wait_for(
                             domains.ycs.ask.source.conversation.service.update_turn_answer(
-                                pg_url, tid, answer, mode,
-                                thinking_state = state_snapshot,
+                                pg_url,
+                                tid,
+                                answer,
+                                mode,
+                                thinking_state=state_snapshot,
                             ),
-                            timeout = 5.0,
+                            timeout=5.0,
                         )
                     except BaseException as exc:
                         logger.warning(
@@ -1412,63 +1746,81 @@ async def search_stream(
                             f"persist failed for turn_id={tid}: "
                             f"{type(exc).__name__}: {exc}"
                         )
+
                 asyncio.create_task(
                     _persist_cancellation_sentinel(
                         request.app.state.pg_url,
-                        turn_id, answer_text, last_mode,
+                        turn_id,
+                        answer_text,
+                        last_mode,
                         thinking_state_snapshot,
                     )
                 )
             raise
         except Exception as e:
-            thinking_state.setdefault("graph", {}).update(active_node = None, status = "failed")
+            thinking_state.setdefault("graph", {}).update(
+                active_node=None, status="failed"
+            )
             if turn_id is not None:
                 try:
                     if last_generation:
                         _stamp_duration(thinking_state, t_run_start)
                         _stamp_citations(thinking_state, last_citations)
                         await _stamp_usage(
-                            thinking_state, _sess_id, _usage_before,
+                            thinking_state,
+                            _sess_id,
+                            _usage_before,
                         )
                         await domains.ycs.ask.source.conversation.service.update_turn_answer(
                             request.app.state.pg_url,
-                            turn_id, last_generation, last_mode,
-                            thinking_state = thinking_state,
+                            turn_id,
+                            last_generation,
+                            last_mode,
+                            thinking_state=thinking_state,
                         )
                     else:
-                        await domains.ycs.ask.source.conversation.service.delete_turn(
-                            request.app.state.pg_url, turn_id,
+                        await domains.ycs.ask.source.conversation.service.update_turn_answer(
+                            request.app.state.pg_url,
+                            turn_id,
+                            "(pipeline failed before generating an answer)",
+                            last_mode,
+                            thinking_state=thinking_state,
                         )
                 except Exception:
                     pass
             domains.ycs.ask.ai.service.record_ask_run(
-                route = "search_stream",
-                mode = last_mode or payload.force_mode or "unknown",
-                outcome = "error",
-                grounded = last_grounded,
-                duration_s = max(time.monotonic() - t_run_start, 0.0),
-                citation_count = len(last_citations),
+                route="search_stream",
+                mode=last_mode or payload.force_mode or "unknown",
+                outcome="error",
+                grounded=last_grounded,
+                duration_s=max(time.monotonic() - t_run_start, 0.0),
+                citation_count=len(last_citations),
             )
-            infra.langfuse.service.set_current_span_langfuse_io(output_data = domain.langfuse_ycs_output(
-                status = "error",
-                answer = last_generation,
-                mode = last_mode or payload.force_mode or "unknown",
-                grounded = last_grounded,
-                citations = last_citations,
-                error = str(e),
-            ))
+            infra.langfuse.service.set_current_span_langfuse_io(
+                output_data=domain.langfuse_ycs_output(
+                    status="error",
+                    answer=last_generation,
+                    mode=last_mode or payload.force_mode or "unknown",
+                    grounded=last_grounded,
+                    citations=last_citations,
+                    error=str(e),
+                )
+            )
             yield (
                 "data: "
-                + json.dumps({
-                    "node":        "error",
-                    "error":       str(e),
-                    "duration_ms": thinking_state.get("duration_ms"),
-                    "usage":       thinking_state.get("usage"),
-                })
+                + json.dumps(
+                    {
+                        "node": "error",
+                        "error": str(e),
+                        "duration_ms": thinking_state.get("duration_ms"),
+                        "usage": thinking_state.get("usage"),
+                    }
+                )
                 + "\n\n"
             )
         finally:
             await _stop_graph_producer()
+            await _release_active_turn_lock(turn_id)
             try:
                 _span_cm.__exit__(None, None, None)
             except Exception:
@@ -1486,9 +1838,35 @@ async def search_stream(
 
     return StreamingResponse(
         event_generator(),
-        media_type = "text/event-stream",
-        headers    = {
+        media_type="text/event-stream",
+        headers={
             "Cache-Control": "no-cache",
-            "Connection":    "keep-alive",
+            "Connection": "keep-alive",
         },
     )
+
+
+async def resume_turn(turn_id: int, request: Request) -> StreamingResponse:
+    await domains.ycs.ask.source.conversation.service.ensure_table()
+    saved_turn = await domains.ycs.ask.source.conversation.service.get_turn_for_resume(
+        request.app.state.pg_url,
+        turn_id,
+    )
+    if saved_turn is None:
+        raise HTTPException(status_code=404, detail="Ask turn not found")
+    snapshot = saved_turn.get("thinking_state") or {}
+    deep_state = snapshot.get("deep") if isinstance(snapshot, dict) else None
+    sub_questions = (
+        deep_state.get("sub_questions", []) if isinstance(deep_state, dict) else []
+    )
+    mode = saved_turn.get("mode")
+    payload = schemas.RAGSearchRequest(
+        question=saved_turn["question"],
+        thread_id=saved_turn["thread_id"],
+        force_mode=mode if mode in {"fast", "standard", "deep"} else None,
+        channel_ids=(
+            snapshot.get("channel_ids") if isinstance(snapshot, dict) else None
+        ),
+        sub_questions=sub_questions,
+    )
+    return await search_stream(payload, request, resume_turn_id=turn_id)

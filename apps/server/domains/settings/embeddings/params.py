@@ -1,4 +1,5 @@
 """embeddings router — tunables + env names (no behavior)."""
+
 from __future__ import annotations
 
 

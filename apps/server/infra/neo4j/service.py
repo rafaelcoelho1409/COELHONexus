@@ -31,6 +31,7 @@ The only module that imports `neo4j` / `langchain_neo4j` or reads
 `get_driver()` / `session()` (async Cypher), `get_graph()` (shared
 LangChain graph), `new_graph()` (a graph the caller owns, for Celery tasks),
 and the `AsyncDriver`, `Neo4jGraph`, `Node`, `Relationship`, `Path` types."""
+
 from __future__ import annotations
 import infra
 from . import domain, params
@@ -38,7 +39,7 @@ from . import domain, params
 import asyncio
 import logging
 import weakref
-from typing import Any, Optional
+from typing import Any
 
 from langchain_neo4j import Neo4jGraph
 from neo4j import AsyncDriver, AsyncGraphDatabase
@@ -50,19 +51,19 @@ logger = logging.getLogger(__name__)
 
 # Per-event-loop async driver cache. Entries auto-evict when the loop is
 # garbage-collected (i.e. after `asyncio.run()` exits in a Celery task).
-_drivers: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, AsyncDriver]" = (
+_drivers: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, AsyncDriver] = (
     weakref.WeakKeyDictionary()
 )
-_graph: Optional[Any] = None  # Neo4jGraph wraps the SYNC driver; no loop issue.
+_graph: Any | None = None  # Neo4jGraph wraps the SYNC driver; no loop issue.
 
 
 def _make_driver() -> AsyncDriver:
     return AsyncGraphDatabase.driver(
         params.NEO4J_URI,
-        auth                     = domain.auth_pair(params.NEO4J_USERNAME, params.NEO4J_PASSWORD),
-        max_connection_lifetime  = params.MAX_CONNECTION_LIFETIME_S,
-        max_connection_pool_size = params.MAX_CONNECTION_POOL_SIZE,
-        connection_timeout       = params.CONNECTION_TIMEOUT_S,
+        auth=domain.auth_pair(params.NEO4J_USERNAME, params.NEO4J_PASSWORD),
+        max_connection_lifetime=params.MAX_CONNECTION_LIFETIME_S,
+        max_connection_pool_size=params.MAX_CONNECTION_POOL_SIZE,
+        connection_timeout=params.CONNECTION_TIMEOUT_S,
     )
 
 
@@ -103,11 +104,11 @@ def new_graph(*, refresh_schema: bool = False) -> Neo4jGraph:
     construction — the 25-45s stall in the module docstring — so pass it only
     where the task has always done so."""
     return Neo4jGraph(
-        url            = params.NEO4J_URI,
-        username       = params.NEO4J_USERNAME or "neo4j",
-        password       = params.NEO4J_PASSWORD or "",
-        database       = params.NEO4J_DATABASE,
-        refresh_schema = refresh_schema,
+        url=params.NEO4J_URI,
+        username=params.NEO4J_USERNAME or "neo4j",
+        password=params.NEO4J_PASSWORD or "",
+        database=params.NEO4J_DATABASE,
+        refresh_schema=refresh_schema,
     )
 
 
@@ -119,7 +120,9 @@ def get_graph() -> Neo4jGraph:
     global _graph
     if _graph is None:
         _graph = new_graph(refresh_schema=False)
-        logger.info(f"[neo4j] Neo4jGraph init {params.NEO4J_URI} db={params.NEO4J_DATABASE}")
+        logger.info(
+            f"[neo4j] Neo4jGraph init {params.NEO4J_URI} db={params.NEO4J_DATABASE}"
+        )
     return _graph
 
 
@@ -168,7 +171,17 @@ def query_span(*, operation: str, statement_summary: str | None = None):
 
 # Public surface for the rest of the code (the type re-exports are intentional).
 __all__ = [
-    "AsyncDriver", "Neo4jGraph", "Node", "Path", "Relationship",
-    "close_neo4j", "get_driver", "get_graph", "new_graph", "query_span", "session", "span",
+    "AsyncDriver",
+    "Neo4jGraph",
+    "Node",
+    "Path",
+    "Relationship",
+    "close_neo4j",
+    "get_driver",
+    "get_graph",
+    "new_graph",
+    "query_span",
+    "session",
+    "span",
     "verify_connectivity",
 ]

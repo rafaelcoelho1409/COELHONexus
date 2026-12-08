@@ -1,4 +1,5 @@
 """Compile the YCS adaptive Ask graph from its node adapters."""
+
 from __future__ import annotations
 from .. import entities, states, subgraphs
 from ..... import nodes

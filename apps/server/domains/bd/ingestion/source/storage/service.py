@@ -1,4 +1,5 @@
 """Book sources, manifests and extraction artifacts in the configured RustFS bucket."""
+
 from __future__ import annotations
 import infra
 from . import domain, keys, params
@@ -9,11 +10,15 @@ import json
 import time
 
 
-async def write_source(storage: infra.rustfs.service.RustFSStorage, book_id: str, data: bytes) -> None:
-    await storage.write(keys.source_key(book_id), data, content_type = params.PDF_TYPE)
+async def write_source(
+    storage: infra.rustfs.service.RustFSStorage, book_id: str, data: bytes
+) -> None:
+    await storage.write(keys.source_key(book_id), data, content_type=params.PDF_TYPE)
 
 
-async def read_source(storage: infra.rustfs.service.RustFSStorage, book_id: str) -> bytes:
+async def read_source(
+    storage: infra.rustfs.service.RustFSStorage, book_id: str
+) -> bytes:
     for key in (
         keys.source_key(book_id),
         keys.previous_source_key(book_id),
@@ -26,11 +31,13 @@ async def read_source(storage: infra.rustfs.service.RustFSStorage, book_id: str)
     raise FileNotFoundError(f"source for book {book_id} was not found")
 
 
-async def write_manifest(storage: infra.rustfs.service.RustFSStorage, manifest: dict) -> None:
+async def write_manifest(
+    storage: infra.rustfs.service.RustFSStorage, manifest: dict
+) -> None:
     await storage.write(
         keys.manifest_key(manifest["book_id"]),
-        json.dumps(manifest, separators = params.MANIFEST_JSON_SEPARATORS),
-        content_type = params.JSON_TYPE,
+        json.dumps(manifest, separators=params.MANIFEST_JSON_SEPARATORS),
+        content_type=params.JSON_TYPE,
     )
 
 
@@ -42,7 +49,9 @@ async def _read_manifest_key(storage, key: str) -> dict | None:
         return None
 
 
-async def read_manifest(storage: infra.rustfs.service.RustFSStorage, book_id: str) -> dict | None:
+async def read_manifest(
+    storage: infra.rustfs.service.RustFSStorage, book_id: str
+) -> dict | None:
     """Read the canonical manifest, falling back through previous layouts during migration."""
     for key in (
         keys.manifest_key(book_id),
@@ -56,14 +65,20 @@ async def read_manifest(storage: infra.rustfs.service.RustFSStorage, book_id: st
 
 
 async def write_page(
-    storage: infra.rustfs.service.RustFSStorage, book_id: str, page_no: int, markdown: str, extraction_id: str,
+    storage: infra.rustfs.service.RustFSStorage,
+    book_id: str,
+    page_no: int,
+    markdown: str,
+    extraction_id: str,
 ) -> str:
     key = keys.page_key(book_id, page_no, extraction_id)
-    await storage.write(key, markdown, content_type = params.MARKDOWN_TYPE)
+    await storage.write(key, markdown, content_type=params.MARKDOWN_TYPE)
     return key
 
 
-async def read_page(storage: infra.rustfs.service.RustFSStorage, book_id: str, page_no: int) -> str | None:
+async def read_page(
+    storage: infra.rustfs.service.RustFSStorage, book_id: str, page_no: int
+) -> str | None:
     manifest = await read_manifest(storage, book_id)
     entry = domain.entry_for_page(manifest or {}, page_no)
     if not entry:
@@ -71,10 +86,12 @@ async def read_page(storage: infra.rustfs.service.RustFSStorage, book_id: str, p
     extraction_id = (manifest or {}).get("extraction_id")
     candidate_keys = [entry.get("key")]
     if extraction_id:
-        candidate_keys.extend((
-            keys.page_key(book_id, page_no, extraction_id),
-            keys.previous_page_key(book_id, page_no, extraction_id),
-        ))
+        candidate_keys.extend(
+            (
+                keys.page_key(book_id, page_no, extraction_id),
+                keys.previous_page_key(book_id, page_no, extraction_id),
+            )
+        )
     candidate_keys.append(keys.page_key(book_id, page_no))
     for key in dict.fromkeys(key for key in candidate_keys if key):
         try:
@@ -85,24 +102,36 @@ async def read_page(storage: infra.rustfs.service.RustFSStorage, book_id: str, p
 
 
 async def write_structured(
-    storage: infra.rustfs.service.RustFSStorage, book_id: str, first: int, last: int, structured: dict,
+    storage: infra.rustfs.service.RustFSStorage,
+    book_id: str,
+    first: int,
+    last: int,
+    structured: dict,
     extraction_id: str,
 ) -> None:
     await storage.write(
         keys.structured_key(book_id, first, last, extraction_id),
-        json.dumps(structured, separators = params.MANIFEST_JSON_SEPARATORS),
-        content_type = params.JSON_TYPE,
+        json.dumps(structured, separators=params.MANIFEST_JSON_SEPARATORS),
+        content_type=params.JSON_TYPE,
     )
 
 
 async def write_figures(
-    storage: infra.rustfs.service.RustFSStorage, book_id: str, figures, extraction_id: str,
+    storage: infra.rustfs.service.RustFSStorage,
+    book_id: str,
+    figures,
+    extraction_id: str,
 ) -> None:
-    await asyncio.gather(*(
-        storage.write(keys.figure_key(book_id, figure.name, extraction_id), figure.png,
-                      content_type = extract.params.FIGURE_CONTENT_TYPE)
-        for figure in figures
-    ))
+    await asyncio.gather(
+        *(
+            storage.write(
+                keys.figure_key(book_id, figure.name, extraction_id),
+                figure.png,
+                content_type=extract.params.FIGURE_CONTENT_TYPE,
+            )
+            for figure in figures
+        )
+    )
 
 
 async def read_figure(
@@ -123,10 +152,12 @@ async def read_figure(
         extraction_id = (manifest or {}).get("extraction_id")
         candidate_keys = []
         if extraction_id:
-            candidate_keys.extend((
-                keys.figure_key(book_id, name, extraction_id),
-                keys.previous_figure_key(book_id, name, extraction_id),
-            ))
+            candidate_keys.extend(
+                (
+                    keys.figure_key(book_id, name, extraction_id),
+                    keys.previous_figure_key(book_id, name, extraction_id),
+                )
+            )
         candidate_keys.append(keys.figure_key(book_id, name))
     for key in dict.fromkeys(candidate_keys):
         try:
@@ -136,15 +167,26 @@ async def read_figure(
     return None
 
 
-async def read_run_metadata(storage: infra.rustfs.service.RustFSStorage, book_id: str, extraction_id: str) -> dict | None:
-    return await _read_manifest_key(storage, keys.run_metadata_key(book_id, extraction_id)) or await _read_manifest_key(
-        storage, keys.previous_run_metadata_key(book_id, extraction_id),
+async def read_run_metadata(
+    storage: infra.rustfs.service.RustFSStorage, book_id: str, extraction_id: str
+) -> dict | None:
+    return await _read_manifest_key(
+        storage, keys.run_metadata_key(book_id, extraction_id)
+    ) or await _read_manifest_key(
+        storage,
+        keys.previous_run_metadata_key(book_id, extraction_id),
     )
 
 
 async def update_run_metadata(
-    storage: infra.rustfs.service.RustFSStorage, manifest: dict, status: str, now: float,
-    *, attempt_id: str | None = None, error: str | None = None, migrated_from_legacy: bool = False,
+    storage: infra.rustfs.service.RustFSStorage,
+    manifest: dict,
+    status: str,
+    now: float,
+    *,
+    attempt_id: str | None = None,
+    error: str | None = None,
+    migrated_from_legacy: bool = False,
 ) -> None:
     extraction_id = manifest.get("extraction_id")
     if not extraction_id:
@@ -159,7 +201,7 @@ async def update_run_metadata(
         record = {}
     if not isinstance(record.get("attempts"), list):
         record["attempts"] = []
-    record.update(status = status, updated_at = now)
+    record.update(status=status, updated_at=now)
     if migrated_from_legacy:
         record["migrated_from_legacy"] = True
     if status == params.STATUS_EXTRACTING:
@@ -173,15 +215,24 @@ async def update_run_metadata(
     if attempt_id:
         attempts = record.setdefault("attempts", [])
         attempt = next(
-            (item for item in attempts if isinstance(item, dict) and item.get("attempt_id") == attempt_id), None,
+            (
+                item
+                for item in attempts
+                if isinstance(item, dict) and item.get("attempt_id") == attempt_id
+            ),
+            None,
         )
         if attempt is None:
             attempt = {"attempt_id": attempt_id, "created_at": now}
             attempts.append(attempt)
-        attempt.update(status = status, updated_at = now)
+        attempt.update(status=status, updated_at=now)
         if status == params.STATUS_EXTRACTING:
             attempt.setdefault("started_at", now)
-        if status in (params.STATUS_DONE, params.STATUS_FAILED, params.STATUS_CANCELLED):
+        if status in (
+            params.STATUS_DONE,
+            params.STATUS_FAILED,
+            params.STATUS_CANCELLED,
+        ):
             attempt["finished_at"] = now
         if error is not None:
             attempt["error"] = error
@@ -189,12 +240,14 @@ async def update_run_metadata(
             attempt.pop("error", None)
     await storage.write(
         keys.run_metadata_key(manifest["book_id"], extraction_id),
-        json.dumps(record, separators = params.MANIFEST_JSON_SEPARATORS),
-        content_type = params.JSON_TYPE,
+        json.dumps(record, separators=params.MANIFEST_JSON_SEPARATORS),
+        content_type=params.JSON_TYPE,
     )
 
 
-async def ensure_current_layout(storage: infra.rustfs.service.RustFSStorage, book_id: str) -> dict | None:
+async def ensure_current_layout(
+    storage: infra.rustfs.service.RustFSStorage, book_id: str
+) -> dict | None:
     """Idempotently copy a book from an older layout into the current book-first layout."""
     canonical = await _read_manifest_key(storage, keys.manifest_key(book_id))
     if canonical:
@@ -208,7 +261,11 @@ async def ensure_current_layout(storage: infra.rustfs.service.RustFSStorage, boo
 
 
 async def migrate_legacy_book(
-    storage: infra.rustfs.service.RustFSStorage, book_id: str, *, dry_run: bool = False, delete_legacy: bool = False,
+    storage: infra.rustfs.service.RustFSStorage,
+    book_id: str,
+    *,
+    dry_run: bool = False,
+    delete_legacy: bool = False,
 ) -> dict | None:
     """Copy one book into `bd/books/<id>/ingestion/raw/<run-id>/`.
 
@@ -238,11 +295,13 @@ async def migrate_legacy_book(
         if not prefix_manifest:
             continue
         source_prefixes.append(prefix)
-        sources.extend((prefix, object_key) for object_key in await storage.list(prefix))
+        sources.extend(
+            (prefix, object_key) for object_key in await storage.list(prefix)
+        )
     copies = []
     destinations = set()
     for prefix, old_key in sources:
-        relative = old_key[len(prefix):]
+        relative = old_key[len(prefix) :]
         if relative == "manifest.json":
             continue
         destination = (
@@ -255,7 +314,12 @@ async def migrate_legacy_book(
             destinations.add(destination)
     if canonical and canonical.get("extraction_id"):
         if not delete_legacy:
-            return {"book_id": book_id, "extraction_id": extraction_id, "objects": 0, "status": "already_migrated"}
+            return {
+                "book_id": book_id,
+                "extraction_id": extraction_id,
+                "objects": 0,
+                "status": "already_migrated",
+            }
         destination_keys = set(await storage.list(keys.book_prefix(book_id)))
         missing = [new_key for _, new_key in copies if new_key not in destination_keys]
         if missing:
@@ -264,9 +328,19 @@ async def migrate_legacy_book(
             )
         for prefix in source_prefixes:
             await storage.delete_prefix(prefix)
-        return {"book_id": book_id, "extraction_id": extraction_id, "objects": len(copies), "status": "legacy_deleted"}
+        return {
+            "book_id": book_id,
+            "extraction_id": extraction_id,
+            "objects": len(copies),
+            "status": "legacy_deleted",
+        }
     if dry_run:
-        return {"book_id": book_id, "extraction_id": extraction_id, "objects": len(copies), "status": "planned"}
+        return {
+            "book_id": book_id,
+            "extraction_id": extraction_id,
+            "objects": len(copies),
+            "status": "planned",
+        }
 
     if hasattr(storage, "copy_objects"):
         await storage.copy_objects(copies)
@@ -278,14 +352,19 @@ async def migrate_legacy_book(
     manifest["pages"] = [
         {
             **entry,
-            "key": page_keys.get(entry.get("key"), keys.page_key(book_id, entry["page"], extraction_id)),
+            "key": page_keys.get(
+                entry.get("key"), keys.page_key(book_id, entry["page"], extraction_id)
+            ),
         }
         for entry in manifest.get("pages", [])
     ]
     now = time.time()
     await update_run_metadata(
-        storage, manifest, manifest.get("status", params.STATUS_QUEUED), now,
-        migrated_from_legacy = True,
+        storage,
+        manifest,
+        manifest.get("status", params.STATUS_QUEUED),
+        now,
+        migrated_from_legacy=True,
     )
     await write_manifest(storage, manifest)
 
@@ -299,11 +378,18 @@ async def migrate_legacy_book(
         for prefix, prefix_manifest in manifests:
             if prefix_manifest:
                 await storage.delete_prefix(prefix)
-    return {"book_id": book_id, "extraction_id": extraction_id, "objects": len(copies), "status": "migrated"}
+    return {
+        "book_id": book_id,
+        "extraction_id": extraction_id,
+        "objects": len(copies),
+        "status": "migrated",
+    }
 
 
-def _legacy_destination(old_key: str, old_prefix: str, book_id: str, extraction_id: str) -> str:
-    relative = old_key[len(old_prefix):]
+def _legacy_destination(
+    old_key: str, old_prefix: str, book_id: str, extraction_id: str
+) -> str:
+    relative = old_key[len(old_prefix) :]
     if relative == "source.pdf":
         return keys.source_key(book_id)
     if relative == "manifest.json":
@@ -312,13 +398,15 @@ def _legacy_destination(old_key: str, old_prefix: str, book_id: str, extraction_
 
 
 def _previous_destination(old_key: str, old_prefix: str, book_id: str) -> str:
-    relative = old_key[len(old_prefix):]
+    relative = old_key[len(old_prefix) :]
     if relative.startswith("runs/"):
         parts = relative.split("/", 2)
         if len(parts) == 3:
             _, extraction_id, artifact_path = parts
             if artifact_path.startswith("raw/"):
-                return keys.raw_prefix(book_id, extraction_id) + artifact_path.removeprefix("raw/")
+                return keys.raw_prefix(
+                    book_id, extraction_id
+                ) + artifact_path.removeprefix("raw/")
             if artifact_path == "run.json":
                 return keys.run_metadata_key(book_id, extraction_id)
             return keys.extraction_prefix(book_id, extraction_id) + artifact_path
@@ -341,7 +429,11 @@ async def list_library(storage: infra.rustfs.service.RustFSStorage) -> list[dict
             manifest = await read_manifest(storage, book_id)
         return domain.library_row(manifest) if manifest else None
 
-    rows = [row for row in await asyncio.gather(*(_row(book_id) for book_id in book_ids)) if row]
+    rows = [
+        row
+        for row in await asyncio.gather(*(_row(book_id) for book_id in book_ids))
+        if row
+    ]
     return domain.newest_first(rows)
 
 

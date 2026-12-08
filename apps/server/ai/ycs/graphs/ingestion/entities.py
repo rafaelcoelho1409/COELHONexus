@@ -1,13 +1,15 @@
 """Runtime dependencies for the standalone YCS ingestion graph."""
+
 from __future__ import annotations
 
 import asyncio
 
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 
-@dataclass(frozen = True, slots = True)
+@dataclass(frozen=True, slots=True)
 class IngestionContext:
     es_client: Any
     extractor: Any

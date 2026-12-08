@@ -1,4 +1,5 @@
 """settings service — endpoint view builders + save handlers shared by endpoints."""
+
 from __future__ import annotations
 import domains
 from . import schemas
@@ -24,7 +25,9 @@ def _endpoint_view() -> dict:
     ep = s.get("llm_endpoint") or {}
     st = domains.settings.credentials.service.get_store().key_status(_ENDPOINT_KEY_ENV)
     if not st.has_key:
-        st = domains.settings.credentials.service.get_store().key_status(_ENDPOINT_KEY_ENV_LEGACY)
+        st = domains.settings.credentials.service.get_store().key_status(
+            _ENDPOINT_KEY_ENV_LEGACY
+        )
     return {
         "url": ep.get("url") or "",
         "model": ep.get("model") or domains.settings.chat.params.DEFAULT_MODEL,

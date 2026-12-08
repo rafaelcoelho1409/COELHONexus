@@ -1,4 +1,5 @@
 """Thin LangGraph node for deterministic specialist routing."""
+
 from __future__ import annotations
 import domains
 from ....... import graphs
@@ -15,8 +16,12 @@ async def plan_repairs(
 
     async def execute() -> dict:
         work_items = []
-        for completed, total, page_work_items in (
-            domains.bd.ingestion.ai.repair_planning.domain.plan_repairs_by_page(graph_state)
+        for (
+            completed,
+            total,
+            page_work_items,
+        ) in domains.bd.ingestion.ai.repair_planning.domain.plan_repairs_by_page(
+            graph_state
         ):
             work_items.extend(page_work_items)
             await graphs.service.report_node_page_progress(

@@ -1,4 +1,5 @@
 """Evidence-size bound for the YCS answer critic."""
+
 from __future__ import annotations
 
 

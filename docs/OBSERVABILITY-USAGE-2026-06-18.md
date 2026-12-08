@@ -7,6 +7,10 @@ update, and a portable standards checklist for future projects. Corrected two
 stale claims (§6b judge import path, §10 "shipped" claim) and replaced the
 dead link to the deleted SOTA doc at the bottom.
 
+**Updated 2026-12-08:** Langfuse evaluation fixture upload and YCS relevance
+gate are implemented under `infra/langfuse/evals/datasets/`; OTel exporters
+flush during API and Celery worker shutdown.
+
 This guide answers: *"I have a new domain `foo`; how do I add spans / metrics / scores / sessions / prompts so it renders in LangFuse + Tempo + Mimir like the existing ones?"*
 
 Every section below is **copy-pasteable** from a real shipped pattern in the codebase.
@@ -87,13 +91,10 @@ code across independently-deployed apps).
 
 ## SOTA Update — 2026-09-22 (live research, see bottom of this section for sources)
 
-1. **Langfuse SDK is pinned `langfuse>=3,<4`; v4 has been current since March
-   2026** — OTel-native `get_client()` / `@observe` /
-   `start_as_current_observation()`, with the old `trace()/span()/generation()`
-   calls deprecated. Self-hosted Langfuse has more runway than Cloud (legacy
-   ingestion sunsets on Cloud 2026-11-16; self-hosted v3 gets patches until
-   2027-01), so this isn't urgent — but plan the v4 bump as its own deliberate
-   wave, not a side-effect of the next unrelated `infra/langfuse/` change.
+1. **Current lock: Langfuse Python SDK 5.2.0** (`langfuse>=5,<6`). It uses
+   the OTel-native client and supports managed assets, scores, datasets, and
+   experiments. Keep SDK changes deliberate and verify them against the
+   installed major version.
 2. **The hand-rolled `_LangFuseSpanGate` + `langfuse.observation.*` /
    `langfuse.trace.*` attribute-setting is doing, by hand, roughly what
    Langfuse's own `langfuse.otel.LangfuseSpanProcessor` now does out of the
@@ -371,10 +372,12 @@ Use this pattern when a quality metric should be visible both in aggregate (Mimi
 Local builder stays as the source of truth; LangFuse is the additive override.
 
 ```python
+import infra
+
+
 def build_foo_prompt(*, tenant: str, items: list[dict]) -> str:
     try:
-        from infra.langfuse.prompts import get_prompt as _lf_get
-        rendered = _lf_get(
+        rendered = infra.langfuse.prompts.get_prompt(
             "foo.bar",
             label     = "production",
             variables = {"tenant": tenant, "n_items": len(items)},
@@ -391,11 +394,11 @@ def build_foo_prompt(*, tenant: str, items: list[dict]) -> str:
 Add a script under `scripts/observability/publish_foo_prompt.py` using this pattern:
 
 ```python
-from infra.langfuse import get_client
+import infra
 
 PROMPT = """You are foo. Tenant={{tenant}}. Items={{n_items}}..."""
 
-client = get_client()
+client = infra.langfuse.service.get_client()
 client.create_prompt(name="foo.bar", prompt=PROMPT, labels=["production"], type="text")
 ```
 
@@ -417,29 +420,31 @@ observability/fixtures/foo/<dataset_name>/
   rubric.md      # human-readable rubric (the judge prompt embeds the criteria inline)
 ```
 
-### 7b. Judge
+### 7b. Judge wiring
 
 ```python
-# apps/server/infra/langfuse/evals/judges/foo_quality.py
-async def foo_quality(input_: dict, expected: dict, actual: dict) -> float:
-    from domains.settings.chat.service import chat_judge_async  # domains/llm/ retired 2026-09-21
-    prompt = f"Score 1-5. Expected={expected}; actual={actual}"
-    raw = await chat_judge_async(prompt, max_tokens=8, temperature=0.0)
-    import re
-    m = re.search(r"[1-5]", raw)
-    return float(m.group()) if m else 0.0
+import domains, infra
+from functools import partial
+
+judge = partial(
+    infra.langfuse.evals.judges.service.ragas_relevance,
+    chat_fn=domains.settings.chat.service.chat_judge_async,
+)
 ```
+
+Keep the shared judge package independent of `domains`: inject the product's
+chat function at the script or application composition root. Judge failures
+return `None`, so infrastructure failures do not count as valid zero scores.
 
 ### 7c. Upload + run
 
 ```bash
-PYTHONPATH=/app python -m infra.langfuse.datasets.uploader \
-    observability/fixtures/foo/<dataset> foo.<dataset>.v1 "Foo gold corpus"
+PYTHONPATH=/app python /app/scripts/observability/bootstrap_datasets.py
 
-# Then in a script using run_dataset_eval(...)
+# The YCS Ask evaluator runs the hosted dataset and enforces score thresholds.
+PYTHONPATH=/app python /app/scripts/observability/run_ragas_relevance_eval.py \
+    --min-average 3.5 --min-items 5
 ```
-
-Existing shipped reference: `scripts/observability/run_faithfulness_eval.py`.
 
 ---
 
@@ -560,10 +565,10 @@ one gap it has, #8), to carry into any new Python + LLM project:
 | `infra/opentelemetry/keys.py` | `ALLOWED_BAGGAGE_KEYS` — consumed by `domain.py`, not `service.py` (moved out of `params.py` 2026-09-22; the span-gate tables moved to `infra/langfuse/keys.py` 2026-10-24) |
 | `infra/opentelemetry/params.py` | Tunables consumed only by `service.py` itself (service identity, BSP/OTLP timeouts, `FASTAPI_EXCLUDED_URLS`, `OTEL_NOISY_LOGGERS`) |
 | `infra/langfuse/service.py` | I/O shell — client singleton, `session(...)`, `record_score(...)`, `flag_for_review(...)`, `build_langchain_callback(...)` (consolidated from separate `sessions.py`/`scores.py`/`callbacks.py`/`annotation.py` files sometime before 2026-09-22 — confirmed via a live repo check, not a change made in this doc's own edit history) |
-| `infra/langfuse/spans.py` | current-span LangFuse attribute setters |
+| `infra/langfuse/service.py` | current-span Langfuse attribute setters and SDK client |
 | `infra/langfuse/domain.py` | pure span-attribute encoders |
 | `infra/langfuse/prompts.py` | `get_prompt(...)` with cache + fallback |
-| `infra/langfuse/datasets/` | uploader + runner |
+| `infra/langfuse/evals/datasets/` | fixture uploader + experiment runner |
 | `infra/langfuse/evals/judges/` | one file per LLM-judge |
 | `domains/<feature>/runtime/observability/` | per-domain enrichment — which files exist is trigger-based, see the TL;DR table at the top |
 | `scripts/observability/` | one-shot publish scripts for LangFuse-managed prompts + eval runners |

@@ -22,9 +22,10 @@ yield a graceful no-op + a debug log line, never an exception.
 The only module that imports the `langfuse` library; `params.py` owns the
 `LANGFUSE_*` env vars.
 """
+
 from __future__ import annotations
 import infra
-from . import domain, keys, params
+from . import domain, keys, params, prompts
 
 import contextlib
 import importlib
@@ -39,6 +40,18 @@ from typing import Any, Literal
 
 from langfuse import Langfuse
 from langfuse.langchain import CallbackHandler
+from opentelemetry.sdk.trace import TracerProvider
+
+try:
+    from langfuse.api.skills import SkillVersionFileInput
+except ImportError:
+    SkillVersionFileInput = None
+
+try:
+    from langfuse.types import MaskOtelSpansResult, OtelSpanPatch
+except Exception:
+    MaskOtelSpansResult = None
+    OtelSpanPatch = None
 
 
 logger = logging.getLogger(__name__)
@@ -162,46 +175,19 @@ def _mask_trace_data(*, data: Any, **_: Any) -> Any:
     use the same metadata-only policy here.
     """
 
-    def mask(value: Any, key: str | None = None) -> Any:
-        normalized = key.lower().replace("-", "_") if isinstance(key, str) else None
-        if normalized in keys.SENSITIVE_TRACE_KEYS:
-            return "[redacted]"
-        if isinstance(value, Mapping):
-            return {str(child_key): mask(child, str(child_key)) for child_key, child in value.items()}
-        if isinstance(value, (list, tuple)):
-            return [mask(child) for child in value]
-        if isinstance(value, str):
-            return value if normalized in keys.SAFE_TRACE_STRING_KEYS else "[redacted]"
-        if value is None or type(value) in (int, float, bool):
-            return value
-        if hasattr(value, "model_dump"):
-            try:
-                return mask(value.model_dump(mode="json"), key)
-            except Exception:
-                return "[redacted]"
-        return "[redacted]"
-
-    return mask(data)
+    return domain.sanitize_trace_data(data)
 
 
 def _mask_otel_spans(*, params: Any) -> Any:
     """Drop prompt, response, and exception text from SDK-exported OTel spans."""
     try:
-        from langfuse.types import MaskOtelSpansResult, OtelSpanPatch
+        if MaskOtelSpansResult is None or OtelSpanPatch is None:
+            raise ImportError("Langfuse OTel masking types are unavailable")
 
         patches = {}
         for identifier, span in params.spans.items():
-            delete = tuple(
-                name
-                for name in span.attributes
-                if name in keys.SENSITIVE_OTEL_KEYS
-                or name in {"input", "output", "prompt", "completion"}
-                or name.startswith((
-                    "gen_ai.input.",
-                    "gen_ai.output.",
-                    "gen_ai.prompt.",
-                    "gen_ai.completion.",
-                ))
+            delete = domain.sensitive_otel_attribute_names(
+                dict(span.attributes or {})
             )
             if delete:
                 patches[identifier] = OtelSpanPatch(delete_attributes=delete)
@@ -223,6 +209,7 @@ def _mask_otel_spans(*, params: Any) -> Any:
 _client = None
 _init_lock = threading.Lock()
 _init_attempted = False
+_client_shutdown = False
 
 
 def _resolve_host() -> str | None:
@@ -268,7 +255,8 @@ def get_client():
             logger.info(
                 "[langfuse] SDK init skipped — valid host/project keys required "
                 "(host=%s valid_project_keys=%s)",
-                bool(host), valid_credentials,
+                bool(host),
+                valid_credentials,
             )
             return None
         try:
@@ -276,17 +264,18 @@ def get_client():
             # filtered spans through `add_exporter`. Keep the SDK client's
             # callback processor isolated so it cannot export those same
             # generation spans a second time.
-            from opentelemetry.sdk.trace import TracerProvider
-
             client_options = {
                 "public_key": pk,
                 "secret_key": sk,
                 "base_url": host,
+                "timeout": params.SDK_TIMEOUT_S,
                 "mask": _mask_trace_data,
                 "tracer_provider": TracerProvider(),
             }
             if "mask_otel_spans" in inspect.signature(Langfuse).parameters:
                 client_options["mask_otel_spans"] = _mask_otel_spans
+            if "should_export_span" in inspect.signature(Langfuse).parameters:
+                client_options["should_export_span"] = domain.should_export_span
             _client = Langfuse(
                 **client_options,
             )
@@ -294,10 +283,47 @@ def get_client():
             return _client
         except Exception as e:
             logger.warning(
-                f"[langfuse] SDK client init failed "
-                f"({type(e).__name__}: {e})"
+                f"[langfuse] SDK client init failed ({type(e).__name__}: {e})"
             )
             return None
+
+
+def make_evaluation(
+    *,
+    name: str,
+    value: float | None,
+    comment: str | None = None,
+) -> Any:
+    """Build an SDK experiment evaluation without exposing SDK imports to callers."""
+    sdk = importlib.import_module("langfuse")
+    evaluation_type = getattr(sdk, "Evaluation", None)
+    if evaluation_type is None:
+        experiment = importlib.import_module("langfuse.experiment")
+        evaluation_type = getattr(experiment, "Evaluation")
+    kwargs: dict[str, Any] = {"name": name, "value": value}
+    if comment is not None:
+        kwargs["comment"] = domain.safe_annotation_text(comment, cap=240)
+    return evaluation_type(**kwargs)
+
+
+def shutdown() -> None:
+    """Flush buffered SDK events and stop its background workers once."""
+    global _client_shutdown
+    if _client_shutdown or _client is None:
+        return
+    _client_shutdown = True
+    try:
+        shutdown_client = getattr(_client, "shutdown", None)
+        if callable(shutdown_client):
+            shutdown_client()
+            return
+        flush_client = getattr(_client, "flush", None)
+        if callable(flush_client):
+            flush_client()
+    except Exception as error:
+        logger.warning(
+            "[langfuse] SDK shutdown failed (%s)", type(error).__name__
+        )
 
 
 def get_skill_files(
@@ -374,6 +400,7 @@ def invalidate_skill_cache(name: str | None = None) -> None:
 # groups the traces automatically — no SDK call on the trace path.
 # ---------------------------------------------------------------------------
 
+
 @contextlib.contextmanager
 def session(
     feature: str,
@@ -384,20 +411,21 @@ def session(
 ) -> Iterator[None]:
     """Tag every span inside the block with session_id + (optional) user_id.
 
-    `feature` is folded into baggage as `pipeline` so dashboards can slice
+    `feature` is folded into baggage as `coelhonexus.workflow.name` so dashboards can slice
     by feature without needing a separate per-feature span attribute.
-    `extra` accepts any other ALLOWED_BAGGAGE_KEYS entry (study_id,
-    channel_id, digest_id, framework, arm_name, tenant).
+    `extra` accepts the context fields study_id, channel_id, digest_id,
+    framework, arm_name, and tenant; baggage keys use the
+    `coelhonexus.context.*` namespace.
 
-    Stamps BOTH plain (`session_id`) and LangFuse-recognized
+    Stamps BOTH namespaced (`coelhonexus.context.session_id`) and LangFuse-recognized
     (`langfuse.session.id`) attribute names — LangFuse only promotes
     a trace's session field when the dotted form is present, so the
     plain form alone won't group traces in the UI.
     """
     base_kwargs: dict = {
-        "session_id":          session_id,
-        "user_id":             user_id,
-        "pipeline":            feature,
+        infra.opentelemetry.keys.CONTEXT_SESSION_ID: session_id,
+        infra.opentelemetry.keys.CONTEXT_USER_ID: user_id,
+        infra.opentelemetry.keys.WORKFLOW_NAME: feature,
     }
     lf_kwargs: dict = {
         keys.SESSION_ID: session_id,
@@ -416,7 +444,8 @@ def session(
 #
 # Pattern (in a domain metric recorder):
 #     import infra
-#     infra.langfuse.service.record_score("grader.signal_to_noise", 0.83,
+#     infra.langfuse.service.record_score(
+#         "coelhonexus.shared.grader.score.signal_to_noise", 0.83,
 #                                         comment="framework=claude-code")
 #
 # The score attaches to whichever LangFuse trace the OTel span belongs to —
@@ -424,12 +453,13 @@ def session(
 # LangFuse trace_id, so context-based scoring "just works."
 # ---------------------------------------------------------------------------
 
+
 def record_score(
     name: str,
-    value: float | int | str | bool,
+    value: float | str | bool,
     *,
-    comment:        str | None = None,
-    trace_id:       str | None = None,
+    comment: str | None = None,
+    trace_id: str | None = None,
     observation_id: str | None = None,
 ) -> None:
     """Attach a score to the active trace (or to `trace_id` if provided)."""
@@ -444,7 +474,7 @@ def record_score(
         if trace_id is not None or observation_id is not None:
             kwargs: dict = {"name": name, "value": value}
             if comment is not None:
-                kwargs["comment"] = comment
+                kwargs["comment"] = domain.safe_annotation_text(comment, cap=240)
             if trace_id is not None:
                 kwargs["trace_id"] = trace_id
             if observation_id is not None:
@@ -473,31 +503,31 @@ def flag_for_review(
     reason: str,
     *,
     severity: Severity = "low",
-    score:    float | None = 1.0,
+    score: float | None = 1.0,
 ) -> None:
     """Tag the active trace as needing review. Set span attributes +
-    optionally record a `review.required` score."""
+    optionally record the shared review-required score."""
     try:
         span = _current_span()
         if span is not None:
             span.set_attribute(keys.REVIEW_REQUIRED_ATTR, True)
-            span.set_attribute(keys.REVIEW_REASON_ATTR,   reason[:240])
+            span.set_attribute(
+                keys.REVIEW_REASON_ATTR,
+                domain.safe_annotation_text(reason, cap=80),
+            )
             span.set_attribute(keys.REVIEW_SEVERITY_ATTR, severity)
     except Exception as e:
-        logger.debug(
-            f"[langfuse-annotation] span tag failed: "
-            f"{type(e).__name__}: {e}"
-        )
+        logger.debug(f"[langfuse-annotation] span tag failed: {type(e).__name__}: {e}")
     if score is not None:
         try:
             record_score(
-                keys.REVIEW_REQUIRED_SCORE, float(score),
-                comment = f"{severity}: {reason[:200]}",
+                keys.REVIEW_REQUIRED_SCORE,
+                float(score),
+                comment=f"{severity}: review_required",
             )
         except Exception as e:
             logger.debug(
-                f"[langfuse-annotation] score write failed: "
-                f"{type(e).__name__}: {e}"
+                f"[langfuse-annotation] score write failed: {type(e).__name__}: {e}"
             )
 
 
@@ -508,6 +538,7 @@ def flag_for_review(
 # LangFuse-specific attributes needed for rich trace previews, filtering and
 # evaluations. All fail-soft: no recording span, or any error, is a no-op.
 # ---------------------------------------------------------------------------
+
 
 def _current_span():
     span = infra.opentelemetry.service.get_current_span()
@@ -532,11 +563,11 @@ def set_current_span_langfuse_io(
         return
     try:
         if input_data is not None:
-            encoded = domain.json_attr(input_data)
+            encoded = domain.json_attr(domain.sanitize_trace_data(input_data))
             span.set_attribute(keys.OBS_INPUT, encoded)
             span.set_attribute(keys.TRACE_INPUT, encoded)
         if output_data is not None:
-            encoded = domain.json_attr(output_data)
+            encoded = domain.json_attr(domain.sanitize_trace_data(output_data))
             span.set_attribute(keys.OBS_OUTPUT, encoded)
             span.set_attribute(keys.TRACE_OUTPUT, encoded)
     except Exception:
@@ -558,7 +589,7 @@ def set_current_span_langfuse_trace_metadata(
                 continue
             span.set_attribute(
                 f"{keys.TRACE_META_PREFIX}{domain.metadata_key(key)}",
-                domain.metadata_value(value),
+                domain.metadata_value(domain.sanitize_trace_data(value, key=key)),
             )
     except Exception:
         pass
@@ -579,7 +610,7 @@ def set_current_span_langfuse_observation_metadata(
                 continue
             span.set_attribute(
                 f"{keys.OBS_META_PREFIX}{domain.metadata_key(key)}",
-                domain.metadata_value(value),
+                domain.metadata_value(domain.sanitize_trace_data(value, key=key)),
             )
     except Exception:
         pass
@@ -598,13 +629,16 @@ def set_current_span_langfuse_observation_metadata(
 #
 # Usage:
 #     import infra
-#     with infra.langfuse.service.session("ycs", session_id=conversation_id, user_id=user_id):
+#     with infra.langfuse.service.session(
+#         "coelhonexus.ycs.ask", session_id=conversation_id, user_id=user_id,
+#     ):
 #         cb = infra.langfuse.service.build_langchain_callback()
 #         callbacks = [c for c in (existing_cb, cb) if c is not None]
 #         await agent.ainvoke(..., config={"callbacks": callbacks})
 #
 # Returns None when LangFuse is unavailable — callers filter Nones out.
 # ---------------------------------------------------------------------------
+
 
 def build_langchain_callback():
     """Build a LangChain CallbackHandler that emits to LangFuse, or None
@@ -623,12 +657,8 @@ def build_langchain_callback():
 
 
 def _skill_file_input_type():
-    try:
-        from langfuse.api.skills import SkillVersionFileInput
-    except ImportError as error:
-        raise RuntimeError(
-            "Langfuse SDK does not expose its skills publishing API"
-        ) from error
+    if SkillVersionFileInput is None:
+        raise RuntimeError("Langfuse SDK does not expose its skills publishing API")
     return SkillVersionFileInput
 
 
@@ -691,8 +721,6 @@ def seed_missing_assets() -> bool:
                 )
                 return True
 
-            from . import prompts
-
             bd_prompts = importlib.import_module(
                 "ai.bd.prompts.service"
             ).local_prompt_catalog()
@@ -707,7 +735,9 @@ def seed_missing_assets() -> bool:
                 "ai.ycs.skills.service"
             ).local_langfuse_catalog(file_input_type)
             if not all((bd_prompts, ycs_prompts, bd_skills, ycs_skills)):
-                raise ValueError("A checked-in Langfuse prompt or skill catalog is empty")
+                raise ValueError(
+                    "A checked-in Langfuse prompt or skill catalog is empty"
+                )
 
             client = get_client()
             if client is None:
@@ -766,6 +796,7 @@ def seed_missing_assets() -> bool:
 # and gate policy; the exporter mechanics live in `infra.opentelemetry`.
 # ---------------------------------------------------------------------------
 
+
 def add_exporter(tracer_provider) -> bool:
     """HTTP OTLP → Langfuse /api/public/otel. Skipped silently when
     endpoint OR public/secret keys absent."""
@@ -789,17 +820,16 @@ def add_exporter(tracer_provider) -> bool:
         traces_endpoint = domain.normalize_traces_endpoint(endpoint)
         infra.opentelemetry.service.add_filtered_http_exporter(
             tracer_provider,
-            endpoint = traces_endpoint,
-            headers  = {
+            endpoint=traces_endpoint,
+            headers={
                 "Authorization": f"Basic {basic}",
                 "x-langfuse-ingestion-version": "4",
             },
-            timeout_s = params.OTLP_TIMEOUT_S,
-            keep = domain.should_keep_span,
+            timeout_s=params.OTLP_TIMEOUT_S,
+            keep=domain.should_keep_span,
+            span_keep=domain.should_export_span,
         )
-        logger.info(
-            f"[otel] LangFuse HTTP OTLP exporter attached → {traces_endpoint}"
-        )
+        logger.info(f"[otel] LangFuse HTTP OTLP exporter attached → {traces_endpoint}")
         return True
     except Exception as e:
         logger.warning(

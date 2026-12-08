@@ -10,4 +10,6 @@ SYSTEM_PROMPT = (
 
 
 def get_system_prompt() -> str:
-    return service.get_system_prompt("bd.ingestion.text_repair", SYSTEM_PROMPT)
+    return service.get_system_prompt(
+        "coelhonexus.bd.ingestion.prompt.text_repair", SYSTEM_PROMPT
+    )

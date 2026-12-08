@@ -59,7 +59,7 @@
       },
       "targets": [
         {
-          "expr": "sum(max_over_time(ycs_ask_run_total[7d]))",
+          "expr": "sum(max_over_time(coelhonexus_ycs_ask_runs_total[7d]))",
           "legendFormat": "asks"
         }
       ]
@@ -81,7 +81,7 @@
       },
       "targets": [
         {
-          "expr": "sum(max_over_time(ycs_grounded_total[7d]))",
+          "expr": "sum(max_over_time(coelhonexus_ycs_ask_grounded_answers_total[7d]))",
           "legendFormat": "grounded"
         }
       ]
@@ -103,7 +103,7 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(ycs_ask_run_duration_seconds_bucket[1h])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(coelhonexus_ycs_ask_run_duration_seconds_bucket[1h])))",
           "legendFormat": "p95",
           "exemplar": true
         }
@@ -213,7 +213,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(ycs_ask_run_total{outcome!=\"done\"}[1h])) / clamp_min(sum(rate(ycs_ask_run_total[1h])), 0.000001)",
+          "expr": "sum(rate(coelhonexus_ycs_ask_runs_total{coelhonexus_ycs_ask_outcome!=\"done\"}[1h])) / clamp_min(sum(rate(coelhonexus_ycs_ask_runs_total[1h])), 0.000001)",
           "legendFormat": "non-done share"
         }
       ],
@@ -367,7 +367,7 @@
             "type": "prometheus",
             "uid": "mimir"
           },
-          "expr": "sum(max_over_time(ycs_grounded_total[7d])) / clamp_min(sum(max_over_time(ycs_ask_run_total[7d])), 1) * 100",
+          "expr": "sum(max_over_time(coelhonexus_ycs_ask_grounded_answers_total[7d])) / clamp_min(sum(max_over_time(coelhonexus_ycs_ask_runs_total[7d])), 1) * 100",
           "legendFormat": "YCS grounded rate",
           "refId": "A"
         }

@@ -1,4 +1,5 @@
 """HTTP request and response contracts for the BD Query workbench."""
+
 from __future__ import annotations
 
 from typing import Any, Literal
@@ -15,19 +16,19 @@ class NamespaceEntry(BaseModel):
 
 
 class NamespaceResponse(BaseModel):
-    apps: list[str] = Field(default_factory = list)
-    backends: list[str] = Field(default_factory = list)
-    matrix: dict[str, dict[str, NamespaceEntry]] = Field(default_factory = dict)
+    apps: list[str] = Field(default_factory=list)
+    backends: list[str] = Field(default_factory=list)
+    matrix: dict[str, dict[str, NamespaceEntry]] = Field(default_factory=dict)
 
 
 class RawQueryRequest(BaseModel):
     app: Literal["bd"] = "bd"
-    body: str = Field(default = "", max_length = 100_000)
+    body: str = Field(default="", max_length=100_000)
 
 
 class RawQueryHit(BaseModel):
     summary: str = ""
-    raw: dict[str, Any] = Field(default_factory = dict)
+    raw: dict[str, Any] = Field(default_factory=dict)
 
 
 class RawQueryResponse(BaseModel):
@@ -35,17 +36,17 @@ class RawQueryResponse(BaseModel):
     app: Literal["bd"] = "bd"
     ok: bool
     error: str | None = None
-    notes: list[str] = Field(default_factory = list)
+    notes: list[str] = Field(default_factory=list)
     took_ms: int = 0
     total: int | None = None
-    hits: list[RawQueryHit] = Field(default_factory = list)
+    hits: list[RawQueryHit] = Field(default_factory=list)
 
 
 class QuerySchemaResponse(BaseModel):
     backend: QueryBackend
     app: Literal["bd"] = "bd"
     cached_at: int = 0
-    schema_payload: dict[str, Any] = Field(default_factory = dict, alias = "schema")
+    schema_payload: dict[str, Any] = Field(default_factory=dict, alias="schema")
 
 
 class QueryHistoryEntry(BaseModel):
@@ -59,18 +60,18 @@ class QueryHistoryEntry(BaseModel):
 
 
 class QueryHistoryResponse(BaseModel):
-    items: list[QueryHistoryEntry] = Field(default_factory = list)
+    items: list[QueryHistoryEntry] = Field(default_factory=list)
     total: int = 0
 
 
 class SaveQueryHistoryRequest(BaseModel):
     backend: QueryBackend
     app: Literal["bd"] = "bd"
-    body: str = Field(min_length = 1, max_length = 100_000)
-    prompt: str = Field(default = "", max_length = 4_000)
+    body: str = Field(min_length=1, max_length=100_000)
+    prompt: str = Field(default="", max_length=4_000)
 
 
 class QueryAIRequest(BaseModel):
     app: Literal["bd"] = "bd"
-    prompt: str = Field(min_length = 1, max_length = 4_000)
-    previous: str = Field(default = "", max_length = 100_000)
+    prompt: str = Field(min_length=1, max_length=4_000)
+    previous: str = Field(default="", max_length=100_000)

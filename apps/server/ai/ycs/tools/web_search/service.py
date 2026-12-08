@@ -1,12 +1,12 @@
 """Call the keyless Parallel MCP endpoint for YCS Ask web evidence."""
+
 from __future__ import annotations
 import domains
+from . import domain, params
 
 import asyncio
 import logging
 from typing import Any
-
-from . import domain, params
 
 
 logger = logging.getLogger(__name__)

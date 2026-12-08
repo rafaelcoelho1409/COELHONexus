@@ -1,4 +1,5 @@
 """AI workflows, schemas, and persisted run lifecycle for Distill."""
+
 from . import (
     domain,
     entities,
@@ -17,6 +18,7 @@ from . import (
 )
 
 __all__ = [
+    "dispatch",
     "domain",
     "entities",
     "extract_learning_units",
@@ -29,6 +31,5 @@ __all__ = [
     "service",
     "synthesize",
     "task",
-    "dispatch",
     "versions",
 ]

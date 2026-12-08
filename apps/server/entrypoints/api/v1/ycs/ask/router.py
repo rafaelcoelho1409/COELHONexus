@@ -1,4 +1,5 @@
 """YCS question answering, conversations, and feedback routes."""
+
 from __future__ import annotations
 import domains, infra
 from . import schemas, service
@@ -28,7 +29,7 @@ async def endpoint_ping(request: Request) -> dict:
     if llm is None:
         return {
             "status": "error",
-            "error":  "chat model not initialized",
+            "error": "chat model not initialized",
         }
     start = time.monotonic()
     try:
@@ -36,7 +37,7 @@ async def endpoint_ping(request: Request) -> dict:
     except Exception as e:
         return {
             "status": "error",
-            "error":  f"{type(e).__name__}: {str(e)[:300]}",
+            "error": f"{type(e).__name__}: {str(e)[:300]}",
         }
     elapsed_ms = int((time.monotonic() - start) * 1000)
     reply = getattr(response, "content", "") or ""
@@ -56,19 +57,23 @@ async def endpoint_ping(request: Request) -> dict:
     model = meta.get("model_name") or meta.get("model") or "unknown"
     return {
         "status": "ok",
-        "model":  model,
-        "ms":     elapsed_ms,
-        "reply":  str(reply)[:200],
+        "model": model,
+        "ms": elapsed_ms,
+        "reply": str(reply)[:200],
     }
 
 
 @router.get("/history/{thread_id}")
 async def get_thread_history(thread_id: str, request: Request) -> dict:
     """Return Q+A history for thread_id; empty list for default sentinel or unknown thread."""
-    if not thread_id or thread_id == domains.ycs.ask.source.conversation.params.DEFAULT_THREAD_ID:
+    if (
+        not thread_id
+        or thread_id == domains.ycs.ask.source.conversation.params.DEFAULT_THREAD_ID
+    ):
         return {"thread_id": thread_id, "items": [], "total": 0}
     items = await domains.ycs.ask.source.conversation.service.list_thread_messages(
-        request.app.state.pg_url, thread_id,
+        request.app.state.pg_url,
+        thread_id,
     )
     return {"thread_id": thread_id, "items": items, "total": len(items)}
 
@@ -76,20 +81,25 @@ async def get_thread_history(thread_id: str, request: Request) -> dict:
 @router.get("/threads")
 async def get_threads(request: Request) -> dict:
     """List existing threads most-recent first; each item has thread_id/turn_count/last_seen/first_question."""
-    items = await domains.ycs.ask.source.conversation.service.list_threads(request.app.state.pg_url)
+    items = await domains.ycs.ask.source.conversation.service.list_threads(
+        request.app.state.pg_url
+    )
     return {"items": items, "total": len(items)}
 
 
 @router.post("/threads/{thread_id}/branch")
 async def branch_thread_endpoint(
     thread_id: str,
-    request:   Request,
+    request: Request,
 ) -> dict:
     """Branch a thread at up_to_created_at (copies whole source if absent); returns new_thread_id + copied count."""
-    if not thread_id or thread_id == domains.ycs.ask.source.conversation.params.DEFAULT_THREAD_ID:
+    if (
+        not thread_id
+        or thread_id == domains.ycs.ask.source.conversation.params.DEFAULT_THREAD_ID
+    ):
         raise HTTPException(
-            status_code = 400,
-            detail      = "cannot branch the default sentinel",
+            status_code=400,
+            detail="cannot branch the default sentinel",
         )
     try:
         body = await request.json()
@@ -98,7 +108,10 @@ async def branch_thread_endpoint(
     up_to = (body.get("up_to_created_at") or "").strip() or None
     new_thread_id = (uuid.uuid4().hex)[:12]
     n = await domains.ycs.ask.source.conversation.service.branch_thread(
-        request.app.state.pg_url, thread_id, up_to, new_thread_id,
+        request.app.state.pg_url,
+        thread_id,
+        up_to,
+        new_thread_id,
     )
     return {"new_thread_id": new_thread_id, "copied": n}
 
@@ -106,12 +119,17 @@ async def branch_thread_endpoint(
 @router.delete("/threads/{thread_id}")
 async def delete_thread_endpoint(
     thread_id: str,
-    request:   Request,
+    request: Request,
 ) -> dict:
     """Delete thread + all its turns; returns deleted row count (0 if not found); default sentinel is a no-op."""
-    if not thread_id or thread_id == domains.ycs.ask.source.conversation.params.DEFAULT_THREAD_ID:
+    if (
+        not thread_id
+        or thread_id == domains.ycs.ask.source.conversation.params.DEFAULT_THREAD_ID
+    ):
         return {"deleted": 0}
-    n = await domains.ycs.ask.source.conversation.service.delete_thread(request.app.state.pg_url, thread_id)
+    n = await domains.ycs.ask.source.conversation.service.delete_thread(
+        request.app.state.pg_url, thread_id
+    )
     return {"deleted": n}
 
 
@@ -123,14 +141,24 @@ async def cancel_turn_endpoint(
     """Mark turn for early SSE exit and delete its PG row; idempotent (second call returns deleted=0)."""
     await service.mark_turn_cancelled(turn_id)
     try:
-        n = await domains.ycs.ask.source.conversation.service.delete_turn(request.app.state.pg_url, turn_id)
+        n = await domains.ycs.ask.source.conversation.service.delete_turn(
+            request.app.state.pg_url, turn_id
+        )
     except Exception as e:
         logger.warning(
-            f"[ycs:cancel] delete_turn({turn_id}) failed: "
-            f"{type(e).__name__}: {e}"
+            f"[ycs:cancel] delete_turn({turn_id}) failed: {type(e).__name__}: {e}"
         )
         n = 0
     return {"cancelled": True, "deleted": n}
+
+
+@router.post("/turns/{turn_id}/resume")
+async def resume_turn_endpoint(
+    turn_id: int,
+    request: Request,
+) -> StreamingResponse:
+    """Continue an interrupted Ask graph from its most recent checkpoint."""
+    return await service.resume_turn(turn_id, request)
 
 
 @router.post("/search")
@@ -148,9 +176,10 @@ async def ask_feedback(payload: schemas.AskFeedbackRequest) -> dict:
     must never fail a request): returns `accepted` when the payload is
     valid; the `user.feedback` score lands on the turn's trace."""
     infra.langfuse.service.record_score(
-        "user.feedback", payload.rating,
-        trace_id = payload.trace_id,
-        comment  = payload.comment or None,
+        "coelhonexus.shared.user.score.feedback",
+        payload.rating,
+        trace_id=payload.trace_id,
+        comment=payload.comment or None,
     )
     return {"accepted": True}
 

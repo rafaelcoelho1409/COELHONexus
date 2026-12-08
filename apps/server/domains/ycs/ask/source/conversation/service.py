@@ -4,9 +4,10 @@ Async psycopg adapter for the `conversation_history` table. Each
 handler call opens its own short-lived connection; no shared async pool
 is needed for this low-volume table.
 """
+
 from __future__ import annotations
-import domains, infra
-from . import params
+import infra
+from . import keys, params
 
 import json
 import logging
@@ -27,10 +28,12 @@ async def ensure_conversation_table(pg_url: str) -> None:
     after completion. `ADD COLUMN IF NOT EXISTS` is the safe migration
     path for existing deployments."""
     with infra.postgres.service.query_span(
-        operation = "bootstrap", table = params.TABLE_NAME,
+        operation="bootstrap",
+        table=params.TABLE_NAME,
     ):
         async with await infra.postgres.service.connect(
-            pg_url, autocommit = True,
+            pg_url,
+            autocommit=True,
         ) as conn:
             await conn.execute(
                 f"""
@@ -72,7 +75,8 @@ async def get_history(
     if not thread_id or thread_id == params.DEFAULT_THREAD_ID:
         return []
     with infra.postgres.service.query_span(
-        operation = "select", table = params.TABLE_NAME,
+        operation="select",
+        table=params.TABLE_NAME,
     ):
         async with await infra.postgres.service.connect(pg_url) as conn:
             result = await conn.execute(
@@ -99,7 +103,8 @@ async def list_threads(
     The `default` sentinel is excluded — stateless single-turn queries
     never land in the picker."""
     with infra.postgres.service.query_span(
-        operation = "select", table = params.TABLE_NAME,
+        operation="select",
+        table=params.TABLE_NAME,
     ):
         async with await infra.postgres.service.connect(pg_url) as conn:
             result = await conn.execute(
@@ -121,9 +126,9 @@ async def list_threads(
             rows = await result.fetchall()
     return [
         {
-            "thread_id":      r[0],
-            "turn_count":     int(r[1]),
-            "last_seen":      r[2].isoformat() if r[2] is not None else None,
+            "thread_id": r[0],
+            "turn_count": int(r[1]),
+            "last_seen": r[2].isoformat() if r[2] is not None else None,
             "first_question": r[3] or "",
         }
         for r in rows
@@ -146,7 +151,8 @@ async def list_thread_messages(
     if not thread_id or thread_id == params.DEFAULT_THREAD_ID:
         return []
     with infra.postgres.service.query_span(
-        operation = "select", table = params.TABLE_NAME,
+        operation="select",
+        table=params.TABLE_NAME,
     ):
         async with await infra.postgres.service.connect(pg_url) as conn:
             result = await conn.execute(
@@ -166,15 +172,59 @@ async def list_thread_messages(
             # when the user clicks Stop after a page refresh (the
             # original SSE fetch's abort controller died with the
             # previous page).
-            "id":             int(r[0]),
-            "question":       r[1],
-            "answer":         r[2],
-            "mode":           r[3] or "",
+            "id": int(r[0]),
+            "question": r[1],
+            "answer": r[2],
+            "mode": r[3] or "",
             "thinking_state": r[4],  # JSONB → dict | None
-            "created_at":     r[5].isoformat() if r[5] is not None else None,
+            "created_at": r[5].isoformat() if r[5] is not None else None,
         }
         for r in rows
     ]
+
+
+async def get_turn_for_resume(pg_url: str, turn_id: int) -> dict | None:
+    """Load the persisted inputs and latest snapshot for an interrupted turn."""
+    with infra.postgres.service.query_span(
+        operation="select",
+        table=params.TABLE_NAME,
+    ):
+        async with await infra.postgres.service.connect(pg_url) as conn:
+            result = await conn.execute(
+                f"""
+                SELECT thread_id, question, answer, mode, thinking_state
+                FROM {params.TABLE_NAME}
+                WHERE id = %s
+                """,
+                (turn_id,),
+            )
+            row = await result.fetchone()
+    if row is None:
+        return None
+    return {
+        "thread_id": row[0],
+        "question": row[1],
+        "answer": row[2] or "",
+        "mode": row[3] or "",
+        "thinking_state": row[4],
+    }
+
+
+async def list_turn_ids(pg_url: str, thread_id: str) -> list[int]:
+    """Return all durable turn IDs so their graph checkpoints can be cleaned up."""
+    if not thread_id or thread_id == params.DEFAULT_THREAD_ID:
+        return []
+    with infra.postgres.service.query_span(
+        operation="select",
+        table=params.TABLE_NAME,
+    ):
+        async with await infra.postgres.service.connect(pg_url) as conn:
+            result = await conn.execute(
+                f"SELECT id FROM {params.TABLE_NAME} WHERE thread_id = %s",
+                (thread_id,),
+            )
+            rows = await result.fetchall()
+    return [int(row[0]) for row in rows]
 
 
 async def get_thread_locked_scope(
@@ -200,7 +250,8 @@ async def get_thread_locked_scope(
     if not thread_id or thread_id == params.DEFAULT_THREAD_ID:
         return None
     with infra.postgres.service.query_span(
-        operation = "select", table = params.TABLE_NAME,
+        operation="select",
+        table=params.TABLE_NAME,
     ):
         async with await infra.postgres.service.connect(pg_url) as conn:
             result = await conn.execute(
@@ -246,7 +297,8 @@ async def branch_thread(
     if not new_thread_id:
         return 0
     with infra.postgres.service.query_span(
-        operation = "insert", table = params.TABLE_NAME,
+        operation="insert",
+        table=params.TABLE_NAME,
     ):
         async with await infra.postgres.service.connect(pg_url) as conn:
             query_params: tuple = (new_thread_id, source_thread_id)
@@ -281,8 +333,13 @@ async def delete_thread(
     delete on `default` would otherwise be a no-op anyway."""
     if not thread_id or thread_id == params.DEFAULT_THREAD_ID:
         return 0
+    for turn_id in await list_turn_ids(pg_url, thread_id):
+        await infra.postgres.service.delete_checkpoint_thread(
+            keys.checkpoint_thread_id(turn_id)
+        )
     with infra.postgres.service.query_span(
-        operation = "delete", table = params.TABLE_NAME,
+        operation="delete",
+        table=params.TABLE_NAME,
     ):
         async with await infra.postgres.service.connect(pg_url) as conn:
             result = await conn.execute(
@@ -308,7 +365,8 @@ async def save_turn(
     if not thread_id or thread_id == params.DEFAULT_THREAD_ID:
         return
     with infra.postgres.service.query_span(
-        operation = "insert", table = params.TABLE_NAME,
+        operation="insert",
+        table=params.TABLE_NAME,
     ):
         async with await infra.postgres.service.connect(pg_url) as conn:
             await conn.execute(
@@ -334,7 +392,8 @@ async def insert_turn(
     if not thread_id or thread_id == params.DEFAULT_THREAD_ID:
         return None
     with infra.postgres.service.query_span(
-        operation = "insert", table = params.TABLE_NAME,
+        operation="insert",
+        table=params.TABLE_NAME,
     ):
         async with await infra.postgres.service.connect(pg_url) as conn:
             result = await conn.execute(
@@ -365,7 +424,8 @@ async def update_turn_answer(
     if turn_id is None:
         return
     with infra.postgres.service.query_span(
-        operation = "update", table = params.TABLE_NAME,
+        operation="update",
+        table=params.TABLE_NAME,
     ):
         async with await infra.postgres.service.connect(pg_url) as conn:
             if thinking_state is None:
@@ -399,7 +459,8 @@ async def delete_turn(pg_url: str, turn_id: int | None) -> None:
     if turn_id is None:
         return
     with infra.postgres.service.query_span(
-        operation = "delete", table = params.TABLE_NAME,
+        operation="delete",
+        table=params.TABLE_NAME,
     ):
         async with await infra.postgres.service.connect(pg_url) as conn:
             await conn.execute(

@@ -1,4 +1,5 @@
 """DeepAgent construction for evidence-linked chapter visuals."""
+
 from __future__ import annotations
 import domains
 from . import config, params
@@ -17,21 +18,23 @@ from langchain.agents.structured_output import ToolStrategy
 from langchain_openai import ChatOpenAI
 
 
-def visual_artifact_builder(model = None):
+def visual_artifact_builder(model=None):
     """Build the configured DeepAgent for validated visual artifact proposals."""
     if model is None:
         model = domains.settings.chat.service.build_chat_model(
-            timeout_s = config.MODEL.timeout_s,
-            max_tokens = config.MODEL.max_output_tokens,
-            temperature = config.MODEL.temperature,
-            max_retries = config.MODEL.max_retries,
-            rotator_task = params.ROTATOR_TASK,
+            timeout_s=config.MODEL.timeout_s,
+            max_tokens=config.MODEL.max_output_tokens,
+            temperature=config.MODEL.temperature,
+            max_retries=config.MODEL.max_retries,
+            rotator_task=params.ROTATOR_TASK,
         )
     model_name = getattr(model, "model_name", None)
     if not isinstance(model_name, str) or not model_name or ":" in model_name:
         raise ValueError("the visual artifact builder requires a named Rotator model")
     if not isinstance(model, ChatOpenAI):
-        raise TypeError("the visual artifact builder must use the COELHO Rotator ChatOpenAI model")
+        raise TypeError(
+            "the visual artifact builder must use the COELHO Rotator ChatOpenAI model"
+        )
 
     # Clear this model's harness profile so registrations from other roles cannot alter its tools.
     key = f"openai:{model_name}"
@@ -39,33 +42,35 @@ def visual_artifact_builder(model = None):
     register_harness_profile(
         key,
         HarnessProfile(
-            base_system_prompt = "",
-            general_purpose_subagent = GeneralPurposeSubagentProfile(enabled = False),
+            base_system_prompt="",
+            general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
         ),
     )
     schema = domains.bd.distill.ai.schemas.VisualArtifactOutput
     agent = create_deep_agent(
-        model = model,
-        tools = [],
-        system_prompt = prompts.distill.visual_artifact_builder.prompts.get_system_prompt(),
-        middleware = [
+        model=model,
+        tools=[],
+        system_prompt=prompts.distill.visual_artifact_builder.prompts.get_system_prompt(),
+        middleware=[
             middlewares.middleware.ToolAllowlistMiddleware(
                 frozenset({schema.__name__, *skills.params.ALLOWED_TOOL_NAMES}),
             ),
             ModelCallLimitMiddleware(
-                run_limit = params.MAX_MODEL_CALLS,
-                exit_behavior = "end",
+                run_limit=params.MAX_MODEL_CALLS,
+                exit_behavior="end",
             ),
         ],
-        response_format = ToolStrategy(schema = schema, handle_errors = True),
-        skills = [skills.domain.source_for("distill_visual_artifact_builder")],
-        permissions = skills.service.permissions_for("distill_visual_artifact_builder"),
-        backend = StateBackend(),
-        name = "bd_visual_artifact_builder",
+        response_format=ToolStrategy(schema=schema, handle_errors=True),
+        skills=[skills.domain.source_for("distill_visual_artifact_builder")],
+        permissions=skills.service.permissions_for("distill_visual_artifact_builder"),
+        backend=StateBackend(),
+        name="bd_visual_artifact_builder",
     )
     tool_node = agent.nodes.get("tools")
     available_tools = getattr(getattr(tool_node, "bound", None), "_tools_by_name", None)
-    error_message = "DeepAgents exposed an unreviewed tool to the visual artifact builder"
+    error_message = (
+        "DeepAgents exposed an unreviewed tool to the visual artifact builder"
+    )
     if not isinstance(available_tools, dict):
         raise TypeError(error_message)
     unreviewed_tools = set(available_tools) - (

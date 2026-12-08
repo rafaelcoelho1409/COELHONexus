@@ -1,4 +1,5 @@
 """FastMCP handler methods for one-shot BD Ask."""
+
 from __future__ import annotations
 from . import params, schemas, service
 

@@ -9,6 +9,7 @@ external LLMs / embedding models. `search` owns search-provider selection;
 `mcp` owns the shared outbound MCP connection and transport boundary.
 No bundled gateway, no provider fan-out.
 """
+
 from __future__ import annotations
 
 from . import chat, credentials, embeddings, llm_counter, mcp, observability, search

@@ -9,5 +9,5 @@ SYSTEM_PROMPT = (
 
 def get_system_prompt() -> str:
     return service.get_system_prompt(
-        "bd.ingestion.finding_verifier", SYSTEM_PROMPT
+        "coelhonexus.bd.ingestion.prompt.finding_verifier", SYSTEM_PROMPT
     )

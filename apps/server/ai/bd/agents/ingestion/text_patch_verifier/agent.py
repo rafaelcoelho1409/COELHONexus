@@ -1,4 +1,5 @@
 """DeepAgent that checks proposed text patches against the original PDF page image."""
+
 from __future__ import annotations
 import domains
 from . import config, params
@@ -17,46 +18,50 @@ from langchain.agents.middleware import ModelCallLimitMiddleware
 from langchain_openai import ChatOpenAI
 
 
-def text_patch_verifier(model = None):
+def text_patch_verifier(model=None):
     """Build the configured multimodal DeepAgent for source-page patch verification."""
     if model is None:
         model = domains.settings.chat.service.build_chat_model(
-            max_tokens = config.MODEL.max_output_tokens,
-            temperature = config.MODEL.temperature,
-            max_retries = config.MODEL.max_retries,
-            rotator_task = params.ROTATOR_TASK,
+            max_tokens=config.MODEL.max_output_tokens,
+            temperature=config.MODEL.temperature,
+            max_retries=config.MODEL.max_retries,
+            rotator_task=params.ROTATOR_TASK,
         )
     model_name = getattr(model, "model_name", None)
     if not isinstance(model_name, str) or not model_name or ":" in model_name:
         raise ValueError("the text-patch verifier requires a named Rotator model")
     if not isinstance(model, ChatOpenAI):
-        raise TypeError("the text-patch verifier must use the COELHO Rotator ChatOpenAI model")
+        raise TypeError(
+            "the text-patch verifier must use the COELHO Rotator ChatOpenAI model"
+        )
 
     key = f"openai:{model_name}"
     harness_profiles._HARNESS_PROFILES.pop(key, None)
     register_harness_profile(
         key,
         HarnessProfile(
-            base_system_prompt = "",
-            general_purpose_subagent = GeneralPurposeSubagentProfile(enabled = False),
+            base_system_prompt="",
+            general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
         ),
     )
     agent = create_deep_agent(
-        model = model,
-        tools = [],
-        system_prompt = prompts.ingestion.text_patch_verifier.prompts.get_system_prompt(),
-        middleware = [
-            middlewares.middleware.ToolAllowlistMiddleware(skills.params.ALLOWED_TOOL_NAMES),
+        model=model,
+        tools=[],
+        system_prompt=prompts.ingestion.text_patch_verifier.prompts.get_system_prompt(),
+        middleware=[
+            middlewares.middleware.ToolAllowlistMiddleware(
+                skills.params.ALLOWED_TOOL_NAMES
+            ),
             ModelCallLimitMiddleware(
-                run_limit = domains.bd.ingestion.ai.params.AGENT_MODEL_CALL_LIMIT,
-                exit_behavior = "end",
+                run_limit=domains.bd.ingestion.ai.params.AGENT_MODEL_CALL_LIMIT,
+                exit_behavior="end",
             ),
         ],
-        response_format = schemas.PatchVerificationBatch,
-        skills = [skills.domain.source_for("text_patch_verifier")],
-        permissions = skills.service.permissions_for("text_patch_verifier"),
-        backend = StateBackend(),
-        name = "bd_text_patch_verifier",
+        response_format=schemas.PatchVerificationBatch,
+        skills=[skills.domain.source_for("text_patch_verifier")],
+        permissions=skills.service.permissions_for("text_patch_verifier"),
+        backend=StateBackend(),
+        name="bd_text_patch_verifier",
     )
     tool_node = agent.nodes.get("tools")
     available_tools = getattr(getattr(tool_node, "bound", None), "_tools_by_name", None)

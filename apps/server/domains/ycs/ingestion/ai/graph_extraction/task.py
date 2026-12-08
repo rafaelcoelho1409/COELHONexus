@@ -34,6 +34,7 @@ Internally:
      per video. Videos that fail get retried (same connection, same
      model) up to `params.MAX_RETRY_PASSES` times — see that constant's
      comment for why this replaced the old "arm-swap" framing."""
+
 from __future__ import annotations
 import infra.celery
 from . import service
@@ -46,15 +47,15 @@ logger = infra.celery.service.get_task_logger(__name__)
 
 
 @infra.celery.service.app.task(
-    bind = True,
-    name = "domains.ycs.neo4j_task.task.ingest_to_neo4j",
+    bind=True,
+    name="coelhonexus.ycs.ingestion.neo4j.index_video_entities",
 )
 def ingest_to_neo4j(
     self,
-    video_ids:       list[str] | None = None,
-    batch_size:      int              = 1,
-    skip_resolution: bool             = False,
-    extract_id:      str | None       = None,
+    video_ids: list[str] | None = None,
+    batch_size: int = 1,
+    skip_resolution: bool = False,
+    extract_id: str | None = None,
 ) -> dict[str, Any]:
     """Extract entities from FULL transcripts via the chat endpoint
     LLM → Neo4j. With `batch_size=1` (the per-video streaming caller's
@@ -77,16 +78,19 @@ def ingest_to_neo4j(
         f"[ingest_to_neo4j] Starting: video_ids={video_ids}, "
         f"batch_size={batch_size}, skip_resolution={skip_resolution}",
     )
-    self.update_state(state = "PROGRESS", meta = {"phase": "init"})
+    self.update_state(state="PROGRESS", meta={"phase": "init"})
 
     def _progress(payload: dict[str, Any]) -> None:
-        self.update_state(state = "PROGRESS", meta = payload)
+        self.update_state(state="PROGRESS", meta=payload)
 
     result = asyncio.run(
         service.ingest_async(
-            video_ids, batch_size, skip_resolution, extract_id,
-            task_id     = self.request.id or "",
-            progress_cb = _progress,
+            video_ids,
+            batch_size,
+            skip_resolution,
+            extract_id,
+            task_id=self.request.id or "",
+            progress_cb=_progress,
         )
     )
     logger.info(f"[ingest_to_neo4j] Done: {result}")

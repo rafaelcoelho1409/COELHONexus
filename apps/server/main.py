@@ -27,9 +27,7 @@ async def _seed_langfuse_assets_at_startup() -> None:
         if delay:
             await asyncio.sleep(delay)
         try:
-            seeded = await asyncio.to_thread(
-                infra.langfuse.service.seed_missing_assets
-            )
+            seeded = await asyncio.to_thread(infra.langfuse.service.seed_missing_assets)
         except Exception as error:  # noqa: BLE001 — telemetry must not block startup.
             logger.warning(
                 "[lifespan] Langfuse asset sync attempt %s failed (%s).",
@@ -73,7 +71,7 @@ async def lifespan(app: FastAPI):
         await asyncio.wait_for(
             infra.rustfs.service.get_storage().ensure_bucket(), timeout=30.0
         )
-    except asyncio.TimeoutError:
+    except TimeoutError:
         logger.warning(
             "[lifespan] RustFS ensure_bucket timed out after 30s — "
             "continuing startup anyway. Ingestion runs will fail until "
@@ -164,9 +162,7 @@ async def lifespan(app: FastAPI):
         )
 
     try:
-        app.state.llm = (
-            entrypoints.api.v1.ycs.ask.service.build_deprecated_llm_chain()
-        )
+        app.state.llm = entrypoints.api.v1.ycs.ask.service.build_deprecated_llm_chain()
     except Exception as e:
         app.state.llm = None
         logger.warning(
@@ -177,9 +173,7 @@ async def lifespan(app: FastAPI):
     # Dedicated FAST-mode client (short outputs, own bandit cell) —
     # direct_answer prefers it, falls back to app.state.llm when None.
     try:
-        app.state.llm_fast = (
-            entrypoints.api.v1.ycs.ask.service.build_fast_llm_chain()
-        )
+        app.state.llm_fast = entrypoints.api.v1.ycs.ask.service.build_fast_llm_chain()
     except Exception as e:
         app.state.llm_fast = None
         logger.warning(
@@ -230,7 +224,7 @@ async def lifespan(app: FastAPI):
     if seed_task is not None and not seed_task.done():
         try:
             await asyncio.wait_for(asyncio.shield(seed_task), timeout=2.0)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.info(
                 "[lifespan] Langfuse asset seeding is still running during shutdown."
             )
@@ -255,6 +249,11 @@ async def lifespan(app: FastAPI):
             await app.state.valkey_aio.close()
     except Exception as e:
         logger.warning(f"[lifespan] YCS Valkey close failed: {e}")
+
+    try:
+        await asyncio.to_thread(infra.opentelemetry.service.shutdown_otel)
+    except Exception as e:
+        logger.warning(f"[lifespan] OTel shutdown failed: {type(e).__name__}")
 
 
 app = FastAPI(

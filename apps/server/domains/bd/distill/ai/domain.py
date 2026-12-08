@@ -1,4 +1,5 @@
 """Pure transformations and validation rules for Book Distiller's Distill feature."""
+
 from __future__ import annotations
 from . import entities, params, patterns, schemas
 
@@ -14,7 +15,9 @@ from json_repair import loads as json_repair_loads
 from pydantic import BaseModel, ValidationError
 
 
-def learning_extraction_from_agent_result(result: Any) -> schemas.LearningExtraction | None:
+def learning_extraction_from_agent_result(
+    result: Any,
+) -> schemas.LearningExtraction | None:
     """Read a typed extraction, recovering valid JSON when the agent omitted its structured field."""
     if not isinstance(result, dict):
         return None
@@ -25,7 +28,10 @@ def learning_extraction_from_agent_result(result: Any) -> schemas.LearningExtrac
             return extraction
 
     raw = result.get("raw")
-    for message in [*(result.get("messages") or []), *([raw] if raw is not None else [])]:
+    for message in [
+        *(result.get("messages") or []),
+        *([raw] if raw is not None else []),
+    ]:
         for candidate in _tool_call_arguments(message):
             extraction = _validate_learning_extraction(candidate)
             if extraction is not None:
@@ -38,7 +44,9 @@ def learning_extraction_from_agent_result(result: Any) -> schemas.LearningExtrac
     return None
 
 
-def structured_model_from_agent_result(result: Any, response_model: type[BaseModel]) -> BaseModel | None:
+def structured_model_from_agent_result(
+    result: Any, response_model: type[BaseModel]
+) -> BaseModel | None:
     """Validate a typed DeepAgent response, recovering a JSON object from assistant text if needed."""
     if isinstance(result, response_model):
         return result
@@ -50,7 +58,10 @@ def structured_model_from_agent_result(result: Any, response_model: type[BaseMod
     if any(field in result for field in response_model.model_fields):
         candidates.append(result)
     raw = result.get("raw")
-    for message in [*(result.get("messages") or []), *([raw] if raw is not None else [])]:
+    for message in [
+        *(result.get("messages") or []),
+        *([raw] if raw is not None else []),
+    ]:
         candidates.extend(_tool_call_arguments(message))
         candidates.extend(_json_objects(_assistant_content(message)))
     for candidate in candidates:
@@ -59,7 +70,7 @@ def structured_model_from_agent_result(result: Any, response_model: type[BaseMod
         if isinstance(candidate, response_model):
             return candidate
         if isinstance(candidate, BaseModel):
-            candidate = candidate.model_dump(mode = "python")
+            candidate = candidate.model_dump(mode="python")
         try:
             return response_model.model_validate(candidate)
         except ValidationError:
@@ -85,7 +96,10 @@ def report_review_from_agent_result(result: Any) -> schemas.ReportReviewOutput |
     if "findings" in result:
         candidates.append(result)
     raw = result.get("raw")
-    for message in [*(result.get("messages") or []), *([raw] if raw is not None else [])]:
+    for message in [
+        *(result.get("messages") or []),
+        *([raw] if raw is not None else []),
+    ]:
         candidates.extend(_tool_call_arguments(message))
         candidates.extend(_json_objects(_assistant_content(message)))
 
@@ -94,7 +108,7 @@ def report_review_from_agent_result(result: Any) -> schemas.ReportReviewOutput |
         if isinstance(candidate, schemas.ReportReviewOutput):
             return candidate
         if isinstance(candidate, BaseModel):
-            candidate = candidate.model_dump(mode = "python")
+            candidate = candidate.model_dump(mode="python")
         for _ in range(3):
             if not isinstance(candidate, Mapping) or "findings" in candidate:
                 break
@@ -108,7 +122,11 @@ def report_review_from_agent_result(result: Any) -> schemas.ReportReviewOutput |
             )
             if nested is None:
                 break
-            candidate = nested.model_dump(mode = "python") if isinstance(nested, BaseModel) else nested
+            candidate = (
+                nested.model_dump(mode="python")
+                if isinstance(nested, BaseModel)
+                else nested
+            )
         if not isinstance(candidate, Mapping):
             continue
 
@@ -131,19 +149,19 @@ def report_review_from_agent_result(result: Any) -> schemas.ReportReviewOutput |
                 except JSONDecodeError:
                     break
             if isinstance(finding, BaseModel):
-                finding = finding.model_dump(mode = "python")
+                finding = finding.model_dump(mode="python")
             if not isinstance(finding, Mapping):
                 break
             try:
                 parsed_findings.append(
-                    schemas.ReportReviewFinding.model_validate({
-                        key: finding.get(key) for key in review_fields
-                    }),
+                    schemas.ReportReviewFinding.model_validate(
+                        {key: finding.get(key) for key in review_fields}
+                    ),
                 )
             except ValidationError:
                 break
         else:
-            return schemas.ReportReviewOutput(findings = parsed_findings)
+            return schemas.ReportReviewOutput(findings=parsed_findings)
     return None
 
 
@@ -162,7 +180,10 @@ def chapter_synthesis_from_agent_result(result: Any) -> schemas.ChapterSynthesis
             return synthesis
 
     raw = result.get("raw")
-    for message in [*(result.get("messages") or []), *([raw] if raw is not None else [])]:
+    for message in [
+        *(result.get("messages") or []),
+        *([raw] if raw is not None else []),
+    ]:
         for candidate in _tool_call_arguments(message):
             synthesis = _validate_chapter_synthesis(candidate)
             if synthesis is not None:
@@ -184,7 +205,10 @@ def chapter_synthesis_validation_issues(result: Any) -> list[str]:
     elif isinstance(result, dict):
         candidates = [result.get("structured_response"), result.get("parsed")]
         raw = result.get("raw")
-        for message in [*(result.get("messages") or []), *([raw] if raw is not None else [])]:
+        for message in [
+            *(result.get("messages") or []),
+            *([raw] if raw is not None else []),
+        ]:
             candidates.extend(_tool_call_arguments(message))
             candidates.extend(_json_objects(_assistant_content(message)))
     else:
@@ -205,7 +229,7 @@ def chapter_synthesis_validation_issues(result: Any) -> list[str]:
                         return []
                 issues.extend(
                     f"{'.'.join(str(part) for part in item['loc']) or '$'}:{item['type']}"
-                    for item in error.errors(include_input = False)
+                    for item in error.errors(include_input=False)
                 )
             else:
                 return []
@@ -237,14 +261,16 @@ def book_synthesis_validation_issues(result: Any) -> list[str]:
             except ValidationError as error:
                 issues.extend(
                     f"{'.'.join(str(part) for part in item['loc'])}:{item['type']}"
-                    for item in error.errors(include_input = False)
+                    for item in error.errors(include_input=False)
                 )
             else:
                 return []
     return list(dict.fromkeys(issues)) or ["no_valid_json_object"]
 
 
-def book_synthesis_output_from_agent_result(result: Any) -> schemas.BookSynthesisOutput | None:
+def book_synthesis_output_from_agent_result(
+    result: Any,
+) -> schemas.BookSynthesisOutput | None:
     """Parse a bounded whole-book synthesis response from provider output."""
     for candidate in _book_synthesis_output_candidates(result):
         for unwrapped in _book_synthesis_candidates(candidate):
@@ -293,7 +319,7 @@ def _normalize_book_synthesis_output(value: Any) -> Any:
 
 def _book_synthesis_title(explanation: str) -> str:
     """Derive a readable short title from an explanation omitted by the model."""
-    first_sentence = re.split(r"(?<=[.!?])\s+", explanation.strip(), maxsplit = 1)[0]
+    first_sentence = re.split(r"(?<=[.!?])\s+", explanation.strip(), maxsplit=1)[0]
     title = patterns._WHITESPACE_RE.sub(" ", first_sentence).strip(" -*\t\r\n")
     if len(title) > 100:
         title = title[:97].rsplit(" ", 1)[0].rstrip(" ,;:-") + "…"
@@ -311,20 +337,23 @@ def _validate_chapter_synthesis(value: Any) -> schemas.ChapterSynthesis | None:
                 return schemas.ChapterSynthesis.model_validate(candidate)
             except ValidationError:
                 continue
-        return schemas.ChapterSynthesis.model_validate(guide.model_dump(mode = "python"))
+        return schemas.ChapterSynthesis.model_validate(guide.model_dump(mode="python"))
     return None
 
 
 def _has_chapter_visual_fields(candidate: Mapping[str, Any]) -> bool:
     """Recognize legacy full-synthesis responses while enforcing the compact current contract."""
-    return bool({
-        "source_figures",
-        "diagrams",
-        "equations",
-        "charts",
-        "timelines",
-        "maps",
-    } & candidate.keys())
+    return bool(
+        {
+            "source_figures",
+            "diagrams",
+            "equations",
+            "charts",
+            "timelines",
+            "maps",
+        }
+        & candidate.keys()
+    )
 
 
 def _validate_book_synthesis(value: Any) -> schemas.BookSynthesis | None:
@@ -338,7 +367,7 @@ def _validate_book_synthesis(value: Any) -> schemas.BookSynthesis | None:
 
 def _book_synthesis_output_candidates(result: Any) -> Iterator[Any]:
     if isinstance(result, BaseModel):
-        yield result.model_dump(mode = "python")
+        yield result.model_dump(mode="python")
         return
     if not isinstance(result, Mapping):
         return
@@ -348,10 +377,7 @@ def _book_synthesis_output_candidates(result: Any) -> Iterator[Any]:
     output_fields = set(schemas.BookSynthesisOutput.model_fields)
     accepted_root_fields = output_fields | set(params.BOOK_SYNTHESIS_OUTPUT_ALIASES)
     required_root_fields = output_fields - {"cross_chapter_connections"}
-    has_connections = (
-        "cross_chapter_connections" in result
-        or "connections" in result
-    )
+    has_connections = "cross_chapter_connections" in result or "connections" in result
     if (
         required_root_fields.issubset(result)
         and has_connections
@@ -359,7 +385,10 @@ def _book_synthesis_output_candidates(result: Any) -> Iterator[Any]:
     ):
         yield dict(result)
     raw = result.get("raw")
-    for message in [*(result.get("messages") or []), *([raw] if raw is not None else [])]:
+    for message in [
+        *(result.get("messages") or []),
+        *([raw] if raw is not None else []),
+    ]:
         yield from _tool_call_arguments(message)
         yield from _json_objects(_assistant_content(message))
 
@@ -369,17 +398,25 @@ def _chapter_synthesis_candidates(value: Any) -> Iterator[dict[str, Any]]:
     candidate = value
     for _ in range(4):
         if isinstance(candidate, BaseModel):
-            candidate = candidate.model_dump(mode = "python")
+            candidate = candidate.model_dump(mode="python")
         if not isinstance(candidate, dict):
             return
         yield candidate
         if len(candidate) != 1:
             return
         key, nested = next(iter(candidate.items()))
-        if key not in {"chapter", "data", "output", "response", "result", "section", "synthesis"}:
+        if key not in {
+            "chapter",
+            "data",
+            "output",
+            "response",
+            "result",
+            "section",
+            "synthesis",
+        }:
             return
         if isinstance(nested, BaseModel):
-            nested = nested.model_dump(mode = "python")
+            nested = nested.model_dump(mode="python")
         if not isinstance(nested, dict):
             return
         candidate = nested
@@ -390,7 +427,7 @@ def _book_synthesis_candidates(value: Any) -> Iterator[dict[str, Any]]:
     candidate = value
     for _ in range(4):
         if isinstance(candidate, BaseModel):
-            candidate = candidate.model_dump(mode = "python")
+            candidate = candidate.model_dump(mode="python")
         if not isinstance(candidate, dict):
             return
         yield candidate
@@ -400,7 +437,7 @@ def _book_synthesis_candidates(value: Any) -> Iterator[dict[str, Any]]:
         if key not in {"book", "output", "result", "synthesis"}:
             return
         if isinstance(nested, BaseModel):
-            nested = nested.model_dump(mode = "python")
+            nested = nested.model_dump(mode="python")
         if not isinstance(nested, dict):
             return
         candidate = nested
@@ -437,7 +474,11 @@ def _assistant_content(message: Any) -> str | None:
 
 
 def _tool_call_arguments(message: Any) -> Iterator[dict[str, Any]]:
-    tool_calls = message.get("tool_calls") if isinstance(message, dict) else getattr(message, "tool_calls", None)
+    tool_calls = (
+        message.get("tool_calls")
+        if isinstance(message, dict)
+        else getattr(message, "tool_calls", None)
+    )
     for call in tool_calls or []:
         if not isinstance(call, dict):
             continue
@@ -458,7 +499,8 @@ def _tool_call_arguments(message: Any) -> Iterator[dict[str, Any]]:
                 yield value
 
     additional = (
-        message.get("additional_kwargs") if isinstance(message, dict)
+        message.get("additional_kwargs")
+        if isinstance(message, dict)
         else getattr(message, "additional_kwargs", None)
     ) or {}
     calls = additional.get("tool_calls") if isinstance(additional, dict) else None
@@ -503,13 +545,13 @@ def sha256_text(value: str) -> str:
 
 def canonical_sha256(value: dict[str, Any]) -> str:
     """Hash a JSON-compatible mapping using the stable Distill serialization format."""
-    body = json.dumps(value, ensure_ascii = False, separators = (",", ":"), sort_keys = True)
+    body = json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
     return sha256_text(body)
 
 
 def json_body(value: Any) -> str:
     """Serialize a Distill artifact using stable, compact JSON."""
-    return json.dumps(value, ensure_ascii = False, separators = (",", ":"), sort_keys = True)
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
 def graph_identity(state: Mapping[str, Any]) -> dict[str, Any]:
@@ -556,9 +598,15 @@ def failure_context(
             if match:
                 node = match.group(1)
                 break
-    task = progress.get("current_task") if progress.get("current_node") == node else None
+    task = (
+        progress.get("current_task") if progress.get("current_node") == node else None
+    )
     active_tasks = progress.get("active_tasks")
-    if not isinstance(task, str) and isinstance(active_tasks, Mapping) and isinstance(node, str):
+    if (
+        not isinstance(task, str)
+        and isinstance(active_tasks, Mapping)
+        and isinstance(node, str)
+    ):
         task = active_tasks.get(node)
     status_code = getattr(error, "status_code", None)
     if type(status_code) is not int or not 100 <= status_code <= 599:
@@ -617,7 +665,9 @@ def chapter_structure_id(
 ) -> str:
     """Return one stable identity for a source chapter, independent of its display title."""
     normalized_title = _normalize_source_quote(title).casefold()
-    normalized_path = tuple(_normalize_source_quote(item).casefold() for item in section_path)
+    normalized_path = tuple(
+        _normalize_source_quote(item).casefold() for item in section_path
+    )
     identity = ["source-chapter"]
     if source_entry_id:
         identity.extend(("contents-entry", source_entry_id))
@@ -642,7 +692,7 @@ def source_heading_offsets(
 
     offsets = []
     line_offset = 0
-    lines = markdown.splitlines(keepends = True)
+    lines = markdown.splitlines(keepends=True)
     for start_index, raw_line in enumerate(lines):
         line = raw_line.rstrip("\r\n")
         stripped = line.strip()
@@ -670,7 +720,9 @@ def source_heading_offsets(
             ):
                 offsets.append(heading_offset)
                 break
-            if len(candidate) > len(normalized_title) or not normalized_title.startswith(candidate):
+            if len(candidate) > len(
+                normalized_title
+            ) or not normalized_title.startswith(candidate):
                 break
         line_offset += len(raw_line)
     return offsets
@@ -691,7 +743,7 @@ def split_source_page(
         raise ValueError("max_chars must be at least 100")
     pieces: list[tuple[entities.UnitRef, str]] = []
     part = 0
-    changes = sorted(section_changes or [], key = lambda item: item[0])
+    changes = sorted(section_changes or [], key=lambda item: item[0])
     segments = []
     segment_start = 0
     active_path = list(section_path)
@@ -727,7 +779,9 @@ def split_source_page(
                 continue
             actual_start = markdown.find(text, start, end)
             actual_end = actual_start + len(text)
-            unit_id = stable_id(str(page_number), str(part), source_sha256, sha256_text(text))
+            unit_id = stable_id(
+                str(page_number), str(part), source_sha256, sha256_text(text)
+            )
             ref: entities.UnitRef = {
                 "unit_id": unit_id,
                 "input_key": "",
@@ -745,7 +799,9 @@ def split_source_page(
 
 
 def _normalize_source_quote(value: str) -> str:
-    normalized = unicodedata.normalize("NFKC", value).translate(patterns._QUOTE_TRANSLATION)
+    normalized = unicodedata.normalize("NFKC", value).translate(
+        patterns._QUOTE_TRANSLATION
+    )
     normalized = patterns._SOFT_HYPHEN_RE.sub("", normalized)
     normalized = patterns._LINE_HYPHEN_RE.sub("", normalized)
     return patterns._WHITESPACE_RE.sub(" ", normalized).strip()
@@ -760,7 +816,11 @@ def quote_is_supported(quote: str, source_text: str) -> bool:
 
 def _all_source_refs(report: schemas.StudyGuideDocument):
     yield from report.central_thesis_source_refs
-    for lesson in [*report.key_takeaways, *report.cross_chapter_connections, *report.limitation_notes]:
+    for lesson in [
+        *report.key_takeaways,
+        *report.cross_chapter_connections,
+        *report.limitation_notes,
+    ]:
         yield from lesson.source_refs
     for chapter in report.chapters:
         yield from chapter.overview_source_refs
@@ -781,6 +841,8 @@ def _all_source_refs(report: schemas.StudyGuideDocument):
             yield from option.source_refs
         for action in report.decision_brief.action_plan:
             yield from action.source_refs
+
+
 def _all_evidence_quotes(report: schemas.StudyGuideDocument):
     for reference in _all_source_refs(report):
         yield reference.page_number, reference.quote
@@ -791,11 +853,17 @@ def _all_evidence_quotes(report: schemas.StudyGuideDocument):
             yield from ((quote.page_number, quote.quote) for quote in edge.evidence)
     for equation in report.equations:
         yield from ((quote.page_number, quote.quote) for quote in equation.evidence)
-    charts = [*report.charts, *(chart for chapter in report.chapters for chart in chapter.charts)]
+    charts = [
+        *report.charts,
+        *(chart for chapter in report.chapters for chart in chapter.charts),
+    ]
     for chart in charts:
         for row in chart.dataset.rows:
             yield from ((quote.page_number, quote.quote) for quote in row.evidence)
-    maps = [*report.maps, *(map_spec for chapter in report.chapters for map_spec in chapter.maps)]
+    maps = [
+        *report.maps,
+        *(map_spec for chapter in report.chapters for map_spec in chapter.maps),
+    ]
     for map_spec in maps:
         for feature in map_spec.geojson.features:
             yield from (
@@ -817,8 +885,13 @@ def assess_report_structure(
         raise ValueError("expected_page_count must be positive")
     errors: list[str] = []
     expected_pages = set(expected_page_numbers or range(1, expected_page_count + 1))
-    if not expected_pages or any(type(number) is not int or number < 1 or number > expected_page_count for number in expected_pages):
-        raise ValueError("expected_page_numbers must be non-empty physical page numbers in range")
+    if not expected_pages or any(
+        type(number) is not int or number < 1 or number > expected_page_count
+        for number in expected_pages
+    ):
+        raise ValueError(
+            "expected_page_numbers must be non-empty physical page numbers in range"
+        )
     pages = {
         page["page_number"]: page
         for page in source_pages
@@ -851,7 +924,10 @@ def assess_report_structure(
         errors.append("complete_research_context_has_no_sources")
     # A partial external-search failure is marked unavailable while preserving
     # sources collected successfully from the other chapters.
-    if research.status in {"disabled", "no_results", "unsupported_provider"} and research.sources:
+    if (
+        research.status in {"disabled", "no_results", "unsupported_provider"}
+        and research.sources
+    ):
         errors.append("research_sources_have_an_inconsistent_status")
     research_source_ids = set(research_ids)
     research_sources_by_id = {source.source_id: source for source in research.sources}
@@ -878,20 +954,30 @@ def assess_report_structure(
     if research.findings and research.status not in {"complete", "unavailable"}:
         errors.append("research_findings_have_an_inconsistent_status")
     if report.decision_brief is not None:
-        decision_external_ids = set(report.decision_brief.recommendation.external_source_ids)
-        for item in [*report.decision_brief.options, *report.decision_brief.action_plan]:
+        decision_external_ids = set(
+            report.decision_brief.recommendation.external_source_ids
+        )
+        for item in [
+            *report.decision_brief.options,
+            *report.decision_brief.action_plan,
+        ]:
             decision_external_ids.update(item.external_source_ids)
         if decision_external_ids - verified_external_ids:
-            errors.append("decision_brief_references_external_sources_without_verified_findings")
+            errors.append(
+                "decision_brief_references_external_sources_without_verified_findings"
+            )
 
     substantive_pages = {
-        number for number, page in pages.items()
+        number
+        for number, page in pages.items()
         if page.get("disposition") != "discarded_blank"
     }
     covered_pages = set(report.covered_pages)
     covered_substantive = substantive_pages & covered_pages
     uncovered = sorted(substantive_pages - covered_pages)
-    coverage_rate = len(covered_substantive) / len(substantive_pages) if substantive_pages else 1.0
+    coverage_rate = (
+        len(covered_substantive) / len(substantive_pages) if substantive_pages else 1.0
+    )
     accounted_pages = covered_pages | set(report.uncovered_pages)
     if covered_pages & set(report.uncovered_pages):
         errors.append("report_page_coverage_sets_overlap")
@@ -931,25 +1017,29 @@ def assess_report_structure(
             *report.key_takeaways,
             *report.cross_chapter_connections,
             *report.limitation_notes,
-            *(lesson for chapter in report.chapters for lesson in [*chapter.lessons, *chapter.open_questions]),
+            *(
+                lesson
+                for chapter in report.chapters
+                for lesson in [*chapter.lessons, *chapter.open_questions]
+            ),
         ]
     )
     return schemas.StructuralQuality(
-        expected_page_count = expected_page_count,
-        selected_page_count = len(expected_pages),
-        excluded_page_count = expected_page_count - len(expected_pages),
-        substantive_page_count = len(substantive_pages),
-        covered_substantive_pages = len(covered_substantive),
-        page_coverage_rate = coverage_rate,
-        source_reference_count = len(references),
-        valid_source_reference_count = len(references) - len(citation_errors),
-        evidence_quote_count = len(quotes),
-        supported_evidence_quote_count = supported_quotes,
-        unverified_lesson_count = unverified_count,
-        uncovered_substantive_pages = uncovered,
-        citation_integrity_passed = not citation_errors and set(pages) == expected_pages,
-        quote_support_passed = supported_quotes == len(quotes),
-        errors = sorted(set(errors)),
+        expected_page_count=expected_page_count,
+        selected_page_count=len(expected_pages),
+        excluded_page_count=expected_page_count - len(expected_pages),
+        substantive_page_count=len(substantive_pages),
+        covered_substantive_pages=len(covered_substantive),
+        page_coverage_rate=coverage_rate,
+        source_reference_count=len(references),
+        valid_source_reference_count=len(references) - len(citation_errors),
+        evidence_quote_count=len(quotes),
+        supported_evidence_quote_count=supported_quotes,
+        unverified_lesson_count=unverified_count,
+        uncovered_substantive_pages=uncovered,
+        citation_integrity_passed=not citation_errors and set(pages) == expected_pages,
+        quote_support_passed=supported_quotes == len(quotes),
+        errors=sorted(set(errors)),
     )
 
 
@@ -977,28 +1067,51 @@ def aggregate_human_reviews(reviews: list[schemas.HumanLearningReview]) -> dict:
 
     per_book = {}
     for book_id, book_reviews in sorted(reviews_by_book.items()):
-        source_comprehension = _mean(review.source_comprehension_score for review in book_reviews)
-        guide_comprehension = _mean(review.guide_comprehension_score for review in book_reviews)
-        source_recall = _mean(review.source_delayed_recall_score for review in book_reviews)
-        guide_recall = _mean(review.guide_delayed_recall_score for review in book_reviews)
+        source_comprehension = _mean(
+            review.source_comprehension_score for review in book_reviews
+        )
+        guide_comprehension = _mean(
+            review.guide_comprehension_score for review in book_reviews
+        )
+        source_recall = _mean(
+            review.source_delayed_recall_score for review in book_reviews
+        )
+        guide_recall = _mean(
+            review.guide_delayed_recall_score for review in book_reviews
+        )
         per_book[book_id] = {
             "review_count": len(book_reviews),
             "coverage_rating": _mean(review.coverage_rating for review in book_reviews),
-            "citation_accuracy_rating": _mean(review.citation_accuracy_rating for review in book_reviews),
-            "clarity_rating": _mean(review.clarity_rating for review in book_reviews),
-            "usefulness_rating": _mean(review.usefulness_rating for review in book_reviews),
-            "comprehension_delta": None if source_comprehension is None or guide_comprehension is None else round(
-                guide_comprehension - source_comprehension, 2,
+            "citation_accuracy_rating": _mean(
+                review.citation_accuracy_rating for review in book_reviews
             ),
-            "delayed_recall_delta": None if source_recall is None or guide_recall is None else round(
-                guide_recall - source_recall, 2,
+            "clarity_rating": _mean(review.clarity_rating for review in book_reviews),
+            "usefulness_rating": _mean(
+                review.usefulness_rating for review in book_reviews
+            ),
+            "comprehension_delta": None
+            if source_comprehension is None or guide_comprehension is None
+            else round(
+                guide_comprehension - source_comprehension,
+                2,
+            ),
+            "delayed_recall_delta": None
+            if source_recall is None or guide_recall is None
+            else round(
+                guide_recall - source_recall,
+                2,
             ),
             "time_saved_rate": _mean(
-                (review.source_reading_minutes - review.guide_reading_minutes) / review.source_reading_minutes
+                (review.source_reading_minutes - review.guide_reading_minutes)
+                / review.source_reading_minutes
                 for review in book_reviews
             ),
-            "unsupported_claim_count": sum(len(review.unsupported_claims) for review in book_reviews),
-            "missed_topic_count": sum(len(review.missed_topics) for review in book_reviews),
+            "unsupported_claim_count": sum(
+                len(review.unsupported_claims) for review in book_reviews
+            ),
+            "missed_topic_count": sum(
+                len(review.missed_topics) for review in book_reviews
+            ),
         }
 
     # Weight books equally so a large number of reviews for one title cannot
@@ -1022,7 +1135,12 @@ def aggregate_human_reviews(reviews: list[schemas.HumanLearningReview]) -> dict:
     saved = _mean(book["time_saved_rate"] for book in per_book.values())
     rating_means = {
         field: _mean(book[field] for book in per_book.values())
-        for field in ("coverage_rating", "citation_accuracy_rating", "clarity_rating", "usefulness_rating")
+        for field in (
+            "coverage_rating",
+            "citation_accuracy_rating",
+            "clarity_rating",
+            "usefulness_rating",
+        )
     }
     means = {
         **rating_means,
@@ -1030,16 +1148,26 @@ def aggregate_human_reviews(reviews: list[schemas.HumanLearningReview]) -> dict:
         "guide_comprehension_score": guide_comprehension,
         "source_delayed_recall_score": source_recall,
         "guide_delayed_recall_score": guide_recall,
-        "guide_transfer_score": _mean(review.guide_transfer_score for review in reviews),
-        "time_saved_rate": saved,
-        "comprehension_delta": None if source_comprehension is None or guide_comprehension is None else round(
-            guide_comprehension - source_comprehension, 2,
+        "guide_transfer_score": _mean(
+            review.guide_transfer_score for review in reviews
         ),
-        "delayed_recall_delta": None if source_recall is None or guide_recall is None else round(
-            guide_recall - source_recall, 2,
+        "time_saved_rate": saved,
+        "comprehension_delta": None
+        if source_comprehension is None or guide_comprehension is None
+        else round(
+            guide_comprehension - source_comprehension,
+            2,
+        ),
+        "delayed_recall_delta": None
+        if source_recall is None or guide_recall is None
+        else round(
+            guide_recall - source_recall,
+            2,
         ),
     }
-    no_critical_review_findings = all(book["unsupported_claim_count"] == 0 for book in per_book.values())
+    no_critical_review_findings = all(
+        book["unsupported_claim_count"] == 0 for book in per_book.values()
+    )
     each_book_meets_quality_floor = all(
         book["coverage_rating"] is not None
         and book["coverage_rating"] >= params.MIN_COVERAGE_RATING
@@ -1082,7 +1210,9 @@ def aggregate_human_reviews(reviews: list[schemas.HumanLearningReview]) -> dict:
         "reviewed_book_count": len(reviews_by_book),
         "per_book": per_book,
         "means": means,
-        "unsupported_claim_count": sum(len(review.unsupported_claims) for review in reviews),
+        "unsupported_claim_count": sum(
+            len(review.unsupported_claims) for review in reviews
+        ),
         "missed_topic_count": sum(len(review.missed_topics) for review in reviews),
         "small_beta_gate_passed": eligible,
     }
@@ -1100,9 +1230,13 @@ def group_by_section(
 ) -> list[tuple[tuple[str, ...], list[entities.UnitRef]]]:
     groups: dict[tuple[str, ...], list[entities.UnitRef]] = {}
     for ref in refs:
-        path = tuple(part.strip() for part in ref["section_path"] if part.strip()) or ("Unassigned material",)
+        path = tuple(part.strip() for part in ref["section_path"] if part.strip()) or (
+            "Unassigned material",
+        )
         groups.setdefault(path, []).append(ref)
-    return sorted(groups.items(), key = lambda item: min(ref["page_number"] for ref in item[1]))
+    return sorted(
+        groups.items(), key=lambda item: min(ref["page_number"] for ref in item[1])
+    )
 
 
 def _repeated_parent_chapter_entries(
@@ -1132,7 +1266,7 @@ def _repeated_parent_chapter_entries(
                 title_counts.setdefault(key, []).append(entry)
 
         preferred = title_counts.get(title_key, []) if title_key else []
-        dominant = max(title_counts.values(), key = len, default = [])
+        dominant = max(title_counts.values(), key=len, default=[])
         parent_group = preferred if len(preferred) >= len(dominant) * 0.6 else dominant
         parent_ids = {
             entry.get("entry_id")
@@ -1152,7 +1286,8 @@ def _repeated_parent_chapter_entries(
             continue
 
         children = [
-            entry for entry in by_level.get(level + 1, [])
+            entry
+            for entry in by_level.get(level + 1, [])
             if entry.get("parent_entry_id") in parent_ids
         ]
         distinct_child_titles = {
@@ -1203,14 +1338,16 @@ def _sequential_numbered_content_entry_ids(
         ):
             continue
         match = patterns._DISTILL_NUMBERED_TITLE.match(title.strip())
-        if match is None or patterns._DISTILL_NUMBERED_CHAPTER_TITLE.match(title.strip()):
+        if match is None or patterns._DISTILL_NUMBERED_CHAPTER_TITLE.match(
+            title.strip()
+        ):
             continue
         by_level.setdefault(level, {}).setdefault(int(match.group(1)), entry_id)
 
     selected: set[str] = set()
     for numbered_by_value in by_level.values():
         sequence = []
-        for expected in range(1, max(numbered_by_value, default = 0) + 1):
+        for expected in range(1, max(numbered_by_value, default=0) + 1):
             entry_id = numbered_by_value.get(expected)
             if entry_id is None:
                 break
@@ -1228,11 +1365,12 @@ def processed_contents_structure(
     """Derive Distill section paths and chapter ranges from the displayed processed-book contents."""
     page_rows = sorted(
         (
-            page for page in pages
+            page
+            for page in pages
             if type(page.get("source_page_number")) is int
             and type(page.get("processed_page_number")) is int
         ),
-        key = lambda page: page["processed_page_number"],
+        key=lambda page: page["processed_page_number"],
     )
     if not page_rows:
         return {}, [], []
@@ -1240,15 +1378,18 @@ def processed_contents_structure(
     page_by_source_number = {page["source_page_number"]: page for page in page_rows}
 
     entries = [
-        (index, entry) for index, entry in enumerate(contents)
+        (index, entry)
+        for index, entry in enumerate(contents)
         if isinstance(entry.get("title"), str)
         and entry["title"].strip()
         and type(entry.get("processed_page_number")) is int
         and type(entry.get("source_page_number")) is int
     ]
-    entries.sort(key = lambda row: (row[1]["processed_page_number"], row[0]))
+    entries.sort(key=lambda row: (row[1]["processed_page_number"], row[0]))
 
-    repeated_parent_ids, promoted_child_ids = _repeated_parent_chapter_entries(entries, book_title)
+    repeated_parent_ids, promoted_child_ids = _repeated_parent_chapter_entries(
+        entries, book_title
+    )
     sequential_numbered_ids = _sequential_numbered_content_entry_ids(
         entries,
         repeated_parent_ids,
@@ -1268,7 +1409,11 @@ def processed_contents_structure(
         level = max(1, min(requested_level if type(requested_level) is int else 1, 8))
         while stack and stack[-1][0] >= level:
             stack.pop()
-        path = [*stack[-1][1], entry["title"].strip()] if stack else [entry["title"].strip()]
+        path = (
+            [*stack[-1][1], entry["title"].strip()]
+            if stack
+            else [entry["title"].strip()]
+        )
         stack.append((level, path))
         processed_page_number = entry["processed_page_number"]
         entry_id = entry.get("entry_id")
@@ -1282,7 +1427,10 @@ def processed_contents_structure(
         if is_chapter_heading:
             page = page_by_source_number.get(entry["source_page_number"], {})
             role = page.get("role")
-            is_appendix = re.match(r"^appendix(?:\s|$)", entry["title"].strip(), re.IGNORECASE) is not None
+            is_appendix = (
+                re.match(r"^appendix(?:\s|$)", entry["title"].strip(), re.IGNORECASE)
+                is not None
+            )
             ignored_role = role in {"preface", "navigation", "legal", "noise"} or (
                 role == "reference" and not is_appendix
             )
@@ -1319,22 +1467,31 @@ def processed_contents_structure(
                     f"{entry['source_page_number']} was ignored in favor of a reviewed chapter boundary."
                 )
         chapter_candidates = [
-            item for item in chapter_candidates if id(item[1]) not in uncertain_duplicate_entries
+            item
+            for item in chapter_candidates
+            if id(item[1]) not in uncertain_duplicate_entries
         ]
-        events = [event for event in events if id(event[2]) not in uncertain_duplicate_entries]
+        events = [
+            event for event in events if id(event[2]) not in uncertain_duplicate_entries
+        ]
 
     section_paths: dict[int, list[str]] = {}
     event_index = 0
     active_path: list[str] = []
     for page in page_rows:
-        while event_index < len(events) and events[event_index][0] <= page["processed_page_number"]:
+        while (
+            event_index < len(events)
+            and events[event_index][0] <= page["processed_page_number"]
+        ):
             active_path = events[event_index][1]
             event_index += 1
         section_paths[page["source_page_number"]] = list(active_path)
 
     titled_chapters = [
-        row for row in chapter_candidates
-        if row[1].get("entry_id") not in repeated_parent_ids and (
+        row
+        for row in chapter_candidates
+        if row[1].get("entry_id") not in repeated_parent_ids
+        and (
             patterns._DISTILL_CHAPTER_HEADING.match(row[1]["title"].strip())
             or patterns._DISTILL_NUMBERED_CHAPTER_TITLE.match(row[1]["title"].strip())
             or row[1].get("entry_id") in promoted_child_ids
@@ -1342,12 +1499,14 @@ def processed_contents_structure(
         )
     ]
     selected_chapters = titled_chapters or [
-        row for row in chapter_candidates
-        if row[1].get("level") == 1 and row[1].get("entry_id") not in repeated_parent_ids
+        row
+        for row in chapter_candidates
+        if row[1].get("level") == 1
+        and row[1].get("entry_id") not in repeated_parent_ids
     ]
     chapter_starts = sorted(
         selected_chapters,
-        key = lambda row: (
+        key=lambda row: (
             row[0],
             0 if type(row[1].get("source_outline_index")) is int else 1,
             row[1].get("source_outline_index")
@@ -1358,7 +1517,9 @@ def processed_contents_structure(
     last_source_page = max(page["source_page_number"] for page in page_rows)
     chapters = []
     for index, (first_page, entry, path) in enumerate(chapter_starts):
-        next_first_page = chapter_starts[index + 1][0] if index + 1 < len(chapter_starts) else None
+        next_first_page = (
+            chapter_starts[index + 1][0] if index + 1 < len(chapter_starts) else None
+        )
         last_page = (
             first_page
             if next_first_page == first_page
@@ -1368,16 +1529,18 @@ def processed_contents_structure(
         )
         if last_page < first_page:
             continue
-        chapters.append({
-            "title": entry["title"].strip(),
-            "section_path": path,
-            "first_page": first_page,
-            "last_page": min(last_page, last_source_page),
-            "source_entry_id": entry.get("entry_id") or None,
-            "parent_entry_id": entry.get("parent_entry_id"),
-            "source_outline_index": entry.get("source_outline_index"),
-            "chapter_order": index,
-        })
+        chapters.append(
+            {
+                "title": entry["title"].strip(),
+                "section_path": path,
+                "first_page": first_page,
+                "last_page": min(last_page, last_source_page),
+                "source_entry_id": entry.get("entry_id") or None,
+                "parent_entry_id": entry.get("parent_entry_id"),
+                "source_outline_index": entry.get("source_outline_index"),
+                "chapter_order": index,
+            }
+        )
     return section_paths, chapters, sorted(set(mapping_notes))
 
 
@@ -1391,7 +1554,13 @@ def infer_numbered_chapter_structure(
     pages = sorted(headings_by_page)
     part_markers: list[dict[str, Any]] = []
     for page_number in pages:
-        if roles_by_page.get(page_number) in {"preface", "navigation", "legal", "noise", "reference"}:
+        if roles_by_page.get(page_number) in {
+            "preface",
+            "navigation",
+            "legal",
+            "noise",
+            "reference",
+        }:
             continue
         for heading in headings_by_page[page_number]:
             match = patterns._DISTILL_PART_HEADING.match(heading.strip())
@@ -1408,29 +1577,45 @@ def infer_numbered_chapter_structure(
                                 value.strip()
                                 for value in candidate_headings
                                 if value.strip()
-                                and patterns._DISTILL_NUMBER_ONLY.fullmatch(value.strip()) is None
-                                and patterns._DISTILL_NUMBERED_TITLE.match(value.strip()) is None
-                                and patterns._DISTILL_PART_HEADING.match(value.strip()) is None
+                                and patterns._DISTILL_NUMBER_ONLY.fullmatch(
+                                    value.strip()
+                                )
+                                is None
+                                and patterns._DISTILL_NUMBERED_TITLE.match(
+                                    value.strip()
+                                )
+                                is None
+                                and patterns._DISTILL_PART_HEADING.match(value.strip())
+                                is None
                                 and _structure_title_key(value) != title_key
-                                and _structure_title_key(value) not in {"contents", "table of contents"}
+                                and _structure_title_key(value)
+                                not in {"contents", "table of contents"}
                             ),
                             None,
                         )
                         if candidate:
                             remainder = candidate
                             break
-            part_markers.append({
-                "page": page_number,
-                "title": (
-                    f"{label}: {remainder}"
-                    if remainder and remainder.casefold() not in label.casefold()
-                    else label
-                ),
-            })
+            part_markers.append(
+                {
+                    "page": page_number,
+                    "title": (
+                        f"{label}: {remainder}"
+                        if remainder and remainder.casefold() not in label.casefold()
+                        else label
+                    ),
+                }
+            )
 
     numbered: dict[int, dict[str, Any]] = {}
     for page_number in pages:
-        if roles_by_page.get(page_number) in {"preface", "navigation", "legal", "noise", "reference"}:
+        if roles_by_page.get(page_number) in {
+            "preface",
+            "navigation",
+            "legal",
+            "noise",
+            "reference",
+        }:
             continue
         page_headings = headings_by_page[page_number]
         for heading_index, raw_heading in enumerate(page_headings):
@@ -1458,17 +1643,23 @@ def infer_numbered_chapter_structure(
                         for value in headings_by_page[candidate_page]
                     ):
                         break
-                    start_index = heading_index + 1 if candidate_page == page_number else 0
+                    start_index = (
+                        heading_index + 1 if candidate_page == page_number else 0
+                    )
                     chapter_title = next(
                         (
                             value.strip()
                             for value in headings_by_page[candidate_page][start_index:]
                             if value.strip()
-                            and patterns._DISTILL_NUMBER_ONLY.fullmatch(value.strip()) is None
-                            and patterns._DISTILL_NUMBERED_TITLE.match(value.strip()) is None
-                            and patterns._DISTILL_PART_HEADING.match(value.strip()) is None
+                            and patterns._DISTILL_NUMBER_ONLY.fullmatch(value.strip())
+                            is None
+                            and patterns._DISTILL_NUMBERED_TITLE.match(value.strip())
+                            is None
+                            and patterns._DISTILL_PART_HEADING.match(value.strip())
+                            is None
                             and _structure_title_key(value) != title_key
-                            and _structure_title_key(value) not in {"contents", "table of contents"}
+                            and _structure_title_key(value)
+                            not in {"contents", "table of contents"}
                         ),
                         "",
                     )
@@ -1498,7 +1689,9 @@ def infer_numbered_chapter_structure(
             ):
                 numbered[number] = candidate
 
-    ordered = sorted(numbered.values(), key = lambda item: (item["marker_page"], item["heading_index"]))
+    ordered = sorted(
+        numbered.values(), key=lambda item: (item["marker_page"], item["heading_index"])
+    )
     sequence = []
     expected_number = 1
     for item in ordered:
@@ -1514,7 +1707,11 @@ def infer_numbered_chapter_structure(
     chapter_starts = []
     for item in sequence:
         active_part = next(
-            (part for part in reversed(part_markers) if part["page"] <= item["marker_page"]),
+            (
+                part
+                for part in reversed(part_markers)
+                if part["page"] <= item["marker_page"]
+            ),
             None,
         )
         first_page = item["marker_page"]
@@ -1524,43 +1721,53 @@ def infer_numbered_chapter_structure(
             for earlier in sequence
         ):
             first_page = active_part["page"]
-        chapter_starts.append({
-            **item,
-            "first_page": first_page,
-            "part": active_part,
-        })
+        chapter_starts.append(
+            {
+                **item,
+                "first_page": first_page,
+                "part": active_part,
+            }
+        )
 
     last_page = max(
         (
-            page for page in pages
-            if roles_by_page.get(page) not in {"preface", "navigation", "legal", "noise", "reference"}
+            page
+            for page in pages
+            if roles_by_page.get(page)
+            not in {"preface", "navigation", "legal", "noise", "reference"}
         ),
-        default = max(pages),
+        default=max(pages),
     )
     chapters = []
     for index, item in enumerate(chapter_starts):
-        next_page = chapter_starts[index + 1]["first_page"] if index + 1 < len(chapter_starts) else None
+        next_page = (
+            chapter_starts[index + 1]["first_page"]
+            if index + 1 < len(chapter_starts)
+            else None
+        )
         end_page = next_page - 1 if next_page is not None else last_page
         if end_page < item["first_page"]:
             continue
         section_path = [item["title"]]
         if item["part"] is not None:
             section_path.insert(0, item["part"]["title"])
-        chapters.append({
-            "title": item["title"],
-            "section_path": section_path,
-            "first_page": item["first_page"],
-            "last_page": end_page,
-            "source_entry_id": stable_id(
-                "inferred-numbered-chapter",
-                str(item["number"]),
-                str(item["marker_page"]),
-                item["title"],
-            ),
-            "parent_entry_id": None,
-            "chapter_order": index,
-            "structure_inference": "sequential_numbered_page_headings",
-        })
+        chapters.append(
+            {
+                "title": item["title"],
+                "section_path": section_path,
+                "first_page": item["first_page"],
+                "last_page": end_page,
+                "source_entry_id": stable_id(
+                    "inferred-numbered-chapter",
+                    str(item["number"]),
+                    str(item["marker_page"]),
+                    item["title"],
+                ),
+                "parent_entry_id": None,
+                "chapter_order": index,
+                "structure_inference": "sequential_numbered_page_headings",
+            }
+        )
     return chapters
 
 
@@ -1592,30 +1799,53 @@ def infer_heading_chapter_structure(
                 or len(key.split()) > 20
                 or not key
                 or key == title_key
-                or key in {"contents", "table of contents", "brief contents", "references", "index"}
+                or key
+                in {
+                    "contents",
+                    "table of contents",
+                    "brief contents",
+                    "references",
+                    "index",
+                }
                 or patterns._DISTILL_NUMBERED_TITLE.match(title)
                 or patterns._DISTILL_NUMBER_ONLY.fullmatch(title)
                 or patterns._DISTILL_PART_HEADING.match(title)
             ):
                 continue
-            level = levels[index] if index < len(levels) and type(levels[index]) is int else 1
-            eligible.append({"title": title, "key": key, "page": page_number, "index": index, "level": level})
+            level = (
+                levels[index]
+                if index < len(levels) and type(levels[index]) is int
+                else 1
+            )
+            eligible.append(
+                {
+                    "title": title,
+                    "key": key,
+                    "page": page_number,
+                    "index": index,
+                    "level": level,
+                }
+            )
     level_pages: dict[int, set[int]] = {}
     for item in eligible:
         level_pages.setdefault(item["level"], set()).add(item["page"])
-    plausible_levels = [level for level, pages in level_pages.items() if len(pages) >= 3]
-    chapter_level = min(plausible_levels or level_pages, default = 1)
+    plausible_levels = [
+        level for level, pages in level_pages.items() if len(pages) >= 3
+    ]
+    chapter_level = min(plausible_levels or level_pages, default=1)
     candidates = []
     seen_titles: set[str] = set()
     for item in eligible:
         if item["level"] != chapter_level or item["key"] in seen_titles:
             continue
         seen_titles.add(item["key"])
-        candidates.append({
-            "title": item["title"],
-            "page": item["page"],
-            "heading_index": item["index"],
-        })
+        candidates.append(
+            {
+                "title": item["title"],
+                "page": item["page"],
+                "heading_index": item["index"],
+            }
+        )
 
     if len(candidates) < 3:
         return []
@@ -1624,22 +1854,26 @@ def infer_heading_chapter_structure(
         return []
     chapters = []
     for index, item in enumerate(candidates):
-        next_page = candidates[index + 1]["page"] if index + 1 < len(candidates) else None
+        next_page = (
+            candidates[index + 1]["page"] if index + 1 < len(candidates) else None
+        )
         last_page = next_page - 1 if next_page is not None else max(headings_by_page)
-        chapters.append({
-            "title": item["title"],
-            "section_path": [item["title"]],
-            "first_page": item["page"],
-            "last_page": max(item["page"], last_page),
-            "source_entry_id": stable_id(
-                "inferred-heading-chapter",
-                str(item["page"]),
-                item["title"],
-            ),
-            "parent_entry_id": None,
-            "chapter_order": index,
-            "structure_inference": "top_level_source_page_headings",
-        })
+        chapters.append(
+            {
+                "title": item["title"],
+                "section_path": [item["title"]],
+                "first_page": item["page"],
+                "last_page": max(item["page"], last_page),
+                "source_entry_id": stable_id(
+                    "inferred-heading-chapter",
+                    str(item["page"]),
+                    item["title"],
+                ),
+                "parent_entry_id": None,
+                "chapter_order": index,
+                "structure_inference": "top_level_source_page_headings",
+            }
+        )
     return chapters
 
 
@@ -1649,7 +1883,11 @@ def arbitrate_chapter_structure(
     outline_provenance: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Select a stronger source-backed candidate while retaining both candidates for audit."""
-    status = outline_provenance.get("status") if isinstance(outline_provenance, Mapping) else None
+    status = (
+        outline_provenance.get("status")
+        if isinstance(outline_provenance, Mapping)
+        else None
+    )
     use_inferred = (
         status != "usable"
         and len(inferred_chapters) >= 3
@@ -1673,10 +1911,14 @@ def arbitrate_chapter_structure(
 
 
 def _structure_title_key(value: str) -> str:
-    return " ".join(re.findall(r"[a-z0-9]+", unicodedata.normalize("NFKC", value).casefold()))
+    return " ".join(
+        re.findall(r"[a-z0-9]+", unicodedata.normalize("NFKC", value).casefold())
+    )
 
 
-def validate_synthesis_unit_ids(unit_ids: Iterable[str], available_ids: set[str]) -> list[str]:
+def validate_synthesis_unit_ids(
+    unit_ids: Iterable[str], available_ids: set[str]
+) -> list[str]:
     selected = list(dict.fromkeys(unit_ids))
     if not selected:
         raise ValueError("synthesis must cite at least one extracted learning unit")

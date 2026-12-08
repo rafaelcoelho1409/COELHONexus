@@ -1,4 +1,5 @@
 """Resource handlers for BD Distill progress, artifacts, and retrieval schemas."""
+
 from __future__ import annotations
 import domains
 from .... import tools
@@ -16,10 +17,14 @@ class BookDistillationResources:
         return await tools.distill.book_distillation.service.read_run(book_id, run_id)
 
     async def report(self, book_id: str, run_id: str) -> dict:
-        return await tools.distill.book_distillation.service.read_report(book_id, run_id)
+        return await tools.distill.book_distillation.service.read_report(
+            book_id, run_id
+        )
 
     async def retrieval_context(self, book_id: str, run_id: str) -> dict:
-        return await tools.distill.book_distillation.service.read_retrieval_context(book_id, run_id)
+        return await tools.distill.book_distillation.service.read_retrieval_context(
+            book_id, run_id
+        )
 
     def elasticsearch_schema(self) -> dict[str, Any]:
         return domains.bd.ingestion.source.retrieval.domain.elasticsearch_schema()

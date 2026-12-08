@@ -1,4 +1,5 @@
 """Typed FastMCP handler for one-shot YCS Ask."""
+
 from __future__ import annotations
 from . import params, schemas, service
 
@@ -17,13 +18,23 @@ class YCSAskTools:
         ],
         mode: schemas.AskMode | None = None,
         channel_ids: Annotated[
-            list[Annotated[str, Field(min_length=1, max_length=params.MAX_CHANNEL_ID_CHARS)]],
+            list[
+                Annotated[
+                    str, Field(min_length=1, max_length=params.MAX_CHANNEL_ID_CHARS)
+                ]
+            ],
             Field(max_length=params.MAX_CHANNEL_IDS),
-        ] | None = None,
+        ]
+        | None = None,
         sub_questions: Annotated[
-            list[Annotated[str, Field(min_length=1, max_length=params.MAX_SUB_QUESTION_CHARS)]],
+            list[
+                Annotated[
+                    str, Field(min_length=1, max_length=params.MAX_SUB_QUESTION_CHARS)
+                ]
+            ],
             Field(max_length=params.MAX_SUB_QUESTIONS),
-        ] | None = None,
+        ]
+        | None = None,
     ) -> schemas.AskResult:
         """Answer from indexed YCS transcripts and return video citations.
 

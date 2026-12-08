@@ -1,4 +1,5 @@
 """Chunk and embed indexed transcript documents into Qdrant."""
+
 from __future__ import annotations
 import domains
 from .... import graphs
@@ -53,8 +54,13 @@ async def index_vectors(
                     f"{type(error).__name__}: {error}",
                     part_totals.get(video_id),
                 )
-                logger.exception(f"[ycs:ingestion:graph] Qdrant node failed for {video_id}")
-                return {"video_id": video_id, "error": f"{type(error).__name__}: {error}"}
+                logger.exception(
+                    f"[ycs:ingestion:graph] Qdrant node failed for {video_id}"
+                )
+                return {
+                    "video_id": video_id,
+                    "error": f"{type(error).__name__}: {error}",
+                }
 
     try:
         outcomes = await asyncio.gather(*(process(video_id) for video_id in video_ids))
@@ -67,8 +73,12 @@ async def index_vectors(
                 for outcome in outcomes
                 if "result" in outcome and "error" not in outcome
             ],
-            "failed_ids": [outcome["video_id"] for outcome in outcomes if "error" in outcome],
-            "cancelled_ids": [outcome["video_id"] for outcome in outcomes if outcome.get("cancelled")],
+            "failed_ids": [
+                outcome["video_id"] for outcome in outcomes if "error" in outcome
+            ],
+            "cancelled_ids": [
+                outcome["video_id"] for outcome in outcomes if outcome.get("cancelled")
+            ],
             "outcomes": outcomes,
         },
     }

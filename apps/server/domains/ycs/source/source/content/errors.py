@@ -1,4 +1,5 @@
 """Exceptions raised by the YCS Source yt-dlp subprocess wrapper."""
+
 from __future__ import annotations
 
 

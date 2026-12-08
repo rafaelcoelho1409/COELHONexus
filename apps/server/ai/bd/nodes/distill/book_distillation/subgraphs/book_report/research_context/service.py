@@ -1,4 +1,5 @@
 """Gather optional external research and persist its attributed context."""
+
 from __future__ import annotations
 import ai, domains
 from ....... import graphs, skills
@@ -17,10 +18,13 @@ def _prioritized_source_ids(result: dict[str, Any], maximum: int) -> list[str]:
     if not isinstance(chapter_queries, list) or maximum <= 0:
         return []
     source_lists = [
-        list(dict.fromkeys(
-            source_id for source_id in item.get("source_ids", [])
-            if isinstance(source_id, str) and source_id
-        ))
+        list(
+            dict.fromkeys(
+                source_id
+                for source_id in item.get("source_ids", [])
+                if isinstance(source_id, str) and source_id
+            )
+        )
         for item in chapter_queries
         if isinstance(item, dict) and isinstance(item.get("source_ids"), list)
     ]
@@ -58,7 +62,9 @@ async def _read_research_source_leads(
     for source_id in source_ids:
         try:
             response = json.loads(
-                await ai.bd.tools.web_search.service.read_search_source(search_session, source_id),
+                await ai.bd.tools.web_search.service.read_search_source(
+                    search_session, source_id
+                ),
             )
         except Exception as error:  # noqa: BLE001 — optional external research must not block the book guide.
             logger.warning(
@@ -82,16 +88,18 @@ async def _read_research_source_leads(
         chapter_ids = source.get("chapter_ids")
         if not isinstance(chapter_ids, list):
             chapter_ids = []
-        readable.append({
-            "source_id": source_id,
-            "title": str(source.get("title") or "")[:240],
-            "url": str(source.get("url") or "")[:2048],
-            "chapter_ids": ", ".join(
-                item for item in chapter_ids if isinstance(item, str)
-            )[:500],
-            "full_text_sha256": str(source["full_text_sha256"]),
-            "text": text[:6000],
-        })
+        readable.append(
+            {
+                "source_id": source_id,
+                "title": str(source.get("title") or "")[:240],
+                "url": str(source.get("url") or "")[:2048],
+                "chapter_ids": ", ".join(
+                    item for item in chapter_ids if isinstance(item, str)
+                )[:500],
+                "full_text_sha256": str(source["full_text_sha256"]),
+                "text": text[:6000],
+            }
+        )
     return readable
 
 
@@ -102,13 +110,17 @@ def _web_search_research_hints(state: dict[str, Any]) -> list[dict[str, str]]:
     if not isinstance(records, list):
         return []
     hints = []
-    chapter_titles = {
-        item.get("chapter_id"): item.get("title")
-        for item in result.get("chapter_queries", [])
-        if isinstance(item, dict)
-        and isinstance(item.get("chapter_id"), str)
-        and isinstance(item.get("title"), str)
-    } if isinstance(result, dict) and isinstance(result.get("chapter_queries"), list) else {}
+    chapter_titles = (
+        {
+            item.get("chapter_id"): item.get("title")
+            for item in result.get("chapter_queries", [])
+            if isinstance(item, dict)
+            and isinstance(item.get("chapter_id"), str)
+            and isinstance(item.get("title"), str)
+        }
+        if isinstance(result, dict) and isinstance(result.get("chapter_queries"), list)
+        else {}
+    )
     hint_limit = domains.bd.distill.ai.params.WEB_SEARCH_MAX_RESEARCH_HINTS
     if len(records) > hint_limit:
         # Preserve at least one lead from every chapter when the hint budget allows;
@@ -122,7 +134,9 @@ def _web_search_research_hints(state: dict[str, Any]) -> list[dict[str, str]]:
                 continue
             for index, record in enumerate(records):
                 citation = record.get("citation") if isinstance(record, dict) else None
-                chapter_ids = citation.get("chapter_ids") if isinstance(citation, dict) else None
+                chapter_ids = (
+                    citation.get("chapter_ids") if isinstance(citation, dict) else None
+                )
                 if isinstance(chapter_ids, list) and chapter_id in chapter_ids:
                     if index not in selected_index_set:
                         selected_indexes.append(index)
@@ -158,14 +172,18 @@ def _web_search_research_hints(state: dict[str, Any]) -> list[dict[str, str]]:
                 value = citation.get(key)
             if isinstance(value, str) and value.strip():
                 hint[key] = value[:500]
-        chapter_ids = citation.get("chapter_ids") if isinstance(citation, dict) else None
+        chapter_ids = (
+            citation.get("chapter_ids") if isinstance(citation, dict) else None
+        )
         if isinstance(chapter_ids, list):
             hint["chapter_ids"] = ", ".join(
                 str(chapter_id)[:100]
                 for chapter_id in chapter_ids
                 if isinstance(chapter_id, str)
             )[:500]
-            chapter_labels = [chapter_titles.get(chapter_id) for chapter_id in chapter_ids]
+            chapter_labels = [
+                chapter_titles.get(chapter_id) for chapter_id in chapter_ids
+            ]
             hint["chapter_titles"] = "; ".join(
                 label for label in chapter_labels if isinstance(label, str)
             )[:500]
@@ -178,7 +196,9 @@ async def _write_research_context(
     state: dict[str, Any],
     synthesis: domains.bd.distill.ai.schemas.BookSynthesis,
 ) -> str:
-    key = domains.bd.distill.ai.keys.research_context_key(state["book_id"], state["run_id"])
+    key = domains.bd.distill.ai.keys.research_context_key(
+        state["book_id"], state["run_id"]
+    )
     if await dependencies.storage.exists(key):
         context = domains.bd.distill.ai.schemas.ResearchContext.model_validate_json(
             await dependencies.storage.read_text(key),
@@ -186,7 +206,7 @@ async def _write_research_context(
         return key
 
     if not dependencies.research_enabled:
-        context = domains.bd.distill.ai.schemas.ResearchContext(status = "disabled")
+        context = domains.bd.distill.ai.schemas.ResearchContext(status="disabled")
     else:
         title = str(state.get("title") or "Book")
         search_session = dependencies.research_search_session
@@ -206,9 +226,13 @@ async def _write_research_context(
             queries = web_search_result.get("queries")
             evidence = web_search_result.get("evidence")
             if isinstance(queries, list):
-                search_session.max_queries = max(search_session.max_queries, len(queries))
+                search_session.max_queries = max(
+                    search_session.max_queries, len(queries)
+                )
             if isinstance(evidence, list):
-                search_session.max_sources = max(search_session.max_sources, len(evidence))
+                search_session.max_sources = max(
+                    search_session.max_sources, len(evidence)
+                )
         ai.bd.tools.web_search.service.restore_search_session(
             search_session,
             state.get("web_search_result"),
@@ -217,7 +241,10 @@ async def _write_research_context(
             search_session,
             web_search_result if isinstance(web_search_result, dict) else {},
         )
-        if search_session.error_type == "SearchReadToolUnavailable" and not preloaded_sources:
+        if (
+            search_session.error_type == "SearchReadToolUnavailable"
+            and not preloaded_sources
+        ):
             analysis_error_type = search_session.error_type
             logger.warning(
                 "[bd-distill] skipping research analysis because Search MCP has no source reader run=%s",
@@ -227,7 +254,9 @@ async def _write_research_context(
             try:
                 research_payload = {
                     "book_title": title,
-                    "book_synthesis": domains.bd.distill.ai.synthesize.domain.book_summary(synthesis),
+                    "book_synthesis": domains.bd.distill.ai.synthesize.domain.book_summary(
+                        synthesis
+                    ),
                     "preliminary_search_results": _web_search_research_hints(state),
                     "verified_full_text_sources": preloaded_sources,
                     "preliminary_search_results_instructions": (
@@ -240,24 +269,41 @@ async def _write_research_context(
                     ),
                 }
                 with domains.settings.llm_counter.service.llm_context(
-                    ns = "bd", run_id = state["run_id"], node_id = "research_analyst", stage = "distill",
+                    ns="bd",
+                    run_id=state["run_id"],
+                    node_id="research_analyst",
+                    stage="distill",
                 ):
                     result = await domains.settings.chat.service.resilient_ainvoke(
-                        lambda: dependencies.research_analyst.ainvoke({
-                            "messages": [{
-                                "role": "user",
-                                "content": json.dumps(research_payload, ensure_ascii = False),
-                            }],
-                            "files": skills.service.files_for("distill_research_analyst"),
-                        }, config = {
-                            "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
-                        }, context = search_session),
-                        attempts = domains.bd.distill.ai.params.OPTIONAL_RESEARCH_PROVIDER_ATTEMPTS,
-                        wait_base_s = domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
+                        lambda: dependencies.research_analyst.ainvoke(
+                            {
+                                "messages": [
+                                    {
+                                        "role": "user",
+                                        "content": json.dumps(
+                                            research_payload, ensure_ascii=False
+                                        ),
+                                    }
+                                ],
+                                "files": skills.service.files_for(
+                                    "distill_research_analyst"
+                                ),
+                            },
+                            config={
+                                "callbacks": [
+                                    domains.settings.llm_counter.service.LLMCounterCallback()
+                                ],
+                            },
+                            context=search_session,
+                        ),
+                        attempts=domains.bd.distill.ai.params.OPTIONAL_RESEARCH_PROVIDER_ATTEMPTS,
+                        wait_base_s=domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
                     )
-                analysis = domains.bd.distill.ai.domain.structured_model_from_agent_result(
-                    result,
-                    domains.bd.distill.ai.schemas.ResearchAnalysisOutput,
+                analysis = (
+                    domains.bd.distill.ai.domain.structured_model_from_agent_result(
+                        result,
+                        domains.bd.distill.ai.schemas.ResearchAnalysisOutput,
+                    )
                 )
             except Exception as error:  # noqa: BLE001 — optional external research never fails Distill.
                 analysis_error_type = type(error).__name__
@@ -276,7 +322,8 @@ async def _write_research_context(
         allowed_source_ids = {source.source_id for source in sources}
         source_by_id = {source.source_id: source for source in sources}
         readable_source_ids = {
-            source_id for source_id in search_session.source_texts
+            source_id
+            for source_id in search_session.source_texts
             if source_id in allowed_source_ids
         }
         research_status = search_session.status
@@ -285,11 +332,15 @@ async def _write_research_context(
             analysis_error_type = analysis_error_type or "NoSearchQueriesExecuted"
         elif research_status == "disabled":
             research_status = "unavailable"
-            analysis_error_type = analysis_error_type or "SearchDisabledDuringEnabledRun"
+            analysis_error_type = (
+                analysis_error_type or "SearchDisabledDuringEnabledRun"
+            )
         findings = []
         if isinstance(analysis, domains.bd.distill.ai.schemas.ResearchAnalysisOutput):
             for finding in analysis.findings:
-                quote_source_ids = {quote.source_id for quote in finding.evidence_quotes}
+                quote_source_ids = {
+                    quote.source_id for quote in finding.evidence_quotes
+                }
                 valid_quotes = all(
                     quote.source_id in finding.source_ids
                     and quote.source_id in readable_source_ids
@@ -305,7 +356,8 @@ async def _write_research_context(
                     and quote_source_ids == set(finding.source_ids)
                     and finding.evidence_quotes
                     and valid_quotes
-                    and set(finding.chapter_ids) <= {
+                    and set(finding.chapter_ids)
+                    <= {
                         chapter_id
                         for source_id in finding.source_ids
                         for chapter_id in source_by_id[source_id].chapter_ids
@@ -317,42 +369,63 @@ async def _write_research_context(
                         for chapter_id in source_by_id[source_id].chapter_ids
                     }
                     chapter_ids = finding.chapter_ids or (
-                        list(inferred_chapter_ids) if len(inferred_chapter_ids) == 1 else []
+                        list(inferred_chapter_ids)
+                        if len(inferred_chapter_ids) == 1
+                        else []
                     )
-                    findings.append(finding.model_copy(update = {
-                        "chapter_ids": sorted(chapter_ids),
-                    }))
+                    findings.append(
+                        finding.model_copy(
+                            update={
+                                "chapter_ids": sorted(chapter_ids),
+                            }
+                        )
+                    )
             if len(findings) != len(analysis.findings):
                 logger.warning(
                     "[bd-distill] omitted external findings without verified full-source quotations run=%s",
                     state["run_id"],
                 )
-        if search_session.error_type == "SearchReadToolUnavailable" and not readable_source_ids:
+        if (
+            search_session.error_type == "SearchReadToolUnavailable"
+            and not readable_source_ids
+        ):
             research_status = "unavailable"
             analysis_error_type = analysis_error_type or search_session.error_type
         context = domains.bd.distill.ai.schemas.ResearchContext(
-            status = research_status,
-            provider_id = search_session.provider_id,
-            queries = search_session.queries,
-            sources = sources,
-            findings = findings,
-            chapters_considered = _count(state.get("web_search_result"), "chapters_considered"),
-            chapters_searched = _count(state.get("web_search_result"), "chapters_searched"),
-            chapters_with_sources = _chapters_with_sources(state.get("web_search_result")),
-            candidate_source_count = _count(state.get("web_search_result"), "candidate_source_count"),
-            filtered_source_count = _count(state.get("web_search_result"), "filtered_source_count"),
-            query_limit_reached_chapters = _count(
+            status=research_status,
+            provider_id=search_session.provider_id,
+            queries=search_session.queries,
+            sources=sources,
+            findings=findings,
+            chapters_considered=_count(
+                state.get("web_search_result"), "chapters_considered"
+            ),
+            chapters_searched=_count(
+                state.get("web_search_result"), "chapters_searched"
+            ),
+            chapters_with_sources=_chapters_with_sources(
+                state.get("web_search_result")
+            ),
+            candidate_source_count=_count(
+                state.get("web_search_result"), "candidate_source_count"
+            ),
+            filtered_source_count=_count(
+                state.get("web_search_result"), "filtered_source_count"
+            ),
+            query_limit_reached_chapters=_count(
                 state.get("web_search_result"),
                 "query_limit_reached_chapters",
             ),
-            chapters_skipped_by_budget = _count(state.get("web_search_result"), "chapters_skipped_by_budget"),
-            chapter_results = _chapter_results(state.get("web_search_result")),
-            error_type = search_session.error_type or analysis_error_type,
+            chapters_skipped_by_budget=_count(
+                state.get("web_search_result"), "chapters_skipped_by_budget"
+            ),
+            chapter_results=_chapter_results(state.get("web_search_result")),
+            error_type=search_session.error_type or analysis_error_type,
         )
     await dependencies.storage.write(
         key,
-        domains.bd.distill.ai.domain.json_body(context.model_dump(mode = "json")),
-        content_type = domains.bd.distill.ai.params.JSON_TYPE,
+        domains.bd.distill.ai.domain.json_body(context.model_dump(mode="json")),
+        content_type=domains.bd.distill.ai.params.JSON_TYPE,
     )
     return key
 
@@ -364,7 +437,9 @@ def _count(value: Any, key: str) -> int:
     return count if type(count) is int and count >= 0 else 0
 
 
-def _chapter_results(value: Any) -> list[domains.bd.distill.ai.schemas.ResearchChapterResult]:
+def _chapter_results(
+    value: Any,
+) -> list[domains.bd.distill.ai.schemas.ResearchChapterResult]:
     if not isinstance(value, dict):
         return []
     raw_results = value.get("chapter_queries")
@@ -375,7 +450,9 @@ def _chapter_results(value: Any) -> list[domains.bd.distill.ai.schemas.ResearchC
         if not isinstance(item, dict):
             continue
         try:
-            results.append(domains.bd.distill.ai.schemas.ResearchChapterResult.model_validate(item))
+            results.append(
+                domains.bd.distill.ai.schemas.ResearchChapterResult.model_validate(item)
+            )
         except Exception:  # noqa: BLE001 — malformed optional search metadata must not block report publication.
             continue
     return results
@@ -402,27 +479,29 @@ async def research_context(
         "research_context",
         "research_context",
         "running",
-        total_count = 1,
+        total_count=1,
     )
     if dependencies.research_enabled:
         await graphs.service.report(
             dependencies.progress_callback,
-            kind = "activity",
-            node = "research_context",
-            current_task = "Gathering dated external context",
+            kind="activity",
+            node="research_context",
+            current_task="Gathering dated external context",
         )
-    synthesis_record = json.loads(await dependencies.storage.read_text(state["book_synthesis_key"]))
-    synthesis = domains.bd.distill.ai.schemas.BookSynthesis.model_validate(synthesis_record["synthesis"])
+    synthesis_record = json.loads(
+        await dependencies.storage.read_text(state["book_synthesis_key"])
+    )
+    synthesis = domains.bd.distill.ai.schemas.BookSynthesis.model_validate(
+        synthesis_record["synthesis"]
+    )
     # Research uses the source-only book summary regardless of the separately authored decision brief.
-    synthesis = synthesis.model_copy(update = {"decision_brief": None})
+    synthesis = synthesis.model_copy(update={"decision_brief": None})
     key = await _write_research_context(dependencies, state, synthesis)
     await graphs.service.report_node_item_progress(
         dependencies.progress_callback,
         "research_context",
         "research_context",
         "done",
-        total_count = 1,
+        total_count=1,
     )
     return {"research_context_key": key}
-
-

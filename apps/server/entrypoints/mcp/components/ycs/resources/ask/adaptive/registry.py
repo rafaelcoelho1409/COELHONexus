@@ -1,4 +1,5 @@
 """Register YCS Ask discovery resources."""
+
 from __future__ import annotations
 from . import resources
 

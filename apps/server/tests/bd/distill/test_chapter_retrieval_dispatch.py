@@ -34,7 +34,9 @@ class ChapterSynthesisDispatchTests(unittest.TestCase):
             [send.arg["chapter_batch"][0]["chapter_id"] for send in sends],
             ["part-a", "part-b", "part-c"],
         )
-        self.assertTrue(all("chapter_retrieval_context" not in send.arg for send in sends))
+        self.assertTrue(
+            all("chapter_retrieval_context" not in send.arg for send in sends)
+        )
 
 
 if __name__ == "__main__":

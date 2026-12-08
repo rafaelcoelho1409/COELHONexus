@@ -77,7 +77,9 @@ class DoclingGraphServiceTests(unittest.TestCase):
         )
         model = SimpleNamespace(model_name="fgts-va")
 
-        with patch.object(service, "run_pipeline", return_value=context) as run_pipeline:
+        with patch.object(
+            service, "run_pipeline", return_value=context
+        ) as run_pipeline:
             result = service.extract_text("sample text", model, source_name="sample.md")
 
         config = run_pipeline.call_args.args[0]
@@ -102,19 +104,27 @@ class DoclingGraphServiceTests(unittest.TestCase):
                 return self
 
             def invoke(self, _messages):
-                raise LengthFinishReasonError("Could not parse response content as the length limit was reached")
+                raise LengthFinishReasonError(
+                    "Could not parse response content as the length limit was reached"
+                )
 
-        model = SimpleNamespace(model_name="fgts-va", bind=lambda **_kwargs: BoundModel())
+        model = SimpleNamespace(
+            model_name="fgts-va", bind=lambda **_kwargs: BoundModel()
+        )
 
         def run_pipeline(config):
             config.llm_client.get_json_response(
                 "extract",
-                json.dumps({"type": "object", "properties": {"ok": {"type": "boolean"}}}),
+                json.dumps(
+                    {"type": "object", "properties": {"ok": {"type": "boolean"}}}
+                ),
             )
 
-        with patch.object(service, "run_pipeline", side_effect=run_pipeline):
-            with self.assertRaises(errors.GraphOutputLimitError):
-                service.extract_text("sample text", model)
+        with (
+            patch.object(service, "run_pipeline", side_effect=run_pipeline),
+            self.assertRaises(errors.GraphOutputLimitError),
+        ):
+            service.extract_text("sample text", model)
 
     def test_pipeline_preserves_provider_timeout_for_existing_retry_logic(self) -> None:
         class ProviderTimeout(RuntimeError):
@@ -127,17 +137,23 @@ class DoclingGraphServiceTests(unittest.TestCase):
             def invoke(self, _messages):
                 raise ProviderTimeout("Rotator returned HTTP 504")
 
-        model = SimpleNamespace(model_name="fgts-va", bind=lambda **_kwargs: BoundModel())
+        model = SimpleNamespace(
+            model_name="fgts-va", bind=lambda **_kwargs: BoundModel()
+        )
 
         def run_pipeline(config):
             config.llm_client.get_json_response(
                 "extract",
-                json.dumps({"type": "object", "properties": {"ok": {"type": "boolean"}}}),
+                json.dumps(
+                    {"type": "object", "properties": {"ok": {"type": "boolean"}}}
+                ),
             )
 
-        with patch.object(service, "run_pipeline", side_effect=run_pipeline):
-            with self.assertRaises(ProviderTimeout):
-                service.extract_text("sample text", model)
+        with (
+            patch.object(service, "run_pipeline", side_effect=run_pipeline),
+            self.assertRaises(ProviderTimeout),
+        ):
+            service.extract_text("sample text", model)
 
 
 if __name__ == "__main__":

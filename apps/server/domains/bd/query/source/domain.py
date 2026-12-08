@@ -1,4 +1,5 @@
 """Pure query response and read-safety helpers for BD retrieval stores."""
+
 from __future__ import annotations
 import infra
 from . import entities, errors, params, patterns
@@ -34,10 +35,10 @@ def schema_fingerprint(schema: dict[str, Any]) -> str:
     """Return a stable identifier for a backend schema snapshot."""
     encoded = json.dumps(
         schema,
-        ensure_ascii = False,
-        sort_keys = True,
-        separators = (",", ":"),
-        default = str,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
     )
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
@@ -49,9 +50,7 @@ def bound_raw_response(response: dict[str, Any]) -> dict[str, Any]:
     bounded["app"] = params.APP_BD
     bounded["ok"] = bool(bounded.get("ok"))
     bounded["error"] = (
-        str(bounded["error"])[:500]
-        if bounded.get("error") is not None
-        else None
+        str(bounded["error"])[:500] if bounded.get("error") is not None else None
     )
     try:
         bounded["took_ms"] = max(0, int(bounded.get("took_ms") or 0))
@@ -64,7 +63,7 @@ def bound_raw_response(response: dict[str, Any]) -> dict[str, Any]:
         source_hits = []
     truncated = len(source_hits) > params.MAX_QUERY_RESULT_HITS
     safe_hits = []
-    for hit in source_hits[:params.MAX_QUERY_RESULT_HITS]:
+    for hit in source_hits[: params.MAX_QUERY_RESULT_HITS]:
         safe_hit, hit_truncated = _bound_json_value(hit)
         truncated = truncated or hit_truncated
         safe_hits.append(safe_hit)
@@ -92,8 +91,12 @@ def bound_raw_response(response: dict[str, Any]) -> dict[str, Any]:
             "backend": bounded["backend"],
             "app": params.APP_BD,
             "ok": bounded["ok"],
-            "error": str(bounded.get("error") or "Query output exceeded the response limit.")[:500],
-            "notes": ["Query output was truncated to keep the response within safe limits."],
+            "error": str(
+                bounded.get("error") or "Query output exceeded the response limit."
+            )[:500],
+            "notes": [
+                "Query output was truncated to keep the response within safe limits."
+            ],
             "took_ms": bounded["took_ms"],
             "total": bounded["total"],
             "hits": [],
@@ -115,7 +118,7 @@ def _bound_json_value(
     remaining_nodes[0] -= 1
     if isinstance(value, str):
         if len(value) > params.MAX_QUERY_OUTPUT_STRING_CHARS:
-            return value[:params.MAX_QUERY_OUTPUT_STRING_CHARS] + "…", True
+            return value[: params.MAX_QUERY_OUTPUT_STRING_CHARS] + "…", True
         return value, False
     if depth >= params.MAX_QUERY_OUTPUT_DEPTH:
         return str(value)[:500], True
@@ -127,8 +130,8 @@ def _bound_json_value(
                 break
             bounded_item, item_truncated = _bound_json_value(
                 item,
-                depth = depth + 1,
-                remaining_nodes = remaining_nodes,
+                depth=depth + 1,
+                remaining_nodes=remaining_nodes,
             )
             bounded[str(key)[:160]] = bounded_item
             truncated = truncated or item_truncated
@@ -144,8 +147,8 @@ def _bound_json_value(
                 break
             bounded_item, item_truncated = _bound_json_value(
                 item,
-                depth = depth + 1,
-                remaining_nodes = remaining_nodes,
+                depth=depth + 1,
+                remaining_nodes=remaining_nodes,
             )
             bounded_items.append(bounded_item)
             truncated = truncated or item_truncated
@@ -155,32 +158,36 @@ def _bound_json_value(
         return bounded_items, truncated
     if hasattr(value, "model_dump"):
         return _bound_json_value(
-            value.model_dump(mode = "json"),
-            depth = depth + 1,
-            remaining_nodes = remaining_nodes,
+            value.model_dump(mode="json"),
+            depth=depth + 1,
+            remaining_nodes=remaining_nodes,
         )
     if hasattr(value, "dict"):
         return _bound_json_value(
             value.dict(),
-            depth = depth + 1,
-            remaining_nodes = remaining_nodes,
+            depth=depth + 1,
+            remaining_nodes=remaining_nodes,
         )
     if hasattr(value, "value"):
         return _bound_json_value(
             value.value,
-            depth = depth + 1,
-            remaining_nodes = remaining_nodes,
+            depth=depth + 1,
+            remaining_nodes=remaining_nodes,
         )
     safe_value = json_safe(value)
-    if isinstance(safe_value, str) and len(safe_value) > params.MAX_QUERY_OUTPUT_STRING_CHARS:
-        return safe_value[:params.MAX_QUERY_OUTPUT_STRING_CHARS] + "…", True
+    if (
+        isinstance(safe_value, str)
+        and len(safe_value) > params.MAX_QUERY_OUTPUT_STRING_CHARS
+    ):
+        return safe_value[: params.MAX_QUERY_OUTPUT_STRING_CHARS] + "…", True
     return safe_value, False
 
 
 def _serialized_size(value: dict[str, Any]) -> int:
     return len(
-        json.dumps(value, ensure_ascii = False, separators = (",", ":"), default = str)
-        .encode("utf-8")
+        json.dumps(
+            value, ensure_ascii=False, separators=(",", ":"), default=str
+        ).encode("utf-8")
     )
 
 
@@ -194,8 +201,13 @@ def check_query_body(backend: str, body: str) -> tuple[bool, str | None]:
         elif backend == params.BACKEND_QDRANT:
             parsed = parse_qdrant_body(body)
             collection = parsed.body.get("collection_name")
-            if collection and not str(collection).startswith(params.QDRANT_COLLECTION_PREFIX):
-                return False, "The collection must belong to the BD RAG collection family."
+            if collection and not str(collection).startswith(
+                params.QDRANT_COLLECTION_PREFIX
+            ):
+                return (
+                    False,
+                    "The collection must belong to the BD RAG collection family.",
+                )
         elif backend == params.BACKEND_NEO4J:
             assert_cypher_readonly(body)
         else:
@@ -271,12 +283,13 @@ def parse_elasticsearch_body(text: str) -> entities.ParsedElasticsearchBody:
         ) from error
     if not isinstance(body, dict):
         raise errors.QueryNotAllowed(
-            "Elasticsearch body must be a JSON object (got "
-            f"{type(body).__name__}).",
+            f"Elasticsearch body must be a JSON object (got {type(body).__name__}).",
         )
     for forbidden in ("script", "scripted_metric"):
         if forbidden in body:
-            raise errors.QueryNotAllowed(f"`{forbidden}` clauses are blocked (write surface).")
+            raise errors.QueryNotAllowed(
+                f"`{forbidden}` clauses are blocked (write surface)."
+            )
 
     synth_size = False
     if "size" not in body:
@@ -286,13 +299,15 @@ def parse_elasticsearch_body(text: str) -> entities.ParsedElasticsearchBody:
         try:
             size = int(body["size"])
         except (TypeError, ValueError) as error:
-            raise errors.QueryNotAllowed(f"`size` must be an integer, got {body['size']!r}.") from error
+            raise errors.QueryNotAllowed(
+                f"`size` must be an integer, got {body['size']!r}."
+            ) from error
         if size < 0:
             raise errors.QueryNotAllowed("`size` must be >= 0.")
         if size > params.ES_MAX_SIZE:
             raise errors.QueryNotAllowed(f"`size` must be <= {params.ES_MAX_SIZE}.")
 
-    return entities.ParsedElasticsearchBody(body = body, synth_size = synth_size)
+    return entities.ParsedElasticsearchBody(body=body, synth_size=synth_size)
 
 
 def parse_qdrant_body(text: str) -> entities.ParsedQdrantOperation:
@@ -331,28 +346,38 @@ def parse_qdrant_body(text: str) -> entities.ParsedQdrantOperation:
     if "query_text" in body:
         query_text = body["query_text"]
         if operation not in {"search", "query_points"}:
-            raise errors.QueryNotAllowed("`query_text` is only supported by Qdrant search operations.")
+            raise errors.QueryNotAllowed(
+                "`query_text` is only supported by Qdrant search operations."
+            )
         if not isinstance(query_text, str) or not query_text.strip():
-            raise errors.QueryNotAllowed("`query_text` must contain natural-language search text.")
+            raise errors.QueryNotAllowed(
+                "`query_text` must contain natural-language search text."
+            )
         if len(query_text) > params.MAX_QDRANT_QUERY_TEXT_CHARS:
             raise errors.QueryNotAllowed(
                 f"`query_text` exceeds {params.MAX_QDRANT_QUERY_TEXT_CHARS} characters.",
             )
         if "query_vector" in body or "query" in body:
-            raise errors.QueryNotAllowed("Use `query_text` or a vector query, not both.")
+            raise errors.QueryNotAllowed(
+                "Use `query_text` or a vector query, not both."
+            )
     if operation in {"search", "scroll", "query_points"}:
         limit = body.get("limit", params.QDRANT_DEFAULT_LIMIT)
         try:
             limit = int(limit)
         except (TypeError, ValueError) as error:
-            raise errors.QueryNotAllowed(f"`limit` must be an integer, got {limit!r}.") from error
+            raise errors.QueryNotAllowed(
+                f"`limit` must be an integer, got {limit!r}."
+            ) from error
         if limit < 1:
             raise errors.QueryNotAllowed("`limit` must be >= 1.")
         if limit > params.QDRANT_MAX_LIMIT:
-            raise errors.QueryNotAllowed(f"`limit` must be <= {params.QDRANT_MAX_LIMIT}.")
+            raise errors.QueryNotAllowed(
+                f"`limit` must be <= {params.QDRANT_MAX_LIMIT}."
+            )
         body["limit"] = limit
 
-    return entities.ParsedQdrantOperation(operation = operation, body = body)
+    return entities.ParsedQdrantOperation(operation=operation, body=body)
 
 
 def translate_qdrant_body(body: dict[str, Any], operation: str) -> dict[str, Any]:
@@ -370,7 +395,11 @@ def translate_qdrant_body(body: dict[str, Any], operation: str) -> dict[str, Any
     if operation in {"search", "query_points"} and "query_vector" in translated:
         query_vector = translated.pop("query_vector")
         query, using = query_vector, None
-        if isinstance(query_vector, dict) and "name" in query_vector and "vector" in query_vector:
+        if (
+            isinstance(query_vector, dict)
+            and "name" in query_vector
+            and "vector" in query_vector
+        ):
             using, query = query_vector["name"], query_vector["vector"]
         elif (
             isinstance(query_vector, list)
@@ -398,7 +427,9 @@ def _neo4j_value(value: Any) -> Any:
             "_kind": "node",
             "id": value.element_id,
             "labels": list(value.labels),
-            "properties": {key: _neo4j_value(item) for key, item in dict(value).items()},
+            "properties": {
+                key: _neo4j_value(item) for key, item in dict(value).items()
+            },
         }
     if isinstance(value, infra.neo4j.service.Relationship):
         return {
@@ -407,13 +438,17 @@ def _neo4j_value(value: Any) -> Any:
             "type": value.type,
             "start": value.start_node.element_id if value.start_node else None,
             "end": value.end_node.element_id if value.end_node else None,
-            "properties": {key: _neo4j_value(item) for key, item in dict(value).items()},
+            "properties": {
+                key: _neo4j_value(item) for key, item in dict(value).items()
+            },
         }
     if isinstance(value, infra.neo4j.service.Path):
         return {
             "_kind": "path",
             "nodes": [_neo4j_value(node) for node in value.nodes],
-            "rels": [_neo4j_value(relationship) for relationship in value.relationships],
+            "rels": [
+                _neo4j_value(relationship) for relationship in value.relationships
+            ],
         }
     if isinstance(value, (list, tuple)):
         return [_neo4j_value(item) for item in value]
@@ -436,7 +471,7 @@ def json_safe(value: Any) -> Any:
     if isinstance(value, (list, tuple, set)):
         return [json_safe(item) for item in value]
     if hasattr(value, "model_dump"):
-        return json_safe(value.model_dump(mode = "json"))
+        return json_safe(value.model_dump(mode="json"))
     if hasattr(value, "dict"):
         return json_safe(value.dict())
     if hasattr(value, "value"):

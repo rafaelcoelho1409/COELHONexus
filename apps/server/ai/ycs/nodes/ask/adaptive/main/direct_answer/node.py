@@ -1,4 +1,5 @@
 """LangGraph adapter for corpus-free YCS Ask replies."""
+
 from __future__ import annotations
 from . import service
 from ...... import graphs

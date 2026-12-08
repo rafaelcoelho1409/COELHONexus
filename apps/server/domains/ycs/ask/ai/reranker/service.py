@@ -3,18 +3,19 @@
 Module-level lazy singleton — `Ranker()` first call downloads ~100 MB
 of model weights. Subsequent calls re-use the in-process instance.
 """
+
 from __future__ import annotations
 import infra
 from . import params
 
-from typing import Any, Optional
+from typing import Any
 
 from langchain_core.documents import Document
 from flashrank import Ranker, RerankRequest
 
 
 # Lazy — initialized on first `rerank_documents` call.
-_ranker: Optional[Any] = None
+_ranker: Any | None = None
 
 
 def _get_ranker():
@@ -51,10 +52,10 @@ def rerank_documents(
     ):
         ranker = _get_ranker()
         passages = [
-            {"id": i, "text": doc.page_content[:params.PER_DOC_CHAR_CAP]}
+            {"id": i, "text": doc.page_content[: params.PER_DOC_CHAR_CAP]}
             for i, doc in enumerate(documents)
         ]
-        results = ranker.rerank(RerankRequest(query = query, passages = passages))
+        results = ranker.rerank(RerankRequest(query=query, passages=passages))
 
         reranked: list[Document] = []
         for result in results[:top_k]:

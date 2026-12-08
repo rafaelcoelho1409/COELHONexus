@@ -1,4 +1,5 @@
 """Compile the structured report into PDF using the local Pandoc and LuaLaTeX tools."""
+
 from __future__ import annotations
 import domains
 from . import entities, params, patterns, versions
@@ -16,17 +17,17 @@ async def _capture_version(command: tuple[str, ...]) -> str:
     try:
         process = await asyncio.create_subprocess_exec(
             *command,
-            env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"},
-            stdout = asyncio.subprocess.PIPE,
-            stderr = asyncio.subprocess.DEVNULL,
-            start_new_session = True,
+            env={"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"},
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+            start_new_session=True,
         )
     except FileNotFoundError as error:
         raise RuntimeError("the LaTeX PDF toolchain is incomplete") from error
     try:
         output, _ = await asyncio.wait_for(
             process.communicate(),
-            timeout = params.VERSION_PROBE_TIMEOUT_SECONDS,
+            timeout=params.VERSION_PROBE_TIMEOUT_SECONDS,
         )
     except TimeoutError as error:
         with contextlib.suppress(ProcessLookupError):
@@ -39,31 +40,39 @@ async def _capture_version(command: tuple[str, ...]) -> str:
         with contextlib.suppress(Exception):
             await asyncio.shield(process.communicate())
         raise
-    if process.returncode != 0 or not output or len(output) > params.MAX_VERSION_OUTPUT_BYTES:
+    if (
+        process.returncode != 0
+        or not output
+        or len(output) > params.MAX_VERSION_OUTPUT_BYTES
+    ):
         raise RuntimeError("the LaTeX PDF toolchain version check failed")
-    return output.decode("utf-8", errors = "replace").strip()
+    return output.decode("utf-8", errors="replace").strip()
 
 
 async def renderer_version() -> str:
     """Fingerprint the report formatter and installed toolchain for cache invalidation."""
-    package_versions = await _capture_version((
-        "dpkg-query",
-        "-W",
-        "-f=${binary:Package}=${Version}\\n",
-        "texlive-*",
-        "fonts-*",
-        "librsvg2-*",
-        "libcairo2",
-        "libglib2.0-0*",
-        "libpango-1.0-0",
-        "libfontconfig1",
-    ))
+    package_versions = await _capture_version(
+        (
+            "dpkg-query",
+            "-W",
+            "-f=${binary:Package}=${Version}\\n",
+            "texlive-*",
+            "fonts-*",
+            "librsvg2-*",
+            "libcairo2",
+            "libglib2.0-0*",
+            "libpango-1.0-0",
+            "libfontconfig1",
+        )
+    )
     tool_versions = await asyncio.gather(
         _capture_version(("pandoc", "--version")),
         _capture_version(("lualatex", "--version")),
         _capture_version(("rsvg-convert", "--version")),
     )
-    fingerprint = "\\n".join((versions.PDF_RENDERER_VERSION, package_versions, *tool_versions))
+    fingerprint = "\\n".join(
+        (versions.PDF_RENDERER_VERSION, package_versions, *tool_versions)
+    )
     digest = hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()[:16]
     return f"{versions.PDF_RENDERER_VERSION}-{digest}"
 
@@ -79,16 +88,16 @@ async def _run_process(
     try:
         process = await asyncio.create_subprocess_exec(
             *command,
-            cwd = working_directory,
-            env = environment,
-            stdout = asyncio.subprocess.DEVNULL,
-            stderr = asyncio.subprocess.DEVNULL,
-            start_new_session = True,
+            cwd=working_directory,
+            env=environment,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+            start_new_session=True,
         )
     except FileNotFoundError as error:
         raise RuntimeError(f"the {label} executable is not installed") from error
     try:
-        await asyncio.wait_for(process.wait(), timeout = timeout_seconds)
+        await asyncio.wait_for(process.wait(), timeout=timeout_seconds)
     except TimeoutError as error:
         with contextlib.suppress(ProcessLookupError):
             os.killpg(process.pid, signal.SIGKILL)
@@ -104,7 +113,9 @@ async def _run_process(
         raise RuntimeError(f"the {label} process failed")
 
 
-def _write_assets(asset_list: tuple[entities.ReportAsset, ...], asset_directory: Path) -> list[Path]:
+def _write_assets(
+    asset_list: tuple[entities.ReportAsset, ...], asset_directory: Path
+) -> list[Path]:
     if len(asset_list) > params.MAX_ASSET_COUNT:
         raise ValueError("the report contains too many visual assets")
     total_bytes = 0
@@ -114,9 +125,13 @@ def _write_assets(asset_list: tuple[entities.ReportAsset, ...], asset_directory:
     for asset in asset_list:
         if not patterns._ASSET_NAME_RE.fullmatch(asset.filename):
             raise ValueError("the report contains an invalid visual asset name")
-        expected_media_type = "image/svg+xml" if asset.filename.endswith(".svg") else "image/png"
+        expected_media_type = (
+            "image/svg+xml" if asset.filename.endswith(".svg") else "image/png"
+        )
         if asset.media_type != expected_media_type:
-            raise ValueError("the report contains a visual asset with an invalid media type")
+            raise ValueError(
+                "the report contains a visual asset with an invalid media type"
+            )
         vector_asset_count += asset.filename.endswith(".svg")
         if vector_asset_count > params.MAX_VECTOR_ASSET_COUNT:
             raise ValueError("the report contains too many vector assets")
@@ -129,7 +144,9 @@ def _write_assets(asset_list: tuple[entities.ReportAsset, ...], asset_directory:
     return paths
 
 
-async def _convert_svg_assets(paths: list[Path], *, working_directory: Path, environment: dict[str, str]) -> None:
+async def _convert_svg_assets(
+    paths: list[Path], *, working_directory: Path, environment: dict[str, str]
+) -> None:
     svg_paths = [path for path in paths if path.suffix == ".svg"]
     semaphore = asyncio.Semaphore(params.SVG_CONCURRENCY)
 
@@ -142,10 +159,10 @@ async def _convert_svg_assets(paths: list[Path], *, working_directory: Path, env
                     f"--output={path.with_suffix('.pdf')}",
                     str(path),
                 ),
-                working_directory = working_directory,
-                environment = environment,
-                timeout_seconds = params.SVG_TIMEOUT_SECONDS,
-                label = "SVG converter",
+                working_directory=working_directory,
+                environment=environment,
+                timeout_seconds=params.SVG_TIMEOUT_SECONDS,
+                label="SVG converter",
             )
 
     await asyncio.gather(*(convert(path) for path in svg_paths))
@@ -155,9 +172,11 @@ async def _render_pdf(document: entities.LatexDocument) -> bytes:
     """Write intermediate TeX and compile it without shell escape using local assets."""
     source = document.source_json.encode("utf-8")
     if not source or len(source) > params.MAX_SOURCE_JSON_BYTES:
-        raise ValueError("the Learning Guide source is empty or exceeds the LaTeX render limit")
+        raise ValueError(
+            "the Learning Guide source is empty or exceeds the LaTeX render limit"
+        )
 
-    with tempfile.TemporaryDirectory(prefix = "bd-distill-latex-") as temporary_directory:
+    with tempfile.TemporaryDirectory(prefix="bd-distill-latex-") as temporary_directory:
         work = Path(temporary_directory)
         asset_directory = work / "assets"
         assets = _write_assets(document.assets, asset_directory)
@@ -181,7 +200,9 @@ async def _render_pdf(document: entities.LatexDocument) -> bytes:
             "TEXMFVAR": str(texmf_directory / "var"),
             "TEXMFOUTPUT": str(work),
         }
-        await _convert_svg_assets(assets, working_directory = work, environment = environment)
+        await _convert_svg_assets(
+            assets, working_directory=work, environment=environment
+        )
         await _run_process(
             (
                 "pandoc",
@@ -211,10 +232,10 @@ async def _render_pdf(document: entities.LatexDocument) -> bytes:
                 "urlcolor=blue",
                 "report.json",
             ),
-            working_directory = work,
-            environment = environment,
-            timeout_seconds = params.PROCESS_TIMEOUT_SECONDS,
-            label = "Pandoc",
+            working_directory=work,
+            environment=environment,
+            timeout_seconds=params.PROCESS_TIMEOUT_SECONDS,
+            label="Pandoc",
         )
 
         tex_path = work / "report.tex"
@@ -233,16 +254,17 @@ async def _render_pdf(document: entities.LatexDocument) -> bytes:
         for _ in range(params.LATEX_PASSES):
             await _run_process(
                 compile_command,
-                working_directory = work,
-                environment = environment,
-                timeout_seconds = params.PROCESS_TIMEOUT_SECONDS,
-                label = "LuaLaTeX",
+                working_directory=work,
+                environment=environment,
+                timeout_seconds=params.PROCESS_TIMEOUT_SECONDS,
+                label="LuaLaTeX",
             )
 
         pdf_path = work / "report.pdf"
         if (
             not pdf_path.is_file()
-            or pdf_path.stat().st_size > domains.bd.distill.source.rendering.params.MAX_PDF_BYTES
+            or pdf_path.stat().st_size
+            > domains.bd.distill.source.rendering.params.MAX_PDF_BYTES
         ):
             raise RuntimeError("LuaLaTeX did not produce a valid PDF artifact")
         pdf = pdf_path.read_bytes()
@@ -257,4 +279,6 @@ async def render_pdf(document: entities.LatexDocument) -> bytes:
         async with asyncio.timeout(params.TOTAL_RENDER_TIMEOUT_SECONDS):
             return await _render_pdf(document)
     except TimeoutError as error:
-        raise RuntimeError("the Learning Guide exceeded the total PDF render time limit") from error
+        raise RuntimeError(
+            "the Learning Guide exceeded the total PDF render time limit"
+        ) from error

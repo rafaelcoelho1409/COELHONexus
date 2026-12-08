@@ -1,15 +1,15 @@
 "use client";
 
 /** Ask conversation controller for one thread. Mounted with `key={threadId}` — a different thread is a
- * fresh controller that hydrates that thread's history. Owns the turn list, the live SSE turn and the
- * refresh-recovery poll. The SSE reader is the one-shot `readMessages`: a POST stream must never
- * reconnect (a retry would re-run the question), so a drop or a clean close just ends the turn. */
+ * fresh controller that hydrates that thread's history. Owns the turn list, live SSE turns, explicit
+ * checkpoint resume, and refresh recovery. A normal POST stream never reconnects because that would
+ * start a new run; resume uses the turn's saved graph checkpoint. */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { apiErrorMessage } from "@/shared/lib/api-error";
 import { readMessages } from "@/shared/sse";
-import { askStreamUrl, cancelAskTurn, fetchHistory } from "../api";
+import { askStreamUrl, cancelAskTurn, fetchHistory, resumeAskTurnUrl } from "../api";
 import {
   type AskStatus,
   type AskTurn,
@@ -42,13 +42,16 @@ export type AskConversation = {
   hydrated: boolean;
   send: (question: string, options: AskSendOptions) => Promise<void>;
   stop: () => Promise<void>;
+  resume: (index: number) => boolean;
   /** Deletes the turn's row (best-effort), drops it from the list, then re-fires the question.
    * Returns false when blocked by a running turn (the stage shows the toast). */
   regenerate: (index: number, options: AskSendOptions) => Promise<boolean>;
 };
 
 type StreamJob = {
-  payload: {
+  url: string;
+  turnId?: number;
+  payload?: {
     question: string;
     thread_id: string;
     book_id: string;
@@ -106,17 +109,21 @@ export function useAskConversation(threadId: string, bookId: string): AskConvers
     };
   }, [threadId]);
 
-  const apply = useCallback((event: AskEvent) => {
+  const apply = useCallback((event: AskEvent, targetTurnId?: number) => {
     setTurns((ts) => {
-      const last = ts.at(-1);
-      if (!last?.streaming) return ts;
-      return [...ts.slice(0, -1), applyAskEvent(last, event)];
+      const index = targetTurnId != null
+        ? ts.findIndex((turn) => turn.turnId === targetTurnId)
+        : ts.findLastIndex((turn) => turn.streaming);
+      if (index < 0 || !ts[index]?.streaming) return ts;
+      return ts.map((turn, turnIndex) =>
+        turnIndex === index ? applyAskEvent(turn, event) : turn,
+      );
     });
     setStatus((prev) => statusFromEvent(prev, event));
   }, []);
 
-  // One live SSE connection per send. A POST retry would re-run the question, so a dropped stream
-  // switches to saved-history recovery instead of reconnecting the request.
+  // One live SSE connection per send or explicit resume. A POST retry would start a new run, so drops
+  // switch to saved-history recovery instead of reconnecting the request.
   useEffect(() => {
     if (!stream) return;
     const controller = new AbortController();
@@ -143,7 +150,8 @@ export function useAskConversation(threadId: string, bookId: string): AskConvers
     const failWithoutRecovery = (message: string) => {
       setTurns((ts) =>
         ts.map((turn, index) =>
-          index === ts.length - 1 && turn.streaming
+          (stream.turnId == null ? index === ts.length - 1 : turn.turnId === stream.turnId)
+            && turn.streaming
             ? { ...turn, streaming: false, recovered: false, error: message }
             : turn,
         ),
@@ -154,7 +162,7 @@ export function useAskConversation(threadId: string, bookId: string): AskConvers
     void (async () => {
       try {
         for await (const message of readMessages({
-          url: askStreamUrl(),
+          url: stream.url,
           method: "POST",
           body: stream.payload,
           signal: controller.signal,
@@ -168,7 +176,7 @@ export function useAskConversation(threadId: string, bookId: string): AskConvers
             continue; // an unparseable frame is skipped, not fatal
           }
           if (event.turn_id != null) turnId = event.turn_id;
-          apply(event);
+          apply(event, stream.turnId);
           if (event.node === "end") {
             receivedEnd = true;
             break;
@@ -176,13 +184,21 @@ export function useAskConversation(threadId: string, bookId: string): AskConvers
         }
         if (!alive) return;
         if (receivedEnd) {
-          setTurns((ts) => ts.map((turn) => (turn.streaming ? { ...turn, streaming: false } : turn)));
+          setTurns((ts) => ts.map((turn) =>
+            (stream.turnId == null ? turn.streaming : turn.turnId === stream.turnId)
+              ? { ...turn, streaming: false }
+              : turn,
+          ));
         } else if (!recoverFromHistory()) {
           failWithoutRecovery("The response stream ended before Ask completed.");
         }
       } catch (error) {
         if (alive && !controller.signal.aborted) {
-          if (!recoverFromHistory()) failWithoutRecovery(streamErrorText(error));
+          if (stream.turnId != null && turnId == null) {
+            failWithoutRecovery(streamErrorText(error));
+          } else if (!recoverFromHistory()) {
+            failWithoutRecovery(streamErrorText(error));
+          }
         }
       } finally {
         abortRef.current = null;
@@ -267,10 +283,14 @@ export function useAskConversation(threadId: string, bookId: string): AskConvers
       setHydrateError(null);
       setStatus({ text: "Thinking…", tone: "running" });
       setTurns((ts) => [...ts, newLiveTurn(question, bookId)]);
-      const payload: StreamJob["payload"] = { question, thread_id: threadId, book_id: bookId };
+      const payload: NonNullable<StreamJob["payload"]> = {
+        question,
+        thread_id: threadId,
+        book_id: bookId,
+      };
       if (options.forceMode) payload.force_mode = options.forceMode;
       if (options.subQuestions?.length) payload.sub_questions = [...options.subQuestions];
-      setStream({ payload });
+      setStream({ url: askStreamUrl(), payload });
     },
     [running, threadId, bookId],
   );
@@ -287,6 +307,22 @@ export function useAskConversation(threadId: string, bookId: string): AskConvers
     setRecovering(false);
     setStatus({ text: "", tone: "" });
   }, [recovering, turns]);
+
+  const resume = useCallback((index: number) => {
+    if (running) return false;
+    const turn = turns[index];
+    if (turn?.turnId == null) return false;
+    recoveryTurnIdRef.current = null;
+    setRecovering(false);
+    setTurns((current) => current.map((item, turnIndex) =>
+      turnIndex === index
+        ? { ...item, streaming: true, recovered: false, stalled: false, error: null }
+        : item,
+    ));
+    setStatus({ text: "Resuming from the last saved step…", tone: "running" });
+    setStream({ url: resumeAskTurnUrl(turn.turnId), turnId: turn.turnId });
+    return true;
+  }, [running, turns]);
 
   const regenerate = useCallback(
     async (index: number, options: AskSendOptions) => {
@@ -310,6 +346,7 @@ export function useAskConversation(threadId: string, bookId: string): AskConvers
     hydrated,
     send,
     stop,
+    resume,
     regenerate,
   };
 }

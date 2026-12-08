@@ -1,4 +1,5 @@
 """Expose the configured Search MCP connection as bounded DeepAgents tools."""
+
 from __future__ import annotations
 from . import entities, service
 
@@ -6,7 +7,9 @@ from langchain.tools import ToolRuntime, tool
 
 
 @tool
-async def search_mcp_web(query: str, runtime: ToolRuntime[entities.SearchSession]) -> str:
+async def search_mcp_web(
+    query: str, runtime: ToolRuntime[entities.SearchSession]
+) -> str:
     """Search configured Search MCP once for current sources relevant to one chapter.
 
     Results include stable source IDs; cite those IDs in every finding.
@@ -19,7 +22,9 @@ async def search_mcp_web(query: str, runtime: ToolRuntime[entities.SearchSession
 
 
 @tool
-async def read_search_source(source_id: str, runtime: ToolRuntime[entities.SearchSession]) -> str:
+async def read_search_source(
+    source_id: str, runtime: ToolRuntime[entities.SearchSession]
+) -> str:
     """Read the full text of a source returned by search_mcp_web, when the connected MCP provider supports it.
 
     This accepts a run-scoped source ID, never an arbitrary URL. Return exact passages from this text in findings.

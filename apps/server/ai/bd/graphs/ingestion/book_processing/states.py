@@ -1,11 +1,12 @@
 """Typed state shared by Book Distiller ingestion graph nodes."""
+
 from __future__ import annotations
 from . import entities
 
 from typing import TypedDict
 
 
-class IngestionRunState(TypedDict, total = False):
+class IngestionRunState(TypedDict, total=False):
     """Versioned book run state; large source and output text stays in RustFS."""
 
     book_id: str

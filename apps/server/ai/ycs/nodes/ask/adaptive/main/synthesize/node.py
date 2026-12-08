@@ -1,6 +1,6 @@
 """LangGraph adapter for deep-mode transcript-grounded answer synthesis."""
+
 from __future__ import annotations
-from ......agents.ask.answer import service
 from ...... import agents, graphs
 
 from langgraph.runtime import Runtime
@@ -14,7 +14,7 @@ async def synthesize_answer(
 
     async def execute() -> dict:
         answerer = agents.ask.answer.agent.answerer()
-        return await service.generate_answer(
+        return await agents.ask.answer.service.generate_answer(
             state,
             runtime.context.model,
             answerer,

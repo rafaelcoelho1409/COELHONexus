@@ -1,11 +1,12 @@
 """Entities of Book Distiller's AI ingestion workflow."""
+
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 
-@dataclass(frozen = True, slots = True)
+@dataclass(frozen=True, slots=True)
 class SpecialistContext:
     """What a repair specialist's tools need for one work item, passed with the call as the agent's runtime context.
 

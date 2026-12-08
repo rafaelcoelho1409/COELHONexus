@@ -1,4 +1,5 @@
 """DeepAgent construction for source-grounded learning-unit extraction."""
+
 from __future__ import annotations
 import domains
 from . import config, params
@@ -16,21 +17,23 @@ from langchain.agents.middleware import ModelCallLimitMiddleware
 from langchain_openai import ChatOpenAI
 
 
-def learning_extractor(model = None):
+def learning_extractor(model=None):
     """Build the configured DeepAgent for cited learning-unit extraction."""
     if model is None:
         model = domains.settings.chat.service.build_chat_model(
-            timeout_s = config.MODEL.timeout_s,
-            max_tokens = config.MODEL.max_output_tokens,
-            temperature = config.MODEL.temperature,
-            max_retries = config.MODEL.max_retries,
-            rotator_task = params.ROTATOR_TASK,
+            timeout_s=config.MODEL.timeout_s,
+            max_tokens=config.MODEL.max_output_tokens,
+            temperature=config.MODEL.temperature,
+            max_retries=config.MODEL.max_retries,
+            rotator_task=params.ROTATOR_TASK,
         )
     model_name = getattr(model, "model_name", None)
     if not isinstance(model_name, str) or not model_name or ":" in model_name:
         raise ValueError("the learning extractor requires a named Rotator model")
     if not isinstance(model, ChatOpenAI):
-        raise TypeError("the learning extractor must use the COELHO Rotator ChatOpenAI model")
+        raise TypeError(
+            "the learning extractor must use the COELHO Rotator ChatOpenAI model"
+        )
 
     # Clear this model's harness profile so registrations from other roles cannot alter its tools.
     key = f"openai:{model_name}"
@@ -38,26 +41,26 @@ def learning_extractor(model = None):
     register_harness_profile(
         key,
         HarnessProfile(
-            base_system_prompt = "",
-            general_purpose_subagent = GeneralPurposeSubagentProfile(enabled = False),
+            base_system_prompt="",
+            general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
         ),
     )
     agent = create_deep_agent(
-        model = model,
-        tools = [],
-        system_prompt = prompts.distill.learning_extractor.prompts.get_system_prompt(),
-        middleware = [
+        model=model,
+        tools=[],
+        system_prompt=prompts.distill.learning_extractor.prompts.get_system_prompt(),
+        middleware=[
             middlewares.middleware.ToolAllowlistMiddleware(frozenset({"read_file"})),
             ModelCallLimitMiddleware(
-                run_limit = params.MAX_MODEL_CALLS,
-                exit_behavior = "end",
+                run_limit=params.MAX_MODEL_CALLS,
+                exit_behavior="end",
             ),
         ],
-        response_format = domains.bd.distill.ai.schemas.LearningExtraction,
-        skills = [skills.domain.source_for("distill_learning_extractor")],
-        permissions = skills.service.permissions_for("distill_learning_extractor"),
-        backend = StateBackend(),
-        name = "bd_learning_extractor",
+        response_format=domains.bd.distill.ai.schemas.LearningExtraction,
+        skills=[skills.domain.source_for("distill_learning_extractor")],
+        permissions=skills.service.permissions_for("distill_learning_extractor"),
+        backend=StateBackend(),
+        name="bd_learning_extractor",
     )
     tool_node = agent.nodes.get("tools")
     available_tools = getattr(getattr(tool_node, "bound", None), "_tools_by_name", None)

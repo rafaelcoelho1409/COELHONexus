@@ -1,4 +1,5 @@
 """Pure validation and rendering for BD RAG indexing MCP prompts."""
+
 from __future__ import annotations
 import domains
 from . import prompts

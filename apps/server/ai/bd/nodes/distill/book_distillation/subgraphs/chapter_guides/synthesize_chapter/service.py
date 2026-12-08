@@ -1,4 +1,5 @@
 """Synthesize source-grounded chapter learning guides."""
+
 from __future__ import annotations
 import domains
 from . import errors, keys
@@ -25,7 +26,11 @@ def _chapter_prompt_section(chapter_input: dict[str, Any]) -> dict[str, Any]:
 def _chapter_prompt_learning_units(units: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Drop storage and bookkeeping metadata while retaining every source-grounding field."""
     return [
-        {field: unit[field] for field in keys.CHAPTER_PROMPT_UNIT_FIELDS if field in unit}
+        {
+            field: unit[field]
+            for field in keys.CHAPTER_PROMPT_UNIT_FIELDS
+            if field in unit
+        }
         for unit in units
     ]
 
@@ -50,33 +55,47 @@ async def _synthesize_chapter_with_agent(
 
     async def run_agent_call(payload: dict[str, Any]) -> Any:
         with domains.settings.llm_counter.service.llm_context(
-            ns = "bd", run_id = run_id, node_id = counter_node_id, stage = "distill",
+            ns="bd",
+            run_id=run_id,
+            node_id=counter_node_id,
+            stage="distill",
         ):
             return await domains.settings.chat.service.resilient_ainvoke(
-                lambda: dependencies.chapter_synthesizer.ainvoke({
-                    "messages": [{
-                        "role": "user",
-                        "content": json.dumps(payload, ensure_ascii = False),
-                    }],
-                    "files": skills.service.files_for("distill_chapter_synthesizer"),
-                }, config = {
-                    "callbacks": [domains.settings.llm_counter.service.LLMCounterCallback()],
-                }),
-                attempts = (
+                lambda: dependencies.chapter_synthesizer.ainvoke(
+                    {
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": json.dumps(payload, ensure_ascii=False),
+                            }
+                        ],
+                        "files": skills.service.files_for(
+                            "distill_chapter_synthesizer"
+                        ),
+                    },
+                    config={
+                        "callbacks": [
+                            domains.settings.llm_counter.service.LLMCounterCallback()
+                        ],
+                    },
+                ),
+                attempts=(
                     domains.bd.distill.ai.params.CHAPTER_SYNTHESIS_PROVIDER_ATTEMPTS
                     + domains.bd.distill.ai.params.CHAPTER_SYNTHESIS_AGENT_RETRY_ATTEMPTS
                 ),
-                wait_base_s = domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
+                wait_base_s=domains.bd.distill.ai.params.AGENT_CALL_RETRY_WAIT_BASE_S,
             )
 
     try:
         async with controls.chapter_synthesis_semaphore:
-            async with asyncio.timeout(domains.bd.distill.ai.params.CHAPTER_SYNTHESIS_TIMEOUT_S):
+            async with asyncio.timeout(
+                domains.bd.distill.ai.params.CHAPTER_SYNTHESIS_TIMEOUT_S
+            ):
                 for attempt in range(response_attempts):
                     payload = dict(request)
                     if attempt:
                         issues = (
-                            str(last_error).split(": ", maxsplit = 1)[-1]
+                            str(last_error).split(": ", maxsplit=1)[-1]
                             if last_error is not None
                             else "no_valid_agent_response"
                         )
@@ -87,12 +106,17 @@ async def _synthesize_chapter_with_agent(
                         )
                         payload["validation_issue"] = issues[:500]
                     result = await run_agent_call(payload)
-                    synthesis = domains.bd.distill.ai.domain.chapter_synthesis_from_agent_result(result)
+                    synthesis = domains.bd.distill.ai.domain.chapter_synthesis_from_agent_result(
+                        result
+                    )
                     if synthesis is not None:
                         return synthesis
-                    issues = domains.bd.distill.ai.domain.chapter_synthesis_validation_issues(result)
+                    issues = domains.bd.distill.ai.domain.chapter_synthesis_validation_issues(
+                        result
+                    )
                     last_error = errors.ChapterSynthesisOutputError(
-                        "chapter DeepAgent returned invalid ChapterSynthesis: " + ", ".join(issues),
+                        "chapter DeepAgent returned invalid ChapterSynthesis: "
+                        + ", ".join(issues),
                     )
                     logger.warning(
                         "[bd-distill] chapter DeepAgent returned invalid structured output "
@@ -101,7 +125,9 @@ async def _synthesize_chapter_with_agent(
                         chapter_id,
                         attempt + 1,
                         response_attempts,
-                        type(last_error).__name__ if last_error else "InvalidAgentResponse",
+                        type(last_error).__name__
+                        if last_error
+                        else "InvalidAgentResponse",
                     )
     except TimeoutError as error:
         raise errors.ChapterSynthesisProviderError(
@@ -153,13 +179,17 @@ def _ensure_chapter_citations(
     allowed_ids: set[str],
 ) -> tuple[domains.bd.distill.ai.schemas.ChapterSynthesis, list[str]]:
     """Deterministically retain only source-resolvable prose citations."""
-    issues = domains.bd.distill.ai.synthesize.domain.chapter_citation_issues(synthesis, allowed_ids)
+    issues = domains.bd.distill.ai.synthesize.domain.chapter_citation_issues(
+        synthesis, allowed_ids
+    )
     if not issues:
         return synthesis, []
 
-    repaired, review_flags = domains.bd.distill.ai.synthesize.domain.repair_chapter_citations(
-        synthesis,
-        allowed_ids,
+    repaired, review_flags = (
+        domains.bd.distill.ai.synthesize.domain.repair_chapter_citations(
+            synthesis,
+            allowed_ids,
+        )
     )
     logger.warning(
         "[bd-distill] normalized unresolved chapter citations chapter=%s repair=%s issues=%s flags=%s",
@@ -181,27 +211,31 @@ async def synthesize_chapter(
     if await storage.exists(ref["artifact_key"]):
         artifact = json.loads(await storage.read_text(ref["artifact_key"]))
         if artifact.get("unit_ids") != ref["unit_ids"]:
-            raise ValueError("an immutable chapter report key has conflicting learning-unit IDs")
-        artifact.update({
-            "structure_id": ref.get("structure_id", artifact.get("structure_id")),
-            "part_index": ref["part_index"],
-            "part_count": ref.get("part_count", artifact.get("part_count", 1)),
-            "first_page": ref["first_page"],
-            "last_page": ref["last_page"],
-        })
+            raise ValueError(
+                "an immutable chapter report key has conflicting learning-unit IDs"
+            )
+        artifact.update(
+            {
+                "structure_id": ref.get("structure_id", artifact.get("structure_id")),
+                "part_index": ref["part_index"],
+                "part_count": ref.get("part_count", artifact.get("part_count", 1)),
+                "first_page": ref["first_page"],
+                "last_page": ref["last_page"],
+            }
+        )
         await storage.write(
             ref["artifact_key"],
             domains.bd.distill.ai.domain.json_body(artifact),
-            content_type = domains.bd.distill.ai.params.JSON_TYPE,
+            content_type=domains.bd.distill.ai.params.JSON_TYPE,
         )
         return {"synthesized_chapters": [ref]}
 
     chapter_input = json.loads(await storage.read_text(ref["input_key"]))
     await graphs.service.report(
         dependencies.progress_callback,
-        kind = "activity",
-        node = "synthesize_chapter",
-        current_task = f"Writing guide: {chapter_input['title']}",
+        kind="activity",
+        node="synthesize_chapter",
+        current_task=f"Writing guide: {chapter_input['title']}",
     )
     if learning_units_by_id is None:
         units = await domains.bd.distill.ai.synthesize.service.read_learning_units(
@@ -214,7 +248,9 @@ async def synthesize_chapter(
     else:
         missing_ids = set(ref["unit_ids"]) - learning_units_by_id.keys()
         if missing_ids:
-            raise ValueError("chapter synthesis did not receive all of its persisted learning units")
+            raise ValueError(
+                "chapter synthesis did not receive all of its persisted learning units"
+            )
         units = [learning_units_by_id[unit_id] for unit_id in ref["unit_ids"]]
     synthesis_review_flags: list[str] = []
     try:
@@ -233,7 +269,9 @@ async def synthesize_chapter(
             },
         )
     except errors.ChapterSynthesisProviderError as error:
-        synthesis = domains.bd.distill.ai.synthesize.domain.fallback_chapter_synthesis(units)
+        synthesis = domains.bd.distill.ai.synthesize.domain.fallback_chapter_synthesis(
+            units
+        )
         synthesis_review_flags.append(
             "The chapter synthesizer could not complete within its provider, shared LLM admission, or time budget. "
             "This guide uses verified source-cited learning units and needs editorial review."
@@ -243,10 +281,14 @@ async def synthesize_chapter(
             "run=%s chapter=%s error_type=%s",
             state["run_id"],
             ref["chapter_id"],
-            type(error.__cause__).__name__ if error.__cause__ is not None else type(error).__name__,
+            type(error.__cause__).__name__
+            if error.__cause__ is not None
+            else type(error).__name__,
         )
     except errors.ChapterSynthesisOutputError as error:
-        synthesis = domains.bd.distill.ai.synthesize.domain.fallback_chapter_synthesis(units)
+        synthesis = domains.bd.distill.ai.synthesize.domain.fallback_chapter_synthesis(
+            units
+        )
         synthesis_review_flags.append(
             "The structured chapter response remained invalid after bounded schema repair. "
             "This guide uses the source-cited "
@@ -267,14 +309,16 @@ async def synthesize_chapter(
     )
     citation_review_flags.extend(citation_flags)
 
-    synthesis = synthesis.model_copy(update = {
-        "source_figures": [],
-        "diagrams": [],
-        "equations": [],
-        "charts": [],
-        "timelines": [],
-        "maps": [],
-    })
+    synthesis = synthesis.model_copy(
+        update={
+            "source_figures": [],
+            "diagrams": [],
+            "equations": [],
+            "charts": [],
+            "timelines": [],
+            "maps": [],
+        }
+    )
     artifact = {
         "chapter_id": ref["chapter_id"],
         "title": chapter_input["title"],
@@ -285,7 +329,7 @@ async def synthesize_chapter(
         "last_page": ref["last_page"],
         "section_path": ref["section_path"],
         "unit_ids": ref["unit_ids"],
-        "synthesis": synthesis.model_dump(mode = "json"),
+        "synthesis": synthesis.model_dump(mode="json"),
         "citation_review_flags": list(dict.fromkeys(citation_review_flags)),
         "synthesis_review_flags": list(dict.fromkeys(synthesis_review_flags)),
         "visual_review_flags": [],
@@ -294,8 +338,6 @@ async def synthesize_chapter(
     await storage.write(
         ref["artifact_key"],
         domains.bd.distill.ai.domain.json_body(artifact),
-        content_type = domains.bd.distill.ai.params.JSON_TYPE,
+        content_type=domains.bd.distill.ai.params.JSON_TYPE,
     )
     return {"synthesized_chapters": [ref]}
-
-

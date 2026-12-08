@@ -1,4 +1,5 @@
 """judges patterns — pre-compiled regexes (no behavior)."""
+
 from __future__ import annotations
 
 import re

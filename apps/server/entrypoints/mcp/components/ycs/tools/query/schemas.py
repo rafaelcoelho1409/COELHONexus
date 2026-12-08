@@ -1,4 +1,5 @@
 """Stable structured outputs for YCS Query MCP operations."""
+
 from __future__ import annotations
 from . import params
 
@@ -16,7 +17,9 @@ class QueryDraft(BaseModel):
     backend: QueryBackend
     query: str = Field(max_length=params.MAX_QUERY_CHARS)
     valid: bool
-    validation_error: str | None = Field(default=None, max_length=params.MAX_VALIDATION_ERROR_CHARS)
+    validation_error: str | None = Field(
+        default=None, max_length=params.MAX_VALIDATION_ERROR_CHARS
+    )
     model: str | None = None
     attempts: int = Field(ge=1, le=2)
     schema_fingerprint: str = Field(min_length=64, max_length=64)
@@ -27,7 +30,9 @@ class QueryValidation(BaseModel):
 
     backend: QueryBackend
     valid: bool
-    validation_error: str | None = Field(default=None, max_length=params.MAX_VALIDATION_ERROR_CHARS)
+    validation_error: str | None = Field(
+        default=None, max_length=params.MAX_VALIDATION_ERROR_CHARS
+    )
     schema_fingerprint: str = Field(min_length=64, max_length=64)
 
 
@@ -48,7 +53,9 @@ class QueryRunResult(BaseModel):
     notes: list[str] = Field(default_factory=list, max_length=20)
     took_ms: int = Field(default=0, ge=0)
     total: int | None = Field(default=None, ge=0)
-    hits: list[QueryHit] = Field(default_factory=list, max_length=params.MAX_QUERY_RESULT_HITS)
+    hits: list[QueryHit] = Field(
+        default_factory=list, max_length=params.MAX_QUERY_RESULT_HITS
+    )
     truncated: bool = False
 
 

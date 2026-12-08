@@ -1,4 +1,5 @@
 """Nodes attached directly to the adaptive BD Ask graph."""
+
 from __future__ import annotations
 
 from . import (

@@ -1,4 +1,5 @@
 """Orchestrate deterministic report formatting and PDF generation."""
+
 from __future__ import annotations
 import domains
 
@@ -14,8 +15,12 @@ async def read_source_figure_data(
     """Load bounded, integrity-checked source figures for report renderers."""
     source_figure_data: dict[str, bytes] = {}
     total_figure_bytes = 0
-    max_figure_bytes = domains.bd.distill.source.rendering.params.MAX_INLINE_SOURCE_FIGURE_BYTES
-    max_total_figure_bytes = domains.bd.distill.source.rendering.params.MAX_INLINE_SOURCE_FIGURE_TOTAL_BYTES
+    max_figure_bytes = (
+        domains.bd.distill.source.rendering.params.MAX_INLINE_SOURCE_FIGURE_BYTES
+    )
+    max_total_figure_bytes = (
+        domains.bd.distill.source.rendering.params.MAX_INLINE_SOURCE_FIGURE_TOTAL_BYTES
+    )
     for chapter in report.chapters:
         for figure in chapter.source_figures:
             if total_figure_bytes >= max_total_figure_bytes:
@@ -46,5 +51,7 @@ async def render_pdf(
     source_figure_data: dict[str, bytes] | None = None,
 ) -> bytes:
     """Build the semantic document model, then compile its LaTeX source."""
-    document = domains.bd.distill.source.rendering.latex.domain.build_document(report, source_figure_data)
+    document = domains.bd.distill.source.rendering.latex.domain.build_document(
+        report, source_figure_data
+    )
     return await domains.bd.distill.source.rendering.latex.service.render_pdf(document)

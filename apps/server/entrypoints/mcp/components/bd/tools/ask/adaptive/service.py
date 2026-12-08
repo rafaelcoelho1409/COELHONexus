@@ -1,4 +1,5 @@
 """One-shot BD Ask invocation shared with the HTTP adaptive graph."""
+
 from __future__ import annotations
 import ai, domains, infra
 from . import domain, params, schemas
@@ -41,7 +42,9 @@ async def ask(
             blocking_timeout=30,
         ),
     ):
-        current_index = await domains.bd.ingestion.ai.retrieval_index.runs.service.read_current_index(book_id)
+        current_index = await domains.bd.ingestion.ai.retrieval_index.runs.service.read_current_index(
+            book_id
+        )
     if current_index is None:
         raise FileNotFoundError(
             "This book has no completed Ingestion retrieval index to ask about"
@@ -76,6 +79,7 @@ async def ask(
         "recursion_limit": ai.bd.graphs.ask.adaptive.params.RECURSION_LIMIT,
     }
     try:
+
         @infra.langfuse.features.bd.trace_run(
             "ask",
             book_id=book_id,
@@ -85,11 +89,16 @@ async def ask(
             input_data={"question_chars": len(normalized_question)},
         )
         async def invoke_graph() -> dict:
-            return await runtime.graph.ainvoke(
-                initial_state,
-                context=runtime.context,
-                config=config,
-            )
+            with domains.settings.observability.service.langfuse_callback_scope(
+                config,
+                app="bd",
+                feature="ask",
+            ) as invocation_config:
+                return await runtime.graph.ainvoke(
+                    initial_state,
+                    context=runtime.context,
+                    config=invocation_config,
+                )
 
         result = await invoke_graph()
         if not isinstance(result, dict):
@@ -158,8 +167,10 @@ async def _read_readiness_locked(book_id: str) -> dict:
             storage=storage,
         )
     )
-    current = await domains.bd.ingestion.ai.retrieval_index.runs.service.read_current_index(
-        book_id, storage=storage
+    current = (
+        await domains.bd.ingestion.ai.retrieval_index.runs.service.read_current_index(
+            book_id, storage=storage
+        )
     )
 
     ingestion_summary = None
@@ -175,10 +186,12 @@ async def _read_readiness_locked(book_id: str) -> dict:
             current
         ).model_dump(mode="json")
     if ingestion_manifest is not None:
-        index_manifest = await domains.bd.ingestion.ai.retrieval_index.runs.service.read_index(
-            book_id,
-            ingestion_manifest["agentic_run_id"],
-            storage=storage,
+        index_manifest = (
+            await domains.bd.ingestion.ai.retrieval_index.runs.service.read_index(
+                book_id,
+                ingestion_manifest["agentic_run_id"],
+                storage=storage,
+            )
         )
     if index_manifest is None and current is not None:
         index_manifest = current.get("index")

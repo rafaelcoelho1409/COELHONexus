@@ -1,4 +1,5 @@
 """Deterministic helpers for retrieval-index run records."""
+
 from __future__ import annotations
 import domains
 from . import schemas
@@ -40,7 +41,9 @@ def initial_manifest(
         "qdrant_chunking_version": domains.bd.ingestion.source.chunking.params.QDRANT_CHUNKING_VERSION,
         "qdrant_chunk_size_chars": domains.bd.ingestion.source.chunking.params.CHUNK_SIZE,
         "qdrant_chunk_overlap_chars": domains.bd.ingestion.source.chunking.params.CHUNK_OVERLAP,
-        "qdrant_chunk_separators": list(domains.bd.ingestion.source.chunking.params.QDRANT_CHUNK_SEPARATORS),
+        "qdrant_chunk_separators": list(
+            domains.bd.ingestion.source.chunking.params.QDRANT_CHUNK_SEPARATORS
+        ),
         "qdrant_sparse_model": domains.bd.ingestion.source.indexes.qdrant_index.params.SPARSE_MODEL_NAME,
         "qdrant_index_profile_fingerprint": domains.bd.ingestion.source.indexes.qdrant_index.domain.index_profile_fingerprint(),
         "previous_qdrant_collection": None,

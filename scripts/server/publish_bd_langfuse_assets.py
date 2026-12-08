@@ -20,14 +20,14 @@ sys.path.insert(0, str(SERVER_ROOT))
 
 prompt_service = importlib.import_module("ai.bd.prompts.service")
 skill_keys = importlib.import_module("ai.bd.skills.keys")
+skill_domain = importlib.import_module("ai.bd.skills.domain")
 infra = importlib.import_module("infra")
 
 SKILLS_ROOT = SERVER_ROOT / "ai" / "bd" / "skills"
 
 
 def skill_name(agent_name: str) -> str:
-    folder = skill_keys.AGENT_SKILL_FOLDERS[agent_name]
-    return "bd-" + folder.replace("/", "-")
+    return skill_domain.langfuse_name_for(agent_name)
 
 
 def _description(skill_path: Path) -> str:
@@ -106,7 +106,10 @@ def _skill_file_inputs(agent_name: str, file_input_type):
         if path == skill_path:
             content = _with_langfuse_metadata(
                 content,
-                name=name,
+                name=skill_domain.skill_metadata_name(
+                    content,
+                    skill_path.parent.name,
+                ),
                 description=description,
             )
         files.append(file_input_type(path=relative_posix.as_posix(), content=content))

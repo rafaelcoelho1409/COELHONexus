@@ -9,9 +9,10 @@ rejected as credentials, so a local demo does not try to connect to Langfuse.
 
 ## Runtime signals
 
-- Trace names are `bd.ask`, `bd.query`, `bd.extraction`, `bd.ingestion`, and
-  `bd.distill`. Ask traces share a session per conversation thread; background
-  runs use their run ID as the session.
+- Trace names are `coelhonexus.bd.ask`, `coelhonexus.bd.query`,
+  `coelhonexus.bd.extraction`, `coelhonexus.bd.ingestion`, and
+  `coelhonexus.bd.distill`. Ask traces share a session per conversation thread;
+  background runs use their run ID as the session.
 - Ask, Ingestion, RAG indexing, and Distill traces include top-level stage spans.
   Model spans retain token usage and include BD run/node metadata.
 - Trace input contains IDs, channel, and input lengths only. Ask text, book text,
@@ -31,8 +32,10 @@ rejected as credentials, so a local demo does not try to connect to Langfuse.
 
 `apps/server/ai/bd/prompts/**/SYSTEM.md` and `apps/server/ai/bd/skills/**/SKILL.md`
 remain the source of truth. The publisher creates or updates Langfuse prompt
-versions and publishes versioned skills from those files. Skill folders map to
-stable names such as `bd-ask-answerer` and `bd-ingestion-page-auditor`.
+versions and publishes versioned skills from those files. Both products use
+`coelhonexus.{bd,ycs}.<feature>.{prompt,skill}.<path>`, with names such as
+`coelhonexus.bd.ask.skill.answerer` and
+`coelhonexus.bd.ingestion.skill.page_auditor`.
 
 ```bash
 cd apps/server
@@ -63,6 +66,6 @@ Useful views are:
 - Generation metrics grouped by prompt name/version and skill version when a
   managed asset was used.
 
-Keep scores named with the `bd.` prefix so the same charts can be reused across
-features. Score values are deterministic run outcomes; human review and any
-model-as-judge evaluation should be tracked as separate score names.
+Keep scores under `coelhonexus.bd.<feature>.score.<name>` so charts group by
+product and feature. Score values are deterministic run outcomes; human review
+and any model-as-judge evaluation should be tracked as separate score names.

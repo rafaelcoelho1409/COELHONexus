@@ -1,4 +1,5 @@
 """Fan out visual generation after the chapter guides have been saved."""
+
 from __future__ import annotations
 from . import service
 from ...... import graphs
@@ -39,7 +40,7 @@ async def build_chapter_visuals(
                 "build_chapter_visuals",
                 chapter_id,
                 "running",
-                total_count = total_count,
+                total_count=total_count,
             )
             output = await service.build_chapter_visuals(
                 dependencies,
@@ -51,19 +52,19 @@ async def build_chapter_visuals(
                 "build_chapter_visuals",
                 chapter_id,
                 "done",
-                total_count = total_count,
+                total_count=total_count,
             )
             await graphs.service.report(
                 dependencies.progress_callback,
-                kind = "chapter_visuals",
-                status = "done",
-                chapter_id = chapter_id,
+                kind="chapter_visuals",
+                status="done",
+                chapter_id=chapter_id,
             )
             await graphs.service.report(
                 dependencies.progress_callback,
-                kind = "chapter",
-                status = "done",
-                chapter_id = chapter_id,
+                kind="chapter",
+                status="done",
+                chapter_id=chapter_id,
             )
         return {"completed_chapters": completed}
 
@@ -71,5 +72,5 @@ async def build_chapter_visuals(
         dependencies.progress_callback,
         "build_chapter_visuals",
         execute,
-        controls = dependencies.controls,
+        controls=dependencies.controls,
     )

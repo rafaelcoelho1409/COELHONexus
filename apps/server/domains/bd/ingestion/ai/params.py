@@ -1,4 +1,5 @@
 """Limits and workflow identifiers for agentic Book Distiller ingestion."""
+
 from __future__ import annotations
 
 PAGE_AUDIT_CONCURRENCY = 8
@@ -41,8 +42,8 @@ SOURCE_PAGE_IMAGE_JPEG_QUALITY = 82
 VISUAL_ENRICHMENT_CONCURRENCY = 4
 VISUAL_FIGURE_MAX_BYTES = 8 * 1024 * 1024
 VISUAL_CONTEXT_CHARS = 1600
-# Keep the registered Celery ID stable across the domain-module move.
-TASK_NAME = "domains.bd.ingestion.ai.task.run_ingestion_ai"
+# Stable Celery ID, independent of the Python module path.
+TASK_NAME = "coelhonexus.bd.ingestion.ai.process_book"
 AUTO_RUN_ID_PREFIX = "auto-"
 GRAPH_NODES = (
     "audit_batch",
@@ -72,18 +73,24 @@ LANGGRAPH_EDGES = (
 )
 SUBGRAPH_NODE_MEMBERS = {
     "content_repair": ("classify_content", "plan_repairs", "repair_pages"),
-    "book_finalization": ("materialize_processed_book", "reconcile_contents", "publish"),
+    "book_finalization": (
+        "materialize_processed_book",
+        "reconcile_contents",
+        "publish",
+    ),
 }
 SUBGRAPH_BY_GRAPH_NODE = {
     graph_node: subgraph
     for subgraph, graph_nodes in SUBGRAPH_NODE_MEMBERS.items()
     for graph_node in graph_nodes
 }
-REPLAY_SKIPPABLE_NODES = frozenset({
-    *SUBGRAPH_NODE_MEMBERS["content_repair"],
-    "normalize_metadata",
-    *SUBGRAPH_NODE_MEMBERS["book_finalization"],
-})
+REPLAY_SKIPPABLE_NODES = frozenset(
+    {
+        *SUBGRAPH_NODE_MEMBERS["content_repair"],
+        "normalize_metadata",
+        *SUBGRAPH_NODE_MEMBERS["book_finalization"],
+    }
+)
 REPLAY_PREREQUISITES = {
     "audit_batch": (),
     "classify_content": ("audit_batch",),
@@ -98,23 +105,47 @@ REPLAY_PREREQUISITES = {
 REPLAY_DESCENDANTS = {
     "audit_batch": GRAPH_NODES,
     "classify_content": (
-        "classify_content", "plan_repairs", "repair_pages", "enrich_visuals", "materialize_processed_book",
-        "reconcile_contents", "publish",
+        "classify_content",
+        "plan_repairs",
+        "repair_pages",
+        "enrich_visuals",
+        "materialize_processed_book",
+        "reconcile_contents",
+        "publish",
     ),
     "normalize_metadata": (
-        "normalize_metadata", "enrich_visuals", "materialize_processed_book", "reconcile_contents", "publish",
+        "normalize_metadata",
+        "enrich_visuals",
+        "materialize_processed_book",
+        "reconcile_contents",
+        "publish",
     ),
     "plan_repairs": (
-        "plan_repairs", "repair_pages", "enrich_visuals", "materialize_processed_book", "reconcile_contents",
+        "plan_repairs",
+        "repair_pages",
+        "enrich_visuals",
+        "materialize_processed_book",
+        "reconcile_contents",
         "publish",
     ),
     "repair_pages": (
-        "repair_pages", "enrich_visuals", "materialize_processed_book", "reconcile_contents", "publish",
+        "repair_pages",
+        "enrich_visuals",
+        "materialize_processed_book",
+        "reconcile_contents",
+        "publish",
     ),
     "enrich_visuals": (
-        "enrich_visuals", "materialize_processed_book", "reconcile_contents", "publish",
+        "enrich_visuals",
+        "materialize_processed_book",
+        "reconcile_contents",
+        "publish",
     ),
-    "materialize_processed_book": ("materialize_processed_book", "reconcile_contents", "publish"),
+    "materialize_processed_book": (
+        "materialize_processed_book",
+        "reconcile_contents",
+        "publish",
+    ),
     "reconcile_contents": ("reconcile_contents", "publish"),
     "publish": ("publish",),
 }

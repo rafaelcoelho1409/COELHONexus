@@ -1,5 +1,6 @@
 """embeddings errors — module exception classes (subclass builtins so
 generic `except TimeoutError` / `except RuntimeError` callers keep working)."""
+
 from __future__ import annotations
 
 

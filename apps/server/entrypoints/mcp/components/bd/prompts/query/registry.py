@@ -1,4 +1,5 @@
 """Register user-selectable BD Query prompts."""
+
 from __future__ import annotations
 from . import domain
 
@@ -24,8 +25,8 @@ def register_prompts(mcp: FastMCP) -> None:
     )
     def draft_query(
         backend: QueryBackend,
-        user_request: Annotated[str, Field(min_length = 1, max_length = 4_000)],
-        previous_query: Annotated[str, Field(max_length = 100_000)] = "",
+        user_request: Annotated[str, Field(min_length=1, max_length=4_000)],
+        previous_query: Annotated[str, Field(max_length=100_000)] = "",
     ) -> str:
         """Prepare a schema-aware BD query drafting request.
 
@@ -44,7 +45,7 @@ def register_prompts(mcp: FastMCP) -> None:
     )
     def investigate(
         backend: QueryBackend,
-        user_request: Annotated[str, Field(min_length = 1, max_length = 4_000)],
+        user_request: Annotated[str, Field(min_length=1, max_length=4_000)],
     ) -> str:
         """Prepare a schema-aware BD data investigation request.
 

@@ -1,4 +1,5 @@
 """Persisted retrieval context for BD Distill runs."""
+
 from __future__ import annotations
 
 from . import domain, service

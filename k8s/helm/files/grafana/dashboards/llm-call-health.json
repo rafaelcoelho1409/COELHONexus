@@ -62,7 +62,7 @@
           "type": "prometheus",
           "uid": "mimir"
         },
-        "query": "label_values(gen_ai_call_total, model)",
+        "query": "label_values(coelhonexus_ai_calls_total, coelhonexus_ai_model)",
         "includeAll": true,
         "multi": true,
         "current": {
@@ -90,8 +90,8 @@
       },
       "targets": [
         {
-          "expr": "sum by (outcome) (max_over_time(gen_ai_call_total{model=~\"$model\"}[7d]))",
-          "legendFormat": "{{outcome}}"
+          "expr": "sum by (coelhonexus_ai_outcome) (max_over_time(coelhonexus_ai_calls_total{coelhonexus_ai_model=~\"$model\"}[7d]))",
+          "legendFormat": "{{coelhonexus_ai_outcome}}"
         }
       ]
     },
@@ -111,12 +111,12 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.50, sum by (le) (rate(gen_ai_call_duration_seconds_bucket{model=~\"$model\"}[30m])))",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(coelhonexus_ai_call_duration_seconds_bucket{coelhonexus_ai_model=~\"$model\"}[30m])))",
           "exemplar": true,
           "legendFormat": "p50"
         },
         {
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(gen_ai_call_duration_seconds_bucket{model=~\"$model\"}[30m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(coelhonexus_ai_call_duration_seconds_bucket{coelhonexus_ai_model=~\"$model\"}[30m])))",
           "exemplar": true,
           "legendFormat": "p95"
         }
@@ -143,7 +143,7 @@
       },
       "targets": [
         {
-          "expr": "sum(max_over_time(gen_ai_call_total{model=~\"$model\",outcome!=\"ok\"}[7d])) / clamp_min(sum(max_over_time(gen_ai_call_total{model=~\"$model\"}[7d])), 1)",
+          "expr": "sum(max_over_time(coelhonexus_ai_calls_total{coelhonexus_ai_model=~\"$model\",coelhonexus_ai_outcome!=\"ok\"}[7d])) / clamp_min(sum(max_over_time(coelhonexus_ai_calls_total{coelhonexus_ai_model=~\"$model\"}[7d])), 1)",
           "legendFormat": "error+timeout share"
         }
       ],
@@ -172,8 +172,8 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le, model) (rate(gen_ai_call_duration_seconds_bucket{model=~\"$model\"}[30m])))",
-          "legendFormat": "{{model}}"
+          "expr": "histogram_quantile(0.95, sum by (le, coelhonexus_ai_model) (rate(coelhonexus_ai_call_duration_seconds_bucket{coelhonexus_ai_model=~\"$model\"}[30m])))",
+          "legendFormat": "{{coelhonexus_ai_model}}"
         }
       ],
       "fieldConfig": {
@@ -198,12 +198,12 @@
       },
       "targets": [
         {
-          "expr": "sum by (model) (rate(gen_ai_usage_tokens_sum{model=~\"$model\",token_type=\"input\"}[30m]))",
-          "legendFormat": "{{model}} in"
+          "expr": "sum by (coelhonexus_ai_model) (rate(coelhonexus_ai_token_usage_sum{coelhonexus_ai_model=~\"$model\",coelhonexus_ai_token_type=\"input\"}[30m]))",
+          "legendFormat": "{{coelhonexus_ai_model}} in"
         },
         {
-          "expr": "sum by (model) (rate(gen_ai_usage_tokens_sum{model=~\"$model\",token_type=\"output\"}[30m]))",
-          "legendFormat": "{{model}} out"
+          "expr": "sum by (coelhonexus_ai_model) (rate(coelhonexus_ai_token_usage_sum{coelhonexus_ai_model=~\"$model\",coelhonexus_ai_token_type=\"output\"}[30m]))",
+          "legendFormat": "{{coelhonexus_ai_model}} out"
         }
       ],
       "fieldConfig": {
@@ -228,7 +228,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (operation, model, outcome) (max_over_time(gen_ai_call_total{model=~\"$model\"}[7d]))",
+          "expr": "sum by (coelhonexus_ai_operation, coelhonexus_ai_model, coelhonexus_ai_outcome) (max_over_time(coelhonexus_ai_calls_total{coelhonexus_ai_model=~\"$model\"}[7d]))",
           "format": "table",
           "instant": true
         }

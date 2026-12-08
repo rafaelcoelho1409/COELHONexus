@@ -1,4 +1,5 @@
 """FastMCP registration boundary for BD Agentic Ingestion tools."""
+
 from __future__ import annotations
 from . import params, schemas, tools
 
@@ -10,9 +11,7 @@ from pydantic import Field
 
 
 _READ_ONLY = ToolAnnotations(
-    read_only_hint=True, 
-    destructive_hint=False, 
-    idempotent_hint=True
+    read_only_hint=True, destructive_hint=False, idempotent_hint=True
 )
 _IDEMPOTENT_COMMAND = ToolAnnotations(
     read_only_hint=False,
@@ -20,14 +19,10 @@ _IDEMPOTENT_COMMAND = ToolAnnotations(
     idempotent_hint=True,
 )
 _COMMAND = ToolAnnotations(
-    read_only_hint=False, 
-    destructive_hint=False, 
-    idempotent_hint=False
+    read_only_hint=False, destructive_hint=False, idempotent_hint=False
 )
 _REPLAY = ToolAnnotations(
-    read_only_hint=False, 
-    destructive_hint=True, 
-    idempotent_hint=False
+    read_only_hint=False, destructive_hint=True, idempotent_hint=False
 )
 
 

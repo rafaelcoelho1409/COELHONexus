@@ -2,13 +2,15 @@
 
 ROTATOR_TASK = "bd_query_agent"
 MAX_MODEL_CALLS = 5
-EXCLUDED_TOOLS = frozenset({
-    "write_todos",
-    "ls",
-    "write_file",
-    "edit_file",
-    "glob",
-    "grep",
-    "execute",
-    "task",
-})
+EXCLUDED_TOOLS = frozenset(
+    {
+        "write_todos",
+        "ls",
+        "write_file",
+        "edit_file",
+        "glob",
+        "grep",
+        "execute",
+        "task",
+    }
+)

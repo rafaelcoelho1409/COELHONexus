@@ -46,4 +46,13 @@ Add new items to `inputs.json` following the same shape:
 }
 ```
 
-Then push: `python -m infra.langfuse.evals.datasets.uploader /etc/langfuse-fixtures/ycs/qa_pairs ycs.qa_pairs.v1`.
+Then sync the fixture and run the gate from the server container:
+
+```bash
+PYTHONPATH=/app python /app/scripts/observability/bootstrap_datasets.py
+PYTHONPATH=/app python /tmp/run_ragas_relevance_eval.py \
+  --min-average 3.5 --min-items 5
+```
+
+The dataset name is `coelhonexus.ycs.ask.dataset.qa_pairs.v1`. The evaluation
+runner uses the live YCS Ask endpoint and configured judge model.

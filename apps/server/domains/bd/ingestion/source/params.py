@@ -4,7 +4,7 @@ from __future__ import annotations
 # a few seconds a page, so a 600-page book takes the better part of an hour; the limit leaves room for a slow machine and the models'
 # first download. The book's lock is a short lease the run keeps renewing (`runtime.progress.params.LOCK_LEASE_S`), so a killed task
 # frees the book within one lease.
-TASK_NAME = "domains.bd.ingestion.task.run_extraction"
+TASK_NAME = "coelhonexus.bd.ingestion.extract_book"
 SOFT_TIME_LIMIT_S = 10800
 TIME_LIMIT_S = 10860
 

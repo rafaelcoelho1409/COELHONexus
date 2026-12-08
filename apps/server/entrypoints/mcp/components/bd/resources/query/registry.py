@@ -1,4 +1,5 @@
 """Register BD Query catalog and schema resources."""
+
 from __future__ import annotations
 from . import resources
 
@@ -19,7 +20,7 @@ def register_resources(mcp: FastMCP) -> None:
     )
     def backends() -> dict:
         """Return the supported BD Query backend catalog."""
-        return handlers.backends().model_dump(mode = "json")
+        return handlers.backends().model_dump(mode="json")
 
     @mcp.resource(
         "bd://query/{backend}/schema",
@@ -36,4 +37,4 @@ def register_resources(mcp: FastMCP) -> None:
             backend: One of elasticsearch, qdrant, or neo4j.
         """
         snapshot = await handlers.schema(backend)
-        return snapshot.model_dump(mode = "json")
+        return snapshot.model_dump(mode="json")

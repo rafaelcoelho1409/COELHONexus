@@ -1,4 +1,5 @@
 """Pure validation and safe application rules for specialist patch proposals."""
+
 from __future__ import annotations
 import domains
 from . import errors, patterns
@@ -25,9 +26,13 @@ def extract_patch_response(
     messages = result.get("messages") if isinstance(result, dict) else None
     content = _last_assistant_content(messages)
     if content is None:
-        raise ValueError(f"{role} specialist returned no structured response or assistant message")
+        raise ValueError(
+            f"{role} specialist returned no structured response or assistant message"
+        )
     if "model call limit" in content.casefold():
-        raise errors.ModelCallLimitReachedError(f"{role} specialist reached its model-call limit")
+        raise errors.ModelCallLimitReachedError(
+            f"{role} specialist reached its model-call limit"
+        )
 
     last_error: ValidationError | None = None
     for value in _json_objects(content):
@@ -36,8 +41,12 @@ def extract_patch_response(
         except ValidationError as error:
             last_error = error
     if last_error is not None:
-        raise ValueError(f"{role} specialist returned JSON that did not match its response schema") from last_error
-    raise ValueError(f"{role} specialist returned no structured response and no JSON object")
+        raise ValueError(
+            f"{role} specialist returned JSON that did not match its response schema"
+        ) from last_error
+    raise ValueError(
+        f"{role} specialist returned no structured response and no JSON object"
+    )
 
 
 def _validate_patch_response(
@@ -49,7 +58,9 @@ def _validate_patch_response(
         return agents.schemas.PatchProposalBatch.model_validate(value)
 
 
-def extract_patch_verification_response(result: Any) -> agents.schemas.PatchVerificationBatch:
+def extract_patch_verification_response(
+    result: Any,
+) -> agents.schemas.PatchVerificationBatch:
     """Read the structured verifier result or recover its JSON assistant answer."""
     structured = result.get("structured_response") if isinstance(result, dict) else None
     last_error = None
@@ -64,7 +75,9 @@ def extract_patch_verification_response(result: Any) -> agents.schemas.PatchVeri
     if content is None:
         if last_error is not None:
             raise last_error
-        raise ValueError("visual verifier returned no structured response or assistant message")
+        raise ValueError(
+            "visual verifier returned no structured response or assistant message"
+        )
     for value in _json_objects(content):
         try:
             return agents.schemas.PatchVerificationBatch.model_validate(value)
@@ -134,54 +147,76 @@ def validate_proposals(
             )
         except ValidationError:
             # Keep stored runs and local callers using the previous full proposal shape readable.
-            proposals_to_validate = agents.schemas.PatchProposalBatch.model_validate(value).proposals
+            proposals_to_validate = agents.schemas.PatchProposalBatch.model_validate(
+                value
+            ).proposals
         else:
             proposals_to_validate = []
             for draft in drafts.proposals:
                 issue = assigned_issues.get(draft.issue_id)
                 if issue is None:
-                    raise ValueError("patch draft references an issue not assigned to this specialist")
-                proposals_to_validate.append(agents.schemas.PatchProposal(
-                    page_number = page_number,
-                    issue_id = draft.issue_id,
-                    source_sha256 = source_sha256,
-                    issue_code = issue.code,
-                    risk = draft.risk,
-                    context_before = draft.context_before,
-                    target_text = draft.target_text,
-                    context_after = draft.context_after,
-                    replacement = draft.replacement,
-                    rationale = draft.rationale,
-                    confidence = draft.confidence,
-                    evidence = issue.evidence,
-                ))
+                    raise ValueError(
+                        "patch draft references an issue not assigned to this specialist"
+                    )
+                proposals_to_validate.append(
+                    agents.schemas.PatchProposal(
+                        page_number=page_number,
+                        issue_id=draft.issue_id,
+                        source_sha256=source_sha256,
+                        issue_code=issue.code,
+                        risk=draft.risk,
+                        context_before=draft.context_before,
+                        target_text=draft.target_text,
+                        context_after=draft.context_after,
+                        replacement=draft.replacement,
+                        rationale=draft.rationale,
+                        confidence=draft.confidence,
+                        evidence=issue.evidence,
+                    )
+                )
 
     proposals: list[agents.schemas.PatchProposal] = []
     for proposal in proposals_to_validate:
         if proposal.page_number != page_number:
             raise ValueError("patch proposal page does not match its source page")
         if proposal.source_sha256 != source_sha256:
-            raise ValueError("patch proposal was generated for a different source version")
+            raise ValueError(
+                "patch proposal was generated for a different source version"
+            )
         if proposal.issue_id not in assigned_issues:
-            raise ValueError("patch proposal references an issue not assigned to this specialist")
+            raise ValueError(
+                "patch proposal references an issue not assigned to this specialist"
+            )
         if proposal.issue_code != assigned_issues[proposal.issue_id].code:
-            raise ValueError("patch proposal issue code does not match its assigned issue")
+            raise ValueError(
+                "patch proposal issue code does not match its assigned issue"
+            )
         if proposal.issue_code not in agents.schemas.ALLOWED_ISSUES_BY_ROLE[role]:
-            raise ValueError("patch proposal issue code is outside this specialist's scope")
+            raise ValueError(
+                "patch proposal issue code is outside this specialist's scope"
+            )
         if not proposal.target_text or proposal.target_text not in markdown:
             raise ValueError("patch proposal target is not present in the source page")
         start = markdown.find(proposal.target_text)
         end = start + len(proposal.target_text)
         # The target is source-bound; quoted anchors are descriptive and models sometimes paraphrase them.
-        if proposal.context_before and not markdown[:start].endswith(proposal.context_before):
-            proposal = proposal.model_copy(update = {"context_before": ""})
-        if proposal.context_after and not markdown[end:].startswith(proposal.context_after):
-            proposal = proposal.model_copy(update = {"context_after": ""})
+        if proposal.context_before and not markdown[:start].endswith(
+            proposal.context_before
+        ):
+            proposal = proposal.model_copy(update={"context_before": ""})
+        if proposal.context_after and not markdown[end:].startswith(
+            proposal.context_after
+        ):
+            proposal = proposal.model_copy(update={"context_after": ""})
         for evidence in proposal.evidence:
             if evidence.source != agents.schemas.EvidenceSource.PAGE_MARKDOWN:
-                raise ValueError("patch evidence must come from the supplied Markdown page")
+                raise ValueError(
+                    "patch evidence must come from the supplied Markdown page"
+                )
             if evidence.page_number != page_number or evidence.excerpt not in markdown:
-                raise ValueError("patch evidence is not an exact excerpt from the supplied page")
+                raise ValueError(
+                    "patch evidence is not an exact excerpt from the supplied page"
+                )
         proposal = _expand_detached_heading_plural_suffix(proposal, markdown)
         if proposal.target_text not in markdown:
             raise ValueError("expanded patch target is not present in the source page")
@@ -207,20 +242,20 @@ def check_draft(
         return f"rejected: {issue_id!r} is not one of your assigned issues ({', '.join(assigned_issues)})"
     try:
         draft = agents.schemas.PatchDraft(
-            issue_id = issue_id,
-            risk = risk,
-            target_text = target_text,
-            replacement = replacement,
-            rationale = "pre-flight check",
-            confidence = confidence,
+            issue_id=issue_id,
+            risk=risk,
+            target_text=target_text,
+            replacement=replacement,
+            rationale="pre-flight check",
+            confidence=confidence,
         )
         accepted = validate_proposals(
-            agents.schemas.PatchDraftBatch(proposals = [draft]),
-            page_number = page_number,
-            source_sha256 = source_sha256,
-            markdown = markdown,
-            assigned_issues = assigned_issues,
-            role = role,
+            agents.schemas.PatchDraftBatch(proposals=[draft]),
+            page_number=page_number,
+            source_sha256=source_sha256,
+            markdown=markdown,
+            assigned_issues=assigned_issues,
+            role=role,
         )
     except ValueError as error:
         return f"rejected: {str(error)[:300]}"
@@ -233,7 +268,9 @@ def check_draft(
     return "rejected: the exact source text was not found"
 
 
-def count_variants(text: str, variants: list[str], *, max_variants: int, max_chars: int) -> str:
+def count_variants(
+    text: str, variants: list[str], *, max_variants: int, max_chars: int
+) -> str:
     """Whole-word, case-insensitive counts of each spelling in `text` (the whole book)."""
     squeezed = _squeeze(text)
     lines = []
@@ -246,7 +283,9 @@ def count_variants(text: str, variants: list[str], *, max_variants: int, max_cha
     return "\n".join(lines) or "no spelling was given"
 
 
-def edge_lines(markdown: str, lines: int, *, from_end: bool, max_chars: int) -> list[str]:
+def edge_lines(
+    markdown: str, lines: int, *, from_end: bool, max_chars: int
+) -> list[str]:
     """The first (or last) non-empty lines of a page, each cut to `max_chars`."""
     kept = [line.strip()[:max_chars] for line in markdown.splitlines() if line.strip()]
     return kept[-lines:] if from_end else kept[:lines]
@@ -267,26 +306,30 @@ def apply_proposals(
         for proposal in proposals
         for start in _occurrences(markdown, proposal.target_text)
     ]
-    spans.sort(key = lambda span: span[0])
+    spans.sort(key=lambda span: span[0])
     # Identical proposals from separate issue records describe one edit and are deduplicated before overlap handling.
     edit_groups: dict[tuple[int, int, str], list[agents.schemas.PatchProposal]] = {}
     for start, end, proposal in spans:
         edit_groups.setdefault((start, end, proposal.replacement), []).append(proposal)
     edits = list(edit_groups.items())
     # Resolve conflicts locally: the longest exact source span wins; unrelated proposals still apply.
-    edits.sort(key = lambda item: (item[0][0], -(item[0][1] - item[0][0])))
+    edits.sort(key=lambda item: (item[0][0], -(item[0][1] - item[0][0])))
 
     normalized = markdown
     applied_issue_ids: dict[str, None] = {}
     review_issue_ids: dict[str, None] = {}
-    selected_edits: list[tuple[tuple[int, int, str], list[agents.schemas.PatchProposal]]] = []
+    selected_edits: list[
+        tuple[tuple[int, int, str], list[agents.schemas.PatchProposal]]
+    ] = []
     for edit, grouped_proposals in edits:
         start, end, _ = edit
         if any(
             start < selected_edit[1] and selected_edit[0] < end
             for selected_edit, _ in selected_edits
         ):
-            review_issue_ids.update(dict.fromkeys(proposal.issue_id for proposal in grouped_proposals))
+            review_issue_ids.update(
+                dict.fromkeys(proposal.issue_id for proposal in grouped_proposals)
+            )
             continue
         selected_edits.append((edit, grouped_proposals))
 
@@ -296,7 +339,11 @@ def apply_proposals(
         applied_issue_ids.update(dict.fromkeys(issue_ids))
     for issue_id in applied_issue_ids:
         review_issue_ids.pop(issue_id, None)
-    return normalized, list(reversed(applied_issue_ids)), list(reversed(review_issue_ids))
+    return (
+        normalized,
+        list(reversed(applied_issue_ids)),
+        list(reversed(review_issue_ids)),
+    )
 
 
 def source_verification_candidates(
@@ -307,13 +354,15 @@ def source_verification_candidates(
     candidates = []
     for proposal in proposals:
         if (
-            proposal.issue_code not in {
+            proposal.issue_code
+            not in {
                 agents.schemas.IssueCode.SPLIT_WORD,
                 agents.schemas.IssueCode.FUSED_MARKER,
                 agents.schemas.IssueCode.TEXT_CORRUPTION,
             }
             or proposal.risk != agents.schemas.PatchRisk.LOW
-            or proposal.confidence < domains.bd.ingestion.ai.params.VERIFIED_PATCH_MIN_CONFIDENCE
+            or proposal.confidence
+            < domains.bd.ingestion.ai.params.VERIFIED_PATCH_MIN_CONFIDENCE
             or len(_occurrences(markdown, proposal.target_text)) != 1
         ):
             continue
@@ -333,14 +382,21 @@ def source_reading_confirms_patch(
 ) -> bool:
     """Use the exact visual reading of the changed span as evidence for the proposal."""
     target_focus, replacement_focus = patch_verification_focus(proposal)
-    source_reading = patterns.WHITESPACE_RE.sub(" ", verification.source_reading).strip()
+    source_reading = patterns.WHITESPACE_RE.sub(
+        " ", verification.source_reading
+    ).strip()
     target_focus = patterns.WHITESPACE_RE.sub(" ", target_focus).strip()
     replacement_focus = patterns.WHITESPACE_RE.sub(" ", replacement_focus).strip()
-    if source_reading and source_reading == replacement_focus and target_focus != replacement_focus:
+    if (
+        source_reading
+        and source_reading == replacement_focus
+        and target_focus != replacement_focus
+    ):
         return True
     if (
         source_reading
-        and source_reading == patterns.WHITESPACE_RE.sub(" ", proposal.replacement).strip()
+        and source_reading
+        == patterns.WHITESPACE_RE.sub(" ", proposal.replacement).strip()
         and proposal.target_text != proposal.replacement
     ):
         return True
@@ -352,7 +408,9 @@ def source_reading_confirms_patch(
     if not source_reading or source_reading != target_focus:
         return False
     split_word = patterns.SPLIT_LINE_HYPHEN_RE.fullmatch(target_focus)
-    return bool(split_word and split_word.group(1) + split_word.group(2) == replacement_focus)
+    return bool(
+        split_word and split_word.group(1) + split_word.group(2) == replacement_focus
+    )
 
 
 def source_reading_replacement(
@@ -362,13 +420,15 @@ def source_reading_replacement(
 ) -> str | None:
     """Build a bounded alternative patch from a literal source reading when only spacing/punctuation differs."""
     if (
-        proposal.issue_code not in {
+        proposal.issue_code
+        not in {
             agents.schemas.IssueCode.SPLIT_WORD,
             agents.schemas.IssueCode.FUSED_MARKER,
             agents.schemas.IssueCode.TEXT_CORRUPTION,
         }
         or proposal.risk != agents.schemas.PatchRisk.LOW
-        or proposal.confidence < domains.bd.ingestion.ai.params.VERIFIED_PATCH_MIN_CONFIDENCE
+        or proposal.confidence
+        < domains.bd.ingestion.ai.params.VERIFIED_PATCH_MIN_CONFIDENCE
         or len(_occurrences(markdown, proposal.target_text)) != 1
     ):
         return None
@@ -397,11 +457,16 @@ def source_reading_replacement(
     # The visual reading may supply a missing space or punctuation mark, but it must preserve the
     # complete character sequence of both the extracted span and the specialist's lexical proposal.
     source_characters = _alphanumeric_characters(source_reading)
-    if not source_characters or source_characters != _alphanumeric_characters(target_focus):
+    if not source_characters or source_characters != _alphanumeric_characters(
+        target_focus
+    ):
         return None
     if source_characters != _alphanumeric_characters(replacement_focus):
         return None
-    if source_reading == replacement_focus or proposal.replacement.count(replacement_focus) != 1:
+    if (
+        source_reading == replacement_focus
+        or proposal.replacement.count(replacement_focus) != 1
+    ):
         return None
 
     return proposal.replacement.replace(replacement_focus, source_reading, 1)
@@ -427,7 +492,9 @@ def _is_protected_patch(
     start: int,
     end: int,
 ) -> bool:
-    changed_target, changed_replacement = _changed_words(proposal.target_text, proposal.replacement)
+    changed_target, changed_replacement = _changed_words(
+        proposal.target_text, proposal.replacement
+    )
     changed_text = f"{changed_target} {changed_replacement}"
     return (
         any(character.isdigit() for character in changed_text)
@@ -481,8 +548,11 @@ def _expand_detached_heading_plural_suffix(
     if (
         patterns.MARKDOWN_HEADING_PREFIX_RE.fullmatch(heading_prefix) is None
         or (
-            suffix_match := patterns.DETACHED_HEADING_PLURAL_SUFFIX_RE.fullmatch(detached_suffix)
-        ) is None
+            suffix_match := patterns.DETACHED_HEADING_PLURAL_SUFFIX_RE.fullmatch(
+                detached_suffix
+            )
+        )
+        is None
     ):
         return proposal
 
@@ -492,12 +562,14 @@ def _expand_detached_heading_plural_suffix(
     extended_replacement = proposal.replacement + "S"
     if patterns.WHITESPACE_RE.sub("", extended_target) != extended_replacement:
         return proposal
-    return proposal.model_copy(update = {
-        "target_text": extended_target,
-        "replacement": extended_replacement,
-        "context_after": "",
-        "rationale": f"{proposal.rationale} The detached uppercase plural suffix is included from the cited heading.",
-    })
+    return proposal.model_copy(
+        update={
+            "target_text": extended_target,
+            "replacement": extended_replacement,
+            "context_after": "",
+            "rationale": f"{proposal.rationale} The detached uppercase plural suffix is included from the cited heading.",
+        }
+    )
 
 
 def apply_mechanical_fixes(markdown: str) -> tuple[str, dict[str, int]]:
@@ -539,12 +611,15 @@ def apply_mechanical_fixes_for_issues(
     return cleaned, counts, resolved_issue_ids
 
 
-def _apply_mechanical_fixes(markdown: str) -> tuple[str, dict[str, int], list[tuple[str, str]]]:
+def _apply_mechanical_fixes(
+    markdown: str,
+) -> tuple[str, dict[str, int], list[tuple[str, str]]]:
     """Return cleaned text, operation counts, and changed table blocks for evidence matching."""
     control_characters = sum(_is_control_noise(character) for character in markdown)
     soft_hyphens = markdown.count("­")
     cleaned = "".join(
-        character for character in patterns.SOFT_HYPHEN_BREAK_RE.sub("", markdown)
+        character
+        for character in patterns.SOFT_HYPHEN_BREAK_RE.sub("", markdown)
         if character != "­" and not _is_control_noise(character)
     )
     cleaned, table_count, table_changes = _normalize_markdown_tables(cleaned)
@@ -553,11 +628,15 @@ def _apply_mechanical_fixes(markdown: str) -> tuple[str, dict[str, int], list[tu
         agents.schemas.IssueCode.SOFT_HYPHEN.value: soft_hyphens,
         "table_cleanup": table_count,
     }
-    return cleaned, {code: count for code, count in counts.items() if count}, table_changes
+    return (
+        cleaned,
+        {code: count for code, count in counts.items() if count},
+        table_changes,
+    )
 
 
 def _normalize_markdown_tables(markdown: str) -> tuple[str, int, list[tuple[str, str]]]:
-    lines = markdown.splitlines(keepends = True)
+    lines = markdown.splitlines(keepends=True)
     blocks: list[tuple[int, int]] = []
     in_fence = False
     index = 0
@@ -572,8 +651,12 @@ def _normalize_markdown_tables(markdown: str) -> tuple[str, int, list[tuple[str,
             continue
         separator = _split_table_cells(lines[index])
         header = _split_table_cells(lines[index - 1])
-        if len(separator) < 2 or len(header) != len(separator) or not all(
-            patterns.TABLE_SEPARATOR_CELL_RE.fullmatch(cell) for cell in separator
+        if (
+            len(separator) < 2
+            or len(header) != len(separator)
+            or not all(
+                patterns.TABLE_SEPARATOR_CELL_RE.fullmatch(cell) for cell in separator
+            )
         ):
             index += 1
             continue
@@ -623,18 +706,27 @@ def _normalize_table_block(lines: list[str]) -> list[str]:
     if len(removable) == expected_columns:
         return []
     if removable:
-        rows = [[cell for column, cell in enumerate(row) if column not in removable] for row in rows]
+        rows = [
+            [cell for column, cell in enumerate(row) if column not in removable]
+            for row in rows
+        ]
 
     duplicate_columns = set()
     for column in range(1, len(rows[0])):
         if (
             len(rows[0]) - len(duplicate_columns) > 1
-            and all(row[column].strip() == row[column - 1].strip() for row in [rows[0], *rows[2:]])
+            and all(
+                row[column].strip() == row[column - 1].strip()
+                for row in [rows[0], *rows[2:]]
+            )
             and any(row[column].strip() for row in [rows[0], *rows[2:]])
         ):
             duplicate_columns.add(column)
     if duplicate_columns:
-        rows = [[cell for column, cell in enumerate(row) if column not in duplicate_columns] for row in rows]
+        rows = [
+            [cell for column, cell in enumerate(row) if column not in duplicate_columns]
+            for row in rows
+        ]
 
     formatted = ["| " + " | ".join(cell.strip() for cell in row) + " |" for row in rows]
     if final_newline:
@@ -715,11 +807,18 @@ def _split_table_cells(line: str) -> list[str]:
     return cells
 
 
-def _evidence_was_changed_in_table(excerpt: str, changes: list[tuple[str, str]]) -> bool:
-    return any(excerpt in original and excerpt not in transformed for original, transformed in changes)
+def _evidence_was_changed_in_table(
+    excerpt: str, changes: list[tuple[str, str]]
+) -> bool:
+    return any(
+        excerpt in original and excerpt not in transformed
+        for original, transformed in changes
+    )
 
 
-def _evidence_was_changed_with_toc_cleanup(excerpt: str, changes: list[tuple[str, str]]) -> bool:
+def _evidence_was_changed_with_toc_cleanup(
+    excerpt: str, changes: list[tuple[str, str]]
+) -> bool:
     cells = _split_table_cells(excerpt) if "|" in excerpt else [excerpt]
     has_toc_markers = any(
         patterns.TRAILING_LEADERS_RE.search(cell)
@@ -734,7 +833,9 @@ def _is_control_noise(character: str) -> bool:
     return unicodedata.category(character) == "Cc" and character not in "\t\n\r"
 
 
-def _is_spacing_repair(proposal: agents.schemas.PatchProposal, markdown: str, start: int, end: int) -> bool:
+def _is_spacing_repair(
+    proposal: agents.schemas.PatchProposal, markdown: str, start: int, end: int
+) -> bool:
     """True when only spaces differ (plus intra-word hyphens in plain prose), so no word, URL or number was rewritten."""
     if proposal.issue_code not in {
         agents.schemas.IssueCode.SPLIT_WORD,
@@ -748,12 +849,16 @@ def _is_spacing_repair(proposal: agents.schemas.PatchProposal, markdown: str, st
         for evidence in proposal.evidence
     ):
         return False
-    if _inserts_space(target, replacement) and _inside_path_or_address(markdown, start, end):
+    if _inserts_space(target, replacement) and _inside_path_or_address(
+        markdown, start, end
+    ):
         return False
     if (
-        target[:len(target) - len(target.lstrip())] != replacement[:len(replacement) - len(replacement.lstrip())]
-        or target[len(target.rstrip()):] != replacement[len(replacement.rstrip()):]
-        or patterns.MARKDOWN_MARKER_RE.findall(target) != patterns.MARKDOWN_MARKER_RE.findall(replacement)
+        target[: len(target) - len(target.lstrip())]
+        != replacement[: len(replacement) - len(replacement.lstrip())]
+        or target[len(target.rstrip()) :] != replacement[len(replacement.rstrip()) :]
+        or patterns.MARKDOWN_MARKER_RE.findall(target)
+        != patterns.MARKDOWN_MARKER_RE.findall(replacement)
     ):
         return False
     squeezed_target, squeezed_replacement = (
@@ -761,13 +866,18 @@ def _is_spacing_repair(proposal: agents.schemas.PatchProposal, markdown: str, st
     )
     if squeezed_target == squeezed_replacement:
         return True
-    if "\\_" in squeezed_target and squeezed_target.replace("\\_", "_") == squeezed_replacement:
+    if (
+        "\\_" in squeezed_target
+        and squeezed_target.replace("\\_", "_") == squeezed_replacement
+    ):
         # Markdown renders "\_" as "_", so dropping the backslash (and the stray space beside it) in a reference URL changes
         # nothing a reader sees; inside code the backslash is a real character and stays.
         return not _inside_code(markdown, start)
     # Words the edit leaves alone (a domain name beside the repaired word, say) are not part of it: judge what changes.
     target, replacement = _changed_words(target, replacement)
-    if not all(patterns.PLAIN_PROSE_RE.fullmatch(text) for text in (target, replacement)):
+    if not all(
+        patterns.PLAIN_PROSE_RE.fullmatch(text) for text in (target, replacement)
+    ):
         return False
     if "­" in target and replacement.count("-") > target.count("-"):
         # A soft hyphen only marks where a line may break; turning it into a visible hyphen claims a compound the page never showed.
@@ -775,11 +885,11 @@ def _is_spacing_repair(proposal: agents.schemas.PatchProposal, markdown: str, st
     # A hyphen may be added, or dropped where the source left it dangling before a space ("engineer- ing");
     # a hyphen that is already part of a word is never removed.
     joined_target = patterns.DANGLING_HYPHEN_RE.sub("", target)
-    return (
-        patterns.INTRA_WORD_HYPHEN_RE.sub("", patterns.SPACE_RE.sub("", joined_target))
-        == patterns.INTRA_WORD_HYPHEN_RE.sub("", patterns.SPACE_RE.sub("", replacement))
-        and replacement.count("-") >= joined_target.count("-")
-    )
+    return patterns.INTRA_WORD_HYPHEN_RE.sub(
+        "", patterns.SPACE_RE.sub("", joined_target)
+    ) == patterns.INTRA_WORD_HYPHEN_RE.sub(
+        "", patterns.SPACE_RE.sub("", replacement)
+    ) and replacement.count("-") >= joined_target.count("-")
 
 
 def _changed_words(target: str, replacement: str) -> tuple[str, str]:
@@ -797,7 +907,9 @@ def _changed_words(target: str, replacement: str) -> tuple[str, str]:
         head -= 1
     while tail > 0 and not target[len(target) - tail].isspace():
         tail -= 1
-    return target[head:len(target) - tail], replacement[head:len(replacement) - tail]
+    return target[head : len(target) - tail], replacement[
+        head : len(replacement) - tail
+    ]
 
 
 def _alphanumeric_characters(text: str) -> str:
@@ -806,7 +918,7 @@ def _alphanumeric_characters(text: str) -> str:
 
 
 def _inserts_space(target: str, replacement: str) -> bool:
-    matcher = difflib.SequenceMatcher(None, target, replacement, autojunk = False)
+    matcher = difflib.SequenceMatcher(None, target, replacement, autojunk=False)
     return any(
         tag in {"insert", "replace"} and patterns.SPACE_RE.search(replacement[j1:j2])
         for tag, _, _, j1, j2 in matcher.get_opcodes()
@@ -817,7 +929,7 @@ def _inside_code(markdown: str, start: int) -> bool:
     """True in a fenced block, or on a line that holds an inline code span."""
     line_start = markdown.rfind("\n", 0, start) + 1
     line_end = markdown.find("\n", start)
-    line = markdown[line_start:line_end if line_end >= 0 else len(markdown)]
+    line = markdown[line_start : line_end if line_end >= 0 else len(markdown)]
     return markdown.count("```", 0, start) % 2 == 1 or "`" in line
 
 
@@ -833,7 +945,10 @@ def _inside_path_or_address(markdown: str, start: int, end: int) -> bool:
 
 def _is_mechanical_repair(proposal: agents.schemas.PatchProposal) -> bool:
     if proposal.issue_code == agents.schemas.IssueCode.SOFT_HYPHEN:
-        return "\u00ad" in proposal.target_text and proposal.replacement == proposal.target_text.replace("\u00ad", "")
+        return (
+            "\u00ad" in proposal.target_text
+            and proposal.replacement == proposal.target_text.replace("\u00ad", "")
+        )
     if proposal.issue_code == agents.schemas.IssueCode.CONTROL_CHARACTERS:
         expected = "".join(
             character

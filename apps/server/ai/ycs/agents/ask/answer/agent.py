@@ -1,4 +1,5 @@
 """DeepAgent construction for structured YCS transcript-grounded answers."""
+
 from __future__ import annotations
 import domains
 from . import config, params
@@ -17,15 +18,15 @@ from langchain.agents.structured_output import ToolStrategy
 from langchain_openai import ChatOpenAI
 
 
-def answerer(model = None):
+def answerer(model=None):
     """Build the configured DeepAgent for evidence-grounded Ask answers."""
     if model is None:
         model = domains.settings.chat.service.build_chat_model(
-            timeout_s = config.MODEL.timeout_s,
-            max_tokens = config.MODEL.max_output_tokens,
-            temperature = config.MODEL.temperature,
-            max_retries = config.MODEL.max_retries,
-            rotator_task = params.ROTATOR_TASK,
+            timeout_s=config.MODEL.timeout_s,
+            max_tokens=config.MODEL.max_output_tokens,
+            temperature=config.MODEL.temperature,
+            max_retries=config.MODEL.max_retries,
+            rotator_task=params.ROTATOR_TASK,
         )
     model_name = getattr(model, "model_name", None)
     if not isinstance(model_name, str) or not model_name or ":" in model_name:
@@ -39,31 +40,31 @@ def answerer(model = None):
     register_harness_profile(
         key,
         HarnessProfile(
-            base_system_prompt = "",
-            general_purpose_subagent = GeneralPurposeSubagentProfile(enabled = False),
+            base_system_prompt="",
+            general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
         ),
     )
     schema = agents.ask.schemas.EvidenceAnswer
     agent = create_deep_agent(
-        model = model,
-        tools = [],
-        system_prompt = prompts.ask.answer.prompts.get_system_prompt(),
-        middleware = [
+        model=model,
+        tools=[],
+        system_prompt=prompts.ask.answer.prompts.get_system_prompt(),
+        middleware=[
             middlewares.middleware.ToolAllowlistMiddleware(
                 # The skill body is loaded by the server and included in the
                 # request. Keep the model's single call for structured output.
                 frozenset({schema.__name__}),
             ),
             ModelCallLimitMiddleware(
-                run_limit = params.MAX_MODEL_CALLS,
-                exit_behavior = "end",
+                run_limit=params.MAX_MODEL_CALLS,
+                exit_behavior="end",
             ),
         ],
-        response_format = ToolStrategy(schema = schema, handle_errors = False),
-        skills = [skills.service.source_for("ask_answerer")],
-        permissions = skills.service.permissions_for("ask_answerer"),
-        backend = StateBackend(),
-        name = "ycs_ask_answerer",
+        response_format=ToolStrategy(schema=schema, handle_errors=False),
+        skills=[skills.service.source_for("ask_answerer")],
+        permissions=skills.service.permissions_for("ask_answerer"),
+        backend=StateBackend(),
+        name="ycs_ask_answerer",
     )
     tool_node = agent.nodes.get("tools")
     available_tools = getattr(getattr(tool_node, "bound", None), "_tools_by_name", None)

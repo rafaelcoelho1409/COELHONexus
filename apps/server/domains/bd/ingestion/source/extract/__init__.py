@@ -1,6 +1,7 @@
 """Page extraction: a slice of a PDF's pages in, markdown + headings + counts + cropped figures + the structured document out.
 `service` (the Docling wrapper) is not imported here: it loads torch and the layout models, so API and non-book worker tasks keep
 their lighter import path. Access the `service` attribute only when extracting."""
+
 from __future__ import annotations
 
 import importlib

@@ -1,4 +1,5 @@
 """Prepare Distill source units and route unit extraction work."""
+
 from __future__ import annotations
 import domains
 from ....... import graphs
@@ -11,7 +12,12 @@ def after_start(state: graphs.distill.book_distillation.states.DistillRunState) 
     """Resume from persisted unit inputs when a later-stage run is restarted."""
     if state.get("resume_from_node") == "publish_report" and all(
         field in state
-        for field in ("book_synthesis_key", "source_pages", "completed_units", "completed_chapters")
+        for field in (
+            "book_synthesis_key",
+            "source_pages",
+            "completed_units",
+            "completed_chapters",
+        )
     ):
         return "publish_report"
     if state.get("resume_from_node") in {
@@ -33,7 +39,9 @@ def after_start(state: graphs.distill.book_distillation.states.DistillRunState) 
     return "prepare_units"
 
 
-def dispatch_units(state: graphs.distill.book_distillation.states.DistillRunState) -> list[Send] | str:
+def dispatch_units(
+    state: graphs.distill.book_distillation.states.DistillRunState,
+) -> list[Send] | str:
     """Fan out bounded unit batches or continue directly when no units were found."""
     refs = state.get("unit_refs", [])
     if not refs:
@@ -41,7 +49,7 @@ def dispatch_units(state: graphs.distill.book_distillation.states.DistillRunStat
     size = domains.bd.distill.ai.params.FANOUT_UNIT_BATCH_SIZE
     identity = domains.bd.distill.ai.domain.graph_identity(state)
     return [
-        Send("extract_unit", {**identity, "unit_batch": refs[index:index + size]})
+        Send("extract_unit", {**identity, "unit_batch": refs[index : index + size]})
         for index in range(0, len(refs), size)
     ]
 
@@ -53,24 +61,28 @@ async def prepare_units(
     dependencies = runtime.context
 
     async def execute() -> dict:
-        async def report_page_progress(page_number: int, status: str, total_count: int) -> None:
+        async def report_page_progress(
+            page_number: int, status: str, total_count: int
+        ) -> None:
             await graphs.service.report_node_item_progress(
                 dependencies.progress_callback,
                 "prepare_units",
                 str(page_number),
                 status,
-                total_count = total_count,
+                total_count=total_count,
             )
 
-        result = await domains.bd.distill.ai.extract_learning_units.service.prepare_units(
-            dependencies.storage,
-            graph_state,
-            on_page_progress = report_page_progress,
+        result = (
+            await domains.bd.distill.ai.extract_learning_units.service.prepare_units(
+                dependencies.storage,
+                graph_state,
+                on_page_progress=report_page_progress,
+            )
         )
         await graphs.service.report(
             dependencies.progress_callback,
-            kind = "unit_plan",
-            total_units = len(result.get("unit_refs", [])),
+            kind="unit_plan",
+            total_units=len(result.get("unit_refs", [])),
         )
         return result
 
@@ -78,5 +90,5 @@ async def prepare_units(
         dependencies.progress_callback,
         "prepare_units",
         execute,
-        controls = dependencies.controls,
+        controls=dependencies.controls,
     )

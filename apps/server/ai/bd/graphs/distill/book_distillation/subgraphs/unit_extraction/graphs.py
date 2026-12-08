@@ -1,4 +1,5 @@
 """Compile learning unit preparation, extraction, and verification."""
+
 from __future__ import annotations
 from ... import entities, service, states
 from ...... import nodes
@@ -10,7 +11,7 @@ def unit_extraction_graph():
     """Compile the complete source-grounded learning unit extraction workflow."""
     workflow = StateGraph(
         states.DistillRunState,
-        context_schema = entities.DistillDependencies,
+        context_schema=entities.DistillDependencies,
     )
     workflow.add_node(
         "prepare_units",
@@ -19,12 +20,12 @@ def unit_extraction_graph():
     workflow.add_node(
         "extract_unit",
         nodes.distill.book_distillation.subgraphs.unit_extraction.extract_unit.node.extract_unit,
-        retry_policy = service.provider_retry_policy(),
+        retry_policy=service.provider_retry_policy(),
     )
     workflow.add_node(
         "verify_unit",
         nodes.distill.book_distillation.subgraphs.unit_extraction.verify_unit.node.verify_unit,
-        retry_policy = service.provider_retry_policy(),
+        retry_policy=service.provider_retry_policy(),
     )
 
     workflow.add_edge(START, "prepare_units")

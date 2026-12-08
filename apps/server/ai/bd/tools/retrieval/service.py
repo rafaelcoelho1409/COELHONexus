@@ -1,6 +1,7 @@
 """Orchestration for source-specific BD internal MCP retrieval calls."""
+
 from __future__ import annotations
-import domains
+import domains, entrypoints
 from . import domain, entities, keys, params
 
 import json
@@ -14,7 +15,8 @@ async def call_source_tool(
     query: str,
     *,
     source: entities.RetrievalSource,
-    neo4j_intent: domains.bd.ingestion.source.retrieval.schemas.Neo4jQueryIntent | None = None,
+    neo4j_intent: domains.bd.ingestion.source.retrieval.schemas.Neo4jQueryIntent
+    | None = None,
 ) -> str:
     """Call the MCP search tool for one source and capture its evidence in the session."""
     if session.source != source:
@@ -22,28 +24,34 @@ async def call_source_tool(
             f"retrieval session source {session.source!r} does not match tool source {source!r}"
         )
     if neo4j_intent is not None and source != "neo4j":
-        raise ValueError("Neo4j query intent can only be used with the Neo4j retrieval tool")
-    normalized_query = " ".join(query.split())[:params.MAX_QUERY_CHARS].strip()
+        raise ValueError(
+            "Neo4j query intent can only be used with the Neo4j retrieval tool"
+        )
+    normalized_query = " ".join(query.split())[: params.MAX_QUERY_CHARS].strip()
     if not normalized_query:
         return json.dumps({"status": "invalid_query", "source": source, "evidence": []})
     async with session.lock:
         if session.tool_calls >= params.MAX_QUERY_CALLS:
-            return json.dumps({"status": "call_limit", "source": session.source, "evidence": []})
+            return json.dumps(
+                {"status": "call_limit", "source": session.source, "evidence": []}
+            )
         session.tool_calls += 1
         session.queries.append(normalized_query)
     tool_name = keys.MCP_TOOL_NAME_BY_SOURCE[source]
     arguments: dict[str, Any] = {"query": normalized_query}
-    arguments.update(book_id = session.book_id, run_id = session.run_id)
+    arguments.update(book_id=session.book_id, run_id=session.run_id)
     if session.page_from is not None and session.page_to is not None:
-        arguments.update(page_from = session.page_from, page_to = session.page_to)
+        arguments.update(page_from=session.page_from, page_to=session.page_to)
     if neo4j_intent is not None:
-        arguments["intent"] = neo4j_intent.model_dump(mode = "json")
-    from entrypoints.mcp.server import mcp
-
-    async with Client(mcp, timeout = 100) as client:
+        arguments["intent"] = neo4j_intent.model_dump(mode="json")
+    async with Client(entrypoints.mcp.server.mcp, timeout=100) as client:
         result = await client.call_tool(tool_name, arguments)
     data = domain.to_plain_data(result.data)
-    if isinstance(data, dict) and set(data) == {"root"} and isinstance(data["root"], dict):
+    if (
+        isinstance(data, dict)
+        and set(data) == {"root"}
+        and isinstance(data["root"], dict)
+    ):
         data = data["root"]
     if not isinstance(data, dict):
         try:
@@ -57,10 +65,14 @@ async def call_source_tool(
         session.error_type = error_type[:100]
     evidence = data.get("evidence")
     if isinstance(evidence, list):
-        records = [item for item in evidence if isinstance(item, dict) and item.get("id") and item.get("text")]
+        records = [
+            item
+            for item in evidence
+            if isinstance(item, dict) and item.get("id") and item.get("text")
+        ]
         if records:
             session.ranked_lists.append(records)
-    return json.dumps(data, ensure_ascii = False, default = str)
+    return json.dumps(data, ensure_ascii=False, default=str)
 
 
 async def read_source_schema(source: str) -> str:
@@ -74,11 +86,14 @@ async def read_source_schema(source: str) -> str:
     try:
         resource_uri = resource_uris[source]
     except KeyError as error:
-        raise ValueError(f"Unsupported BD Distill retrieval source: {source}") from error
+        raise ValueError(
+            f"Unsupported BD Distill retrieval source: {source}"
+        ) from error
 
-    from entrypoints.mcp.server import mcp
-
-    async with Client(mcp, timeout = params.MCP_RESOURCE_TIMEOUT_S) as client:
+    async with Client(
+        entrypoints.mcp.server.mcp,
+        timeout=params.MCP_RESOURCE_TIMEOUT_S,
+    ) as client:
         contents = await client.read_resource(resource_uri)
     text_contents: list[str] = []
     for item in contents:
@@ -92,4 +107,4 @@ async def read_source_schema(source: str) -> str:
         parsed = json.loads(rendered)
     except json.JSONDecodeError:
         return rendered
-    return json.dumps(parsed, ensure_ascii = False, indent = 2, default = str)
+    return json.dumps(parsed, ensure_ascii=False, indent=2, default=str)

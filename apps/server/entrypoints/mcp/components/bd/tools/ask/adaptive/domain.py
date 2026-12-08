@@ -1,4 +1,5 @@
 """Pure readiness projection for the adaptive BD Ask book index."""
+
 from __future__ import annotations
 from . import schemas
 

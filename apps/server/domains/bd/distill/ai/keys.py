@@ -1,4 +1,5 @@
 """Object keys for immutable Book Distiller learning-guide runs."""
+
 from __future__ import annotations
 import domains
 
@@ -41,7 +42,9 @@ def runs_prefix(book_id: str) -> str:
 
 
 def input_unit_key(book_id: str, run_id: str, unit_id: str) -> str:
-    return f"{run_prefix(book_id, run_id)}inputs/{_safe_segment(unit_id, 'unit_id')}.json"
+    return (
+        f"{run_prefix(book_id, run_id)}inputs/{_safe_segment(unit_id, 'unit_id')}.json"
+    )
 
 
 def learning_unit_key(book_id: str, run_id: str, unit_id: str) -> str:
@@ -71,7 +74,9 @@ def html_key(book_id: str, run_id: str) -> str:
 def pdf_key(book_id: str, run_id: str, renderer_version: str | None = None) -> str:
     if renderer_version is None:
         return f"{run_prefix(book_id, run_id)}report.pdf"
-    renderer_segment = _safe_segment(renderer_version.replace(".", "-"), "renderer_version")
+    renderer_segment = _safe_segment(
+        renderer_version.replace(".", "-"), "renderer_version"
+    )
     return f"{run_prefix(book_id, run_id)}report-{renderer_segment}.pdf"
 
 

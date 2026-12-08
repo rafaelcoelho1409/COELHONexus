@@ -1,4 +1,5 @@
 """Object keys for Book Distiller books and immutable ingestion runs."""
+
 from __future__ import annotations
 import domains
 
@@ -111,12 +112,16 @@ def agentic_visual_page_key(book_id: str, agentic_run_id: str, page_no: int) -> 
     return f"{agentic_prefix(book_id, agentic_run_id)}visual-enrichment/pages/{page_no:04d}.md"
 
 
-def agentic_visual_artifacts_key(book_id: str, agentic_run_id: str, page_no: int) -> str:
+def agentic_visual_artifacts_key(
+    book_id: str, agentic_run_id: str, page_no: int
+) -> str:
     _positive_page(page_no)
     return f"{agentic_prefix(book_id, agentic_run_id)}visual-enrichment/pages/{page_no:04d}.json"
 
 
-def agentic_visual_figure_key(book_id: str, agentic_run_id: str, page_no: int, figure_name: str) -> str:
+def agentic_visual_figure_key(
+    book_id: str, agentic_run_id: str, page_no: int, figure_name: str
+) -> str:
     _positive_page(page_no)
     digest = hashlib.sha256(figure_name.encode("utf-8")).hexdigest()[:20]
     return f"{agentic_prefix(book_id, agentic_run_id)}visual-enrichment/figures/{page_no:04d}/{digest}.json"
@@ -129,7 +134,9 @@ def agentic_assessment_key(book_id: str, agentic_run_id: str, page_no: int) -> s
 
 def agentic_patch_proposals_key(book_id: str, agentic_run_id: str, page_no: int) -> str:
     _positive_page(page_no)
-    return f"{agentic_prefix(book_id, agentic_run_id)}patch-proposals/{page_no:04d}.json"
+    return (
+        f"{agentic_prefix(book_id, agentic_run_id)}patch-proposals/{page_no:04d}.json"
+    )
 
 
 def agentic_book_metadata_key(book_id: str, agentic_run_id: str) -> str:
@@ -140,7 +147,9 @@ def agentic_quality_report_key(book_id: str, agentic_run_id: str) -> str:
     return f"{agentic_prefix(book_id, agentic_run_id)}quality-report.json"
 
 
-def agentic_content_selection_key(book_id: str, agentic_run_id: str, revision: int) -> str:
+def agentic_content_selection_key(
+    book_id: str, agentic_run_id: str, revision: int
+) -> str:
     _positive_page(revision)
     return f"{agentic_prefix(book_id, agentic_run_id)}content-selection/revisions/{revision:05d}.json"
 
@@ -153,12 +162,16 @@ def agentic_processed_book_prefix(book_id: str, agentic_run_id: str) -> str:
     return f"{agentic_prefix(book_id, agentic_run_id)}processed-book/"
 
 
-def agentic_processed_book_candidate_key(book_id: str, agentic_run_id: str, revision: int) -> str:
+def agentic_processed_book_candidate_key(
+    book_id: str, agentic_run_id: str, revision: int
+) -> str:
     _positive_page(revision)
     return f"{agentic_processed_book_prefix(book_id, agentic_run_id)}revisions/{revision:05d}/candidate.json"
 
 
-def agentic_processed_book_manifest_key(book_id: str, agentic_run_id: str, revision: int) -> str:
+def agentic_processed_book_manifest_key(
+    book_id: str, agentic_run_id: str, revision: int
+) -> str:
     _positive_page(revision)
     return f"{agentic_processed_book_prefix(book_id, agentic_run_id)}revisions/{revision:05d}/manifest.json"
 
@@ -190,14 +203,18 @@ def previous_page_key(book_id: str, page_no: int, extraction_id: str) -> str:
     return f"{previous_raw_prefix(book_id, extraction_id)}pages/{page_no:04d}.md"
 
 
-def structured_key(book_id: str, first: int, last: int, extraction_id: str | None = None) -> str:
+def structured_key(
+    book_id: str, first: int, last: int, extraction_id: str | None = None
+) -> str:
     """Docling's structured slice output, retained alongside the Markdown."""
     if extraction_id is None:
         return f"{legacy_book_prefix(book_id)}structured/{first:04d}-{last:04d}.json"
     return f"{raw_prefix(book_id, extraction_id)}structured/{first:04d}-{last:04d}.json"
 
 
-def previous_structured_key(book_id: str, first: int, last: int, extraction_id: str) -> str:
+def previous_structured_key(
+    book_id: str, first: int, last: int, extraction_id: str
+) -> str:
     return f"{previous_raw_prefix(book_id, extraction_id)}structured/{first:04d}-{last:04d}.json"
 
 
@@ -206,7 +223,8 @@ def figure_key(book_id: str, name: str, extraction_id: str | None = None) -> str
     filename = name.strip().replace(chr(92), "/").rsplit("/", 1)[-1].replace("..", "")
     prefix = (
         legacy_book_prefix(book_id) + "figures/"
-        if extraction_id is None else raw_prefix(book_id, extraction_id) + "figures/"
+        if extraction_id is None
+        else raw_prefix(book_id, extraction_id) + "figures/"
     )
     return f"{prefix}{filename}"
 
@@ -218,7 +236,9 @@ def previous_figure_key(book_id: str, name: str, extraction_id: str) -> str:
 
 def _safe_id(value: str) -> str:
     extraction_id = str(value)
-    if not extraction_id or any(not (char.isalnum() or char in "-_") for char in extraction_id):
+    if not extraction_id or any(
+        not (char.isalnum() or char in "-_") for char in extraction_id
+    ):
         raise ValueError("an extraction ID must contain letters, numbers, '-' or '_'")
     return extraction_id
 

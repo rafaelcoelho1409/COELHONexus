@@ -1,4 +1,5 @@
 """Best-effort publication of durable RAG index status changes."""
+
 from __future__ import annotations
 import infra
 from . import keys, params

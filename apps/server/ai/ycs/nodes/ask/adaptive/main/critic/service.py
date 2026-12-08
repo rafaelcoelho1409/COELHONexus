@@ -1,7 +1,7 @@
 """YCS transcript evidence critic adapter."""
+
 from __future__ import annotations
-import ai
-import domains
+import ai, domains
 from ...... import agents, skills
 
 import logging
@@ -28,7 +28,7 @@ async def verify_fast_answer(state: dict, critic) -> dict:
 
 async def verify_structured_answer(state: dict, critic, *, mode: str) -> dict:
     """Verify every structured answer claim against its cited transcript passages."""
-    domains.settings.llm_counter.service.set_node(node = "critic")
+    domains.settings.llm_counter.service.set_node(node="critic")
     selected_ids = [str(item) for item in state.get("evidence_ids") or []]
     documents = list(state.get("documents") or [])
     if state.get("generation_used_pre_grade_candidates"):
@@ -106,19 +106,26 @@ async def verify_structured_answer(state: dict, critic, *, mode: str) -> dict:
             claim_payload = []
             break
         text = str(claim.get("text") or "").strip()
-        claim_ids = list(dict.fromkeys(
-            str(item) for item in claim.get("evidence_ids", [])
-        ))
-        if not text or not claim_ids or any(
-            item not in document_ids or item not in selected_ids for item in claim_ids
+        claim_ids = list(
+            dict.fromkeys(str(item) for item in claim.get("evidence_ids", []))
+        )
+        if (
+            not text
+            or not claim_ids
+            or any(
+                item not in document_ids or item not in selected_ids
+                for item in claim_ids
+            )
         ):
             claim_payload = []
             break
-        claim_payload.append({
-            "claim_index": index,
-            "text": text,
-            "evidence_ids": claim_ids,
-        })
+        claim_payload.append(
+            {
+                "claim_index": index,
+                "text": text,
+                "evidence_ids": claim_ids,
+            }
+        )
     if len(claim_payload) != len(claims):
         return {
             "grounded": False,
@@ -135,12 +142,12 @@ async def verify_structured_answer(state: dict, critic, *, mode: str) -> dict:
         for item in marker.split(",")
         if item.strip()
     ]
-    claim_ids = [
-        item
-        for claim in claim_payload
-        for item in claim["evidence_ids"]
-    ]
-    if not marker_ids or any(item not in selected_ids for item in marker_ids) or set(marker_ids) != set(claim_ids):
+    claim_ids = [item for claim in claim_payload for item in claim["evidence_ids"]]
+    if (
+        not marker_ids
+        or any(item not in selected_ids for item in marker_ids)
+        or set(marker_ids) != set(claim_ids)
+    ):
         return {
             "grounded": False,
             "confidence_score": 0.0,
@@ -159,14 +166,14 @@ async def verify_structured_answer(state: dict, critic, *, mode: str) -> dict:
                 "claims": claim_payload,
                 "evidence": records,
             },
-            timeout_s = (
+            timeout_s=(
                 agents.ask.params.DEEP_CRITIC_TIMEOUT_S
                 if mode == "deep"
                 else agents.ask.params.CRITIC_TIMEOUT_S
             ),
-            skill_files = skills.service.files_for("ask_critic"),
+            skill_files=skills.service.files_for("ask_critic"),
         )
-    except Exception as error:  # noqa: BLE001 — a failed critic must not approve claims.
+    except Exception as error:
         logger.exception("YCS Ask %s answer verification failed", mode.title())
         return {
             "grounded": False,
@@ -183,7 +190,9 @@ async def verify_structured_answer(state: dict, critic, *, mode: str) -> dict:
 
     reviews_by_index = {}
     for review in assessment.claim_reviews:
-        if review.claim_index in reviews_by_index or review.claim_index >= len(claim_payload):
+        if review.claim_index in reviews_by_index or review.claim_index >= len(
+            claim_payload
+        ):
             reviews_by_index = {}
             break
         reviews_by_index[review.claim_index] = review
@@ -214,9 +223,11 @@ async def verify_structured_answer(state: dict, critic, *, mode: str) -> dict:
             "evidence_ids": [],
         }
 
-    approved_ids = list(dict.fromkeys(
-        item for claim in supported_claims for item in claim["evidence_ids"]
-    ))
+    approved_ids = list(
+        dict.fromkeys(
+            item for claim in supported_claims for item in claim["evidence_ids"]
+        )
+    )
     verified_generation = "\n\n".join(
         f"{claim['text']} {' '.join(f'[[{item}]]' for item in claim['evidence_ids'])}"
         for claim in supported_claims
@@ -225,10 +236,13 @@ async def verify_structured_answer(state: dict, critic, *, mode: str) -> dict:
     return {
         "grounded": True,
         "confidence_score": assessment.confidence_score,
-        "verification_status": "supported_with_claims_removed" if unsupported_count else "supported",
+        "verification_status": "supported_with_claims_removed"
+        if unsupported_count
+        else "supported",
         "verification_reasoning": (
             f"{assessment.reasoning} Unsupported claims removed: {unsupported_count}."
-            if unsupported_count else assessment.reasoning
+            if unsupported_count
+            else assessment.reasoning
         ),
         "generation": verified_generation,
         "generation_claims": supported_claims,

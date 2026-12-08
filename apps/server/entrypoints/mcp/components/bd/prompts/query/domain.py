@@ -1,4 +1,5 @@
 """Validate and render BD Query workflow prompts."""
+
 from __future__ import annotations
 import domains
 from . import prompts

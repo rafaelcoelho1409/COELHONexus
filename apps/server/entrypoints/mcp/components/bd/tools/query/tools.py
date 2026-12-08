@@ -1,4 +1,5 @@
 """Typed FastMCP handler methods for BD Query."""
+
 from __future__ import annotations
 from . import params, schemas, service
 
@@ -13,7 +14,9 @@ class BDQueryTools:
     def get_catalog(self) -> schemas.QueryBackendCatalog:
         return service.backend_catalog()
 
-    async def get_schema(self, backend: schemas.QueryBackend) -> schemas.QuerySchemaSnapshot:
+    async def get_schema(
+        self, backend: schemas.QueryBackend
+    ) -> schemas.QuerySchemaSnapshot:
         return await service.read_schema(backend)
 
     async def draft(

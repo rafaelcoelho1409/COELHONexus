@@ -5,6 +5,7 @@ at import, not boot deaf (`infra.valkey.service.url()` raises when
 `VALKEY_URL` and `VALKEY_HOST` are unset). This is also why `celery/` stays out of
 `infra/__init__.py`'s eager chain.
 """
+
 from __future__ import annotations
 import infra
 

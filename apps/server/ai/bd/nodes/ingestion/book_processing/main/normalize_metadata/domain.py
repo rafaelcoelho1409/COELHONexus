@@ -1,4 +1,5 @@
 """Validation and recovery of evidence-backed metadata proposals."""
+
 from __future__ import annotations
 import domains
 from . import patterns
@@ -15,14 +16,18 @@ from pydantic import ValidationError
 
 def extract_proposal(response: Any) -> agents.schemas.BookMetadataProposal:
     """Validate structured output or recover a JSON proposal from the last assistant message."""
-    structured = response.get("structured_response") if isinstance(response, dict) else None
+    structured = (
+        response.get("structured_response") if isinstance(response, dict) else None
+    )
     if structured is not None:
         return agents.schemas.BookMetadataProposal.model_validate(structured)
 
     messages = response.get("messages") if isinstance(response, dict) else None
     content = _last_assistant_content(messages)
     if content is None:
-        raise ValueError("metadata normalizer returned no structured response or assistant message")
+        raise ValueError(
+            "metadata normalizer returned no structured response or assistant message"
+        )
 
     last_error: ValidationError | JSONDecodeError | None = None
     for value in _json_objects(content):
@@ -32,8 +37,12 @@ def extract_proposal(response: Any) -> agents.schemas.BookMetadataProposal:
             last_error = error
 
     if last_error is not None:
-        raise ValueError("metadata normalizer returned JSON that did not match its response schema") from last_error
-    raise ValueError("metadata normalizer returned no structured response and no JSON object")
+        raise ValueError(
+            "metadata normalizer returned JSON that did not match its response schema"
+        ) from last_error
+    raise ValueError(
+        "metadata normalizer returned no structured response and no JSON object"
+    )
 
 
 def _last_assistant_content(messages: Any) -> str | None:
@@ -102,10 +111,17 @@ def _fallback_title(metadata: dict[str, object], sources: list[dict[str, Any]]) 
         heading = patterns.TITLE_HEADING_RE.search(markdown)
         if heading:
             candidate = " ".join(heading.group(1).split())
-            if candidate.casefold() not in {"introduction", "contents", "table of contents", "preface"}:
+            if candidate.casefold() not in {
+                "introduction",
+                "contents",
+                "table of contents",
+                "preface",
+            }:
                 return candidate
 
-    return _strip_source_site_tags(filename_title) if filename_title else "Untitled book"
+    return (
+        _strip_source_site_tags(filename_title) if filename_title else "Untitled book"
+    )
 
 
 def _filename_title(value: object) -> str:
@@ -139,7 +155,9 @@ def _metadata_value_is_grounded(value: str, evidence_text: str) -> bool:
 
     value_tokens = patterns.WORD_RE.findall(normalize(value))
     evidence_tokens = patterns.WORD_RE.findall(normalize(evidence_text))
-    return bool(value_tokens) and all(token in evidence_tokens for token in value_tokens)
+    return bool(value_tokens) and all(
+        token in evidence_tokens for token in value_tokens
+    )
 
 
 def validate_proposal(
@@ -150,22 +168,44 @@ def validate_proposal(
     """Require every proposed metadata field to be supported by supplied evidence."""
     for evidence in proposal.evidence:
         if evidence.source == agents.schemas.EvidenceSource.PAGE_MARKDOWN:
-            matching_sources = [source for source in sources if source["page_number"] == evidence.page_number]
-            if not matching_sources or evidence.excerpt not in matching_sources[0]["markdown"]:
-                raise ValueError("metadata evidence is not present in the supplied front matter")
+            matching_sources = [
+                source
+                for source in sources
+                if source["page_number"] == evidence.page_number
+            ]
+            if (
+                not matching_sources
+                or evidence.excerpt not in matching_sources[0]["markdown"]
+            ):
+                raise ValueError(
+                    "metadata evidence is not present in the supplied front matter"
+                )
         elif evidence.source == agents.schemas.EvidenceSource.BOOK_METADATA:
             if not any(evidence.excerpt in value for value in source_values):
-                raise ValueError("metadata evidence is not present in supplied book metadata")
+                raise ValueError(
+                    "metadata evidence is not present in supplied book metadata"
+                )
         else:
-            raise ValueError("metadata evidence must come from supplied front matter or book metadata")
+            raise ValueError(
+                "metadata evidence must come from supplied front matter or book metadata"
+            )
 
     evidence_text = " ".join(evidence.excerpt for evidence in proposal.evidence)
     if not _metadata_value_is_grounded(proposal.title, evidence_text):
         raise ValueError("normalized title is not supported by the supplied evidence")
-    if proposal.subtitle and not _metadata_value_is_grounded(proposal.subtitle, evidence_text):
-        raise ValueError("normalized subtitle is not supported by the supplied evidence")
-    if any(not _metadata_value_is_grounded(author, evidence_text) for author in proposal.authors):
-        raise ValueError("a normalized author is not supported by the supplied evidence")
+    if proposal.subtitle and not _metadata_value_is_grounded(
+        proposal.subtitle, evidence_text
+    ):
+        raise ValueError(
+            "normalized subtitle is not supported by the supplied evidence"
+        )
+    if any(
+        not _metadata_value_is_grounded(author, evidence_text)
+        for author in proposal.authors
+    ):
+        raise ValueError(
+            "a normalized author is not supported by the supplied evidence"
+        )
 
 
 def resolve_metadata(
@@ -180,7 +220,8 @@ def resolve_metadata(
     confident = (
         proposal_validated
         and proposal is not None
-        and proposal.confidence >= domains.bd.ingestion.ai.params.METADATA_ACCEPT_CONFIDENCE
+        and proposal.confidence
+        >= domains.bd.ingestion.ai.params.METADATA_ACCEPT_CONFIDENCE
     )
     fallback_subtitle = source_metadata.get("subtitle")
     if not isinstance(fallback_subtitle, str):
@@ -190,12 +231,20 @@ def resolve_metadata(
         fallback_authors = [fallback_authors] if fallback_authors.strip() else []
     if not isinstance(fallback_authors, list):
         fallback_authors = []
-    fallback_authors = [author.strip() for author in fallback_authors if isinstance(author, str) and author.strip()]
+    fallback_authors = [
+        author.strip()
+        for author in fallback_authors
+        if isinstance(author, str) and author.strip()
+    ]
     return {
-        "title": proposal.title if confident else _fallback_title(source_metadata, sources),
+        "title": proposal.title
+        if confident
+        else _fallback_title(source_metadata, sources),
         "subtitle": proposal.subtitle if confident else fallback_subtitle,
         "authors": proposal.authors if confident else fallback_authors,
-        "confidence": proposal.confidence if proposal_validated and proposal is not None else 0.0,
+        "confidence": proposal.confidence
+        if proposal_validated and proposal is not None
+        else 0.0,
         "review_required": not confident,
         "source_filename": filename,
         "rationale": (

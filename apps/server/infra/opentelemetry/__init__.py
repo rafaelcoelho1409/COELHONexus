@@ -1,4 +1,4 @@
-"""OTel SDK bootstrap with dual export — Alloy (gRPC) + LangFuse v3 (HTTP).
+"""OTel SDK bootstrap with dual export — Alloy (gRPC) + Langfuse (HTTP).
 
 `init_otel()` is idempotent. Call once from FastAPI lifespan + once from
 Celery `worker_process_init` — each forked worker needs its own provider
@@ -20,6 +20,7 @@ by `infra.langfuse.service.add_exporter`.
   params.py    — tunables (service identity, timeouts, backpressure)
   service.py   — bootstrap, exporters, baggage wiring, instrument factory
 """
+
 from . import domain, entities, keys, params, service
 
 __all__ = [

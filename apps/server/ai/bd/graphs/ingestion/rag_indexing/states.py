@@ -1,10 +1,11 @@
 """Compact state for indexing one immutable processed-book revision."""
+
 from __future__ import annotations
 
 from typing import TypedDict
 
 
-class ProcessedBookIndexState(TypedDict, total = False):
+class ProcessedBookIndexState(TypedDict, total=False):
     """Index identities, artifact references, and backend counts shared by graph nodes."""
 
     book_id: str

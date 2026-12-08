@@ -17,6 +17,7 @@ The only module that imports `qdrant_client` / `langchain_qdrant` or reads
 owns and closes, for Celery tasks that manage their own lifecycle), the
 `models` module (request / query value objects such as `models.Filter`),
 and the `AsyncQdrantClient` / `FastEmbedSparse` classes."""
+
 from __future__ import annotations
 import infra
 from . import params
@@ -32,7 +33,7 @@ from qdrant_client.http import models
 
 logger = logging.getLogger(__name__)
 
-_clients: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, AsyncQdrantClient]" = (
+_clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, AsyncQdrantClient] = (
     weakref.WeakKeyDictionary()
 )
 
@@ -40,11 +41,11 @@ _clients: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, AsyncQdrantClien
 def new_qdrant() -> AsyncQdrantClient:
     """Fresh client owned by the caller, who must `await close()` it."""
     return AsyncQdrantClient(
-        host    = params.QDRANT_HOST,
-        port    = params.QDRANT_PORT,
-        api_key = params.QDRANT_API_KEY,
-        https   = params.QDRANT_HTTPS,
-        timeout = params.TIMEOUT_S,
+        host=params.QDRANT_HOST,
+        port=params.QDRANT_PORT,
+        api_key=params.QDRANT_API_KEY,
+        https=params.QDRANT_HTTPS,
+        timeout=params.TIMEOUT_S,
     )
 
 
@@ -131,6 +132,14 @@ def admin_span(*, operation: str, collection: str | None = None):
 
 # Public surface for the rest of the code (the re-exports are intentional).
 __all__ = [
-    "AsyncQdrantClient", "FastEmbedSparse", "admin_span", "close_qdrant", "get_qdrant", "models",
-    "new_qdrant", "operation_span", "span", "upsert_span",
+    "AsyncQdrantClient",
+    "FastEmbedSparse",
+    "admin_span",
+    "close_qdrant",
+    "get_qdrant",
+    "models",
+    "new_qdrant",
+    "operation_span",
+    "span",
+    "upsert_span",
 ]

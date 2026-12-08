@@ -1,5 +1,5 @@
-"""ycs/query — validated raw-DSL request value objects.
-"""
+"""ycs/query — validated raw-DSL request value objects."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -14,27 +14,30 @@ class AppNamespace:
     short-circuits to an empty response. Keeping the entry (vs deleting)
     lets the frontend render a uniform 3x3 grid + a clear "no data"
     explanation."""
+
     available: bool
     # Human-readable namespace label for the response (and the UI's
     # "Searching in: …" caption). Empty when unavailable.
-    label:     str = ""
+    label: str = ""
     # The actual store-side identifier:
     #   - ES:     comma-joined index names ("idx_a,idx_b")
     #   - Qdrant: collection name
     #   - Neo4j:  comma-joined node labels searched
-    target:    str = ""
+    target: str = ""
 
 
 @dataclass(frozen=True, slots=True)
 class ParsedESBody:
     """Validated ES request payload. Holds the raw dict (returned to the
     transport) plus a flag for whether we synthesized a default `size`."""
-    body:           dict
-    synth_size:     bool
+
+    body: dict
+    synth_size: bool
 
 
 @dataclass(frozen=True, slots=True)
 class ParsedQdrantOp:
     """One of {`search`, `scroll`, `query_points`} + the validated body."""
-    op:   str
+
+    op: str
     body: dict

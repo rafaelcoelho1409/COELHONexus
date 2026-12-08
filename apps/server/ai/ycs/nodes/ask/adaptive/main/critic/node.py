@@ -1,4 +1,5 @@
 """LangGraph adapter for YCS deep-research confidence assessment."""
+
 from __future__ import annotations
 from . import service
 from ...... import agents, graphs
@@ -16,6 +17,7 @@ async def verify_answer(
         state.get("route") == "external_search"
         or state.get("intent") == "external_search"
     ):
+
         async def skip_external_answer() -> dict:
             return {
                 "verification_status": "skipped_external_search",
@@ -25,9 +27,12 @@ async def verify_answer(
                 ),
             }
 
-        return await graphs.ask.adaptive.progress.run_node("critic", skip_external_answer)
+        return await graphs.ask.adaptive.progress.run_node(
+            "critic", skip_external_answer
+        )
 
     if state.get("generation_error_type"):
+
         async def skip_generation_error() -> dict:
             return {
                 "grounded": False,
@@ -37,9 +42,12 @@ async def verify_answer(
                 "evidence_ids": [],
             }
 
-        return await graphs.ask.adaptive.progress.run_node("critic", skip_generation_error)
+        return await graphs.ask.adaptive.progress.run_node(
+            "critic", skip_generation_error
+        )
 
     if not state.get("generation_claims"):
+
         async def skip_empty_answer() -> dict:
             return {
                 "verification_status": "skipped_no_claims",

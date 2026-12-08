@@ -6,6 +6,7 @@ resolves a CDP endpoint. `service` holds the CDP helpers and the Playwright
 driver start; the `crawl4ai/` submodule holds the Crawl4AI library bound to the
 same browsers. Domains keep owning what they do in the browser (selectors,
 resource blocking, run configs)."""
+
 from . import crawl4ai, domain, params, service
 
 

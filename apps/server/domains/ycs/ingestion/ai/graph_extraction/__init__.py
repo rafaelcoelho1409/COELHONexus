@@ -7,6 +7,7 @@ shadow `from neo4j import ...`.
 `task.py` is excluded from this eager chain (§8 Exception 1 —
 `import infra.celery.service` (use `infra.celery.service.app`) at module level); reach it via a direct
 `from domains.ycs.ingestion.ai.graph_extraction.task import ingest_to_neo4j`."""
+
 from __future__ import annotations
 
 import importlib

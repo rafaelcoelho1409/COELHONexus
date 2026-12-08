@@ -142,9 +142,19 @@ function AskConversation({
 
   // The handlers below are built once and read the newest turns through this ref, so a finished turn is not re-rendered for
   // every streamed token.
-  const latest = useRef({ turns, options, regenerate: conversation.regenerate });
+  const latest = useRef({
+    turns,
+    options,
+    regenerate: conversation.regenerate,
+    resume: conversation.resume,
+  });
   useLayoutEffect(() => {
-    latest.current = { turns, options, regenerate: conversation.regenerate };
+    latest.current = {
+      turns,
+      options,
+      regenerate: conversation.regenerate,
+      resume: conversation.resume,
+    };
   });
 
   const actions = useMemo(
@@ -185,6 +195,11 @@ function AskConversation({
         // No confirmation: a failed turn has no answer to lose.
         if (!(await latest.current.regenerate(index, latest.current.options()))) {
           notice("Wait for the running answer to finish, or press Stop, before you retry.", "info");
+        }
+      },
+      onResume: (index: number) => {
+        if (!latest.current.resume(index)) {
+          notice("This Ask turn has no resumable checkpoint. Retry it to start a fresh run.", "info");
         }
       },
       onBranch: async (index: number) => {

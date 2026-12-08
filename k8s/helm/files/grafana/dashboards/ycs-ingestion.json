@@ -56,7 +56,7 @@
           "type": "prometheus",
           "uid": "mimir"
         },
-        "query": "label_values(ycs_ingest_run_total, kind)",
+        "query": "label_values(coelhonexus_ycs_ingestion_runs_total, coelhonexus_ycs_ingestion_kind)",
         "includeAll": true,
         "multi": true,
         "current": {
@@ -84,8 +84,8 @@
       },
       "targets": [
         {
-          "expr": "sum by (kind, outcome) (max_over_time(ycs_ingest_run_total{kind=~\"$kind\"}[7d]))",
-          "legendFormat": "{{kind}} / {{outcome}}"
+          "expr": "sum by (coelhonexus_ycs_ingestion_kind, coelhonexus_ycs_ingestion_outcome) (max_over_time(coelhonexus_ycs_ingestion_runs_total{coelhonexus_ycs_ingestion_kind=~\"$kind\"}[7d]))",
+          "legendFormat": "{{coelhonexus_ycs_ingestion_kind}} / {{coelhonexus_ycs_ingestion_outcome}}"
         }
       ]
     },
@@ -105,12 +105,12 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.50, sum by (le) (rate(ycs_ingest_run_duration_seconds_bucket{kind=~\"$kind\"}[30m])))",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(coelhonexus_ycs_ingestion_run_duration_seconds_bucket{coelhonexus_ycs_ingestion_kind=~\"$kind\"}[30m])))",
           "exemplar": true,
           "legendFormat": "p50"
         },
         {
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(ycs_ingest_run_duration_seconds_bucket{kind=~\"$kind\"}[30m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(coelhonexus_ycs_ingestion_run_duration_seconds_bucket{coelhonexus_ycs_ingestion_kind=~\"$kind\"}[30m])))",
           "exemplar": true,
           "legendFormat": "p95"
         }
@@ -137,7 +137,7 @@
       },
       "targets": [
         {
-          "expr": "sum(max_over_time(ycs_ingest_run_total{kind=~\"$kind\",outcome=\"error\"}[7d])) / clamp_min(sum(max_over_time(ycs_ingest_run_total{kind=~\"$kind\"}[7d])), 1)",
+          "expr": "sum(max_over_time(coelhonexus_ycs_ingestion_runs_total{coelhonexus_ycs_ingestion_kind=~\"$kind\",coelhonexus_ycs_ingestion_outcome=\"error\"}[7d])) / clamp_min(sum(max_over_time(coelhonexus_ycs_ingestion_runs_total{coelhonexus_ycs_ingestion_kind=~\"$kind\"}[7d])), 1)",
           "legendFormat": "error share"
         }
       ],
@@ -165,8 +165,8 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le, kind) (rate(ycs_ingest_run_duration_seconds_bucket{kind=~\"$kind\"}[30m])))",
-          "legendFormat": "{{kind}}"
+          "expr": "histogram_quantile(0.95, sum by (le, coelhonexus_ycs_ingestion_kind) (rate(coelhonexus_ycs_ingestion_run_duration_seconds_bucket{coelhonexus_ycs_ingestion_kind=~\"$kind\"}[30m])))",
+          "legendFormat": "{{coelhonexus_ycs_ingestion_kind}}"
         }
       ],
       "fieldConfig": {
@@ -191,7 +191,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (kind, outcome) (max_over_time(ycs_ingest_run_total{kind=~\"$kind\"}[7d]))",
+          "expr": "sum by (coelhonexus_ycs_ingestion_kind, coelhonexus_ycs_ingestion_outcome) (max_over_time(coelhonexus_ycs_ingestion_runs_total{coelhonexus_ycs_ingestion_kind=~\"$kind\"}[7d]))",
           "format": "table",
           "instant": true
         }
@@ -322,7 +322,7 @@
       "id": 8,
       "type": "traces",
       "title": "YCS ingestion workflow-root traces (Tempo)",
-      "description": "ycs.extract.{videos,channel,playlist} / ycs.ingest.{qdrant,neo4j}.run / ycs.embedding_migration.finalize — one row per Celery ingestion task run. Click a row to open the full trace waterfall.",
+      "description": "coelhonexus.ycs.ingestion.* workflow spans — one row per Celery ingestion task run. Click a row to open the full trace waterfall.",
       "datasource": {
         "type": "tempo",
         "uid": "tempo"
@@ -340,7 +340,7 @@
             "uid": "tempo"
           },
           "queryType": "traceql",
-          "query": "{ resource.service.name=\"coelhonexus-celery\" && name =~ \"ycs.(extract|ingest).+|ycs.embedding_migration.finalize\" }",
+          "query": "{ resource.service.name=\"coelhonexus-celery\" && name =~ \"coelhonexus.ycs.ingestion.+\" }",
           "limit": 20,
           "refId": "A",
           "tableType": "traces"

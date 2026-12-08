@@ -1,4 +1,5 @@
 """Pure data normalization for BD internal MCP retrieval results."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -11,7 +12,7 @@ def to_plain_data(value: Any) -> Any:
     if isinstance(value, list):
         return [to_plain_data(item) for item in value]
     if hasattr(value, "model_dump"):
-        return to_plain_data(value.model_dump(mode = "json"))
+        return to_plain_data(value.model_dump(mode="json"))
     if hasattr(value, "__dict__"):
         return to_plain_data(vars(value))
     return value

@@ -1,10 +1,11 @@
 """Invocation helpers for the BD Query DeepAgent."""
+
 from __future__ import annotations
+import domains
 from . import agent
 from .... import skills, tools
 
 import contextlib
-import domains
 import json
 from typing import Any
 
@@ -30,23 +31,40 @@ async def generate_query(
     counter = domains.settings.llm_counter.service
     usage_context = (
         counter.llm_context(
-            ns = "bd",
-            run_id = usage_id,
-            node_id = f"query_generate_{backend}",
-            stage = "query",
+            ns="bd",
+            run_id=usage_id,
+            node_id=f"query_generate_{backend}",
+            stage="query",
         )
         if usage_id
         else contextlib.nullcontext()
     )
-    callbacks = [counter.LLMCounterCallback()] if usage_id else None
+    invocation_config: dict[str, Any] | None = (
+        {"callbacks": [counter.LLMCounterCallback()]} if usage_id else None
+    )
     with usage_context:
-        result = await agent.query_agent().ainvoke({
-            "messages": [{
-                "role": "user",
-                "content": json.dumps(details, ensure_ascii = False, default = str),
-            }],
-            "files": skills.service.files_for("query_drafter"),
-        }, config = {"callbacks": callbacks} if callbacks else None, context = session)
+        with domains.settings.observability.service.langfuse_callback_scope(
+            invocation_config,
+            app="bd",
+            feature="query",
+        ) as traced_config:
+            result = await agent.query_agent().ainvoke(
+                {
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": json.dumps(
+                                details,
+                                ensure_ascii=False,
+                                default=str,
+                            ),
+                        }
+                    ],
+                    "files": skills.service.files_for("query_drafter"),
+                },
+                config=traced_config,
+                context=session,
+            )
     messages = result.get("messages") if isinstance(result, dict) else None
     if isinstance(messages, list):
         for message in reversed(messages):

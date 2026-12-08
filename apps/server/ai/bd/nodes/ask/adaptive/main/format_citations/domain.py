@@ -1,4 +1,5 @@
 """Pure answer and citation formatting rules for BD Ask."""
+
 from __future__ import annotations
 from . import patterns
 
@@ -17,7 +18,12 @@ def format_citations(state: dict) -> dict:
     seen = set()
     for item in selected:
         citation = item.get("citation") or {}
-        key = (citation.get("book_id"), citation.get("page"), citation.get("title"), citation.get("source"))
+        key = (
+            citation.get("book_id"),
+            citation.get("page"),
+            citation.get("title"),
+            citation.get("source"),
+        )
         if key not in seen:
             seen.add(key)
             citations.append(citation)
@@ -55,7 +61,9 @@ def format_citations(state: dict) -> dict:
                 "\n\nThe retrieved evidence covers only part of this question; "
                 "these supported points are representative, not exhaustive."
             )
-        elif state.get("retrieval_coverage") == "unknown" or state.get("grading_error_type"):
+        elif state.get("retrieval_coverage") == "unknown" or state.get(
+            "grading_error_type"
+        ):
             answer += (
                 "\n\nThe answer claims were checked against their cited passages, "
                 "but evidence coverage could not be assessed, so this summary may be incomplete."

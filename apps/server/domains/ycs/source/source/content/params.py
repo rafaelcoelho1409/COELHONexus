@@ -5,6 +5,7 @@ endpoint. The PO Token sidecar must be reachable at the URL declared in
 `_POT_PROVIDER_URL` for age-gated videos (Helm/Compose ships bgutil-PoT
 as a sidecar on the same pod / same localhost).
 """
+
 from __future__ import annotations
 
 
@@ -45,10 +46,14 @@ BASE_ARGS: tuple[str, ...] = (
     "--ignore-errors",
     "--no-clean-info-json",
     "--force-ipv4",
-    "--socket-timeout", "15",
-    "--retries", "3",
-    "--age-limit", "0",
-    "--extractor-args", "youtube:skip=dash,hls,translated_subs",
+    "--socket-timeout",
+    "15",
+    "--retries",
+    "3",
+    "--age-limit",
+    "0",
+    "--extractor-args",
+    "youtube:skip=dash,hls,translated_subs",
     # 2026-09-14: YouTube's "Sign in to confirm you're not a bot"
     # check started blocking the default web client from this
     # cluster's egress IP (Source Videos-tab preview returned 0/5).
@@ -56,8 +61,10 @@ BASE_ARGS: tuple[str, ...] = (
     # verified live from the pod. Applies to every yt-dlp call site
     # (preview/batch/channel/playlist/search); flat-playlist paths
     # ignore it harmlessly.
-    "--extractor-args", "youtube:player_client=android",
-    "--extractor-args", f"youtubepot-bgutilhttp:base_url={_POT_PROVIDER_URL}",
+    "--extractor-args",
+    "youtube:player_client=android",
+    "--extractor-args",
+    f"youtubepot-bgutilhttp:base_url={_POT_PROVIDER_URL}",
 )
 
 
@@ -67,7 +74,7 @@ BASE_ARGS: tuple[str, ...] = (
 # those through `YoutubeSearchURLIE` and honors --flat-playlist /
 # --playlist-end the same way.
 SP_KIND_FILTER: dict[str, str] = {
-    "channel":  "EgIQAg%3D%3D",
+    "channel": "EgIQAg%3D%3D",
     "playlist": "EgIQAw%3D%3D",
     # Video filter is the default behavior of `ytsearch:` — no override
     # needed when kind_filter is None or "video".

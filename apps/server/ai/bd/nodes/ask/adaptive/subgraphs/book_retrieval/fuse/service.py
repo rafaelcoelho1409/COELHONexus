@@ -1,4 +1,5 @@
 """Fuse Ask's query and source rankings into cited book evidence."""
+
 from __future__ import annotations
 import domains
 from .. import params
@@ -33,8 +34,7 @@ def _separate_prior_evidence(
 async def fuse_evidence(state: dict[str, Any]) -> dict[str, Any]:
     """Fuse each facet's internal backends, preserve lanes, then rerank a small head."""
     source_results = {
-        source: state.get(f"{source}_results") or []
-        for source in params.SOURCE_ORDER
+        source: state.get(f"{source}_results") or [] for source in params.SOURCE_ORDER
     }
     ranked_by_query: dict[str, dict[str, list[dict[str, Any]]]] = {}
     source_status_by_query: dict[str, dict[str, str]] = {}
@@ -48,7 +48,11 @@ async def fuse_evidence(state: dict[str, Any]) -> dict[str, Any]:
             if not query:
                 continue
             status = str(result.get("status") or "unavailable")
-            evidence = [item for item in (result.get("evidence") or []) if isinstance(item, dict)]
+            evidence = [
+                item
+                for item in (result.get("evidence") or [])
+                if isinstance(item, dict)
+            ]
             total_source_candidates += len(evidence)
             source_status_by_query.setdefault(query, {})[source] = status
             source_diagnostics_by_query.setdefault(query, {})[source] = {
@@ -63,15 +67,22 @@ async def fuse_evidence(state: dict[str, Any]) -> dict[str, Any]:
 
     previous_diagnostics = state.get("retrieval_diagnostics") or {}
     previous_evidence = [
-        item for item in (state.get("retrieved_evidence") or [])
+        item
+        for item in (state.get("retrieved_evidence") or [])
         if isinstance(item, dict)
     ]
-    previous_book_evidence, previous_web_evidence = _separate_prior_evidence(previous_evidence)
+    previous_book_evidence, previous_web_evidence = _separate_prior_evidence(
+        previous_evidence
+    )
 
-    query_order = list(dict.fromkeys([
-        *(previous_diagnostics.get("queries") or []),
-        *(state.get("retrieval_queries") or state.get("queries") or []),
-    ]))
+    query_order = list(
+        dict.fromkeys(
+            [
+                *(previous_diagnostics.get("queries") or []),
+                *(state.get("retrieval_queries") or state.get("queries") or []),
+            ]
+        )
+    )
     candidate_limit = min(
         500,
         max(
@@ -81,15 +92,24 @@ async def fuse_evidence(state: dict[str, Any]) -> dict[str, Any]:
     )
     current_query_documents: dict[str, list[dict[str, Any]]] = {}
     for query, source_lists in ranked_by_query.items():
-        lists = [source_lists[source] for source in params.SOURCE_ORDER if source_lists.get(source)]
-        weights = [
-            domains.bd.ingestion.ai.retrieval_index.retrieval.params.RRF_SOURCE_WEIGHTS[source]
-            for source in params.SOURCE_ORDER if source_lists.get(source)
+        lists = [
+            source_lists[source]
+            for source in params.SOURCE_ORDER
+            if source_lists.get(source)
         ]
-        current_query_documents[query] = domains.bd.ingestion.ai.retrieval_index.retrieval.service.fuse_evidence(
-            lists,
-            list_weights = weights,
-            limit = candidate_limit,
+        weights = [
+            domains.bd.ingestion.ai.retrieval_index.retrieval.params.RRF_SOURCE_WEIGHTS[
+                source
+            ]
+            for source in params.SOURCE_ORDER
+            if source_lists.get(source)
+        ]
+        current_query_documents[query] = (
+            domains.bd.ingestion.ai.retrieval_index.retrieval.service.fuse_evidence(
+                lists,
+                list_weights=weights,
+                limit=candidate_limit,
+            )
         )
 
     # Each facet now gets one vote in the outer fusion, regardless of how many
@@ -98,17 +118,19 @@ async def fuse_evidence(state: dict[str, Any]) -> dict[str, Any]:
     book_ranked_lists = list(current_query_documents.values())
     if previous_book_evidence:
         book_ranked_lists.append(previous_book_evidence)
-    globally_ranked_book = domains.bd.ingestion.ai.retrieval_index.retrieval.service.fuse_evidence(
-        book_ranked_lists,
-        limit = candidate_limit,
+    globally_ranked_book = (
+        domains.bd.ingestion.ai.retrieval_index.retrieval.service.fuse_evidence(
+            book_ranked_lists,
+            limit=candidate_limit,
+        )
     )
 
     # Reserve a small amount of book evidence for each current facet before the
     # cross-encoder reorders the head. This protects multi-part questions from
     # being flattened into one broad-query ranking.
-    current_query_order = list(dict.fromkeys(
-        state.get("retrieval_queries") or state.get("queries") or []
-    ))
+    current_query_order = list(
+        dict.fromkeys(state.get("retrieval_queries") or state.get("queries") or [])
+    )
     if len(current_query_order) > 1 or previous_book_evidence:
         reserved_texts: set[str] = set()
         for rank in range(params.QUERY_DIVERSITY_DEPTH):
@@ -118,21 +140,26 @@ async def fuse_evidence(state: dict[str, Any]) -> dict[str, Any]:
                     key = _text_key(facet[rank])
                     if key:
                         reserved_texts.add(key)
-        diverse = [item for item in globally_ranked_book if _text_key(item) in reserved_texts]
+        diverse = [
+            item for item in globally_ranked_book if _text_key(item) in reserved_texts
+        ]
         diverse_keys = {_item_key(item) for item in diverse}
         globally_ranked_book = [
             *diverse,
-            *(item for item in globally_ranked_book if _item_key(item) not in diverse_keys),
+            *(
+                item
+                for item in globally_ranked_book
+                if _item_key(item) not in diverse_keys
+            ),
         ]
 
     web_result = state.get("web_search_result") or {}
     web_query_values = (
-        web_result.get("queries") or []
-        if isinstance(web_result, dict)
-        else []
+        web_result.get("queries") or [] if isinstance(web_result, dict) else []
     )
     web_query = str(
-        web_query_values[0] if web_query_values
+        web_query_values[0]
+        if web_query_values
         else state.get("external_search_query") or ""
     ).strip()
     web_status = (
@@ -141,7 +168,10 @@ async def fuse_evidence(state: dict[str, Any]) -> dict[str, Any]:
         else "unavailable"
     )
     current_web_evidence = [
-        item for item in ((web_result.get("evidence") or []) if isinstance(web_result, dict) else [])
+        item
+        for item in (
+            (web_result.get("evidence") or []) if isinstance(web_result, dict) else []
+        )
         if isinstance(item, dict)
     ]
     # Search MCP results stay in an independent lane. Prefer the current/cached
@@ -153,9 +183,11 @@ async def fuse_evidence(state: dict[str, Any]) -> dict[str, Any]:
             "status": web_status,
             "evidence_count": len(web_ranked),
             "error_type": str(web_result.get("error_type") or "")[:100]
-                if isinstance(web_result, dict) else "",
+            if isinstance(web_result, dict)
+            else "",
             "duration_ms": max(0, int(web_result.get("duration_ms") or 0))
-                if isinstance(web_result, dict) else 0,
+            if isinstance(web_result, dict)
+            else 0,
         }
     if isinstance(web_result, dict) and web_result.get("error_type"):
         errors.append(f"web_search: {web_result['error_type']}")
@@ -174,7 +206,10 @@ async def fuse_evidence(state: dict[str, Any]) -> dict[str, Any]:
     ]
     candidate_keys = {_item_key(item) for item in candidate_batch}
     if len(candidate_batch) < params.RERANK_CANDIDATE_COUNT:
-        for item in [*globally_ranked_book[book_head_count:], *web_ranked[web_head_count:]]:
+        for item in [
+            *globally_ranked_book[book_head_count:],
+            *web_ranked[web_head_count:],
+        ]:
             if _item_key(item) in candidate_keys:
                 continue
             candidate_batch.append(item)
@@ -198,10 +233,10 @@ async def fuse_evidence(state: dict[str, Any]) -> dict[str, Any]:
                         domains.bd.ingestion.ai.retrieval_index.retrieval.service.rerank_evidence,
                         query,
                         candidate_batch,
-                        top_k = len(candidate_batch),
-                        char_cap = params.RERANK_DOCUMENT_CHAR_CAP,
+                        top_k=len(candidate_batch),
+                        char_cap=params.RERANK_DOCUMENT_CHAR_CAP,
                     ),
-                    timeout = params.RERANK_TIMEOUT_S,
+                    timeout=params.RERANK_TIMEOUT_S,
                 )
                 rerank_status = "complete"
             except asyncio.CancelledError:
@@ -214,7 +249,11 @@ async def fuse_evidence(state: dict[str, Any]) -> dict[str, Any]:
     reranked_keys = {_item_key(item) for item in reranked_batch}
     ordered_evidence = [
         *reranked_batch,
-        *(item for item in globally_ranked_book if _item_key(item) not in reranked_keys),
+        *(
+            item
+            for item in globally_ranked_book
+            if _item_key(item) not in reranked_keys
+        ),
         *(item for item in web_ranked if _item_key(item) not in reranked_keys),
     ]
     # Final identity-level deduplication also protects the merge when a web
@@ -263,19 +302,23 @@ async def fuse_evidence(state: dict[str, Any]) -> dict[str, Any]:
             for source in params.SOURCE_ORDER
             if ranked_by_query.get(query, {}).get(source)
         ]
-        sub_results.append({
-            "sub_question": query,
-            "evidence_preview": evidence_preview,
-            "retrieval_sources": retrieval_sources,
-        })
+        sub_results.append(
+            {
+                "sub_question": query,
+                "evidence_preview": evidence_preview,
+                "retrieval_sources": retrieval_sources,
+            }
+        )
 
     cumulative_source_status = dict(state.get("retrieval_source_status") or {})
     cumulative_source_status.update(source_status_by_query)
-    cumulative_source_diagnostics = dict(previous_diagnostics.get("sources_by_query") or {})
+    cumulative_source_diagnostics = dict(
+        previous_diagnostics.get("sources_by_query") or {}
+    )
     cumulative_source_diagnostics.update(source_diagnostics_by_query)
-    retrieval_sources = sorted({
-        str(item.get("source")) for item in documents if item.get("source")
-    })
+    retrieval_sources = sorted(
+        {str(item.get("source")) for item in documents if item.get("source")}
+    )
     fusion_diagnostics = {
         "algorithm": "facet_source_weighted_rrf_then_flashrank",
         "rrf_k": domains.bd.ingestion.ai.retrieval_index.retrieval.params.RRF_K,

@@ -1,4 +1,5 @@
 """LLM-extracted YouTube transcript knowledge graph projection."""
+
 from __future__ import annotations
 
 import importlib

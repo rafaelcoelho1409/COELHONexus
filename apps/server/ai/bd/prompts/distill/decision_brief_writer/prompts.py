@@ -9,5 +9,5 @@ SYSTEM_PROMPT = (
 
 def get_system_prompt() -> str:
     return service.get_system_prompt(
-        "bd.distill.decision_brief_writer", SYSTEM_PROMPT
+        "coelhonexus.bd.distill.prompt.decision_brief_writer", SYSTEM_PROMPT
     )

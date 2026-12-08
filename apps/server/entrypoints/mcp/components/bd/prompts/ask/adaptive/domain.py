@@ -1,4 +1,5 @@
 """Validate inputs and render the adaptive BD Ask prompt."""
+
 from __future__ import annotations
 import domains
 from . import prompts

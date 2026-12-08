@@ -1,4 +1,5 @@
 """FastMCP registration boundary for BD Query tools."""
+
 from __future__ import annotations
 from . import params, schemas, tools
 
@@ -60,11 +61,9 @@ def register_tools(mcp: FastMCP) -> None:
     async def draft_query(
         backend: schemas.QueryBackend,
         user_request: Annotated[
-            str, Field(min_length = 1, max_length = params.MAX_PROMPT_CHARS)
+            str, Field(min_length=1, max_length=params.MAX_PROMPT_CHARS)
         ],
-        previous_query: Annotated[
-            str, Field(max_length = params.MAX_QUERY_CHARS)
-        ] = "",
+        previous_query: Annotated[str, Field(max_length=params.MAX_QUERY_CHARS)] = "",
     ) -> schemas.QueryDraft:
         """Draft a query body using the live backend schema and repair it once if needed.
 
@@ -83,9 +82,7 @@ def register_tools(mcp: FastMCP) -> None:
     )
     async def validate_query(
         backend: schemas.QueryBackend,
-        query: Annotated[
-            str, Field(min_length = 1, max_length = params.MAX_QUERY_CHARS)
-        ],
+        query: Annotated[str, Field(min_length=1, max_length=params.MAX_QUERY_CHARS)],
     ) -> schemas.QueryValidation:
         """Check one query and return a fingerprint for the schema used.
 
@@ -103,9 +100,7 @@ def register_tools(mcp: FastMCP) -> None:
     )
     async def run_query(
         backend: schemas.QueryBackend,
-        query: Annotated[
-            str, Field(min_length = 1, max_length = params.MAX_QUERY_CHARS)
-        ],
+        query: Annotated[str, Field(min_length=1, max_length=params.MAX_QUERY_CHARS)],
     ) -> schemas.QueryRunResult:
         """Revalidate and execute one query against the BD retrieval stores.
 

@@ -1,5 +1,6 @@
 """A run's progress record, its event stream and the per-book single-flight lock (the cancel flag lives in `../cancel/`). The stream
 and lock mechanics live in `infra.valkey.service`; this binds them to the book's keys."""
+
 from __future__ import annotations
 import infra
 from . import domain, keys, params
@@ -20,16 +21,21 @@ async def emit(book_id: str, kind: str, **fields) -> None:
         keys.event_channel(book_id),
         keys.snapshot_key(book_id),
         {"kind": kind, "ts": time.time(), **fields},
-        snapshot_max_events = params.SNAPSHOT_MAX_EVENTS,
-        snapshot_ttl_s = params.SNAPSHOT_TTL_S,
-        error_label = f"[bd-progress] emit failed for {book_id} kind={kind!r}",
+        snapshot_max_events=params.SNAPSHOT_MAX_EVENTS,
+        snapshot_ttl_s=params.SNAPSHOT_TTL_S,
+        error_label=f"[bd-progress] emit failed for {book_id} kind={kind!r}",
     )
 
 
-def subscribe(book_id: str, *, replay: bool = True, poll_interval_s: float = 0.5) -> AsyncIterator[dict]:
+def subscribe(
+    book_id: str, *, replay: bool = True, poll_interval_s: float = 0.5
+) -> AsyncIterator[dict]:
     """Async iterator over the book's events: the replay first, then live ones. The caller owns closing it (the SSE cancel path)."""
     return infra.valkey.service.subscribe_events(
-        keys.event_channel(book_id), keys.snapshot_key(book_id), replay = replay, poll_interval_s = poll_interval_s,
+        keys.event_channel(book_id),
+        keys.snapshot_key(book_id),
+        replay=replay,
+        poll_interval_s=poll_interval_s,
     )
 
 
@@ -38,9 +44,15 @@ async def clear_events(r: infra.valkey.service.ValkeyClient, book_id: str) -> No
     await r.delete(keys.snapshot_key(book_id))
 
 
-async def write_state(r: infra.valkey.service.ValkeyClient, book_id: str, state: dict) -> None:
+async def write_state(
+    r: infra.valkey.service.ValkeyClient, book_id: str, state: dict
+) -> None:
     try:
-        await r.set(keys.progress_key(book_id), json.dumps({**state, "updated_at": time.time()}), ex = params.TTL_S)
+        await r.set(
+            keys.progress_key(book_id),
+            json.dumps({**state, "updated_at": time.time()}),
+            ex=params.TTL_S,
+        )
     except Exception as e:  # noqa: BLE001 — a progress write never fails the run
         logger.info(f"[bd-progress] write skipped: {e}")
 
@@ -53,16 +65,25 @@ async def read_state(r: infra.valkey.service.ValkeyClient, book_id: str) -> dict
     return storage.domain.parse_json(raw, None)
 
 
-async def acquire_lock(r: infra.valkey.service.ValkeyClient, book_id: str, run_id: str, ttl_s: int = params.LOCK_QUEUED_S) -> tuple[bool, str | None]:
+async def acquire_lock(
+    r: infra.valkey.service.ValkeyClient,
+    book_id: str,
+    run_id: str,
+    ttl_s: int = params.LOCK_QUEUED_S,
+) -> tuple[bool, str | None]:
     """`(True, run_id)` when this run now holds the book's lock, else `(False, the run that does)`."""
     return await infra.valkey.service.try_lock(r, keys.lock_key(book_id), run_id, ttl_s)
 
 
-async def renew_lock(r: infra.valkey.service.ValkeyClient, book_id: str, run_id: str) -> bool:
+async def renew_lock(
+    r: infra.valkey.service.ValkeyClient, book_id: str, run_id: str
+) -> bool:
     """Keep this run's lock alive for another LOCK_LEASE_S: extend it while it is still ours, or take it again when it lapsed
     (a stall longer than the lease) and nobody else has it. False when another run holds it now."""
     try:
-        if await infra.valkey.service.extend_if_owner(r, keys.lock_key(book_id), run_id, params.LOCK_LEASE_S):
+        if await infra.valkey.service.extend_if_owner(
+            r, keys.lock_key(book_id), run_id, params.LOCK_LEASE_S
+        ):
             return True
     except Exception as e:  # noqa: BLE001
         logger.warning(f"[bd-lock] renew failed: {e}")
@@ -82,10 +103,14 @@ async def read_lock(r: infra.valkey.service.ValkeyClient, book_id: str) -> str |
     return holder.decode() if isinstance(holder, bytes) else holder
 
 
-async def release_lock(r: infra.valkey.service.ValkeyClient, book_id: str, run_id: str) -> bool:
+async def release_lock(
+    r: infra.valkey.service.ValkeyClient, book_id: str, run_id: str
+) -> bool:
     """Release iff this run is the holder."""
     try:
-        return await infra.valkey.service.release_if_owner(r, keys.lock_key(book_id), run_id)
+        return await infra.valkey.service.release_if_owner(
+            r, keys.lock_key(book_id), run_id
+        )
     except Exception as e:  # noqa: BLE001
         logger.warning(f"[bd-lock] release failed: {e}")
         return False

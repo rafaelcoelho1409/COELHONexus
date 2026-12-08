@@ -1,4 +1,5 @@
 """Resource handlers for BD Query backend metadata and live schemas."""
+
 from __future__ import annotations
 from ...tools.query import schemas, service
 

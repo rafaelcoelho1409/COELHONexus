@@ -1,4 +1,5 @@
 """FastMCP handler methods for Agentic Ingestion lifecycle operations."""
+
 from __future__ import annotations
 from . import schemas, service
 
@@ -23,7 +24,9 @@ IngestionNode = Literal[
 class BDIngestionTools:
     """Expose typed BD Agentic Ingestion lifecycle operations."""
 
-    async def get_run(self, book_id: str, agentic_run_id: str) -> schemas.IngestionRunSummary:
+    async def get_run(
+        self, book_id: str, agentic_run_id: str
+    ) -> schemas.IngestionRunSummary:
         """Read a compact Agentic Ingestion run status and graph progress snapshot."""
         return schemas.IngestionRunSummary.model_validate(
             await service.read_run(book_id, agentic_run_id)
@@ -42,7 +45,7 @@ class BDIngestionTools:
     async def start_run(
         self,
         book_id: str,
-        idempotency_key: Annotated[str, Field(min_length = 1, max_length = 160)],
+        idempotency_key: Annotated[str, Field(min_length=1, max_length=160)],
         extraction_run_id: str | None = None,
     ) -> schemas.IngestionCommandResult:
         """Queue Agentic Ingestion against the completed extraction; reuse the key on retries."""
@@ -54,13 +57,17 @@ class BDIngestionTools:
             )
         )
 
-    async def resume_run(self, book_id: str, agentic_run_id: str) -> schemas.IngestionCommandResult:
+    async def resume_run(
+        self, book_id: str, agentic_run_id: str
+    ) -> schemas.IngestionCommandResult:
         """Resume a failed or cancelled ingestion run from its saved checkpoint."""
         return schemas.IngestionCommandResult.model_validate(
             await service.resume_run(book_id, agentic_run_id)
         )
 
-    async def cancel_run(self, book_id: str, agentic_run_id: str) -> schemas.IngestionCommandResult:
+    async def cancel_run(
+        self, book_id: str, agentic_run_id: str
+    ) -> schemas.IngestionCommandResult:
         """Request cooperative cancellation of a queued or running ingestion graph."""
         return schemas.IngestionCommandResult.model_validate(
             await service.cancel_run(book_id, agentic_run_id)

@@ -1,4 +1,5 @@
 """Schema-aware argument mapping for MCP search and source-read tools."""
+
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -14,12 +15,16 @@ def _schema_for(tool: Any) -> dict[str, Any] | None:
             return dict(tool)
         for key in ("inputSchema", "input_schema", "parameters", "args_schema"):
             schema = tool.get(key)
-            if isinstance(schema, Mapping) and isinstance(schema.get("properties"), Mapping):
+            if isinstance(schema, Mapping) and isinstance(
+                schema.get("properties"), Mapping
+            ):
                 return dict(schema)
 
     for attribute in ("inputSchema", "input_schema", "parameters", "args_schema"):
         schema = getattr(tool, attribute, None)
-        if isinstance(schema, Mapping) and isinstance(schema.get("properties"), Mapping):
+        if isinstance(schema, Mapping) and isinstance(
+            schema.get("properties"), Mapping
+        ):
             return dict(schema)
         if schema is None:
             continue
@@ -27,7 +32,11 @@ def _schema_for(tool: Any) -> dict[str, Any] | None:
             method = getattr(schema, method_name, None)
             if callable(method):
                 try:
-                    resolved = method(by_alias = True) if method_name in {"model_dump", "dict"} else method()
+                    resolved = (
+                        method(by_alias=True)
+                        if method_name in {"model_dump", "dict"}
+                        else method()
+                    )
                 except Exception:  # noqa: BLE001 — unsupported schemas fail closed.
                     continue
                 if isinstance(resolved, Mapping):
@@ -35,20 +44,24 @@ def _schema_for(tool: Any) -> dict[str, Any] | None:
                         return dict(resolved)
                     for key in ("inputSchema", "input_schema", "parameters"):
                         nested = resolved.get(key)
-                        if isinstance(nested, Mapping) and isinstance(nested.get("properties"), Mapping):
+                        if isinstance(nested, Mapping) and isinstance(
+                            nested.get("properties"), Mapping
+                        ):
                             return dict(nested)
 
     for method_name in ("model_dump", "dict"):
         method = getattr(tool, method_name, None)
         if callable(method):
             try:
-                resolved = method(by_alias = True)
+                resolved = method(by_alias=True)
             except Exception:  # noqa: BLE001 — unsupported wrappers fail closed.
                 continue
             if isinstance(resolved, Mapping):
                 for key in ("inputSchema", "input_schema", "parameters"):
                     nested = resolved.get(key)
-                    if isinstance(nested, Mapping) and isinstance(nested.get("properties"), Mapping):
+                    if isinstance(nested, Mapping) and isinstance(
+                        nested.get("properties"), Mapping
+                    ):
                         return dict(nested)
     return None
 
@@ -84,10 +97,14 @@ def schema_field_names(tool: Any) -> tuple[list[str], list[str]]:
     if shape is None:
         return [], []
     _, properties, required = shape
-    return sorted(name for name in properties if isinstance(name, str)), sorted(required)
+    return sorted(name for name in properties if isinstance(name, str)), sorted(
+        required
+    )
 
 
-def _bounded_result_limit(definition: dict[str, Any], preferred: int = 4) -> int | str | None:
+def _bounded_result_limit(
+    definition: dict[str, Any], preferred: int = 4
+) -> int | str | None:
     """Choose a small result count that respects the MCP schema's declared constraints."""
     enum = definition.get("enum")
     if isinstance(enum, list) and enum:
@@ -145,7 +162,11 @@ def search_arguments(tool: Any, query: str, session_id: str) -> dict[str, Any] |
     # fields remain unsupported; guessing search filters can silently skew chapter coverage.
     for name in required:
         definition = properties.get(name)
-        if name not in arguments and isinstance(definition, dict) and "default" in definition:
+        if (
+            name not in arguments
+            and isinstance(definition, dict)
+            and "default" in definition
+        ):
             arguments[name] = definition["default"]
 
     if not has_query or any(field not in arguments for field in required):

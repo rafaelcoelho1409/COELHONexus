@@ -1,4 +1,5 @@
 """Shared source index contracts used by YCS ingestion and retrieval."""
+
 from __future__ import annotations
 
 import importlib

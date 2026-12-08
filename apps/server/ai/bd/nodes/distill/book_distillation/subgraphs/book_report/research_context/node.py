@@ -1,4 +1,5 @@
 """Gather optional external context as a separate graph stage."""
+
 from __future__ import annotations
 from . import service
 from ....... import graphs
@@ -15,5 +16,5 @@ async def research_context(
         dependencies.progress_callback,
         "research_context",
         lambda: service.research_context(dependencies, graph_state),
-        controls = dependencies.controls,
+        controls=dependencies.controls,
     )

@@ -1,15 +1,18 @@
 """postgres domain — pure connection-string helpers (no I/O, deterministic)."""
+
 from __future__ import annotations
 
 from urllib.parse import quote, urlparse
 
 
-def build_url(user: str, password: str, host: str, port: str | int, database: str) -> str:
+def build_url(
+    user: str, password: str, host: str, port: str | int, database: str
+) -> str:
     """`postgresql://user[:password]@host:port/database`. User and password are
     percent-encoded because the password may contain `%`, `&`, `#`, `!`, `^`,
     which would break URL parsing as raw chars."""
-    user = quote(user, safe = "")
-    password = quote(password, safe = "")
+    user = quote(user, safe="")
+    password = quote(password, safe="")
     auth = f"{user}:{password}@" if password else f"{user}@"
     return f"postgresql://{auth}{host}:{port}/{database}"
 

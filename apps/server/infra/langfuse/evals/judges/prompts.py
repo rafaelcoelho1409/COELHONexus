@@ -3,6 +3,7 @@
 Shared catalog: every prompt this suite sends, visible side by side.
 Each template is consumed exactly once, by the judge file of the same name.
 """
+
 from __future__ import annotations
 
 
@@ -33,7 +34,6 @@ Score:
 Respond with ONLY a single integer 1-5. No prose."""
 
 
-
 CITATION_ACCURACY_PROMPT = """You are a strict evaluator. Score the ACTUAL chapter outline against the EXPECTED outline on a 1-5 citation-accuracy scale.
 
 INPUT:
@@ -58,7 +58,6 @@ Score:
 - 1 = systemic mismatch
 
 Respond with ONLY a single integer 1-5. No prose."""
-
 
 
 RAGAS_RELEVANCE_PROMPT = """You are a strict evaluator. Score the ACTUAL answer's relevance to the QUESTION on a 1-5 scale.
@@ -86,4 +85,3 @@ Score:
 - 1 = fails to answer or wrong
 
 Respond with ONLY a single integer 1-5. No prose."""
-

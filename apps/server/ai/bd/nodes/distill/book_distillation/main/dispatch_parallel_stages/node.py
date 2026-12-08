@@ -1,4 +1,5 @@
 """Route chapter guide output into external research and report stages."""
+
 from __future__ import annotations
 import domains
 from ...... import graphs
@@ -7,7 +8,9 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.types import Send
 
 
-def prepare_parallel_stages(_state: graphs.distill.book_distillation.states.DistillRunState) -> dict:
+def prepare_parallel_stages(
+    _state: graphs.distill.book_distillation.states.DistillRunState,
+) -> dict:
     """Create a checkpoint boundary before routing into retrieval or report replay."""
     return {}
 
@@ -45,8 +48,7 @@ def dispatch_parallel_stages(
         "replay_target_node": replay_target_node,
     }
     chapter_page_ranges = [
-        (chapter["first_page"], chapter["last_page"])
-        for chapter in refs
+        (chapter["first_page"], chapter["last_page"]) for chapter in refs
     ]
     report_payload["source_pages"] = [
         page
@@ -85,31 +87,35 @@ def dispatch_chapter_visuals(
 
     visual_tasks = []
     for index in range(0, len(refs), size):
-        chapter_batch = refs[index:index + size]
+        chapter_batch = refs[index : index + size]
         page_ranges = [
-            (chapter["first_page"], chapter["last_page"])
-            for chapter in chapter_batch
+            (chapter["first_page"], chapter["last_page"]) for chapter in chapter_batch
         ]
         source_pages = [
             page
             for page in state.get("source_pages", [])
             if isinstance(page, dict)
             and type(page.get("page_number")) is int
-            and any(first_page <= page["page_number"] <= last_page for first_page, last_page in page_ranges)
+            and any(
+                first_page <= page["page_number"] <= last_page
+                for first_page, last_page in page_ranges
+            )
         ]
-        visual_tasks.append(Send(
-            "build_chapter_visuals",
-            {
-                **identity,
-                "logical_chapter_batch": chapter_batch,
-                "source_pages": source_pages,
-                "total_logical_chapters": len(refs),
-                "replay_target_node": replay_target_node,
-                "research_context_key": state.get("research_context_key")
-                or domains.bd.distill.ai.keys.research_context_key(
-                    state["book_id"],
-                    state["run_id"],
-                ),
-            },
-        ))
+        visual_tasks.append(
+            Send(
+                "build_chapter_visuals",
+                {
+                    **identity,
+                    "logical_chapter_batch": chapter_batch,
+                    "source_pages": source_pages,
+                    "total_logical_chapters": len(refs),
+                    "replay_target_node": replay_target_node,
+                    "research_context_key": state.get("research_context_key")
+                    or domains.bd.distill.ai.keys.research_context_key(
+                        state["book_id"],
+                        state["run_id"],
+                    ),
+                },
+            )
+        )
     return visual_tasks

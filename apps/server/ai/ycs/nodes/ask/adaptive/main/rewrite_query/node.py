@@ -1,4 +1,5 @@
 """LangGraph adapter for bounded YCS transcript query rewrites."""
+
 from __future__ import annotations
 from . import service
 from ...... import graphs
@@ -11,6 +12,7 @@ async def rewrite_queries(
     runtime: Runtime[graphs.ask.adaptive.entities.AskContext],
 ) -> dict:
     """Rewrite transcript queries when Standard or Deep evidence is weak."""
+
     async def execute() -> dict:
         return await service.rewrite_queries(
             state,

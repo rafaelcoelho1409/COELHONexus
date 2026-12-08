@@ -31,32 +31,37 @@ class SearchDomainTests(unittest.TestCase):
             "distill-run",
         )
 
-        self.assertEqual(arguments, {
-            "search_queries": ["current topic"],
-            "objective": "current topic",
-            "session_id": "distill-run",
-            "max_results": 4,
-        })
+        self.assertEqual(
+            arguments,
+            {
+                "search_queries": ["current topic"],
+                "objective": "current topic",
+                "session_id": "distill-run",
+                "max_results": 4,
+            },
+        )
 
     def test_only_https_search_results_are_retained(self) -> None:
         sources = domain.normalize_sources(
-            {"results": [
-                {
-                    "title": "Trusted source",
-                    "url": "https://example.com/report",
-                    "snippet": "A short current summary.",
-                    "published_date": "2026-11-01",
-                },
-                {
-                    "title": "Insecure source",
-                    "url": "http://example.com/report",
-                    "snippet": "This must not be linked.",
-                },
-            ]},
-            provider_id = "coelho_search",
-            query = "current topic",
-            accessed_at = 100.0,
-            limit = 12,
+            {
+                "results": [
+                    {
+                        "title": "Trusted source",
+                        "url": "https://example.com/report",
+                        "snippet": "A short current summary.",
+                        "published_date": "2026-11-01",
+                    },
+                    {
+                        "title": "Insecure source",
+                        "url": "http://example.com/report",
+                        "snippet": "This must not be linked.",
+                    },
+                ]
+            },
+            provider_id="coelho_search",
+            query="current topic",
+            accessed_at=100.0,
+            limit=12,
         )
 
         self.assertEqual(len(sources), 1)

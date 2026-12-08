@@ -33,6 +33,7 @@ their VALUE is `extract_id` itself, reused as the Valkey lookup key for
 inputs (`video_ids`, transcription flags) keyed by the extract task id
 so the Ingest page's "Rerun" button can resurrect a run without making
 the user re-pick videos from Search."""
+
 from __future__ import annotations
 import domains
 import domains.ycs.ingestion.source.indexes.qdrant_index.tasks.task
@@ -84,8 +85,8 @@ async def neo4j_resolution_guard(
     acquired = await redis.set(
         key,
         "1",
-        nx = True,
-        ex = params.NEO4J_RESOLVING_TTL_S,
+        nx=True,
+        ex=params.NEO4J_RESOLVING_TTL_S,
     )
     if not acquired:
         yield False
@@ -95,14 +96,14 @@ async def neo4j_resolution_guard(
         yield True
     finally:
         refresh_task.cancel()
-        await asyncio.gather(refresh_task, return_exceptions = True)
+        await asyncio.gather(refresh_task, return_exceptions=True)
         await redis.delete(key)
 
 
 def dispatch_videos_pipeline(
-    video_ids:             list[str],
-    include_transcription: bool             = True,
-    languages:             list[str] | None = None,
+    video_ids: list[str],
+    include_transcription: bool = True,
+    languages: list[str] | None = None,
 ) -> dict[str, Any]:
     """Queue `extract_videos`, which now self-dispatches every video's
     Neo4j + Qdrant streaming work as its transcripts land in ES (see
@@ -114,26 +115,28 @@ def dispatch_videos_pipeline(
     streaming-aggregator lookup key (not real task ids — see docstring);
     `invalidate` is `""` (its real id is only known once the run's
     exactly-once finalize actually dispatches it)."""
-    result: infra.celery.service.AsyncResult = domains.ycs.ingestion.ai.task.extract_videos.apply_async(
-        args = (video_ids, include_transcription, languages),
+    result: infra.celery.service.AsyncResult = (
+        domains.ycs.ingestion.ai.task.extract_videos.apply_async(
+            args=(video_ids, include_transcription, languages),
+        )
     )
     extract_id = result.id
     return {
-        "extract":    extract_id,
-        "qdrant":     extract_id,
-        "neo4j":      extract_id,
+        "extract": extract_id,
+        "qdrant": extract_id,
+        "neo4j": extract_id,
         "invalidate": "",
     }
 
 
 # Rerun state (Valkey-backed)
 async def persist_pipeline_state(
-    redis:                 infra.valkey.service.ValkeyClient | None,
-    extract_id:            str,
-    video_ids:             list[str],
+    redis: infra.valkey.service.ValkeyClient | None,
+    extract_id: str,
+    video_ids: list[str],
     include_transcription: bool,
-    languages:             list[str] | None,
-    phases:                dict[str, str] | None = None,
+    languages: list[str] | None,
+    phases: dict[str, str] | None = None,
     checkpoint_extract_id: str | None = None,
 ) -> None:
     """Best-effort snapshot of the dispatch params to Valkey. The
@@ -148,9 +151,9 @@ async def persist_pipeline_state(
     if redis is None or not extract_id:
         return
     payload: dict[str, Any] = {
-        "video_ids":             list(video_ids),
+        "video_ids": list(video_ids),
         "include_transcription": bool(include_transcription),
-        "languages":             list(languages) if languages else None,
+        "languages": list(languages) if languages else None,
         "checkpoint_extract_id": checkpoint_extract_id or extract_id,
     }
     if phases:
@@ -158,13 +161,12 @@ async def persist_pipeline_state(
     try:
         await redis.set(
             keys.pipeline_state_key(extract_id),
-            json.dumps(payload, ensure_ascii = False),
-            ex = params.PIPELINE_STATE_TTL_S,
+            json.dumps(payload, ensure_ascii=False),
+            ex=params.PIPELINE_STATE_TTL_S,
         )
     except Exception as e:
         logger.warning(
-            f"[ycs:pipeline] persist failed for {extract_id}: "
-            f"{type(e).__name__}: {e}"
+            f"[ycs:pipeline] persist failed for {extract_id}: {type(e).__name__}: {e}"
         )
 
 
@@ -175,7 +177,12 @@ async def copy_phase_progress(
     phase: str,
 ) -> None:
     """Carry one untouched store branch's terminal progress into a node-replay run."""
-    if redis is None or not source_extract_id or not target_extract_id or phase not in PHASES:
+    if (
+        redis is None
+        or not source_extract_id
+        or not target_extract_id
+        or phase not in PHASES
+    ):
         return
     scalar_keys = (
         keys.phase_total_key,
@@ -208,7 +215,7 @@ async def copy_phase_progress(
 
 
 async def wipe_videos_data(
-    video_ids:   list[str],
+    video_ids: list[str],
     neo4j_graph: Any | None = None,
 ) -> dict[str, Any]:
     """Best-effort 3-store wipe of every artifact tied to the supplied
@@ -244,20 +251,33 @@ async def wipe_videos_data(
         # points (and their content_hash) intact, so the fresh run's
         # `_already_current` skip-check found a "match" against stale
         # data and silently skipped re-embedding it entirely.
-        expanded_ids = await domains.ycs.ingestion.source.indexes.qdrant_index.service.expand_with_partition_ids(es, video_ids)
+        expanded_ids = await domains.ycs.ingestion.source.indexes.qdrant_index.service.expand_with_partition_ids(
+            es, video_ids
+        )
         # 2. Elasticsearch — metadata + transcripts indexes
-        summary["es"] = await domains.ycs.ingestion.source.indexes.elasticsearch_index.service.delete_videos_from_es(es, video_ids)
+        summary[
+            "es"
+        ] = await domains.ycs.ingestion.source.indexes.elasticsearch_index.service.delete_videos_from_es(
+            es, video_ids
+        )
         # 3. Qdrant — hybrid collection (dense + sparse). Point payloads
         # carry `video_id` only (a split video's chunks are tagged with
         # the PARTITION id, e.g. "xyz#p1" — there is no `parent_video_id`
         # payload field to OR against, unlike ES transcripts/Neo4j
         # Documents, which both have one), hence the expansion above.
-        summary["qdrant"] = await domains.ycs.ingestion.source.indexes.qdrant_index.service.delete_points_for_videos(qdrant, expanded_ids)
+        summary[
+            "qdrant"
+        ] = await domains.ycs.ingestion.source.indexes.qdrant_index.service.delete_points_for_videos(
+            qdrant, expanded_ids
+        )
         # 3. Neo4j — Document + Video nodes (entities left intact;
         #    may be referenced by other videos' graphs)
         if neo4j_graph is not None:
-            summary["neo4j"] = domains.ycs.ingestion.source.indexes.neo4j_index.service.delete_documents_for_videos(
-                neo4j_graph, video_ids,
+            summary["neo4j"] = (
+                domains.ycs.ingestion.source.indexes.neo4j_index.service.delete_documents_for_videos(
+                    neo4j_graph,
+                    video_ids,
+                )
             )
         else:
             summary["neo4j"] = {"skipped": "neo4j_graph not available"}
@@ -271,9 +291,7 @@ async def wipe_videos_data(
         except Exception:
             pass
 
-    logger.info(
-        f"[ycs:pipeline:wipe] {len(video_ids)} video(s): {summary}"
-    )
+    logger.info(f"[ycs:pipeline:wipe] {len(video_ids)} video(s): {summary}")
     return summary
 
 
@@ -289,24 +307,33 @@ async def wipe_video_stage_outputs(
         es = infra.elasticsearch.service.new_es()
         qdrant = infra.qdrant.service.new_qdrant()
         try:
-            expanded_ids = await domains.ycs.ingestion.source.indexes.qdrant_index.service.expand_with_partition_ids(es, video_ids)
-            removed = await domains.ycs.ingestion.source.indexes.qdrant_index.service.delete_points_for_videos(qdrant, expanded_ids)
+            expanded_ids = await domains.ycs.ingestion.source.indexes.qdrant_index.service.expand_with_partition_ids(
+                es, video_ids
+            )
+            removed = await domains.ycs.ingestion.source.indexes.qdrant_index.service.delete_points_for_videos(
+                qdrant, expanded_ids
+            )
             return {"qdrant": removed}
         finally:
             await qdrant.close()
             await es.close()
     if node_id == "neo4j":
         if neo4j_graph is None:
-            raise ValueError("Neo4j is unavailable; the selected stage cannot be safely replayed")
+            raise ValueError(
+                "Neo4j is unavailable; the selected stage cannot be safely replayed"
+            )
         removed = domains.ycs.ingestion.source.indexes.neo4j_index.service.delete_documents_for_videos(
-            neo4j_graph, video_ids,
+            neo4j_graph,
+            video_ids,
         )
         return {"neo4j": removed}
     raise ValueError(f"unknown YCS ingestion node {node_id!r}")
 
 
 def revoke_pipeline_phases(
-    phase_ids: list[str], *, terminate: bool = False,
+    phase_ids: list[str],
+    *,
+    terminate: bool = False,
 ) -> dict[str, str]:
     """Send Celery revoke to every supplied task_id. Without `terminate`
     (the default, used by Stop — see `request_cancel` below for how the
@@ -345,20 +372,23 @@ def revoke_pipeline_phases(
         except Exception as e:
             outcomes[tid] = f"error: {type(e).__name__}: {e}"
             logger.warning(
-                f"[ycs:pipeline] revoke failed for {tid}: "
-                f"{type(e).__name__}: {e}"
+                f"[ycs:pipeline] revoke failed for {tid}: {type(e).__name__}: {e}"
             )
     return outcomes
 
 
-async def request_cancel(redis: infra.valkey.service.ValkeyClient, extract_id: str) -> None:
+async def request_cancel(
+    redis: infra.valkey.service.ValkeyClient, extract_id: str
+) -> None:
     """Set the cooperative-cancel flag for `extract_id`. Checked by
     `extract_videos`' Playwright chunk loop and `ingest_to_neo4j`'s
     retry-pass loop at safe checkpoints — see `keys.pipeline_cancel_key`
     for why this replaced hard SIGTERM as Stop's primary mechanism."""
     try:
         await redis.set(
-            keys.pipeline_cancel_key(extract_id), "1", ex = params.PIPELINE_CANCEL_TTL_S,
+            keys.pipeline_cancel_key(extract_id),
+            "1",
+            ex=params.PIPELINE_CANCEL_TTL_S,
         )
     except Exception as e:
         logger.warning(
@@ -368,7 +398,8 @@ async def request_cancel(redis: infra.valkey.service.ValkeyClient, extract_id: s
 
 
 async def is_pipeline_cancelled(
-    redis: infra.valkey.service.ValkeyClient, extract_id: str,
+    redis: infra.valkey.service.ValkeyClient,
+    extract_id: str,
 ) -> bool:
     try:
         v = await redis.get(keys.pipeline_cancel_key(extract_id))
@@ -378,7 +409,7 @@ async def is_pipeline_cancelled(
 
 
 async def load_pipeline_state(
-    redis:      infra.valkey.service.ValkeyClient | None,
+    redis: infra.valkey.service.ValkeyClient | None,
     extract_id: str,
 ) -> dict[str, Any] | None:
     """Look up the `{video_ids, include_transcription, languages}` blob
@@ -390,8 +421,7 @@ async def load_pipeline_state(
         raw = await redis.get(keys.pipeline_state_key(extract_id))
     except Exception as e:
         logger.warning(
-            f"[ycs:pipeline] load failed for {extract_id}: "
-            f"{type(e).__name__}: {e}"
+            f"[ycs:pipeline] load failed for {extract_id}: {type(e).__name__}: {e}"
         )
         return None
     if not raw:
@@ -446,7 +476,10 @@ def build_valkey_client() -> infra.valkey.service.ValkeyClient:
 
 
 async def set_phase_total(
-    redis: infra.valkey.service.ValkeyClient, extract_id: str, phase: str, total: int,
+    redis: infra.valkey.service.ValkeyClient,
+    extract_id: str,
+    phase: str,
+    total: int,
 ) -> tuple[int, int]:
     """Called by `extract_videos`: once UPFRONT (seeded to the full
     requested count, for early progress feedback while Playwright is
@@ -467,14 +500,19 @@ async def set_phase_total(
     corrected), the only way a total-set could "complete" a phase was
     via a synthetic skip-mark; now that totals are genuinely corrected
     downward, the correction itself needs the same completion check."""
-    await redis.set(keys.phase_total_key(extract_id, phase), total, ex = params.PIPELINE_STATE_TTL_S)
+    await redis.set(
+        keys.phase_total_key(extract_id, phase), total, ex=params.PIPELINE_STATE_TTL_S
+    )
     raw_finished = await redis.get(keys.phase_finished_key(extract_id, phase))
     finished = int(raw_finished) if raw_finished is not None else 0
     return finished, total
 
 
 async def set_phase_piece_total(
-    redis: infra.valkey.service.ValkeyClient, extract_id: str, phase: str, total: int,
+    redis: infra.valkey.service.ValkeyClient,
+    extract_id: str,
+    phase: str,
+    total: int,
 ) -> None:
     """Companion to `set_phase_total` — the individual-PIECE count
     (partitions + unsplit videos), not the video-level count. See
@@ -485,7 +523,9 @@ async def set_phase_piece_total(
     K/N until/unless the caller retries."""
     try:
         await redis.set(
-            keys.phase_piece_total_key(extract_id, phase), total, ex = params.PIPELINE_STATE_TTL_S,
+            keys.phase_piece_total_key(extract_id, phase),
+            total,
+            ex=params.PIPELINE_STATE_TTL_S,
         )
     except Exception as e:
         logger.warning(
@@ -495,12 +535,12 @@ async def set_phase_piece_total(
 
 
 async def mark_video_done(
-    redis:      infra.valkey.service.ValkeyClient,
+    redis: infra.valkey.service.ValkeyClient,
     extract_id: str,
-    phase:      str,
-    video_id:   str,
-    success:    bool,
-    extra:      dict[str, Any] | None = None,
+    phase: str,
+    video_id: str,
+    success: bool,
+    extra: dict[str, Any] | None = None,
 ) -> tuple[int, int | None]:
     """Record one video's terminal outcome for `phase` and bump the
     finished counter. Returns `(finished, total)` — `total` is `None`
@@ -513,31 +553,37 @@ async def mark_video_done(
     payload = {"success": bool(success), **(extra or {})}
     try:
         await redis.hset(
-            keys.phase_status_key(extract_id, phase), video_id, json.dumps(payload),
+            keys.phase_status_key(extract_id, phase),
+            video_id,
+            json.dumps(payload),
         )
-        await redis.expire(keys.phase_status_key(extract_id, phase), params.PIPELINE_STATE_TTL_S)
+        await redis.expire(
+            keys.phase_status_key(extract_id, phase), params.PIPELINE_STATE_TTL_S
+        )
     except Exception as e:
         logger.warning(
             f"[ycs:pipeline:streaming] status write failed for "
             f"{phase}/{video_id}: {type(e).__name__}: {e}"
         )
     finished = await redis.incr(keys.phase_finished_key(extract_id, phase))
-    await redis.expire(keys.phase_finished_key(extract_id, phase), params.PIPELINE_STATE_TTL_S)
+    await redis.expire(
+        keys.phase_finished_key(extract_id, phase), params.PIPELINE_STATE_TTL_S
+    )
     raw_total = await redis.get(keys.phase_total_key(extract_id, phase))
     total = int(raw_total) if raw_total is not None else None
     return int(finished), total
 
 
 async def mark_video_or_partition_done(
-    redis:            infra.valkey.service.ValkeyClient,
-    extract_id:       str,
-    phase:            str,
-    video_id:         str,
-    success:          bool,
-    extra:            dict[str, Any] | None = None,
+    redis: infra.valkey.service.ValkeyClient,
+    extract_id: str,
+    phase: str,
+    video_id: str,
+    success: bool,
+    extra: dict[str, Any] | None = None,
     *,
-    parent_video_id:  str | None = None,
-    part_total:       int | None = None,
+    parent_video_id: str | None = None,
+    part_total: int | None = None,
 ) -> tuple[int, int | None] | tuple[None, None]:
     """2026-09-14: long-video partitioning. `video_id` here may be one
     partition of a video split into `part_total` pieces
@@ -577,7 +623,8 @@ async def mark_video_or_partition_done(
     try:
         await redis.incr(keys.phase_piece_finished_key(extract_id, phase))
         await redis.expire(
-            keys.phase_piece_finished_key(extract_id, phase), params.PIPELINE_STATE_TTL_S,
+            keys.phase_piece_finished_key(extract_id, phase),
+            params.PIPELINE_STATE_TTL_S,
         )
     except Exception as e:
         logger.warning(
@@ -590,7 +637,8 @@ async def mark_video_or_partition_done(
     group_key = keys.partition_group_key(extract_id, phase, parent_video_id)
     try:
         await redis.hset(
-            group_key, video_id,
+            group_key,
+            video_id,
             json.dumps({"success": bool(success), **(extra or {})}),
         )
         await redis.expire(group_key, params.PIPELINE_STATE_TTL_S)
@@ -621,9 +669,9 @@ async def mark_video_or_partition_done(
             if k == "error_breakdown" and isinstance(v, dict):
                 for error_name, count in v.items():
                     if isinstance(count, (int, float)) and not isinstance(count, bool):
-                        agg_error_breakdown[error_name] = (
-                            agg_error_breakdown.get(error_name, 0) + int(count)
-                        )
+                        agg_error_breakdown[error_name] = agg_error_breakdown.get(
+                            error_name, 0
+                        ) + int(count)
                 continue
             if k == "success" or not isinstance(v, (int, float)):
                 continue
@@ -636,7 +684,12 @@ async def mark_video_or_partition_done(
         f"aggregate success={all_success}"
     )
     return await mark_video_done(
-        redis, extract_id, phase, parent_video_id, all_success, agg_extra,
+        redis,
+        extract_id,
+        phase,
+        parent_video_id,
+        all_success,
+        agg_extra,
     )
 
 
@@ -673,16 +726,20 @@ async def mark_failed_if_unreported(
         extract_id,
         phase,
         video_id,
-        success = False,
-        extra = {"error": error},
-        parent_video_id = parent_video_id,
-        part_total = part_total,
+        success=False,
+        extra={"error": error},
+        parent_video_id=parent_video_id,
+        part_total=part_total,
     )
     await maybe_finalize(redis, extract_id)
 
 
 async def update_video_extra(
-    redis: infra.valkey.service.ValkeyClient, extract_id: str, phase: str, video_id: str, extra: dict[str, Any],
+    redis: infra.valkey.service.ValkeyClient,
+    extract_id: str,
+    phase: str,
+    video_id: str,
+    extra: dict[str, Any],
 ) -> None:
     """Merge additional fields into a video's already-recorded status
     entry, WITHOUT touching the finished counter (`mark_video_done`
@@ -694,7 +751,9 @@ async def update_video_extra(
         raw = await redis.hget(keys.phase_status_key(extract_id, phase), video_id)
         entry = json.loads(raw) if raw else {}
         entry.update(extra)
-        await redis.hset(keys.phase_status_key(extract_id, phase), video_id, json.dumps(entry))
+        await redis.hset(
+            keys.phase_status_key(extract_id, phase), video_id, json.dumps(entry)
+        )
     except Exception as e:
         logger.warning(
             f"[ycs:pipeline:streaming] status merge failed for "
@@ -703,7 +762,10 @@ async def update_video_extra(
 
 
 async def update_phase_preview(
-    redis: infra.valkey.service.ValkeyClient, extract_id: str, phase: str, completed_ids: list[str],
+    redis: infra.valkey.service.ValkeyClient,
+    extract_id: str,
+    phase: str,
+    completed_ids: list[str],
 ) -> None:
     """Best-effort ADD to the display-only in-progress preview (see
     `keys.phase_preview_key`). Called by chunked phase tasks as videos
@@ -735,13 +797,17 @@ async def update_phase_preview(
 
 
 async def track_dispatched_task(
-    redis: infra.valkey.service.ValkeyClient, extract_id: str, task_id: str,
+    redis: infra.valkey.service.ValkeyClient,
+    extract_id: str,
+    task_id: str,
 ) -> None:
     """Best-effort record of a fired per-video task id so Stop can
     revoke everything actually in flight, not just a fixed 4 ids."""
     try:
         await redis.rpush(keys.dispatched_tasks_key(extract_id), task_id)
-        await redis.expire(keys.dispatched_tasks_key(extract_id), params.PIPELINE_STATE_TTL_S)
+        await redis.expire(
+            keys.dispatched_tasks_key(extract_id), params.PIPELINE_STATE_TTL_S
+        )
     except Exception as e:
         logger.warning(
             f"[ycs:pipeline:streaming] dispatched-task tracking failed "
@@ -750,19 +816,19 @@ async def track_dispatched_task(
 
 
 async def get_dispatched_task_ids(
-    redis: infra.valkey.service.ValkeyClient, extract_id: str,
+    redis: infra.valkey.service.ValkeyClient,
+    extract_id: str,
 ) -> list[str]:
     try:
         raw = await redis.lrange(keys.dispatched_tasks_key(extract_id), 0, -1)
     except Exception:
         return []
-    return [
-        (t.decode() if isinstance(t, (bytes, bytearray)) else t)
-        for t in raw
-    ]
+    return [(t.decode() if isinstance(t, (bytes, bytearray)) else t) for t in raw]
 
 
-async def maybe_finalize(redis: infra.valkey.service.ValkeyClient, extract_id: str) -> bool:
+async def maybe_finalize(
+    redis: infra.valkey.service.ValkeyClient, extract_id: str
+) -> bool:
     """Check whether BOTH streaming phases have reached their totals;
     if so, take the exactly-once finalize flag and fire
     `invalidate_cache`. Returns True only for the single caller that
@@ -783,7 +849,10 @@ async def maybe_finalize(redis: infra.valkey.service.ValkeyClient, extract_id: s
         if finished < int(raw_total):
             return False
     got_lock = await redis.set(
-        keys.finalize_flag_key(extract_id), "1", nx = True, ex = params.PIPELINE_STATE_TTL_S,
+        keys.finalize_flag_key(extract_id),
+        "1",
+        nx=True,
+        ex=params.PIPELINE_STATE_TTL_S,
     )
     if not got_lock:
         return False  # another caller already finalized this run
@@ -796,7 +865,9 @@ async def maybe_finalize(redis: infra.valkey.service.ValkeyClient, extract_id: s
 
 
 async def get_phase_progress(
-    redis: infra.valkey.service.ValkeyClient, extract_id: str, phase: str,
+    redis: infra.valkey.service.ValkeyClient,
+    extract_id: str,
+    phase: str,
 ) -> dict[str, Any]:
     """Synthesize the `{state, meta}` shape `/ingestion/task/{id}` normally
     returns, from this module's Valkey counters/status hash, so the
@@ -811,7 +882,9 @@ async def get_phase_progress(
     # purely for display, see `keys.phase_piece_total_key`.
     raw_piece_total = await redis.get(keys.phase_piece_total_key(extract_id, phase))
     piece_total = int(raw_piece_total) if raw_piece_total is not None else None
-    raw_piece_finished = await redis.get(keys.phase_piece_finished_key(extract_id, phase))
+    raw_piece_finished = await redis.get(
+        keys.phase_piece_finished_key(extract_id, phase)
+    )
     piece_finished = int(raw_piece_finished) if raw_piece_finished is not None else 0
     try:
         raw_status = await redis.hgetall(keys.phase_status_key(extract_id, phase))
@@ -842,9 +915,9 @@ async def get_phase_progress(
             if key == "error_breakdown" and isinstance(val, dict):
                 for error_name, count in val.items():
                     if isinstance(count, (int, float)) and not isinstance(count, bool):
-                        error_breakdown[error_name] = (
-                            error_breakdown.get(error_name, 0) + int(count)
-                        )
+                        error_breakdown[error_name] = error_breakdown.get(
+                            error_name, 0
+                        ) + int(count)
                 continue
             if (
                 key in ("success", "error")
@@ -857,7 +930,7 @@ async def get_phase_progress(
         # extract_videos hasn't finished dispatching — this phase hasn't
         # even started from the poller's point of view.
         return {"state": "PENDING", "meta": {}}
-    state = "SUCCESS" if finished >= total and total > 0 else "PROGRESS"
+    state = "SUCCESS" if finished >= total > 0 else "PROGRESS"
     if total == 0:
         # Nothing was ever dispatched to this phase (e.g. every video
         # failed/had no transcript) — trivially done.
@@ -877,7 +950,11 @@ async def get_phase_progress(
         # self-expires (120s TTL) so a hard-killed drain can't wedge
         # the bar at PROGRESS forever.
         try:
-            if await redis.get(domains.ycs.ingestion.source.indexes.qdrant_index.keys.qdrant_draining_key(extract_id)):
+            if await redis.get(
+                domains.ycs.ingestion.source.indexes.qdrant_index.keys.qdrant_draining_key(
+                    extract_id
+                )
+            ):
                 state = "PROGRESS"
         except Exception:
             pass
@@ -909,7 +986,9 @@ async def get_phase_progress(
             # SMEMBERS, not GET+json.loads — see update_phase_preview's
             # docstring (SADD replaced a JSON-list overwrite that
             # clobbered concurrent chunks' progress).
-            raw_members = await redis.smembers(keys.phase_preview_key(extract_id, phase))
+            raw_members = await redis.smembers(
+                keys.phase_preview_key(extract_id, phase)
+            )
             if raw_members:
                 # 2026-09-16: `raw_members` is ALREADY piece-granular —
                 # `neo4j_task/task.py` populates it from
@@ -924,7 +1003,11 @@ async def get_phase_progress(
                 preview_piece_count = len(raw_members)
                 known = set(completed_ids) | set(failed_ids)
                 for raw_vid in raw_members:
-                    vid = raw_vid.decode() if isinstance(raw_vid, (bytes, bytearray)) else raw_vid
+                    vid = (
+                        raw_vid.decode()
+                        if isinstance(raw_vid, (bytes, bytearray))
+                        else raw_vid
+                    )
                     if vid and vid not in known:
                         completed_ids.append(vid)
                         known.add(vid)
@@ -933,12 +1016,15 @@ async def get_phase_progress(
     return {
         "state": state,
         "meta": {
-            "phase":         "streaming",
-            "current":       (min(max(finished, len(completed_ids)), total)
-                              if state == "PROGRESS" else min(finished, total)),
-            "total":         total,
+            "phase": "streaming",
+            "current": (
+                min(max(finished, len(completed_ids)), total)
+                if state == "PROGRESS"
+                else min(finished, total)
+            ),
+            "total": total,
             "completed_ids": completed_ids,
-            "failed_ids":    failed_ids,
+            "failed_ids": failed_ids,
             # 2026-09-15: PIECE-level (partitions counted individually)
             # counterpart to current/total above — only present once
             # `extract_videos` has corrected the piece total (see
@@ -961,24 +1047,34 @@ async def get_phase_progress(
             # "0%"/"0/5 pieces" while the video-level bar correctly
             # showed progress. Mirrors `current`'s own
             # `max(finished, len(completed_ids))` pattern exactly.
-            **({
-                "piece_current": (
-                    min(max(piece_finished, preview_piece_count), piece_total)
-                    if state == "PROGRESS" else
-                    min(piece_finished, piece_total)
-                ),
-                "piece_total":   piece_total,
-            } if piece_total is not None else {}),
+            **(
+                {
+                    "piece_current": (
+                        min(max(piece_finished, preview_piece_count), piece_total)
+                        if state == "PROGRESS"
+                        else min(piece_finished, piece_total)
+                    ),
+                    "piece_total": piece_total,
+                }
+                if piece_total is not None
+                else {}
+            ),
         },
         "result": {
-            "completed_ids":   completed_ids,
-            "failed_ids":      failed_ids,
+            "completed_ids": completed_ids,
+            "failed_ids": failed_ids,
             "total_transcripts": len(completed_ids),
             **numeric_totals,
             **({"error_breakdown": error_breakdown} if error_breakdown else {}),
-            **({
-                "piece_current": min(piece_finished, piece_total),
-                "piece_total":   piece_total,
-            } if piece_total is not None else {}),
-        } if state == "SUCCESS" else None,
+            **(
+                {
+                    "piece_current": min(piece_finished, piece_total),
+                    "piece_total": piece_total,
+                }
+                if piece_total is not None
+                else {}
+            ),
+        }
+        if state == "SUCCESS"
+        else None,
     }

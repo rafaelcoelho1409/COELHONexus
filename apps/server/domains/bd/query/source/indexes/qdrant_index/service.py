@@ -1,4 +1,5 @@
 """Read-only Qdrant query and schema operations for BD."""
+
 from __future__ import annotations
 import infra
 from ... import domain, errors, params
@@ -19,7 +20,7 @@ async def run_raw_query(body_text: str) -> dict[str, Any]:
     try:
         parsed = domain.parse_qdrant_body(body_text)
     except errors.QueryNotAllowed as error:
-        return domain.raw_response(backend, ok = False, error = str(error))
+        return domain.raw_response(backend, ok=False, error=str(error))
 
     started = time.monotonic()
     operation = parsed.operation
@@ -36,22 +37,24 @@ async def run_raw_query(body_text: str) -> dict[str, Any]:
             for collection in collection_result.collections
             if collection.name.startswith(params.QDRANT_COLLECTION_PREFIX)
         )
-        collection_names = all_collection_names[:params.QDRANT_MAX_COLLECTIONS]
+        collection_names = all_collection_names[: params.QDRANT_MAX_COLLECTIONS]
     except Exception as error:  # noqa: BLE001 - backend failures belong in the query result envelope.
-        logger.warning(f"[bd:query:qdrant] collection lookup failed: {type(error).__name__}: {error}")
+        logger.warning(
+            f"[bd:query:qdrant] collection lookup failed: {type(error).__name__}: {error}"
+        )
         return domain.raw_response(
             backend,
-            ok = False,
-            error = f"{type(error).__name__}: {str(error)[:300]}",
-            took_ms = int((time.monotonic() - started) * 1000),
+            ok=False,
+            error=f"{type(error).__name__}: {str(error)[:300]}",
+            took_ms=int((time.monotonic() - started) * 1000),
         )
 
     if requested_collection:
         if not str(requested_collection).startswith(params.QDRANT_COLLECTION_PREFIX):
             return domain.raw_response(
                 backend,
-                ok = False,
-                error = "The collection must belong to the BD RAG collection family.",
+                ok=False,
+                error="The collection must belong to the BD RAG collection family.",
             )
         if requested_collection not in collection_names:
             try:
@@ -59,15 +62,15 @@ async def run_raw_query(body_text: str) -> dict[str, Any]:
             except Exception as error:  # noqa: BLE001 - report collection verification failures clearly.
                 return domain.raw_response(
                     backend,
-                    ok = False,
-                    error = f"Could not verify the BD Qdrant collection: {type(error).__name__}.",
-                    took_ms = int((time.monotonic() - started) * 1000),
+                    ok=False,
+                    error=f"Could not verify the BD Qdrant collection: {type(error).__name__}.",
+                    took_ms=int((time.monotonic() - started) * 1000),
                 )
             if not exists:
                 return domain.raw_response(
                     backend,
-                    ok = False,
-                    error = f"BD Qdrant collection {requested_collection!r} was not found.",
+                    ok=False,
+                    error=f"BD Qdrant collection {requested_collection!r} was not found.",
                 )
         collection_names = [requested_collection]
     elif len(collection_names) > 1 and not query_text:
@@ -75,26 +78,32 @@ async def run_raw_query(body_text: str) -> dict[str, Any]:
 
     if query_text:
         try:
-            vectors, model = await settings.embeddings.service.embed_texts_async([query_text])
+            vectors, model = await settings.embeddings.service.embed_texts_async(
+                [query_text]
+            )
         except Exception as error:  # noqa: BLE001 - report embedding failures through the query result.
             return domain.raw_response(
                 backend,
-                ok = False,
-                error = f"Could not embed the Qdrant search text: {type(error).__name__}: {str(error)[:250]}",
-                took_ms = int((time.monotonic() - started) * 1000),
+                ok=False,
+                error=f"Could not embed the Qdrant search text: {type(error).__name__}: {str(error)[:250]}",
+                took_ms=int((time.monotonic() - started) * 1000),
             )
         if not vectors or not vectors[0]:
             return domain.raw_response(
                 backend,
-                ok = False,
-                error = "The configured embedding model returned an empty search vector.",
+                ok=False,
+                error="The configured embedding model returned an empty search vector.",
             )
-        expected_collection = ingestion.source.indexes.qdrant_index.domain.collection_name(model, len(vectors[0]))
+        expected_collection = (
+            ingestion.source.indexes.qdrant_index.domain.collection_name(
+                model, len(vectors[0])
+            )
+        )
         if requested_collection and requested_collection != expected_collection:
             return domain.raw_response(
                 backend,
-                ok = False,
-                error = (
+                ok=False,
+                error=(
                     "This semantic search uses the configured embedding model and requires collection "
                     f"{expected_collection!r}."
                 ),
@@ -105,15 +114,15 @@ async def run_raw_query(body_text: str) -> dict[str, Any]:
             except Exception as error:  # noqa: BLE001 - report a collection lookup failure to the user.
                 return domain.raw_response(
                     backend,
-                    ok = False,
-                    error = f"Could not verify the configured BD Qdrant collection: {type(error).__name__}.",
-                    took_ms = int((time.monotonic() - started) * 1000),
+                    ok=False,
+                    error=f"Could not verify the configured BD Qdrant collection: {type(error).__name__}.",
+                    took_ms=int((time.monotonic() - started) * 1000),
                 )
             if not collection_exists:
                 return domain.raw_response(
                     backend,
-                    ok = False,
-                    error = (
+                    ok=False,
+                    error=(
                         "No BD Qdrant collection exists for the configured embedding model. "
                         "Reindex BD RAG before running semantic searches."
                     ),
@@ -128,9 +137,9 @@ async def run_raw_query(body_text: str) -> dict[str, Any]:
     if not collection_names:
         return domain.raw_response(
             backend,
-            notes = ["No BD Qdrant collections are indexed yet."],
-            took_ms = int((time.monotonic() - started) * 1000),
-            total = 0,
+            notes=["No BD Qdrant collections are indexed yet."],
+            took_ms=int((time.monotonic() - started) * 1000),
+            total=0,
         )
 
     hits: list[dict[str, Any]] = []
@@ -140,38 +149,52 @@ async def run_raw_query(body_text: str) -> dict[str, Any]:
         arguments = {**body, "collection_name": collection_name}
         try:
             if operation == "search":
-                result = await client.query_points(**domain.translate_qdrant_body(arguments, operation))
+                result = await client.query_points(
+                    **domain.translate_qdrant_body(arguments, operation)
+                )
                 points = getattr(result, "points", result)
             elif operation == "scroll":
-                points, _next_page = await client.scroll(**domain.translate_qdrant_body(arguments, operation))
+                points, _next_page = await client.scroll(
+                    **domain.translate_qdrant_body(arguments, operation)
+                )
             elif operation == "query_points":
-                result = await client.query_points(**domain.translate_qdrant_body(arguments, operation))
+                result = await client.query_points(
+                    **domain.translate_qdrant_body(arguments, operation)
+                )
                 points = getattr(result, "points", result)
             elif operation == "count":
-                result = await client.count(**domain.translate_qdrant_body(arguments, operation))
+                result = await client.count(
+                    **domain.translate_qdrant_body(arguments, operation)
+                )
                 count_total += int(getattr(result, "count", 0))
                 continue
             else:
-                return domain.raw_response(backend, ok = False, error = f"Unsupported Qdrant operation: {operation}.")
+                return domain.raw_response(
+                    backend,
+                    ok=False,
+                    error=f"Unsupported Qdrant operation: {operation}.",
+                )
             hits.extend(domain.qdrant_hit(point) for point in points)
         except Exception as error:  # noqa: BLE001 - keep partial results if one collection fails.
-            collection_errors.append(f"{collection_name}: {type(error).__name__}: {str(error)[:140]}")
+            collection_errors.append(
+                f"{collection_name}: {type(error).__name__}: {str(error)[:140]}"
+            )
 
     if operation == "count":
         return domain.raw_response(
             backend,
-            ok = not collection_errors,
-            error = "; ".join(collection_errors) if collection_errors else None,
-            notes = notes,
-            took_ms = int((time.monotonic() - started) * 1000),
-            total = count_total,
-            hits = [{"summary": f"count={count_total}", "raw": {"count": count_total}}],
+            ok=not collection_errors,
+            error="; ".join(collection_errors) if collection_errors else None,
+            notes=notes,
+            took_ms=int((time.monotonic() - started) * 1000),
+            total=count_total,
+            hits=[{"summary": f"count={count_total}", "raw": {"count": count_total}}],
         )
 
     if operation in {"search", "query_points"}:
         hits.sort(
-            key = lambda hit: float(hit["raw"].get("score") or 0),
-            reverse = True,
+            key=lambda hit: float(hit["raw"].get("score") or 0),
+            reverse=True,
         )
     limit = int(body.get("limit", params.QDRANT_DEFAULT_LIMIT))
     hits = hits[:limit]
@@ -179,12 +202,12 @@ async def run_raw_query(body_text: str) -> dict[str, Any]:
         notes.extend(collection_errors)
     return domain.raw_response(
         backend,
-        ok = bool(hits) or not collection_errors,
-        error = "; ".join(collection_errors) if collection_errors and not hits else None,
-        notes = notes,
-        took_ms = int((time.monotonic() - started) * 1000),
-        total = len(hits),
-        hits = hits,
+        ok=bool(hits) or not collection_errors,
+        error="; ".join(collection_errors) if collection_errors and not hits else None,
+        notes=notes,
+        took_ms=int((time.monotonic() - started) * 1000),
+        total=len(hits),
+        hits=hits,
     )
 
 
@@ -192,10 +215,15 @@ async def query_schema() -> dict[str, Any]:
     try:
         configured_model = settings.embeddings.service.get_configured_model()
         configured_collection_prefix = (
-            ingestion.source.indexes.qdrant_index.domain.collection_name(configured_model, 1)[:-4] + "__"
+            ingestion.source.indexes.qdrant_index.domain.collection_name(
+                configured_model, 1
+            )[:-4]
+            + "__"
         )
     except Exception as error:  # noqa: BLE001 - keep schema guidance when settings are unavailable.
-        logger.warning(f"[bd:query:schema:qdrant] embedding profile lookup failed: {error}")
+        logger.warning(
+            f"[bd:query:schema:qdrant] embedding profile lookup failed: {error}"
+        )
         configured_model = None
         configured_collection_prefix = None
     try:
@@ -221,7 +249,9 @@ async def query_schema() -> dict[str, Any]:
     )
     collection_names = list(all_collection_names)
     if configured_collection_prefix:
-        collection_names.sort(key = lambda name: (not name.startswith(configured_collection_prefix), name))
+        collection_names.sort(
+            key=lambda name: (not name.startswith(configured_collection_prefix), name)
+        )
     semaphore = asyncio.Semaphore(8)
 
     async def read_collection(name: str) -> dict[str, Any]:
@@ -232,7 +262,9 @@ async def query_schema() -> dict[str, Any]:
                 payload_schema = info.payload_schema or {}
                 points_count = int(info.points_count or 0)
             except Exception as error:  # noqa: BLE001 - retain the collection if detail lookup fails.
-                logger.debug(f"[bd:query:schema:qdrant] collection detail lookup failed for {name}: {error}")
+                logger.debug(
+                    f"[bd:query:schema:qdrant] collection detail lookup failed for {name}: {error}"
+                )
                 vectors = {}
                 payload_schema = {}
                 points_count = 0
@@ -244,10 +276,12 @@ async def query_schema() -> dict[str, Any]:
             "observed_payload_keys": list(params.QDRANT_PAYLOAD_KEYS),
         }
 
-    collections = await asyncio.gather(*(
-        read_collection(name)
-        for name in collection_names[:params.QDRANT_MAX_COLLECTIONS]
-    ))
+    collections = await asyncio.gather(
+        *(
+            read_collection(name)
+            for name in collection_names[: params.QDRANT_MAX_COLLECTIONS]
+        )
+    )
     configured_model_collections = [
         collection["name"]
         for collection in collections
@@ -257,7 +291,8 @@ async def query_schema() -> dict[str, Any]:
     return {
         "collections": collections,
         "collection_count": len(all_collection_names),
-        "collections_truncated": len(all_collection_names) > params.QDRANT_MAX_COLLECTIONS,
+        "collections_truncated": len(all_collection_names)
+        > params.QDRANT_MAX_COLLECTIONS,
         "configured_embedding_model": configured_model,
         "configured_collection_prefix": configured_collection_prefix,
         "configured_model_collections": configured_model_collections,
@@ -267,7 +302,9 @@ async def query_schema() -> dict[str, Any]:
             else None
         ),
         "live_schema_available": bool(collections),
-        "live_data_available": any(collection["points_count"] > 0 for collection in collections),
+        "live_data_available": any(
+            collection["points_count"] > 0 for collection in collections
+        ),
     }
 
 
@@ -299,7 +336,10 @@ async def validate_query(
         if not isinstance(query_text, str) or not query_text.strip():
             return False, "`query_text` must contain the natural-language search text."
         if len(query_text) > params.MAX_QDRANT_QUERY_TEXT_CHARS:
-            return False, f"`query_text` exceeds {params.MAX_QDRANT_QUERY_TEXT_CHARS} characters."
+            return (
+                False,
+                f"`query_text` exceeds {params.MAX_QDRANT_QUERY_TEXT_CHARS} characters.",
+            )
         if body.get("using", "dense") != "dense":
             return False, "Natural-language searches use the indexed `dense` vector."
 
@@ -322,14 +362,19 @@ async def validate_query(
         try:
             client = infra.qdrant.service.get_qdrant()
             if not await client.collection_exists(requested_collection):
-                return False, f"BD Qdrant collection {requested_collection!r} was not found."
+                return (
+                    False,
+                    f"BD Qdrant collection {requested_collection!r} was not found.",
+                )
             info = await client.get_collection(requested_collection)
-            scoped_collections = [{
-                "name": requested_collection,
-                "points_count": int(info.points_count or 0),
-                "vectors_config": domain.json_safe(info.config.params.vectors),
-                "payload_schema": domain.json_safe(info.payload_schema or {}),
-            }]
+            scoped_collections = [
+                {
+                    "name": requested_collection,
+                    "points_count": int(info.points_count or 0),
+                    "vectors_config": domain.json_safe(info.config.params.vectors),
+                    "payload_schema": domain.json_safe(info.payload_schema or {}),
+                }
+            ]
         except Exception as error:  # noqa: BLE001 - live-check collections outside the schema page cap.
             return False, (
                 "Could not verify BD Qdrant collection "
@@ -381,11 +426,14 @@ async def validate_query(
         vectors_config = collection.get("vectors_config")
         if isinstance(vectors_config, dict):
             available_vector_names.update(str(key) for key in vectors_config)
-    filter_body = next((
-        body[key]
-        for key in ("filter", "query_filter", "scroll_filter", "count_filter")
-        if key in body
-    ), None)
+    filter_body = next(
+        (
+            body[key]
+            for key in ("filter", "query_filter", "scroll_filter", "count_filter")
+            if key in body
+        ),
+        None,
+    )
     if filter_body is not None:
         if not isinstance(filter_body, dict):
             return False, "A Qdrant filter must be a JSON object."
@@ -394,13 +442,18 @@ async def validate_query(
         except Exception as error:  # noqa: BLE001 - return client-model validation to the repair prompt.
             return False, f"Invalid Qdrant filter: {str(error)[:240]}"
     unknown_filter_keys = sorted(
-        key for key in _qdrant_filter_keys(filter_body)
+        key
+        for key in _qdrant_filter_keys(filter_body)
         if key not in available_payload_keys
     )
     if unknown_filter_keys:
-        return False, f"Unknown BD Qdrant payload field(s): {', '.join(unknown_filter_keys)}."
+        return (
+            False,
+            f"Unknown BD Qdrant payload field(s): {', '.join(unknown_filter_keys)}.",
+        )
     unindexed_text_keys = sorted(
-        key for key in _qdrant_text_filter_keys(filter_body)
+        key
+        for key in _qdrant_text_filter_keys(filter_body)
         if key not in text_indexed_fields
     )
     if unindexed_text_keys:
@@ -413,8 +466,15 @@ async def validate_query(
     vector_name = body.get("using")
     if query_text:
         vector_name = "dense"
-    if vector_name and available_vector_names and vector_name not in available_vector_names:
-        return False, f"The selected Qdrant collections do not contain vector {vector_name!r}."
+    if (
+        vector_name
+        and available_vector_names
+        and vector_name not in available_vector_names
+    ):
+        return (
+            False,
+            f"The selected Qdrant collections do not contain vector {vector_name!r}.",
+        )
     return True, None
 
 

@@ -5,8 +5,10 @@ live here, not in `service.py` (where the I/O orchestration lives).
 
 The `APP_BACKENDS` map is the single source of truth for which (app,
 backend) pairs are queryable."""
+
 from __future__ import annotations
 import infra.elasticsearch
+from ... import ingestion
 from . import entities
 
 # Default result-set sizing for query requests that omit a size or limit.
@@ -22,11 +24,11 @@ SNIPPET_CHARS: int = 600
 # through schemas / service / router. Rename in one place → propagates.
 APP_YCS: str = "ycs"
 
-BACKEND_ES:     str = "elasticsearch"
+BACKEND_ES: str = "elasticsearch"
 BACKEND_QDRANT: str = "qdrant"
-BACKEND_NEO4J:  str = "neo4j"
+BACKEND_NEO4J: str = "neo4j"
 
-APPS:     tuple[str, ...] = (APP_YCS,)
+APPS: tuple[str, ...] = (APP_YCS,)
 BACKENDS: tuple[str, ...] = (BACKEND_ES, BACKEND_QDRANT, BACKEND_NEO4J)
 
 
@@ -35,19 +37,19 @@ BACKENDS: tuple[str, ...] = (BACKEND_ES, BACKEND_QDRANT, BACKEND_NEO4J)
 APP_BACKENDS: dict[str, dict[str, entities.AppNamespace]] = {
     APP_YCS: {
         BACKEND_ES: entities.AppNamespace(
-            available = True,
-            label     = "YCS · metadata + transcripts",
-            target    = f"{infra.elasticsearch.keys.INDEX_METADATA},{infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS}",
+            available=True,
+            label="YCS · metadata + transcripts",
+            target=f"{infra.elasticsearch.keys.INDEX_METADATA},{infra.elasticsearch.keys.INDEX_TRANSCRIPTIONS}",
         ),
         BACKEND_QDRANT: entities.AppNamespace(
-            available = True,
-            label     = "YCS · transcript chunks",
-            target    = "coelhonexus-ycs-rag",
+            available=True,
+            label="YCS · transcript chunks",
+            target=ingestion.source.indexes.qdrant_index.params.QDRANT_COLLECTION,
         ),
         BACKEND_NEO4J: entities.AppNamespace(
-            available = True,
-            label     = "YCS · entities + videos",
-            target    = "__Entity__,Document,Video,Channel",
+            available=True,
+            label="YCS · entities + videos",
+            target="__Entity__,Document,Video,Channel",
         ),
     },
 }
@@ -61,8 +63,15 @@ APP_BACKENDS: dict[str, dict[str, entities.AppNamespace]] = {
 # of the query so a sneaky `"CREATE ..."` inside a string property doesn't
 # graph-projection procedures that mutate state.
 CYPHER_WRITE_KEYWORDS: tuple[str, ...] = (
-    "create", "merge", "delete", "set", "remove",
-    "drop", "load", "foreach", "detach",
+    "create",
+    "merge",
+    "delete",
+    "set",
+    "remove",
+    "drop",
+    "load",
+    "foreach",
+    "detach",
 )
 
 ES_DEFAULT_SIZE = 20

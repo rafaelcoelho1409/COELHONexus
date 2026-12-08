@@ -1,4 +1,5 @@
 """ycs/ingestion/source/indexes/elasticsearch_index — bulk-write tunables (refresh policy + status codes)."""
+
 from __future__ import annotations
 
 

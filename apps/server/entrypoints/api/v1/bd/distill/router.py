@@ -1,4 +1,5 @@
 """Start and read source-grounded Learning Guide runs."""
+
 from __future__ import annotations
 import domains
 from . import schemas
@@ -14,10 +15,12 @@ from starlette.responses import StreamingResponse
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
-SafePathSegment = Annotated[str, Path(pattern = domains.bd.distill.patterns.SAFE_SEGMENT_PATTERN)]
+SafePathSegment = Annotated[
+    str, Path(pattern=domains.bd.distill.patterns.SAFE_SEGMENT_PATTERN)
+]
 
 
-@router.get("/capabilities", response_model = schemas.Capabilities)
+@router.get("/capabilities", response_model=schemas.Capabilities)
 async def get_capabilities() -> dict:
     return {
         "execution_enabled": True,
@@ -25,20 +28,22 @@ async def get_capabilities() -> dict:
     }
 
 
-@router.post("/{book_id}/runs", response_model = schemas.RunStart, status_code = 202)
-async def start_run(book_id: SafePathSegment, body: schemas.StartRequest | None = None) -> dict:
+@router.post("/{book_id}/runs", response_model=schemas.RunStart, status_code=202)
+async def start_run(
+    book_id: SafePathSegment, body: schemas.StartRequest | None = None
+) -> dict:
     try:
         return await domains.bd.distill.ai.dispatch.service.start_run(
             book_id,
-            ingestion_ai_run_id = body.ingestion_ai_run_id if body is not None else None,
+            ingestion_ai_run_id=body.ingestion_ai_run_id if body is not None else None,
         )
     except FileNotFoundError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except domains.bd.distill.ai.dispatch.service.DistillDispatchError as error:
         logger.exception("[bd-distill-api] unable to queue run for %s", book_id)
-        raise HTTPException(status_code = 503, detail = str(error)) from error
+        raise HTTPException(status_code=503, detail=str(error)) from error
 
 
 @router.get("/{book_id}/runs")
@@ -50,7 +55,9 @@ async def list_runs(book_id: SafePathSegment) -> list[dict]:
 async def get_current_run(book_id: SafePathSegment) -> dict:
     manifest = await domains.bd.distill.ai.service.read_current_run(book_id)
     if manifest is None:
-        raise HTTPException(status_code = 404, detail = f"no Distill run exists for book {book_id!r}")
+        raise HTTPException(
+            status_code=404, detail=f"no Distill run exists for book {book_id!r}"
+        )
     return manifest
 
 
@@ -58,43 +65,51 @@ async def get_current_run(book_id: SafePathSegment) -> dict:
 async def get_run(book_id: SafePathSegment, run_id: SafePathSegment) -> dict:
     manifest = await domains.bd.distill.ai.service.read_run(book_id, run_id)
     if manifest is None:
-        raise HTTPException(status_code = 404, detail = "Distill run not found")
+        raise HTTPException(status_code=404, detail="Distill run not found")
     return manifest
 
 
 @router.get("/{book_id}/runs/{run_id}/llm-counters")
-async def get_run_llm_counters(book_id: SafePathSegment, run_id: SafePathSegment) -> dict:
+async def get_run_llm_counters(
+    book_id: SafePathSegment, run_id: SafePathSegment
+) -> dict:
     manifest = await domains.bd.distill.ai.service.read_run(book_id, run_id)
     if manifest is None:
-        raise HTTPException(status_code = 404, detail = "Distill run not found")
+        raise HTTPException(status_code=404, detail="Distill run not found")
     return await domains.settings.llm_counter.service.read_counters("bd", run_id)
 
 
-@router.delete("/{book_id}/runs/{run_id}", response_model = schemas.WipeResponse)
+@router.delete("/{book_id}/runs/{run_id}", response_model=schemas.WipeResponse)
 async def wipe_run(book_id: SafePathSegment, run_id: SafePathSegment) -> dict:
     """Delete one terminal Distill run and its artifacts while preserving the book and ingestion results."""
     try:
         return await domains.bd.distill.ai.service.wipe_run(book_id, run_id)
     except FileNotFoundError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
 
-@router.post("/{book_id}/runs/{run_id}/resume", response_model = schemas.RunStart, status_code = 202)
+@router.post(
+    "/{book_id}/runs/{run_id}/resume", response_model=schemas.RunStart, status_code=202
+)
 async def resume_run(book_id: SafePathSegment, run_id: SafePathSegment) -> dict:
     try:
         return await domains.bd.distill.ai.dispatch.service.resume_run(book_id, run_id)
     except FileNotFoundError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except domains.bd.distill.ai.dispatch.service.DistillDispatchError as error:
         logger.exception("[bd-distill-api] unable to resume run %s", run_id)
-        raise HTTPException(status_code = 503, detail = str(error)) from error
+        raise HTTPException(status_code=503, detail=str(error)) from error
 
 
-@router.post("/{book_id}/runs/{run_id}/replay/{node_id}", response_model = schemas.RunStart, status_code = 202)
+@router.post(
+    "/{book_id}/runs/{run_id}/replay/{node_id}",
+    response_model=schemas.RunStart,
+    status_code=202,
+)
 async def replay_from_node(
     book_id: SafePathSegment,
     run_id: SafePathSegment,
@@ -103,50 +118,57 @@ async def replay_from_node(
     """Replay a Distill checkpoint from one node, clearing only its downstream artifacts."""
     try:
         return await domains.bd.distill.ai.dispatch.service.replay_from_node(
-            book_id, run_id, node_id,
+            book_id,
+            run_id,
+            node_id,
         )
     except FileNotFoundError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except domains.bd.distill.ai.dispatch.service.DistillDispatchError as error:
         logger.exception("[bd-distill-api] unable to queue node replay for %s", run_id)
-        raise HTTPException(status_code = 503, detail = str(error)) from error
+        raise HTTPException(status_code=503, detail=str(error)) from error
 
 
-@router.post("/{book_id}/runs/{run_id}/cancel", response_model = schemas.CancelResponse)
+@router.post("/{book_id}/runs/{run_id}/cancel", response_model=schemas.CancelResponse)
 async def cancel_run(book_id: SafePathSegment, run_id: SafePathSegment) -> dict:
     try:
         return await domains.bd.distill.ai.service.request_cancel(book_id, run_id)
     except FileNotFoundError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
 
-@router.get("/{book_id}/runs/{run_id}/report", response_model = domains.bd.distill.ai.schemas.StudyGuideDocument)
+@router.get(
+    "/{book_id}/runs/{run_id}/report",
+    response_model=domains.bd.distill.ai.schemas.StudyGuideDocument,
+)
 async def get_report(book_id: SafePathSegment, run_id: SafePathSegment) -> dict:
     try:
         report, _ = await domains.bd.distill.ai.service.read_report(book_id, run_id)
         return report
     except FileNotFoundError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
 
 @router.get("/{book_id}/runs/{run_id}/report.html")
-async def get_report_html(book_id: SafePathSegment, run_id: SafePathSegment) -> Response:
+async def get_report_html(
+    book_id: SafePathSegment, run_id: SafePathSegment
+) -> Response:
     try:
         content = await domains.bd.distill.ai.service.read_html(book_id, run_id)
     except FileNotFoundError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
+        raise HTTPException(status_code=409, detail=str(error)) from error
     return Response(
-        content = content,
-        media_type = domains.bd.distill.source.rendering.params.HTML_TYPE,
-        headers = {
+        content=content,
+        media_type=domains.bd.distill.source.rendering.params.HTML_TYPE,
+        headers={
             "Content-Disposition": "inline; filename=learning-guide.html",
             "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
             "X-Content-Type-Options": "nosniff",
@@ -159,16 +181,23 @@ async def get_report_pdf(book_id: SafePathSegment, run_id: SafePathSegment) -> R
     try:
         content = await domains.bd.distill.ai.service.read_pdf(book_id, run_id)
     except FileNotFoundError as error:
-        raise HTTPException(status_code = 404, detail = str(error)) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code = 409, detail = str(error)) from error
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except RuntimeError as error:
-        logger.warning("[bd-distill-api] PDF renderer unavailable for %s/%s: %s", book_id, run_id, error)
-        raise HTTPException(status_code = 503, detail = "The PDF renderer is unavailable") from error
+        logger.warning(
+            "[bd-distill-api] PDF renderer unavailable for %s/%s: %s",
+            book_id,
+            run_id,
+            error,
+        )
+        raise HTTPException(
+            status_code=503, detail="The PDF renderer is unavailable"
+        ) from error
     return Response(
-        content = content,
-        media_type = domains.bd.distill.source.rendering.params.PDF_TYPE,
-        headers = {
+        content=content,
+        media_type=domains.bd.distill.source.rendering.params.PDF_TYPE,
+        headers={
             "Content-Disposition": f'attachment; filename="learning-guide-{book_id}.pdf"',
             "X-Content-Type-Options": "nosniff",
         },
@@ -176,10 +205,12 @@ async def get_report_pdf(book_id: SafePathSegment, run_id: SafePathSegment) -> R
 
 
 @router.get("/{book_id}/runs/{run_id}/events")
-async def run_events(book_id: SafePathSegment, run_id: SafePathSegment) -> StreamingResponse:
+async def run_events(
+    book_id: SafePathSegment, run_id: SafePathSegment
+) -> StreamingResponse:
     manifest = await domains.bd.distill.ai.service.read_run(book_id, run_id)
     if manifest is None:
-        raise HTTPException(status_code = 404, detail = "Distill run not found")
+        raise HTTPException(status_code=404, detail="Distill run not found")
     done = object()
 
     async def _gen():
@@ -188,14 +219,21 @@ async def run_events(book_id: SafePathSegment, run_id: SafePathSegment) -> Strea
 
         async def _pump() -> None:
             try:
-                async for event in domains.bd.distill.ai.progress.service.subscribe(book_id, run_id):
+                async for event in domains.bd.distill.ai.progress.service.subscribe(
+                    book_id, run_id
+                ):
                     await queue.put(event)
                     if event.get("kind") in {"run_done", "run_failed", "run_cancelled"}:
                         break
             except asyncio.CancelledError:
                 return
             except Exception as error:  # noqa: BLE001 — a failed progress stream must not affect the Celery run.
-                logger.warning("[bd-distill-events] %s/%s: %s", book_id, run_id, type(error).__name__)
+                logger.warning(
+                    "[bd-distill-events] %s/%s: %s",
+                    book_id,
+                    run_id,
+                    type(error).__name__,
+                )
             finally:
                 await queue.put(done)
 
@@ -203,13 +241,13 @@ async def run_events(book_id: SafePathSegment, run_id: SafePathSegment) -> Strea
         try:
             while True:
                 try:
-                    event = await asyncio.wait_for(queue.get(), timeout = 15.0)
+                    event = await asyncio.wait_for(queue.get(), timeout=15.0)
                 except TimeoutError:
                     yield b": keepalive\n\n"
                     continue
                 if event is done:
                     return
-                yield f"data: {json.dumps(event, default = str)}\n\n".encode()
+                yield f"data: {json.dumps(event, default=str)}\n\n".encode()
         except asyncio.CancelledError:
             return
         finally:
@@ -221,6 +259,10 @@ async def run_events(book_id: SafePathSegment, run_id: SafePathSegment) -> Strea
 
     return StreamingResponse(
         _gen(),
-        media_type = "text/event-stream",
-        headers = {"Cache-Control": "no-cache, no-transform", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )
