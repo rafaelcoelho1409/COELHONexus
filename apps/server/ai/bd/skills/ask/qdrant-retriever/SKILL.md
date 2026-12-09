@@ -1,5 +1,5 @@
 ---
-name: bd-ask-qdrant-retriever
+name: qdrant-retriever
 description: Retrieves semantically relevant book chunks from the configured Qdrant collection under the supplied source scope. Use when BD Ask delegates vector retrieval.
 ---
 

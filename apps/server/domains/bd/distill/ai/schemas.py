@@ -1365,7 +1365,17 @@ class DistillRunManifest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     schema_version: Literal[
-        "1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9"
+        "1.0",
+        "1.1",
+        "1.2",
+        "1.3",
+        "1.4",
+        "1.5",
+        "1.6",
+        "1.7",
+        "1.8",
+        "1.9",
+        "1.10",
     ] = versions.MANIFEST_SCHEMA_VERSION
     workflow_version: NonEmptyText = versions.WORKFLOW_VERSION
     prompt_version: NonEmptyText = versions.PROMPT_VERSION
@@ -1402,6 +1412,9 @@ class DistillRunManifest(BaseModel):
     pdf_key: NonEmptyText | None = None
     pdf_sha256: Sha256Hex | None = None
     pdf_renderer_version: NonEmptyText | None = None
+    epub_key: NonEmptyText | None = None
+    epub_sha256: Sha256Hex | None = None
+    epub_renderer_version: NonEmptyText | None = None
     structural_quality: StructuralQuality | None = None
     covered_page_count: int = 0
     uncovered_pages: list[int] = Field(default_factory=list)
@@ -1420,6 +1433,12 @@ class DistillRunManifest(BaseModel):
             raise ValueError(
                 "versioned Learning Guide PDFs require an object key and integrity hash"
             )
+        if self.epub_renderer_version is not None and (
+            self.epub_key is None or self.epub_sha256 is None
+        ):
+            raise ValueError(
+                "versioned Learning Guide EPUBs require an object key and integrity hash"
+            )
         if self.schema_version in {
             "1.1",
             "1.2",
@@ -1430,6 +1449,7 @@ class DistillRunManifest(BaseModel):
             "1.7",
             "1.8",
             "1.9",
+            "1.10",
         } and any(
             value is None
             for value in (
@@ -1451,6 +1471,7 @@ class DistillRunManifest(BaseModel):
             "1.7",
             "1.8",
             "1.9",
+            "1.10",
         } and any(
             value is None
             for value in (

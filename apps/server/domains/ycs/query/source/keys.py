@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-SCHEMA_KEY = "coelhonexus:ycs:query:schema:{backend}:v3"
+SCHEMA_KEY = "coelhonexus:ycs:query:schema:{backend}:v4"
 
 
 HISTORY_TABLE_NAME = "ycs_query_history"

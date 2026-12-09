@@ -1,5 +1,5 @@
 ---
-name: bd-ask-elasticsearch-retriever
+name: elasticsearch-retriever
 description: Retrieves book passages from the configured Elasticsearch index using the supplied query and source scope. Use when BD Ask delegates keyword retrieval.
 ---
 

@@ -27,6 +27,7 @@ otel:
   service_name: "coelhonexus-server"
   service_version: "1.0.0"
   git_sha: ""
+  prometheus_release: "kube-prometheus-stack"
 
 rustfs:
   host: rustfs-svc.rustfs.svc.cluster.local

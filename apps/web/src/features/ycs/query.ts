@@ -15,6 +15,7 @@ import {
   QUERY_GRAPH_SPACING,
   QUERY_ID_CLIP,
   QUERY_INSERT_LIMIT,
+  QUERY_NEO4J_SCOPE_LABEL,
   QUERY_SCAFFOLDS,
   QUERY_WIDE_TEXT,
   type QueryBackend,
@@ -588,9 +589,12 @@ export function schemaOutline(
     });
   }
   const properties = asRecord(schema.node_properties) ?? {};
-  const labels = Array.isArray(schema.labels) ? schema.labels.map(String) : Object.keys(properties);
+  const labels = (Array.isArray(schema.labels) ? schema.labels.map(String) : Object.keys(properties)).filter(
+    (label) => label !== QUERY_NEO4J_SCOPE_LABEL,
+  );
   const nodeGroups = labels.map((label): SchemaGroup => {
     const node = cypherName(label);
+    const scopedNode = `${node}:${cypherName(QUERY_NEO4J_SCOPE_LABEL)}`;
     const items = (Array.isArray(properties[label]) ? properties[label] : []).flatMap(
       (prop: unknown): SchemaItem[] => {
         const record = asRecord(prop);
@@ -601,7 +605,7 @@ export function schemaOutline(
           {
             name: record.name,
             detail: types || "property",
-            query: `MATCH (n:${node})\nWHERE n.${name} IS NOT NULL\nRETURN n.${name} AS ${name}\nLIMIT ${QUERY_INSERT_LIMIT}`,
+            query: `MATCH (n:${scopedNode})\nWHERE n.${name} IS NOT NULL\nRETURN n.${name} AS ${name}\nLIMIT ${QUERY_INSERT_LIMIT}`,
           },
         ];
       },
@@ -610,7 +614,7 @@ export function schemaOutline(
     return {
       title: `(:${label})`,
       note: `${items.length} ${noun}`,
-      query: `MATCH (n:${node})\nRETURN n\nLIMIT ${QUERY_INSERT_LIMIT}`,
+      query: `MATCH (n:${scopedNode})\nRETURN n\nLIMIT ${QUERY_INSERT_LIMIT}`,
       items,
     };
   });
@@ -627,7 +631,7 @@ export function schemaOutline(
         {
           name: `(:${src})-[:${rel}]->(:${dst})`,
           detail: count,
-          query: `MATCH (a:${cypherName(src)})-[r:${cypherName(rel)}]->(b:${cypherName(dst)})\nRETURN a, r, b\nLIMIT ${QUERY_INSERT_LIMIT}`,
+          query: `MATCH (a:${cypherName(src)}:${cypherName(QUERY_NEO4J_SCOPE_LABEL)})-[r:${cypherName(rel)}]->(b:${cypherName(dst)}:${cypherName(QUERY_NEO4J_SCOPE_LABEL)})\nRETURN a, r, b\nLIMIT ${QUERY_INSERT_LIMIT}`,
         },
       ];
     },
@@ -648,6 +652,8 @@ export type HistoryGroup = {
   prompt: string;
   created_at: string;
   runs: number;
+  execution_summary: QueryHistoryEntry["execution_summary"];
+  trace_id: string | null | undefined;
 };
 
 /** The entries (newest first, as the server sends them) with identical runs folded into their newest. */
@@ -667,6 +673,8 @@ export function groupHistory(entries: ReadonlyArray<QueryHistoryEntry>): History
         prompt: entry.prompt,
         created_at: entry.created_at,
         runs: 1,
+        execution_summary: entry.execution_summary,
+        trace_id: entry.trace_id,
       });
     }
   }

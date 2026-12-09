@@ -1,4 +1,4 @@
-"""Orchestrate deterministic report formatting and PDF generation."""
+"""Orchestrate deterministic report formatting and downloadable formats."""
 
 from __future__ import annotations
 import domains
@@ -55,3 +55,14 @@ async def render_pdf(
         report, source_figure_data
     )
     return await domains.bd.distill.source.rendering.latex.service.render_pdf(document)
+
+
+async def render_epub(
+    report: domains.bd.distill.ai.schemas.StudyGuideDocument,
+    source_figure_data: dict[str, bytes] | None = None,
+) -> bytes:
+    """Build the shared semantic document model, then package it as EPUB 3."""
+    document = domains.bd.distill.source.rendering.latex.domain.build_document(
+        report, source_figure_data
+    )
+    return await domains.bd.distill.source.rendering.epub.service.render_epub(document)

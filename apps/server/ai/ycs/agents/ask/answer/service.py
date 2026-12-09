@@ -58,28 +58,30 @@ async def generate_structured_answer(state: dict, answerer, *, mode: str) -> dic
     domains.settings.llm_counter.service.set_node(
         node="synthesize" if mode == "deep" else "generate"
     )
+    evidence_domain = domains.ycs.ask.ai.evidence.domain
     grading_failed = bool(state.get("grading_error_type"))
-    documents = (
-        list(state.get("pre_grade_documents") or state.get("documents") or [])
-        if grading_failed
-        else list(state.get("documents") or [])
+    documents = evidence_domain.documents_from_state(state.get("documents"))
+    pre_grade_documents = evidence_domain.documents_from_state(
+        state.get("pre_grade_documents")
     )
+    if grading_failed:
+        documents = pre_grade_documents or documents
     used_pre_grade_candidates = bool(grading_failed and documents)
     if not documents:
         # A conservative grader can return zero IDs even though retrieval has
         # candidates. Let the answerer draft from that pool; the independent
         # critic still has to verify every claim against the cited passages.
-        documents = list(state.get("pre_grade_documents") or [])[:12]
+        documents = pre_grade_documents[:12]
         used_pre_grade_candidates = bool(documents)
     records = [
-        domains.ycs.ask.ai.evidence.domain.evidence_record(item) for item in documents
+        evidence_domain.evidence_record(item) for item in documents
     ]
     question = str(state.get("question") or "")
     corpus_wide = domains.ycs.ask.ai.retriever.domain.asks_for_corpus_wide_coverage(
         question
     )
     scope_documents = [
-        *list(state.get("pre_grade_documents") or []),
+        *pre_grade_documents,
         *documents,
     ]
     graph_scope_video_count = max(

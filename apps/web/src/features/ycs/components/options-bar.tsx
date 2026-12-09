@@ -11,6 +11,8 @@ import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 
+import { ActionButton } from "./action-button";
+
 export function TranscriptOptions({
   idPrefix,
   include,
@@ -109,15 +111,13 @@ export function IngestBar({
     >
       <p className="text-xs text-muted-foreground">{summary}</p>
       <div className="flex flex-wrap items-center gap-2">
-        <Button
+        <ActionButton
           type="button"
-          variant="outline"
-          size="lg"
           onClick={onIngestAll}
           disabled={!canIngestAll || pending}
         >
           {pending ? "Queuing…" : ingestAllLabel}
-        </Button>
+        </ActionButton>
         <Button type="button" size="lg" onClick={onStart} disabled={selectedCount < 1 || pending}>
           {pending ? <Loader2 aria-hidden className="animate-spin" /> : null}
           {pending ? "Queuing…" : startLabel}

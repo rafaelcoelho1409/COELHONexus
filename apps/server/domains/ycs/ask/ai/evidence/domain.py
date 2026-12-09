@@ -7,6 +7,8 @@ import json
 from types import MappingProxyType
 from typing import Any
 
+from langchain_core.documents import Document
+
 
 _SOURCE_ALIASES = MappingProxyType(
     {
@@ -18,6 +20,66 @@ _SOURCE_ALIASES = MappingProxyType(
         "neo4j_graph": "neo4j_graph",
     }
 )
+
+
+def _json_default(value: Any) -> Any:
+    if isinstance(value, set):
+        return sorted(value, key=str)
+    return str(value)
+
+
+def document_to_state(document: Document | dict[str, Any]) -> dict[str, Any]:
+    """Project a LangChain document into a JSON-safe graph-state record."""
+    if isinstance(document, Document):
+        record = {
+            "id": document.id,
+            "page_content": document.page_content,
+            "metadata": document.metadata,
+        }
+    elif isinstance(document, dict):
+        record = document
+    else:
+        raise TypeError(f"unsupported YCS evidence document: {type(document).__name__}")
+
+    metadata = record.get("metadata")
+    serializable = {
+        "id": record.get("id"),
+        "page_content": str(record.get("page_content") or ""),
+        "metadata": metadata if isinstance(metadata, dict) else {},
+    }
+    return json.loads(
+        json.dumps(serializable, ensure_ascii=False, default=_json_default)
+    )
+
+
+def documents_to_state(
+    documents: list[Document | dict[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    """Project documents for a checkpointed YCS Ask graph state."""
+    return [document_to_state(document) for document in documents or []]
+
+
+def document_from_state(document: Document | dict[str, Any]) -> Document:
+    """Rehydrate the JSON-safe document record for retrieval and citation logic."""
+    if isinstance(document, Document):
+        return document
+    if not isinstance(document, dict):
+        raise TypeError(f"unsupported YCS evidence state: {type(document).__name__}")
+
+    metadata = document.get("metadata")
+    identifier = document.get("id")
+    return Document(
+        id=str(identifier) if identifier is not None else None,
+        page_content=str(document.get("page_content") or ""),
+        metadata=metadata if isinstance(metadata, dict) else {},
+    )
+
+
+def documents_from_state(
+    documents: list[Document | dict[str, Any]] | None,
+) -> list[Document]:
+    """Rehydrate checkpointed YCS Ask evidence records as LangChain documents."""
+    return [document_from_state(document) for document in documents or []]
 
 
 def retrieval_sources(document: Any) -> list[str]:

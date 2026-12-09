@@ -15,29 +15,32 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 
 
-_PRIVATE_MCP_PROVIDER_ID = "coelho_search"
-_PRIVATE_MCP_PROVIDER = params.SearchProvider(
-    provider_id=_PRIVATE_MCP_PROVIDER_ID,
-    name="Custom",
-    endpoint=None,
-    account_url=None,
-    key_env="COELHO_SEARCH_API_KEY",
-    required_search_tools=(),
-    key_required=False,
+_CUSTOM_MCP_PROVIDER_ID = "custom_mcp"
+_LEGACY_CUSTOM_MCP_PROVIDER_ID = "coelho_search"
+_MCP_PROVIDER_IDS = params.MCP_PROVIDER_IDS | frozenset(
+    {_LEGACY_CUSTOM_MCP_PROVIDER_ID}
 )
-_MCP_PROVIDER_IDS = params.MCP_PROVIDER_IDS | frozenset({_PRIVATE_MCP_PROVIDER_ID})
+
+
+def _canonical_provider_id(provider_id: str | None) -> str | None:
+    if provider_id == _LEGACY_CUSTOM_MCP_PROVIDER_ID:
+        return _CUSTOM_MCP_PROVIDER_ID
+    return provider_id
 
 
 def _provider(provider_id: str) -> params.SearchProvider:
-    for provider in (*params.PROVIDERS, _PRIVATE_MCP_PROVIDER):
-        if provider.provider_id == provider_id:
+    canonical_provider_id = _canonical_provider_id(provider_id)
+    for provider in params.PROVIDERS:
+        if provider.provider_id == canonical_provider_id:
             return provider
     raise ValueError("unsupported search connection")
 
 
-def _runtime_provider_id(provider_id: str) -> str:
-    """Keep the private provider's internal identifier out of public data."""
-    return "mcp" if provider_id == _PRIVATE_MCP_PROVIDER_ID else provider_id
+def _mcp_transport_provider_id(provider_id: str) -> str:
+    """Use the generic Streamable HTTP transport for user-configured MCPs."""
+    if _canonical_provider_id(provider_id) == _CUSTOM_MCP_PROVIDER_ID:
+        return "mcp"
+    return provider_id
 
 
 def _validate_endpoint(value: str | None) -> str | None:
@@ -82,12 +85,12 @@ def _validate_endpoint(value: str | None) -> str | None:
 def _endpoint(
     provider: params.SearchProvider, settings: dict[str, Any] | None = None
 ) -> str | None:
-    if provider.provider_id == _PRIVATE_MCP_PROVIDER_ID:
+    if provider.provider_id == _CUSTOM_MCP_PROVIDER_ID:
         if settings is None:
             settings = (
                 domains.settings.credentials.service.get_store().read_settings() or {}
             )
-        record = _provider_records(settings).get(provider.provider_id)
+        record = _provider_record(settings, provider.provider_id)
         saved_endpoint = record.get("endpoint") if isinstance(record, dict) else None
         if isinstance(saved_endpoint, str) and saved_endpoint.strip():
             return _validate_endpoint(saved_endpoint)
@@ -113,16 +116,25 @@ def _safe_endpoint(value: str | None) -> str | None:
 def endpoint_fingerprint(
     provider_id: str, settings: dict[str, Any] | None = None
 ) -> str | None:
+    provider_id = _canonical_provider_id(provider_id) or provider_id
     endpoint = _endpoint(_provider(provider_id), settings)
     return hashlib.sha256(endpoint.encode("utf-8")).hexdigest() if endpoint else None
 
 
 def credential_fingerprint(provider_id: str) -> str | None:
+    provider_id = _canonical_provider_id(provider_id) or provider_id
     definition = _provider(provider_id)
     credential = domains.settings.credentials.service.resolve_key(definition.key_env)
     if not credential:
         return None
-    return hashlib.sha256(f"{provider_id}\0{credential}".encode()).hexdigest()
+    fingerprint_provider_id = (
+        _LEGACY_CUSTOM_MCP_PROVIDER_ID
+        if provider_id == _CUSTOM_MCP_PROVIDER_ID
+        else provider_id
+    )
+    return hashlib.sha256(
+        f"{fingerprint_provider_id}\0{credential}".encode()
+    ).hexdigest()
 
 
 def resolve_default_mcp_connection() -> (
@@ -131,13 +143,13 @@ def resolve_default_mcp_connection() -> (
     """Return a tested, selected MCP connection for internal search callers only."""
     store = domains.settings.credentials.service.get_store()
     settings = store.read_settings() or {}
-    provider_id = _records(settings).get("default_provider")
-    if provider_id not in _MCP_PROVIDER_IDS:
+    provider_id = _canonical_provider_id(_records(settings).get("default_provider"))
+    if not isinstance(provider_id, str) or provider_id not in _MCP_PROVIDER_IDS:
         return None
     definition = _provider(provider_id)
     endpoint = _endpoint(definition, settings)
     credential = domains.settings.credentials.service.resolve_key(definition.key_env)
-    record = _provider_records(settings).get(provider_id)
+    record = _provider_record(settings, provider_id)
     if not isinstance(record, dict) or endpoint is None:
         return None
     if (
@@ -151,7 +163,7 @@ def resolve_default_mcp_connection() -> (
         return None
     headers = {"Authorization": f"Bearer {credential}"} if credential else {}
     return domains.settings.mcp.entities.MCPConnection(
-        provider_id=_runtime_provider_id(definition.provider_id),
+        provider_id=_mcp_transport_provider_id(definition.provider_id),
         endpoint=endpoint,
         headers=headers,
     )
@@ -173,12 +185,12 @@ async def resolve_default_mcp_connection_async() -> (
 
     store = domains.settings.credentials.service.get_store()
     settings = store.read_settings() or {}
-    provider_id = _records(settings).get("default_provider")
-    if provider_id not in _MCP_PROVIDER_IDS:
+    provider_id = _canonical_provider_id(_records(settings).get("default_provider"))
+    if not isinstance(provider_id, str) or provider_id not in _MCP_PROVIDER_IDS:
         return None
 
     definition = _provider(provider_id)
-    record = _provider_records(settings).get(provider_id)
+    record = _provider_record(settings, provider_id)
     if not isinstance(record, dict) or not record.get("last_test_ok"):
         return None
 
@@ -198,9 +210,10 @@ async def resolve_default_mcp_connection_async() -> (
     # Do not let a delayed connection check overwrite a newer user selection
     # or provider configuration saved while the remote check was in flight.
     latest_settings = store.read_settings() or {}
-    latest_record = _provider_records(latest_settings).get(provider_id)
+    latest_record = _provider_record(latest_settings, provider_id)
     if (
-        _records(latest_settings).get("default_provider") != provider_id
+        _canonical_provider_id(_records(latest_settings).get("default_provider"))
+        != provider_id
         or endpoint_fingerprint(provider_id, latest_settings) != fingerprint
         or credential_fingerprint(provider_id) != credential_hash
         or not isinstance(latest_record, dict)
@@ -230,8 +243,21 @@ def _provider_records(settings: dict[str, Any]) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _provider_record(settings: dict[str, Any], provider_id: str) -> dict[str, Any]:
+    records = _provider_records(settings)
+    canonical_provider_id = _canonical_provider_id(provider_id) or provider_id
+    record = records.get(canonical_provider_id)
+    if isinstance(record, dict):
+        return record
+    if canonical_provider_id == _CUSTOM_MCP_PROVIDER_ID:
+        legacy_record = records.get(_LEGACY_CUSTOM_MCP_PROVIDER_ID)
+        return legacy_record if isinstance(legacy_record, dict) else {}
+    return {}
+
+
 def _provider_check_is_current(provider_id: str, record: dict[str, Any]) -> bool:
     """Invalidate old MCP checks that verified names but not input schemas."""
+    provider_id = _canonical_provider_id(provider_id) or provider_id
     return (
         provider_id not in _MCP_PROVIDER_IDS
         or record.get("mcp_schema_check_version") == params.MCP_SCHEMA_CHECK_VERSION
@@ -241,11 +267,9 @@ def _provider_check_is_current(provider_id: str, record: dict[str, Any]) -> bool
 def read_settings_view() -> dict[str, Any]:
     store = domains.settings.credentials.service.get_store()
     settings = store.read_settings() or {}
-    records = _provider_records(settings)
     providers = []
     for definition in params.PROVIDERS:
-        record = records.get(definition.provider_id)
-        record = record if isinstance(record, dict) else {}
+        record = _provider_record(settings, definition.provider_id)
         status = store.key_status(definition.key_env)
         endpoint = _endpoint(definition, settings)
         tools = record.get("tools") if isinstance(record.get("tools"), list) else []
@@ -292,7 +316,7 @@ def read_settings_view() -> dict[str, Any]:
                 else None,
             }
         )
-    default_provider = _records(settings).get("default_provider")
+    default_provider = _canonical_provider_id(_records(settings).get("default_provider"))
     connected_ids = {
         provider["provider_id"] for provider in providers if provider["connected"]
     }
@@ -304,15 +328,31 @@ def read_settings_view() -> dict[str, Any]:
 def save_provider_connection(
     provider_id: str,
     api_key: str | None,
+    endpoint: str | None = None,
 ) -> dict[str, Any]:
+    provider_id = _canonical_provider_id(provider_id) or provider_id
     definition = _provider(provider_id)
 
     store = domains.settings.credentials.service.get_store()
     settings = store.read_settings() or {}
     search_settings = _records(settings)
     provider_records = _provider_records(settings)
-    prior = provider_records.get(provider_id)
-    provider_record = dict(prior) if isinstance(prior, dict) else {}
+    provider_record = dict(_provider_record(settings, provider_id))
+
+    if endpoint is not None:
+        if provider_id != _CUSTOM_MCP_PROVIDER_ID:
+            raise ValueError("only a custom MCP connection can set an endpoint")
+        endpoint = endpoint.strip()
+        if endpoint:
+            validated_endpoint = _validate_endpoint(endpoint)
+            if validated_endpoint is None:
+                raise ValueError(
+                    "enter a valid HTTPS endpoint; HTTP is allowed only for local "
+                    "or cluster services"
+                )
+            provider_record["endpoint"] = validated_endpoint
+        else:
+            provider_record.pop("endpoint", None)
 
     if api_key is not None:
         if api_key.strip():
@@ -335,12 +375,13 @@ def save_provider_connection(
 
 def set_default_provider(provider_id: str | None) -> dict[str, Any]:
     if provider_id is not None:
+        provider_id = _canonical_provider_id(provider_id) or provider_id
         _provider(provider_id)
     store = domains.settings.credentials.service.get_store()
     settings = store.read_settings() or {}
     search_settings = _records(settings)
     if provider_id is not None:
-        record = _provider_records(settings).get(provider_id)
+        record = _provider_record(settings, provider_id)
         if (
             not isinstance(record, dict)
             or not record.get("last_test_ok")
@@ -366,11 +407,12 @@ def record_test(
     fingerprint: str | None,
     credential_hash: str | None,
 ) -> None:
+    provider_id = _canonical_provider_id(provider_id) or provider_id
     store = domains.settings.credentials.service.get_store()
     settings = store.read_settings() or {}
     search_settings = _records(settings)
     provider_records = _provider_records(settings)
-    prior = provider_records.get(provider_id)
+    prior = _provider_record(settings, provider_id)
     provider_record = {
         **(prior if isinstance(prior, dict) else {}),
         "last_test_ok": bool(result.get("ok")),
@@ -390,13 +432,14 @@ def record_test(
 
 
 async def test_provider(provider_id: str) -> dict[str, Any]:
+    provider_id = _canonical_provider_id(provider_id) or provider_id
     definition = _provider(provider_id)
     endpoint = _endpoint(definition)
     started_at = time.monotonic()
     if endpoint is None:
         return {
             "ok": False,
-            "provider_id": _runtime_provider_id(provider_id),
+            "provider_id": provider_id,
             "latency_ms": 0,
             "tools": [],
             "error": "Set an endpoint before testing this connection.",
@@ -406,13 +449,13 @@ async def test_provider(provider_id: str) -> dict[str, Any]:
     if definition.key_required and not api_key:
         return {
             "ok": False,
-            "provider_id": _runtime_provider_id(provider_id),
+            "provider_id": provider_id,
             "latency_ms": 0,
             "tools": [],
             "error": "Save an API key before testing this service.",
         }
 
-    if provider_id == _PRIVATE_MCP_PROVIDER_ID or provider_id == "parallel":
+    if provider_id in params.MCP_PROVIDER_IDS:
         return await _test_mcp_provider(
             provider_id,
             endpoint,
@@ -427,7 +470,7 @@ async def test_provider(provider_id: str) -> dict[str, Any]:
         ok, error = _provider_probe_result(provider_id, response)
         return {
             "ok": ok,
-            "provider_id": _runtime_provider_id(provider_id),
+            "provider_id": provider_id,
             "latency_ms": int((time.monotonic() - started_at) * 1000),
             "tools": [],
             "error": error,
@@ -435,7 +478,7 @@ async def test_provider(provider_id: str) -> dict[str, Any]:
     except Exception as error:  # noqa: BLE001 — report only the failure class; never expose request headers.
         return {
             "ok": False,
-            "provider_id": _runtime_provider_id(provider_id),
+            "provider_id": provider_id,
             "latency_ms": int((time.monotonic() - started_at) * 1000),
             "tools": [],
             "error": f"Connection failed ({type(error).__name__}).",
@@ -451,7 +494,7 @@ async def _test_mcp_provider(
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
     try:
         connection = domains.settings.mcp.entities.MCPConnection(
-            provider_id=_runtime_provider_id(provider_id),
+            provider_id=_mcp_transport_provider_id(provider_id),
             endpoint=endpoint,
             headers=headers,
         )
@@ -469,42 +512,48 @@ async def _test_mcp_provider(
             if isinstance(getattr(tool, "name", None), str)
             and (
                 "search" in tool.name.casefold()
-                if provider_id == _PRIVATE_MCP_PROVIDER_ID
+                if provider_id == _CUSTOM_MCP_PROVIDER_ID
                 else tool.name in definition.required_search_tools
             )
         ]
-        selected_tool = next(
-            (
-                tool
-                for tool in search_tools
-                if tool.name.casefold().endswith("web_search")
-            ),
-            search_tools[0] if search_tools else None,
+        search_tools.sort(
+            key=lambda tool: (
+                not tool.name.casefold().endswith("web_search"),
+                tool.name.casefold(),
+            )
         )
-        if not tool_names or selected_tool is None:
+        if not tool_names or not search_tools:
             return {
                 "ok": False,
-                "provider_id": _runtime_provider_id(provider_id),
+                "provider_id": provider_id,
                 "latency_ms": int((time.monotonic() - started_at) * 1000),
                 "tools": tool_names[: params.MAX_DISCOVERED_TOOLS],
                 "error": "The connection responded, but no supported search tool was found.",
             }
-        arguments = domains.settings.search.domain.search_arguments(
-            selected_tool,
-            "COELHO Nexus connection check",
-            "settings-test",
+        selected_tool = next(
+            (
+                tool
+                for tool in search_tools
+                if domains.settings.search.domain.search_arguments(
+                    tool,
+                    "COELHO Nexus connection check",
+                    "settings-test",
+                )
+                is not None
+            ),
+            None,
         )
-        if arguments is None:
+        if selected_tool is None:
             return {
                 "ok": False,
-                "provider_id": _runtime_provider_id(provider_id),
+                "provider_id": provider_id,
                 "latency_ms": int((time.monotonic() - started_at) * 1000),
                 "tools": tool_names[: params.MAX_DISCOVERED_TOOLS],
                 "error": "The search tool is available, but its input schema is not supported.",
             }
         return {
             "ok": True,
-            "provider_id": _runtime_provider_id(provider_id),
+            "provider_id": provider_id,
             "latency_ms": int((time.monotonic() - started_at) * 1000),
             "tools": tool_names[: params.MAX_DISCOVERED_TOOLS],
             "error": None,
@@ -512,7 +561,7 @@ async def _test_mcp_provider(
     except Exception as error:  # noqa: BLE001 — report only the failure class; never expose request headers.
         return {
             "ok": False,
-            "provider_id": _runtime_provider_id(provider_id),
+            "provider_id": provider_id,
             "latency_ms": int((time.monotonic() - started_at) * 1000),
             "tools": [],
             "error": f"Connection failed ({type(error).__name__}).",

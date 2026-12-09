@@ -6,9 +6,8 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { JSX } from "react";
 
-import { Button } from "@/shared/ui/button";
-
 import { PAGE_SIZES } from "../params";
+import { ActionButton } from "./action-button";
 import type { Density } from "./result-list";
 import { SELECT_CLASS } from "./search-filters";
 
@@ -81,19 +80,19 @@ export function ResultsHeader({
         <fieldset className="m-0 flex min-w-0 border-0 p-0">
           <legend className="sr-only">Result density</legend>
           {DENSITIES.map((option) => (
-            <button
+            <ActionButton
               key={option.id}
               type="button"
+              className={`h-auto min-h-10 -ml-px first:ml-0 rounded-none first:rounded-l-sm last:rounded-r-sm px-3 text-xs ${
+                density === option.id
+                  ? "aria-pressed:bg-primary/10 aria-pressed:text-primary-text"
+                  : "text-muted-foreground"
+              }`}
               aria-pressed={density === option.id}
               onClick={() => onDensity(option.id)}
-              className={`min-h-9 border px-3 text-xs first:rounded-l-sm last:rounded-r-sm ${
-                density === option.id
-                  ? "border-primary bg-primary/10 text-primary-text"
-                  : "-ml-px border-border text-muted-foreground hover:text-foreground"
-              }`}
             >
               {option.label}
-            </button>
+            </ActionButton>
           ))}
         </fieldset>
         <select
@@ -109,24 +108,22 @@ export function ResultsHeader({
           ))}
         </select>
         <div className="flex gap-1">
-          <Button
-            variant="outline"
-            size="icon-lg"
+          <ActionButton
+            iconOnly
             aria-label="Previous page"
             disabled={!canPrev}
             onClick={onPrev}
           >
             <ChevronLeft aria-hidden />
-          </Button>
-          <Button
-            variant="outline"
-            size="icon-lg"
+          </ActionButton>
+          <ActionButton
+            iconOnly
             aria-label="Next page"
             disabled={!canNext}
             onClick={onNext}
           >
             <ChevronRight aria-hidden />
-          </Button>
+          </ActionButton>
         </div>
       </div>
     </div>

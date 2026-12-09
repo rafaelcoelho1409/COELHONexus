@@ -18,10 +18,13 @@ def _corpus_video_coverage(state: dict, documents: list) -> tuple[int, int]:
         return 0, 0
 
     graph_scope_video_count = 0
-    for document in [
-        *(state.get("documents") or []),
-        *(state.get("pre_grade_documents") or []),
-    ]:
+    state_documents = domains.ycs.ask.ai.evidence.domain.documents_from_state(
+        [
+            *(state.get("documents") or []),
+            *(state.get("pre_grade_documents") or []),
+        ]
+    )
+    for document in state_documents:
         metadata = getattr(document, "metadata", None)
         if not isinstance(metadata, dict):
             continue
@@ -68,14 +71,15 @@ async def grade_evidence(state: dict, grader) -> dict:
 
 async def grade_structured_evidence(state: dict, grader, *, mode: str) -> dict:
     """Grade YCS transcript evidence with BD Ask's structured coverage contract."""
+    evidence_domain = domains.ycs.ask.ai.evidence.domain
     # On a retry, prioritize this round's new passages, then use YCS's retained
     # pool so earlier useful evidence remains available to the grader/answerer.
     documents: list = []
     seen_ids: set[str] = set()
     candidate_limit = 8 if mode == "fast" else 12
     for document in [
-        *(state.get("documents") or []),
-        *(state.get("pre_grade_documents") or []),
+        *evidence_domain.documents_from_state(state.get("documents")),
+        *evidence_domain.documents_from_state(state.get("pre_grade_documents")),
     ]:
         item_id = domains.ycs.ask.ai.evidence.domain.evidence_id(document)
         if item_id in seen_ids:
@@ -182,7 +186,7 @@ async def grade_structured_evidence(state: dict, grader, *, mode: str) -> dict:
                 )[:1000]
             ]
         result = {
-            "documents": relevant,
+            "documents": evidence_domain.documents_to_state(relevant),
             "document_count": len(relevant),
             "retrieval_sufficient": bool(relevant) and coverage == "adequate",
             "retrieval_coverage": coverage,
@@ -210,7 +214,7 @@ async def grade_structured_evidence(state: dict, grader, *, mode: str) -> dict:
         error_type = agents.ask.service.failure_type(error)
         return {
             **base,
-            "documents": documents,
+            "documents": evidence_domain.documents_to_state(documents),
             "document_count": len(documents),
             "retrieval_coverage": "unknown",
             "grading_reasoning": "Evidence grading failed, so transcript support could not be established.",

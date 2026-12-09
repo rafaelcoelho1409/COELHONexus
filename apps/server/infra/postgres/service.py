@@ -72,9 +72,7 @@ def connect(dsn: str | None = None, **kwargs):
 
 
 def span(operation: str, **attrs):
-    """`db.postgresql.<operation>` client span around a query. `attrs` are extra span
-    attributes (`db.postgres.table`, ...); a `db.statement` should be a short summary,
-    never raw SQL with parameter values."""
+    """`db.postgresql.<operation>` client span around a query."""
     return infra.opentelemetry.service.db_span("postgresql", operation, **attrs)
 
 
@@ -87,7 +85,10 @@ def query_span(
     """Postgres query span with optional table and batch row count."""
     return span(
         operation,
-        **{"db.postgres.table": table, "db.postgres.row_count": row_count},
+        **{
+            "db.collection.name": table,
+            "coelhonexus.db.postgres.row_count": row_count,
+        },
     )
 
 

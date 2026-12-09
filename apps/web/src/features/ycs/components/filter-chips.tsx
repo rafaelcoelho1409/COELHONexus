@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import type { JSX } from "react";
 
 import type { FilterChip } from "../domain";
+import { ActionButton } from "./action-button";
 
 export function FilterChips({
   chips,
@@ -21,25 +22,25 @@ export function FilterChips({
     <ul aria-label="Active filters" className="flex flex-wrap items-center gap-2">
       {chips.map((chip) => (
         <li key={chip.key}>
-          <button
+          <ActionButton
             type="button"
             onClick={() => onRemove(chip.key)}
             aria-label={`Remove filter: ${chip.label}`}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-sm border border-border bg-muted px-2.5 text-xs hover:border-neutral-8"
+            className="bg-muted px-2.5 text-xs"
           >
             {chip.label}
             <X aria-hidden className="size-3.5 text-muted-foreground" />
-          </button>
+          </ActionButton>
         </li>
       ))}
       <li>
-        <button
+        <ActionButton
           type="button"
           onClick={onClear}
-          className="min-h-9 px-2 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+          className="px-2 text-xs text-muted-foreground"
         >
           Clear all
-        </button>
+        </ActionButton>
       </li>
     </ul>
   );

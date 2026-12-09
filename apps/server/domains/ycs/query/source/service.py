@@ -38,12 +38,14 @@ def query_span(operation: str, *, backend: str, app: str):
                 infra.langfuse.keys.TRACE_NAME: f"coelhonexus.ycs.query.{operation}",
                 "coelhonexus.ycs.query.backend": backend,
                 "coelhonexus.ycs.query.app": app or "",
+                "coelhonexus.ycs.query.session_id": session_id,
                 infra.langfuse.keys.OBS_META_WORKFLOW: "coelhonexus.ycs.query",
             },
-        ),
+        ) as span,
         domains.settings.observability.service.langfuse_asset_scope("ycs"),
     ):
-        yield
+        span_context = span.get_span_context()
+        yield f"{span_context.trace_id:032x}" if span_context.is_valid else None
 
 
 def namespaces() -> dict[str, Any]:
@@ -127,16 +129,19 @@ async def run_raw_query(
         raise ValueError(f"Unsupported YCS query backend: {backend}.")
 
     operation, runner = target
-    with query_span(operation, backend=backend, app=app):
+    with query_span(operation, backend=backend, app=app) as trace_id:
         schema = await query_schema(backend, request=request)
         valid, error = await validate_query(backend, body_text, schema=schema)
         if not valid:
-            return domain.raw_disallowed_response(
+            result = domain.raw_disallowed_response(
                 backend,
                 app,
                 error or "Query failed YCS schema validation.",
             )
-        return await runner(app=app, body_text=body_text, request=request)
+        else:
+            result = await runner(app=app, body_text=body_text, request=request)
+    result["trace_id"] = trace_id
+    return result
 
 
 async def query_schema(
@@ -278,6 +283,9 @@ async def save_query_history_entry(
     body: str,
     prompt: str,
     favorite: bool = False,
+    execution_summary: dict[str, Any] | None = None,
+    trace_id: str | None = None,
+    merge_recent: bool = False,
 ) -> int:
     """Save one query history row and return its id."""
     await _ensure_query_history_table(pg_url)
@@ -286,15 +294,70 @@ async def save_query_history_entry(
         table=keys.HISTORY_TABLE_NAME,
     ):
         async with await infra.postgres.service.connect(pg_url) as connection:
+            if merge_recent:
+                await connection.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
+                    (backend, body),
+                )
+                recent = await connection.execute(
+                    f"SELECT id FROM {keys.HISTORY_TABLE_NAME} "
+                    "WHERE backend = %s AND body = %s "
+                    "AND created_at >= now() - (%s * INTERVAL '1 second') "
+                    "ORDER BY created_at DESC LIMIT 1 FOR UPDATE",
+                    (backend, body, params.HISTORY_MERGE_WINDOW_S),
+                )
+                recent_row = await recent.fetchone()
+                if recent_row:
+                    result = await connection.execute(
+                        f"UPDATE {keys.HISTORY_TABLE_NAME} "
+                        "SET prompt = CASE WHEN %s = '' THEN prompt ELSE %s END, "
+                        "favorite = favorite OR %s "
+                        "WHERE id = %s RETURNING id",
+                        (prompt, prompt, favorite, recent_row[0]),
+                    )
+                    row = await result.fetchone()
+                    await connection.commit()
+                    return int(row[0]) if row else int(recent_row[0])
+
             result = await connection.execute(
                 f"INSERT INTO {keys.HISTORY_TABLE_NAME} "
-                "(backend, body, prompt, favorite) "
-                "VALUES (%s, %s, %s, %s) RETURNING id",
-                (backend, body, prompt, favorite),
+                "(backend, body, prompt, favorite, execution_summary, trace_id) "
+                "VALUES (%s, %s, %s, %s, %s::jsonb, %s) RETURNING id",
+                (
+                    backend,
+                    body,
+                    prompt,
+                    favorite,
+                    (
+                        json.dumps(execution_summary)
+                        if execution_summary is not None
+                        else None
+                    ),
+                    trace_id,
+                ),
             )
             row = await result.fetchone()
             await connection.commit()
     return int(row[0]) if row else 0
+
+
+async def record_query_execution_entry(
+    pg_url: str,
+    *,
+    backend: str,
+    body: str,
+    result: dict[str, Any],
+) -> int:
+    """Persist an execution without retaining any returned document content."""
+    trace_id = result.get("trace_id")
+    return await save_query_history_entry(
+        pg_url,
+        backend=backend,
+        body=body,
+        prompt="",
+        execution_summary=domain.raw_execution_summary(result),
+        trace_id=trace_id if isinstance(trace_id, str) else None,
+    )
 
 
 async def list_query_history_entries(
@@ -318,24 +381,37 @@ async def list_query_history_entries(
             where = f" WHERE {' AND '.join(filters)}" if filters else ""
             values.append(limit)
             result = await connection.execute(
-                f"SELECT id, backend, body, prompt, favorite, created_at "
+                f"SELECT id, backend, body, prompt, favorite, created_at, "
+                "execution_summary, trace_id "
                 f"FROM {keys.HISTORY_TABLE_NAME}{where} "
                 "ORDER BY created_at DESC LIMIT %s",
                 tuple(values),
             )
             rows = await result.fetchall()
-    return [
-        {
-            "id": int(row[0]),
-            "backend": row[1],
-            "app": params.APP_YCS,
-            "body": row[2],
-            "prompt": row[3] or "",
-            "favorite": bool(row[4]),
-            "created_at": row[5].isoformat() if row[5] is not None else "",
-        }
-        for row in rows
-    ]
+    items: list[dict[str, Any]] = []
+    for row in rows:
+        execution_summary = row[6]
+        if isinstance(execution_summary, str):
+            try:
+                execution_summary = json.loads(execution_summary)
+            except (TypeError, ValueError):
+                execution_summary = None
+        items.append(
+            {
+                "id": int(row[0]),
+                "backend": row[1],
+                "app": params.APP_YCS,
+                "body": row[2],
+                "prompt": row[3] or "",
+                "favorite": bool(row[4]),
+                "created_at": row[5].isoformat() if row[5] is not None else "",
+                "execution_summary": (
+                    execution_summary if isinstance(execution_summary, dict) else None
+                ),
+                "trace_id": row[7],
+            }
+        )
+    return items
 
 
 async def delete_query_history_entry(
@@ -373,10 +449,20 @@ async def _ensure_query_history_table(pg_url: str) -> None:
                     body         TEXT      NOT NULL,
                     prompt       TEXT      NOT NULL DEFAULT '',
                     favorite     BOOLEAN   NOT NULL DEFAULT FALSE,
+                    execution_summary JSONB,
+                    trace_id    TEXT,
                     owner        TEXT,
                     created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
                 )
             """)
+            await connection.execute(
+                f"ALTER TABLE {keys.HISTORY_TABLE_NAME} "
+                "ADD COLUMN IF NOT EXISTS execution_summary JSONB"
+            )
+            await connection.execute(
+                f"ALTER TABLE {keys.HISTORY_TABLE_NAME} "
+                "ADD COLUMN IF NOT EXISTS trace_id TEXT"
+            )
             await connection.execute(f"""
                 CREATE INDEX IF NOT EXISTS ycs_query_history_created_idx
                     ON {keys.HISTORY_TABLE_NAME} (created_at DESC)
@@ -384,4 +470,9 @@ async def _ensure_query_history_table(pg_url: str) -> None:
             await connection.execute(f"""
                 CREATE INDEX IF NOT EXISTS ycs_query_history_backend_idx
                     ON {keys.HISTORY_TABLE_NAME} (backend, created_at DESC)
+            """)
+            await connection.execute(f"""
+                CREATE INDEX IF NOT EXISTS ycs_query_history_trace_idx
+                    ON {keys.HISTORY_TABLE_NAME} (trace_id)
+                    WHERE trace_id IS NOT NULL
             """)

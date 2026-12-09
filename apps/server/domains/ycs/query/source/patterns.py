@@ -13,12 +13,38 @@ CYPHER_WRITE_PROC = re.compile(
     r")",
     flags=re.IGNORECASE,
 )
+CYPHER_CALL_PROCEDURE = re.compile(
+    r"(?<![A-Za-z0-9_.])CALL\b(?:\s+[A-Za-z_][A-Za-z0-9_.]*)?\s*\(",
+    flags=re.IGNORECASE,
+)
+CYPHER_LOAD_CSV = re.compile(r"\bLOAD\s+CSV\b", flags=re.IGNORECASE)
 CYPHER_STRING = re.compile(
     r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|`(?:\\.|[^`\\])*`",
+)
+CYPHER_VALUE_STRING = re.compile(
+    r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"",
 )
 CYPHER_LINE_COMMENT = re.compile(r"//[^\n]*")
 CYPHER_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", flags=re.DOTALL)
 CYPHER_IDENTIFIER = re.compile(r"[a-z_][a-z0-9_]*")
+CYPHER_LABEL_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+CYPHER_MATCH_CLAUSE = re.compile(r"\b(?:OPTIONAL\s+)?MATCH\b", flags=re.IGNORECASE)
+CYPHER_CLAUSE_BOUNDARY = re.compile(
+    r"\b(?:OPTIONAL\s+MATCH|MATCH|WHERE|WITH|RETURN|UNWIND|ORDER\s+BY|SKIP|LIMIT|UNION|CALL|YIELD)\b",
+    flags=re.IGNORECASE,
+)
+CYPHER_PATTERN_COMPREHENSION = re.compile(r"\[\s*\(")
+CYPHER_VARIABLE_LENGTH_REL = re.compile(r"\[(?:[^\]{}]|\{[^{}]*\})*\*")
+CYPHER_QUANTIFIED_REL = re.compile(
+    r"\]\s*(?:-->|<--|->|<-|--|-)?\s*\{\s*\d+\s*(?:,\s*\d*\s*)?\}"
+)
+CYPHER_USE_CLAUSE = re.compile(
+    r"^\s*USE\b|\bUNION(?:\s+ALL)?\s+USE\b", flags=re.IGNORECASE
+)
+CYPHER_UNSCOPED_PATH_FN = re.compile(
+    r"\b(?:EXISTS|SHORTESTPATH|ALLSHORTESTPATHS)\s*(?:\(|\{)",
+    flags=re.IGNORECASE,
+)
 CYPHER_LIMIT_VALUE = re.compile(r"\blimit\s+(\d+)\b", flags=re.IGNORECASE)
 CYPHER_FENCE = re.compile(
     r"```(?:cypher|cql)?\s*\n?(.*?)```",

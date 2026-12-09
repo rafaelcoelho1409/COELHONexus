@@ -1,0 +1,89 @@
+{{- if .Values.observability.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: coelhonexus-otel-pipeline
+  namespace: {{ .Release.Namespace }}
+  labels:
+    release: {{ .Values.otel.prometheus_release | default "kube-prometheus-stack" | quote }}
+spec:
+  groups:
+    - name: coelhonexus.otel.pipeline
+      rules:
+        - alert: OTelCollectorRefusedSpans
+          expr: sum(increase(otelcol_receiver_refused_spans[5m])) > 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: Alloy refused trace spans
+            description: >-
+              Alloy refused spans in the last five minutes; check receiver and
+              memory limiter pressure.
+        - alert: OTelCollectorRefusedMetricPoints
+          expr: sum(increase(otelcol_receiver_refused_metric_points[5m])) > 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: Alloy refused metric points
+            description: >-
+              Alloy refused metric points in the last five minutes; check
+              receiver and memory limiter pressure.
+        - alert: OTelCollectorRefusedLogRecords
+          expr: sum(increase(otelcol_receiver_refused_log_records[5m])) > 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: Alloy refused log records
+            description: >-
+              Alloy refused log records in the last five minutes; check
+              receiver and memory limiter pressure.
+        - alert: OTelCollectorSpanExportFailures
+          expr: sum(increase(otelcol_exporter_send_failed_spans[5m])) > 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: Alloy failed to export spans
+            description: >-
+              Alloy failed to export spans in the last five minutes; check Tempo
+              reachability and exporter retries.
+        - alert: OTelCollectorMetricExportFailures
+          expr: sum(increase(otelcol_exporter_send_failed_metric_points[5m])) > 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: Alloy failed to export metric points
+            description: >-
+              Alloy failed to export metric points in the last five minutes;
+              check Mimir reachability and exporter retries.
+        - alert: OTelCollectorLogExportFailures
+          expr: sum(increase(otelcol_exporter_send_failed_log_records[5m])) > 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: Alloy failed to export log records
+            description: >-
+              Alloy failed to export log records in the last five minutes;
+              check Loki reachability and exporter retries.
+        - alert: OTelExemplarsDropped
+          expr: sum(increase(prometheus_remote_storage_exemplars_dropped_total[5m])) > 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: Alloy dropped metric exemplars
+            description: Metric exemplars were dropped before remote write; inspect the Alloy write-ahead log and Mimir exemplars limit.
+        - alert: OTelExemplarExportFailures
+          expr: sum(increase(prometheus_remote_storage_exemplars_failed_total[5m])) > 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: Alloy failed to send metric exemplars
+            description: Alloy could not send metric exemplars to Mimir; check remote write health and Mimir limits.
+{{- end }}

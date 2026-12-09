@@ -11,6 +11,7 @@ import { durationLabel, fmtCount, fmtDate, idsMasterState } from "../domain";
 import type { VideoSnippet } from "../entities";
 import type { Picker } from "../hooks/use-picker";
 import { PICKER_PAGE_SIZE } from "../params";
+import { ActionButton } from "./action-button";
 
 /** Row grid: checkbox | thumbnail | text. Off-screen rows skip layout and paint, which keeps hundreds of rows cheap. */
 const ROW_GRID =
@@ -109,14 +110,13 @@ export function PickerView({
 
       {picker.hasMore || picker.loading ? (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-b-md border-t border-border px-3 py-2">
-          <button
+          <ActionButton
             type="button"
             onClick={() => void picker.loadMore()}
             disabled={picker.loading || !picker.hasMore}
-            className="inline-flex min-h-9 items-center rounded-sm border border-border bg-background px-3 text-sm hover:bg-muted disabled:opacity-50"
           >
             {picker.loading ? "Loading…" : "Load more"}
-          </button>
+          </ActionButton>
           <p className="text-xs text-muted-foreground">
             Each page of {PICKER_PAGE_SIZE} asks YouTube again and takes a few seconds.
           </p>

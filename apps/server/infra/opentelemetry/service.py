@@ -23,7 +23,9 @@ from . import domain, entities, keys, params
 
 import contextlib
 import functools
+import inspect
 import logging
+import time
 from collections.abc import Callable, Iterator, Mapping
 
 from opentelemetry import baggage, context, metrics, trace
@@ -79,6 +81,25 @@ def quiet_otel_export_logs() -> None:
         lg = logging.getLogger(name)
         if entities.DEDUPE_LOG_FILTER not in lg.filters:
             lg.addFilter(entities.DEDUPE_LOG_FILTER)
+
+
+def _enable_trace_log_correlation() -> None:
+    """Keep current logger formats and append trace IDs for Loki extraction."""
+    seen: set[int] = set()
+    for name in ("", "uvicorn.error", "uvicorn.access", "celery"):
+        for handler in logging.getLogger(name).handlers:
+            if id(handler) in seen:
+                continue
+            seen.add(id(handler))
+            formatter = handler.formatter or logging.Formatter()
+            if isinstance(formatter, entities.TraceContextFormatter):
+                continue
+            configured_format = getattr(
+                getattr(formatter, "_style", None), "_fmt", ""
+            )
+            if "otelTraceID" in configured_format:
+                continue
+            handler.setFormatter(entities.TraceContextFormatter(formatter))
 
 
 # ---------------------------------------------------------------------------
@@ -344,6 +365,52 @@ def get_instrument(key: str):
     return _ensure_instruments().get(key)
 
 
+def record_workflow_node_run(
+    *, workflow: str, stage: str, node: str, outcome: str, duration_s: float
+) -> None:
+    """Record bounded LangGraph RED metrics while its node span is active."""
+    attributes = {
+        "coelhonexus.workflow.name": workflow,
+        "coelhonexus.workflow.stage": stage,
+        "coelhonexus.workflow.node": node,
+        "coelhonexus.outcome": outcome,
+    }
+    try:
+        runs = get_instrument("workflow_node_runs")
+        duration = get_instrument("workflow_node_duration")
+        if runs is not None:
+            runs.add(1, attributes)
+        if duration is not None:
+            duration.record(max(0.0, duration_s), attributes)
+    except Exception as error:
+        logger.debug(
+            "[otel-metrics] workflow node recording skipped: %s",
+            type(error).__name__,
+        )
+
+
+def record_bd_workflow_run(
+    *, feature: str, outcome: str, duration_s: float
+) -> None:
+    """Record BD feature RED metrics while the enclosing trace is active."""
+    attributes = {
+        "coelhonexus.bd.feature": feature,
+        "coelhonexus.outcome": outcome,
+    }
+    try:
+        runs = get_instrument("bd_workflow_runs")
+        duration = get_instrument("bd_workflow_duration")
+        if runs is not None:
+            runs.add(1, attributes)
+        if duration is not None:
+            duration.record(max(0.0, duration_s), attributes)
+    except Exception as error:
+        logger.debug(
+            "[otel-metrics] BD workflow recording skipped: %s",
+            type(error).__name__,
+        )
+
+
 # ---------------------------------------------------------------------------
 # Bootstrap
 # ---------------------------------------------------------------------------
@@ -360,7 +427,11 @@ def _instrument_libraries() -> None:
     except Exception as e:
         logger.debug(f"[otel] httpx instrumentation skipped: {e}")
     try:
-        LoggingInstrumentor().instrument(set_logging_format=True)
+        LoggingInstrumentor().instrument(
+            set_logging_format=True,
+            inject_trace_context=True,
+        )
+        _enable_trace_log_correlation()
     except Exception as e:
         logger.debug(f"[otel] logging instrumentation skipped: {e}")
     try:
@@ -553,11 +624,10 @@ def client_span(
 
 
 def db_span(system: str, operation: str, **attrs) -> contextlib.AbstractContextManager:
-    """`db.*` semconv client span `db.<system>.<operation>`; extra `attrs` are added
-    to `db.system` / `db.operation` (None values dropped)."""
+    """Database client span using current OTel database semantic conventions."""
     return client_span(
         f"db.{system}.{operation}",
-        {"db.system": system, "db.operation": operation, **attrs},
+        {"db.system.name": system, "db.operation.name": operation, **attrs},
     )
 
 
@@ -585,7 +655,7 @@ def node_tracer(
     state_attrs: Callable[[dict], Mapping[str, object]],
     context: Callable[[dict, str], contextlib.AbstractContextManager] | None = None,
 ) -> Callable[[str], Callable]:
-    """Build the `traced(name)` decorator for one pipeline's async LangGraph nodes.
+    """Build the `traced(name)` decorator for one pipeline's LangGraph nodes.
 
     Each call of a decorated node becomes a top-level span `<span_prefix>.<name>`
     (workflow-node kind, kept by the LangFuse gate) carrying `<prefix>.node`, the
@@ -597,43 +667,78 @@ def node_tracer(
 
     def traced(name: str) -> Callable:
         def decorator(fn: Callable) -> Callable:
+            @contextlib.contextmanager
+            def traced_span(state: dict):
+                tracer = get_tracer()
+                if tracer is None:
+                    yield None
+                    return
+
+                attrs = {
+                    infra.langfuse.keys.KEEP: True,
+                    infra.langfuse.keys.KIND: "workflow_node",
+                    f"{prefix}.node": name,
+                    **{f"{prefix}.{k}": v for k, v in state_attrs(state).items()},
+                    infra.langfuse.keys.OBS_META_WORKFLOW: workflow,
+                    infra.langfuse.keys.OBS_META_NODE_NAME: name,
+                    infra.langfuse.keys.OBS_META_STAGE: stage,
+                }
+                with tracer.start_as_current_span(
+                    f"{span_prefix}.{name}",
+                    attributes=attrs,
+                    record_exception=False,
+                    set_status_on_exception=False,
+                ) as span:
+                    started_at = time.perf_counter()
+                    outcome = "ok"
+                    try:
+                        yield span
+                    except BaseException as error:
+                        outcome = "error"
+                        span.set_attribute(f"{prefix}.ok", False)
+                        span.set_attribute(f"{prefix}.error_type", type(error).__name__)
+                        span.set_status(Status(StatusCode.ERROR))
+                        raise
+                    finally:
+                        record_workflow_node_run(
+                            workflow=workflow,
+                            stage=stage,
+                            node=name,
+                            outcome=outcome,
+                            duration_s=time.perf_counter() - started_at,
+                        )
+
+            if inspect.iscoroutinefunction(fn):
+
+                @functools.wraps(fn)
+                async def async_wrapper(state: dict, *args, **kwargs):
+                    with (
+                        context(state, name)
+                        if context is not None
+                        else contextlib.nullcontext()
+                    ):
+                        with traced_span(state) as span:
+                            result = await fn(state, *args, **kwargs)
+                            if span is not None:
+                                span.set_attribute(f"{prefix}.ok", True)
+                            return result
+
+                return async_wrapper
+
             @functools.wraps(fn)
-            async def wrapper(state: dict, *args, **kwargs):
+            def sync_wrapper(state: dict, *args, **kwargs):
                 with (
                     context(state, name)
                     if context is not None
                     else contextlib.nullcontext()
                 ):
-                    tracer = get_tracer()
-                    if tracer is None:
-                        # OTel not initialized (local dev without env) — run node without tracing.
-                        return await fn(state, *args, **kwargs)
-                    attrs = {
-                        infra.langfuse.keys.KEEP: True,
-                        infra.langfuse.keys.KIND: "workflow_node",
-                        f"{prefix}.node": name,
-                        **{f"{prefix}.{k}": v for k, v in state_attrs(state).items()},
-                        infra.langfuse.keys.OBS_META_WORKFLOW: workflow,
-                        infra.langfuse.keys.OBS_META_NODE_NAME: name,
-                        infra.langfuse.keys.OBS_META_STAGE: stage,
-                    }
-                    with tracer.start_as_current_span(
-                        f"{span_prefix}.{name}",
-                        attributes=attrs,
-                        record_exception=False,
-                        set_status_on_exception=False,
-                    ) as span:
-                        try:
-                            result = await fn(state, *args, **kwargs)
+                    with traced_span(state) as span:
+                        result = fn(state, *args, **kwargs)
+                        if span is not None:
                             span.set_attribute(f"{prefix}.ok", True)
-                            return result
-                        except Exception as e:
-                            span.set_attribute(f"{prefix}.ok", False)
-                            span.set_attribute(f"{prefix}.error_type", type(e).__name__)
-                            span.set_status(Status(StatusCode.ERROR))
-                            raise
+                        return result
 
-            return wrapper
+            return sync_wrapper
 
         return decorator
 

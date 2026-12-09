@@ -49,4 +49,6 @@ def retrieval_graph():
         "fuse_evidence",
     )
     workflow.add_edge("fuse_evidence", END)
-    return workflow.compile()
+    # Retrieval keeps LangChain Document objects internally; the parent graph
+    # checkpoints their JSON-safe projection after this subgraph returns.
+    return workflow.compile(checkpointer=False)

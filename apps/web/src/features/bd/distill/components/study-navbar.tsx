@@ -7,21 +7,24 @@ import { ContextBar } from "@/shared/layout/context-bar";
 import { apiErrorMessage } from "@/shared/lib/api-error";
 import { useBdOverlays } from "../../hooks/use-overlays";
 import { PAGE_PARAM, parsePageParam } from "../../params";
-import { fetchLearningGuidePdf, learningGuideHtmlUrl } from "../api";
+import { fetchLearningGuideEpub, fetchLearningGuidePdf, learningGuideHtmlUrl } from "../api";
 import { learningGuideMarkdown, learningGuideMarkdownFilename } from "../domain/learning-guide-markdown";
 import { selectDistillRun } from "../domain/run-state";
 import { useDistillRuns, useLearningGuide } from "../hooks/use-distill-data";
 import { DISTILL_RUN_PARAM, distillStudyHref, STUDY_VIEW_PARAM } from "../params";
 
+type ReportExport = "pdf" | "epub";
+type ReportExportPending = ReportExport | null;
+
 /** Page selection and report exports occupy the third Book Distiller navbar. */
 export function StudyNavbar({
   bookId,
-  pdfPending,
-  setPdfPending,
+  exportPending,
+  setExportPending,
 }: {
   bookId: string | null;
-  pdfPending: boolean;
-  setPdfPending: (pending: boolean) => void;
+  exportPending: ReportExportPending;
+  setExportPending: (pending: ReportExportPending) => void;
 }) {
   const router = useRouter();
   const params = useSearchParams();
@@ -31,7 +34,7 @@ export function StudyNavbar({
 
   return (
     <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-4 gap-y-1 max-sm:w-full">
-      {pdfPending ? <PdfProgress /> : null}
+      {exportPending ? <ExportProgress format={exportPending} /> : null}
       {bookId ? (
         <StudyRunSelector bookId={bookId} runId={runId} page={page} pageSelectionOpen={pageSelectionOpen} />
       ) : null}
@@ -39,8 +42,8 @@ export function StudyNavbar({
         <StudyReportActions
           bookId={bookId}
           runId={runId}
-          pdfPending={pdfPending}
-          setPdfPending={setPdfPending}
+          exportPending={exportPending}
+          setExportPending={setExportPending}
         />
       ) : null}
       {bookId ? (
@@ -61,13 +64,13 @@ export function StudyNavbar({
 function StudyReportActions({
   bookId,
   runId,
-  pdfPending,
-  setPdfPending,
+  exportPending,
+  setExportPending,
 }: {
   bookId: string;
   runId: string | null;
-  pdfPending: boolean;
-  setPdfPending: (pending: boolean) => void;
+  exportPending: ReportExportPending;
+  setExportPending: (pending: ReportExportPending) => void;
 }) {
   const { notice } = useBdOverlays();
   const runs = useDistillRuns(bookId);
@@ -76,10 +79,13 @@ function StudyReportActions({
   const report = useLearningGuide(bookId, selected?.run_id ?? "", ready);
   if (!ready || !selected) return null;
 
-  const downloadPdf = async () => {
-    setPdfPending(true);
+  const downloadReport = async (format: ReportExport) => {
+    setExportPending(format);
     try {
-      const result = await fetchLearningGuidePdf(bookId, selected.run_id);
+      const result =
+        format === "pdf"
+          ? await fetchLearningGuidePdf(bookId, selected.run_id)
+          : await fetchLearningGuideEpub(bookId, selected.run_id);
       if (result.kind === "error") {
         notice(result.message, "error");
         return;
@@ -87,13 +93,13 @@ function StudyReportActions({
       const objectUrl = URL.createObjectURL(result.blob);
       const link = document.createElement("a");
       link.href = objectUrl;
-      link.download = report.data ? learningGuidePdfFilename(report.data.title) : "learning-guide.pdf";
+      link.download = learningGuideFilename(report.data?.title ?? "Learning Guide", format);
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
     } catch (error) {
       notice(apiErrorMessage(error), "error");
     } finally {
-      setPdfPending(false);
+      setExportPending(null);
     }
   };
 
@@ -129,13 +135,23 @@ function StudyReportActions({
       </button>
       <button
         type="button"
-        disabled={pdfPending}
-        aria-busy={pdfPending}
-        onClick={() => void downloadPdf()}
-        title={pdfPending ? "Preparing PDF" : "Download PDF"}
-        className="inline-flex min-h-9 items-center px-3 text-sm font-medium hover:bg-muted"
+        disabled={exportPending !== null}
+        aria-busy={exportPending === "pdf"}
+        onClick={() => void downloadReport("pdf")}
+        title={exportPending === "pdf" ? "Preparing PDF" : "Download PDF"}
+        className="inline-flex min-h-9 items-center border-r border-border px-3 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
       >
-        {pdfPending ? "Preparing PDF…" : "PDF"}
+        {exportPending === "pdf" ? "Preparing PDF…" : "PDF"}
+      </button>
+      <button
+        type="button"
+        disabled={exportPending !== null}
+        aria-busy={exportPending === "epub"}
+        onClick={() => void downloadReport("epub")}
+        title={exportPending === "epub" ? "Preparing EPUB" : "Download EPUB"}
+        className="inline-flex min-h-9 items-center px-3 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        {exportPending === "epub" ? "Preparing EPUB…" : "EPUB"}
       </button>
     </fieldset>
   );
@@ -188,27 +204,28 @@ function StudyRunSelector({
 
 /** The bar is rendered for Study at the same screen-wide slot as the other Book Distiller views. */
 export function StudyContextBar({ bookId, start }: { bookId: string | null; start: ReactNode }) {
-  const [pdfPending, setPdfPending] = useState(false);
+  const [exportPending, setExportPending] = useState<ReportExportPending>(null);
 
   return (
     <ContextBar
       pinned
       start={start}
-      end={<StudyNavbar bookId={bookId} pdfPending={pdfPending} setPdfPending={setPdfPending} />}
+      end={<StudyNavbar bookId={bookId} exportPending={exportPending} setExportPending={setExportPending} />}
     />
   );
 }
 
-function PdfProgress() {
+function ExportProgress({ format }: { format: ReportExport }) {
+  const label = format.toUpperCase();
   return (
     <div className="flex min-w-0 flex-[1_1_18rem] flex-wrap items-center gap-x-3 gap-y-1" aria-live="polite">
-      <span className="shrink-0 text-xs text-running-text">Rendering the Learning Guide PDF…</span>
+      <span className="shrink-0 text-xs text-running-text">Rendering the Learning Guide {label}…</span>
       <div
         role="progressbar"
-        aria-label="PDF generation"
+        aria-label={`${label} generation`}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuetext="PDF rendering in progress"
+        aria-valuetext={`${label} rendering in progress`}
         className="h-1.5 min-w-32 flex-1 overflow-hidden rounded-sm bg-muted"
       >
         <div aria-hidden="true" className="h-full w-1/3 bg-primary animate-status" />
@@ -218,14 +235,14 @@ function PdfProgress() {
   );
 }
 
-function learningGuidePdfFilename(title: string): string {
+function learningGuideFilename(title: string, format: ReportExport): string {
   const readableTitle = title
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^A-Za-z0-9]+/g, "-")
     .replace(/^-|-$/g, "")
     .toLowerCase();
-  return `${readableTitle || "learning-guide"}.pdf`;
+  return `${readableTitle || "learning-guide"}.${format}`;
 }
 
 function statusLabel(status: "queued" | "running" | "done" | "failed" | "cancelled"): string {

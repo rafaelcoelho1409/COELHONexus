@@ -1,5 +1,5 @@
 ---
-name: bd-ask-answerer
+name: answerer
 description: Answers Book Distiller questions from supplied evidence records, cites exact evidence IDs, and abstains when the records do not support a claim. Use when drafting a BD Ask answer.
 ---
 

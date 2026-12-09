@@ -48,6 +48,13 @@ locals {
             httpMethod     = "POST"
             prometheusType = "Mimir"
             timeInterval   = "15s"
+            exemplarTraceIdDestinations = [
+              {
+                datasourceUid   = "tempo"
+                name            = "trace_id"
+                urlDisplayLabel = "View trace"
+              }
+            ]
           }
         },
         {
@@ -59,6 +66,15 @@ locals {
           editable = false
           jsonData = {
             maxLines = 1000
+            derivedFields = [
+              {
+                name            = "TraceID"
+                matcherRegex    = "trace_id=([a-fA-F0-9]{32})"
+                datasourceUid   = "tempo"
+                url             = "$$${__value.raw}"
+                urlDisplayLabel = "View trace"
+              }
+            ]
           }
         },
       ]

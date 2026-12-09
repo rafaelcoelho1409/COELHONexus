@@ -132,6 +132,7 @@ export const QUERY_BACKENDS: ReadonlyArray<{ id: QueryBackend; label: string; la
   { id: "qdrant", label: "Qdrant", language: "json" },
   { id: "neo4j", label: "Neo4j", language: "cypher" },
 ];
+export const QUERY_NEO4J_SCOPE_LABEL = "YCS";
 
 /** What each backend's editor starts with — a runnable query, so Run works the moment a backend is picked. */
 export const QUERY_SCAFFOLDS: Record<QueryBackend, string> = {
@@ -152,7 +153,7 @@ export const QUERY_SCAFFOLDS: Record<QueryBackend, string> = {
   // Whole nodes and relationships, so the first Run opens on the Graph view (a query that returns plain values has none).
   neo4j: [
     "// Browse the YCS knowledge graph: return whole nodes and relationships to see them as a graph.",
-    "MATCH (a)-[r]->(b)",
+    "MATCH (a:YCS)-[r]->(b:YCS)",
     "RETURN a, r, b",
     "LIMIT 25",
   ].join("\n"),

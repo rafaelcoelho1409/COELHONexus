@@ -117,7 +117,9 @@ async def fallback_answer(state: dict, llm) -> dict:
       - `grounded`: False (explicit — the answer is not strictly
          transcript-grounded; the SSE layer can surface this if/when
          the UI grows a "soft-evidence" badge)."""
-    soft_evidence_docs = state.get("pre_grade_documents") or []
+    soft_evidence_docs = domains.ycs.ask.ai.evidence.domain.documents_from_state(
+        state.get("pre_grade_documents")
+    )
     soft_evidence_text = _format_soft_evidence(soft_evidence_docs)
     related_citations = _related_citations(soft_evidence_docs)
     external_route = state.get("route") == "external_search"

@@ -622,7 +622,7 @@ export function streamPct(snapshot: PhaseSnapshot, prefix: "qdrant" | "neo4j"): 
 
 function streamCounts(meta: TaskMeta | null | undefined): { done: number; failed: number } {
   return {
-    failed: meta?.failed_ids?.length ?? 0,
+    failed: (meta?.failed_ids?.length ?? 0) + (meta?.unreported_count ?? 0),
     done: meta?.completed_ids?.length ?? 0,
   };
 }
@@ -641,6 +641,8 @@ export function streamLabel(snapshot: PhaseSnapshot, prefix: "qdrant" | "neo4j")
   }
   if (snapshot.state === "CANCELLED") return "Cancelled";
   if (snapshot.state === "FAILURE" || snapshot.state === "ERROR") {
+    const { done, failed } = streamCounts(snapshot.meta);
+    if (failed > 0) return `${done}/${done + failed} done · ${failed} failed`;
     return `Failed: ${snapshot.error?.slice(0, 60) ?? "see logs"}`;
   }
   if (snapshot.state === "PENDING") return "Queued";
@@ -659,9 +661,16 @@ export function streamBarState(snapshot: PhaseSnapshot): string {
   return snapshot.state.toLowerCase();
 }
 
-/** One-line outcome summary shown under a SUCCESS bar. */
+/** One-line outcome summary for completed store phases. */
 export function successHint(snapshot: PhaseSnapshot, prefix: PipelinePrefix): string | null {
-  if (snapshot.state !== "SUCCESS" || !snapshot.result) return null;
+  const isStore = prefix === "qdrant" || prefix === "neo4j";
+  const isTerminalStoreState = ["SUCCESS", "PARTIAL", "FAILURE"].includes(snapshot.state);
+  if (
+    !snapshot.result ||
+    (snapshot.state !== "SUCCESS" && !(isStore && isTerminalStoreState))
+  ) {
+    return null;
+  }
   const result = snapshot.result;
   if (prefix === "playwright") {
     const t = result.transcriptions ?? null;
@@ -692,23 +701,28 @@ export function successHint(snapshot: PhaseSnapshot, prefix: PipelinePrefix): st
     ];
     const unchanged = result.videos_unchanged;
     if (unchanged) parts.push(`${unchanged} unchanged`);
-    if (result.failed_ids.length) parts.push(`${result.failed_ids.length} failed`);
-    return parts.join(" · ");
-  }
-  const base = `${result.nodes_created} nodes · ${result.relationships_created} rels · ${result.entities_merged} merged`;
-  const failed = result.failed_ids.length;
-  if (failed) {
-    const errorSummary = Object.entries(result.error_breakdown)
+    const failed = result.failed_ids.length + result.unreported_count;
+    if (failed) parts.push(`${failed} failed`);
+    const errors = Object.entries(result.error_breakdown)
       .filter(([, count]) => count > 0)
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([name, count]) => `${name} ×${count}`);
-    return [
-      `${result.completed_ids.length} videos ok · ${failed} failed`,
-      base,
-      ...(errorSummary.length ? [`LLM errors: ${errorSummary.join(", ")}`] : []),
-    ].join(" · ");
+    if (failed && errors.length) parts.push(`Errors: ${errors.join(", ")}`);
+    return parts.join(" · ");
   }
-  return base;
+  const base = `${result.nodes_created} nodes · ${result.relationships_created} rels · ${result.entities_merged} merged`;
+  const unchanged = result.videos_unchanged;
+  const failed = result.failed_ids.length + result.unreported_count;
+  const errorSummary = Object.entries(result.error_breakdown)
+    .filter(([, count]) => count > 0)
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([name, count]) => `${name} ×${count}`);
+  return [
+    `${result.completed_ids.length} videos complete${failed ? ` · ${failed} failed` : ""}`,
+    base,
+    ...(unchanged ? [`${unchanged} unchanged`] : []),
+    ...(failed && errorSummary.length ? [`Errors: ${errorSummary.join(", ")}`] : []),
+  ].join(" · ");
 }
 
 export type StoreStatus = "unavailable" | "failed" | "running" | "done" | "queued";

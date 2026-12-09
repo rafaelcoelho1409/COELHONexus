@@ -6,9 +6,13 @@ from . import schemas
 
 import time
 import uuid
+import logging
 
 from fastapi import HTTPException, Request
 from fastapi.responses import StreamingResponse
+
+
+logger = logging.getLogger(__name__)
 
 
 def get_namespaces() -> dict:
@@ -35,12 +39,27 @@ async def run_raw_query(
     payload: schemas.RawQueryRequest,
     request: Request,
 ) -> dict:
-    return await domains.ycs.query.source.service.run_raw_query(
+    result = await domains.ycs.query.source.service.run_raw_query(
         backend,
         app=payload.app,
         body_text=payload.body,
         request=request,
     )
+    pg_url = getattr(request.app.state, "pg_url", None)
+    if pg_url:
+        try:
+            await domains.ycs.query.source.service.record_query_execution_entry(
+                pg_url,
+                backend=backend,
+                body=payload.body,
+                result=result,
+            )
+        except Exception as error:  # noqa: BLE001 - history is best effort for query execution.
+            logger.warning(
+                "[ycs:query:history] execution record failed: %s",
+                type(error).__name__,
+            )
+    return result
 
 
 async def get_schema(
@@ -115,6 +134,7 @@ async def save_history(request: Request, payload: schemas.SaveHistoryRequest) ->
         body=payload.body,
         prompt=payload.prompt,
         favorite=payload.favorite,
+        merge_recent=True,
     )
     return {"id": entry_id}
 

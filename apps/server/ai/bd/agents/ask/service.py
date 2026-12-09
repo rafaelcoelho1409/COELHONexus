@@ -3,7 +3,7 @@
 from __future__ import annotations
 import domains
 from . import errors
-from ... import agents
+from ... import agents, skills
 
 import asyncio
 import json
@@ -409,8 +409,12 @@ async def invoke[Schema: BaseModel](
     payload: dict[str, Any],
     *,
     timeout_s: float | None = None,
-    skill_files: dict[str, dict[str, str]] | None = None,
+    skill_name: str | None = None,
 ) -> Schema:
+    if skill_name:
+        # Register the managed skill version on this Langfuse trace. Its content
+        # is already injected into the specialist system prompt.
+        skills.service.files_for(skill_name)
     compact_payload = _compact_payload(payload)
     allowed_evidence_ids = tuple(
         str(item.get("id"))
@@ -449,8 +453,6 @@ async def invoke[Schema: BaseModel](
                 # DeepAgents use the LangGraph messages state; structured
                 # runnables used by the other Ask specialists use `input`.
                 agent_input = {"messages": [{"role": "user", "content": user_text}]}
-                if skill_files is not None:
-                    agent_input["files"] = skill_files
             async with deadline:
                 result = await attempt_agent.ainvoke(agent_input)
         except (ValidationError, StructuredOutputValidationError) as error:
@@ -462,6 +464,7 @@ async def invoke[Schema: BaseModel](
                 if isinstance(error, ValidationError)
                 else []
             ) or [{"location": [], "type": "structured_output_validation"}]
+            await domains.settings.llm_counter.service.bump_current_failure(error)
             logger.warning(
                 "BD Ask provider response failed structured validation "
                 "schema=%s attempt=%d validation_errors=%s",
@@ -538,11 +541,12 @@ async def invoke[Schema: BaseModel](
                 parsed = parsed.model_copy(
                     update={"claims": valid_claims, "abstention_reason": ""}
                 )
-            elif not parsed.claims and parsed.abstention_reason.strip():
+            elif not parsed.claims:
                 parsed = parsed.model_copy(
                     update={
                         "claims": [],
-                        "abstention_reason": parsed.abstention_reason.strip(),
+                        "abstention_reason": parsed.abstention_reason.strip()
+                        or "No supplied evidence record supported an answer claim.",
                     }
                 )
             else:
@@ -553,6 +557,20 @@ async def invoke[Schema: BaseModel](
                         "type": "no_supported_claims_or_abstention_reason",
                     }
                 )
+        elif isinstance(parsed, agents.ask.schemas.EvidenceAssessment):
+            expected_count = len(compact_payload.get("claims") or [])
+            review_indexes = [item.claim_index for item in parsed.claim_reviews]
+            if (
+                len(review_indexes) != expected_count
+                or set(review_indexes) != set(range(expected_count))
+            ):
+                parsed = None
+                validation_errors.append(
+                    {
+                        "location": ["claim_reviews"],
+                        "type": "incomplete_claim_review",
+                    }
+                )
         if parsed is not None:
             return parsed
         logger.warning(
@@ -561,6 +579,11 @@ async def invoke[Schema: BaseModel](
             attempt + 1,
             _result_shape_summary(result),
             validation_errors[:12],
+        )
+        await domains.settings.llm_counter.service.bump_current_failure(
+            errors.StructuredOutputError(
+                f"BD Ask {schema.__name__} response did not match its structured contract"
+            )
         )
         previous_failure = validation_errors[:12] or [
             {"location": [], "type": "no_valid_structured_response"}

@@ -1097,6 +1097,7 @@ async def queue_node_replay(book_id: str, run_id: str, node_id: str) -> dict[str
         await storage.delete_prefix(prefix + "report.json")
         await storage.delete_prefix(prefix + "report.html")
         await storage.delete_prefix(prefix + "report.pdf")
+        await storage.delete_prefix(prefix + "report.epub")
         await storage.delete_prefix(prefix + "report-")
 
         retained_llm_nodes = {
@@ -1147,6 +1148,9 @@ async def queue_node_replay(book_id: str, run_id: str, node_id: str) -> dict[str
             pdf_key=None,
             pdf_sha256=None,
             pdf_renderer_version=None,
+            epub_key=None,
+            epub_sha256=None,
+            epub_renderer_version=None,
             covered_page_count=0,
             uncovered_pages=[],
             review_required=True,
@@ -1593,6 +1597,92 @@ async def read_pdf(book_id: str, run_id: str) -> bytes:
         return pdf
 
 
+async def _read_cached_epub(
+    manifest: dict[str, Any],
+    storage: infra.rustfs.service.RustFSStorage,
+    renderer_version: str,
+) -> bytes | None:
+    if (
+        not manifest.get("epub_key")
+        or manifest.get("epub_renderer_version") != renderer_version
+    ):
+        return None
+    epub_key = manifest["epub_key"]
+    if not await storage.exists(epub_key):
+        raise ValueError("the stored Learning Guide EPUB is missing")
+    epub = await storage.read_bytes(epub_key)
+    if hashlib.sha256(epub).hexdigest() != manifest.get("epub_sha256"):
+        raise ValueError("the stored Learning Guide EPUB failed its integrity check")
+    return epub
+
+
+async def read_epub(book_id: str, run_id: str) -> bytes:
+    """Return a renderer-versioned EPUB, compiling it once when the cache is stale."""
+    manifest = await read_run(book_id, run_id)
+    if manifest is None:
+        raise FileNotFoundError(f"Distill run {run_id} was not found")
+    if manifest["status"] != "done":
+        raise ValueError("the Learning Guide is not ready")
+    storage = infra.rustfs.service.get_storage()
+    renderer_version = (
+        await domains.bd.distill.source.rendering.epub.service.renderer_version()
+    )
+    cached = await _read_cached_epub(manifest, storage, renderer_version)
+    if cached is not None:
+        return cached
+
+    lock_timeout = domains.bd.distill.source.rendering.epub.params.LOCK_TIMEOUT_SECONDS
+    async with (
+        infra.valkey.service.client() as redis,
+        redis.lock(
+            f"coelhonexus:bd:distill:epub:{book_id}:{run_id}",
+            timeout=lock_timeout,
+            blocking_timeout=lock_timeout,
+        ),
+    ):
+        current = await read_run(book_id, run_id, storage=storage)
+        if current is None or current["status"] != "done":
+            raise ValueError(
+                "the Learning Guide changed while its EPUB was being prepared"
+            )
+        cached = await _read_cached_epub(current, storage, renderer_version)
+        if cached is not None:
+            return cached
+
+        report_data, _ = await read_report(book_id, run_id)
+        report = schemas.StudyGuideDocument.model_validate(report_data)
+        source_figure_data = (
+            await domains.bd.distill.source.rendering.service.read_source_figure_data(
+                report,
+                book_id,
+                storage,
+            )
+        )
+        epub = await domains.bd.distill.source.rendering.service.render_epub(
+            report, source_figure_data
+        )
+        digest = hashlib.sha256(epub).hexdigest()
+
+        current = await read_run(book_id, run_id, storage=storage)
+        if current is None or current["status"] != "done":
+            raise ValueError("the Learning Guide changed while its EPUB was rendering")
+        epub_key = keys.epub_key(book_id, run_id, renderer_version)
+        previous_epub_key = current.get("epub_key")
+        await storage.write(
+            epub_key,
+            epub,
+            content_type=domains.bd.distill.source.rendering.params.EPUB_TYPE,
+        )
+        current["epub_key"] = epub_key
+        current["epub_sha256"] = digest
+        current["epub_renderer_version"] = renderer_version
+        await _write_manifest(storage, current)
+        if previous_epub_key and previous_epub_key != epub_key:
+            with contextlib.suppress(Exception):
+                await storage.delete_prefix(previous_epub_key)
+        return epub
+
+
 async def run_distill(
     book_id: str,
     run_id: str,
@@ -1663,6 +1753,7 @@ async def run_distill(
         "1.7",
         "1.8",
         "1.9",
+        "1.10",
     }:
         selection_content = await storage.read_text(manifest["content_selection_key"])
         if (
@@ -1698,6 +1789,7 @@ async def run_distill(
         "1.7",
         "1.8",
         "1.9",
+        "1.10",
     }:
         processed_content = await storage.read_text(manifest["processed_book_key"])
         if (

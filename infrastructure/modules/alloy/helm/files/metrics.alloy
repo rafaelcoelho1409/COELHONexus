@@ -6,6 +6,7 @@ logging {
 prometheus.remote_write "mimir" {
   endpoint {
     url = sys.env("MIMIR_REMOTE_WRITE_URL")
+    send_exemplars = true
 
     queue_config {
       capacity             = 2500

@@ -2,6 +2,6 @@
 
 from __future__ import annotations
 
-from . import adaptive, rag
+from . import adaptive
 
-__all__ = ["adaptive", "rag"]
+__all__ = ["adaptive"]

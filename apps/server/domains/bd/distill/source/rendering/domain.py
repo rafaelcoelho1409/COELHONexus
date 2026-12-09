@@ -1535,7 +1535,8 @@ def render_html(
         ".report-actions{display:none}}"
         "</style></head><body>"
         f'<header><h1>{escape(report.title)}</h1><p class="notice">{escape(review)}</p>'
-        '<p class="report-actions"><a href="report.pdf">Download PDF</a></p>'
+        '<p class="report-actions"><a href="report.pdf">Download PDF</a> · '
+        '<a href="report.epub">Download EPUB</a></p>'
         f"<p>Pages selected: {report.selected_page_count} / {report.source_page_count}. "
         f'Run: {escape(report.distill_run_id)}</p></header><nav aria-label="Learning Guide contents"><h2>Contents</h2><ol>'
         '<li><a href="#central-thesis">Central thesis</a></li>'

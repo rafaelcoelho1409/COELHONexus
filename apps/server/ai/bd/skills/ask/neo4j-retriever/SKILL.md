@@ -1,5 +1,5 @@
 ---
-name: bd-ask-neo4j-retriever
+name: neo4j-retriever
 description: Retrieves book structure and graph-linked evidence from the configured Neo4j graph under the supplied source scope. Use when BD Ask delegates graph retrieval.
 ---
 

@@ -8,6 +8,7 @@ import { type JSX, useState } from "react";
 
 import { durationLabel, resultMeta } from "../domain";
 import type { VideoSnippet } from "../entities";
+import { ActionButton } from "./action-button";
 
 export type Density = "compact" | "comfortable";
 
@@ -129,12 +130,12 @@ export function ResultRow({
         ) : null}
       </div>
 
-      <button
+      <ActionButton
         type="button"
         onClick={copy}
         title={copied ? "Copied to the clipboard" : `Copy ID ${snippet.id}`}
         aria-label={snippet.id}
-        className="col-start-3 inline-flex min-h-9 items-center gap-1.5 justify-self-start rounded-sm border border-border px-2 font-mono text-xs text-muted-foreground hover:bg-muted hover:text-foreground sm:col-start-auto"
+        className="col-start-3 justify-self-start px-2 font-mono text-xs text-muted-foreground sm:col-start-auto"
       >
         {copied ? (
           <Check aria-hidden className="size-3.5 text-success-text" />
@@ -142,7 +143,7 @@ export function ResultRow({
           <Copy aria-hidden className="size-3.5" />
         )}
         <span>{copied ? "Copied" : snippet.id}</span>
-      </button>
+      </ActionButton>
     </li>
   );
 }

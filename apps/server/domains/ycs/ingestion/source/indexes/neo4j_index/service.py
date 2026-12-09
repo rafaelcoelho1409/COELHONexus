@@ -352,6 +352,11 @@ async def extract_and_store_graph(
                 already_processed.add(vid)
             else:
                 stale_ids.append(vid)
+        stale_video_ids = set(stale_ids)
+        # A duplicate stale Document wins over a matching duplicate: the
+        # scoped delete below removes all Documents for that video, so it
+        # must be re-extracted rather than reported as an idempotent skip.
+        already_processed.difference_update(stale_video_ids)
         if already_processed:
             logger.info(
                 f"[ycs:graph] {len(already_processed)} videos already in "
@@ -363,11 +368,13 @@ async def extract_and_store_graph(
                 f"fingerprint — wiping for re-extract: {stale_ids[:10]}"
             )
             delete_documents_for_videos(neo4j_graph, stale_ids)
-    except Exception:  # noqa: BLE001, S110 - stale cleanup is best-effort; extraction must continue.
-        pass
+    except Exception:  # noqa: BLE001 - failed fingerprint reads must not become false cache hits.
+        already_processed.clear()
+        stale_ids.clear()
 
     # support 128K tokens — no truncation).
     documents: list[Document] = []
+    empty_content_ids: list[str] = []
     for transcript in transcripts:
         if not isinstance(transcript, dict):
             continue
@@ -377,6 +384,8 @@ async def extract_and_store_graph(
             continue
         content = transcript.get("content") or ""
         if not content.strip():
+            if vid not in empty_content_ids:
+                empty_content_ids.append(vid)
             continue
         meta = metadata_map.get(vid, {})
         if not isinstance(meta, dict):
@@ -417,18 +426,28 @@ async def extract_and_store_graph(
     # completed_ids / failed_ids advance per video, matching Phase 1
     # and Phase 2's granularity. `current_batch`/`total_batches` keep
     # their keys for JS compat — batch ≡ video now.
-    completed_ids: list[str] = []
-    failed_ids: list[str] = []
+    already_processed_ids = list(
+        dict.fromkeys(
+            str(transcript.get("video_id"))
+            for transcript in transcripts
+            if isinstance(transcript, dict)
+            and transcript.get("video_id") in already_processed
+        )
+    )
+    completed_ids = list(already_processed_ids)
+    failed_ids = list(empty_content_ids)
+    phase_total = len(documents) + len(completed_ids) + len(failed_ids)
     if progress_cb:
         progress_cb(
             {
                 "phase": "extracting",
-                "current": 0,
-                "total": len(documents),
-                "current_batch": 0,
-                "total_batches": len(documents),
+                "current": len(completed_ids) + len(failed_ids),
+                "total": phase_total,
+                "current_batch": len(completed_ids) + len(failed_ids),
+                "total_batches": phase_total,
                 "nodes": 0,
                 "rels": 0,
+                "videos_unchanged": len(completed_ids),
                 "completed_ids": list(completed_ids),
                 "failed_ids": list(failed_ids),
             }
@@ -439,8 +458,14 @@ async def extract_and_store_graph(
     # user only sees "0 nodes" with no diagnostic). `error_breakdown`
     # counts per failure KIND so a 25-video
     # run with 3 different failure modes stays diagnosable.
-    last_batch_error: str | None = None
-    error_breakdown: dict[str, int] = {}
+    last_batch_error: str | None = (
+        f"EmptyTranscript: no transcript content for {empty_content_ids[0]}"
+        if empty_content_ids
+        else None
+    )
+    error_breakdown: dict[str, int] = (
+        {"EmptyTranscript": len(empty_content_ids)} if empty_content_ids else {}
+    )
     thin_video_ids: list[str] = []
 
     def _record_error(err: str | None) -> None:
@@ -766,12 +791,23 @@ async def extract_and_store_graph(
                         progress_cb(
                             {
                                 "phase": "extracting",
-                                "current": total_processed,
-                                "total": len(documents),
-                                "current_batch": total_processed,
-                                "total_batches": len(documents),
+                                "current": min(
+                                    total_processed
+                                    + len(already_processed_ids)
+                                    + len(empty_content_ids),
+                                    phase_total,
+                                ),
+                                "total": phase_total,
+                                "current_batch": min(
+                                    total_processed
+                                    + len(already_processed_ids)
+                                    + len(empty_content_ids),
+                                    phase_total,
+                                ),
+                                "total_batches": phase_total,
                                 "nodes": total_nodes,
                                 "rels": total_relationships,
+                                "videos_unchanged": len(already_processed),
                                 "completed_ids": list(completed_ids),
                                 "failed_ids": list(failed_ids),
                                 "current_item": {
@@ -804,12 +840,23 @@ async def extract_and_store_graph(
                 progress_cb(
                     {
                         "phase": "extracting",
-                        "current": total_processed,
-                        "total": len(documents),
-                        "current_batch": total_processed,
-                        "total_batches": len(documents),
+                        "current": min(
+                            total_processed
+                            + len(already_processed_ids)
+                            + len(empty_content_ids),
+                            phase_total,
+                        ),
+                        "total": phase_total,
+                        "current_batch": min(
+                            total_processed
+                            + len(already_processed_ids)
+                            + len(empty_content_ids),
+                            phase_total,
+                        ),
+                        "total_batches": phase_total,
                         "nodes": total_nodes,
                         "rels": total_relationships,
+                        "videos_unchanged": len(already_processed),
                         "completed_ids": list(completed_ids),
                         "failed_ids": list(failed_ids),
                         "current_item": {
@@ -842,8 +889,8 @@ async def extract_and_store_graph(
             progress_cb(
                 {
                     "phase": "resolving",
-                    "current": len(documents),
-                    "total": len(documents),
+                    "current": phase_total,
+                    "total": phase_total,
                     "nodes": total_nodes,
                     "rels": total_relationships,
                 }
@@ -863,8 +910,13 @@ async def extract_and_store_graph(
         # different arm) retries exactly them.
         "videos_completed": len(completed_ids),
         "completed_video_ids": list(completed_ids),
+        "videos_unchanged": len(already_processed_ids),
+        "skipped_video_ids": already_processed_ids,
         "videos_failed": len(failed_ids),
         "failed_video_ids": list(failed_ids),
+        "retryable_failed_video_ids": [
+            video_id for video_id in failed_ids if video_id not in empty_content_ids
+        ],
         # Surface the most-recent per-video LLM exception so the
         # neo4j_task's silent-zero guard can log the body (otherwise
         # the user only sees "0 nodes" with no diagnostic). None when

@@ -52,6 +52,37 @@ export async function fetchLearningGuidePdf(bookId: string, runId: string): Prom
   return { kind: "error", message };
 }
 
+export type LearningGuideEpubResult = { kind: "epub"; blob: Blob } | { kind: "error"; message: string };
+
+export async function fetchLearningGuideEpub(
+  bookId: string,
+  runId: string,
+): Promise<LearningGuideEpubResult> {
+  const result = await client.request<Blob, unknown, true>({
+    method: "GET",
+    url: "/api/v1/bd/distill/{book_id}/runs/{run_id}/report.epub",
+    path: { book_id: bookId, run_id: runId },
+    parseAs: "blob",
+    throwOnError: true,
+  });
+  const signature = new Uint8Array(await result.data.slice(0, 4).arrayBuffer());
+  if (signature[0] === 0x50 && signature[1] === 0x4b && signature[2] === 0x03 && signature[3] === 0x04) {
+    return {
+      kind: "epub",
+      blob: new Blob([result.data], { type: "application/epub+zip" }),
+    };
+  }
+
+  let message = "The server did not return a valid EPUB.";
+  try {
+    const body: unknown = JSON.parse(await result.data.text());
+    message = apiErrorMessage(body);
+  } catch {
+    // Keep the clear EPUB-specific message when the response is not a JSON error.
+  }
+  return { kind: "error", message };
+}
+
 export function sourceFigureUrl(
   bookId: string,
   name: string,

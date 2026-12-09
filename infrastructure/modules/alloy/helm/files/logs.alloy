@@ -108,6 +108,19 @@ loki.process "pod_logs" {
     values = ["tmp_container_runtime"]
   }
 
+  // Trace and span IDs stay as structured metadata so they remain searchable
+  // without creating one Loki stream per request.
+  stage.regex {
+    expression = "trace_id=(?P<trace_id>[a-fA-F0-9]{32})\\s+span_id=(?P<span_id>[a-fA-F0-9]{16})"
+  }
+
+  stage.structured_metadata {
+    values = {
+      trace_id = "",
+      span_id  = "",
+    }
+  }
+
   stage.static_labels {
     values = {
       cluster = sys.env("COELHONEXUS_CLUSTER"),

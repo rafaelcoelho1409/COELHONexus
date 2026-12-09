@@ -38,6 +38,7 @@ import {
   PAGE_SIZES,
   RESULTS_DENSITY_STORAGE_KEY,
 } from "../params";
+import { ActionButton } from "./action-button";
 import { FilterChips } from "./filter-chips";
 import { type Density, ResultRow, ResultSkeleton } from "./result-list";
 import { ResultsHeader } from "./results-header";
@@ -279,17 +280,18 @@ export function SearchTab({ onRoute }: { onRoute: (routed: Routed) => void }): J
                 className="h-10 pr-10 text-sm"
               />
               {query ? (
-                <button
+                <ActionButton
                   type="button"
+                  iconOnly
                   onClick={() => {
                     setQuery("");
                     queryRef.current?.focus();
                   }}
                   aria-label="Clear the query"
-                  className="absolute top-0.5 right-0.5 inline-flex size-9 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground"
+                  className="absolute top-0.5 right-0.5"
                 >
                   <X aria-hidden className="size-4" />
-                </button>
+                </ActionButton>
               ) : (
                 <kbd
                   aria-hidden
@@ -309,10 +311,8 @@ export function SearchTab({ onRoute }: { onRoute: (routed: Routed) => void }): J
         {/* The three filters most searches start with stay in view; the rest open from "More filters". */}
         <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
           <QuickFilters />
-          <Button
+          <ActionButton
             type="button"
-            variant="outline"
-            size="lg"
             className="sm:ml-auto"
             aria-expanded={filtersOpen}
             aria-controls={FILTERS_ID}
@@ -326,7 +326,7 @@ export function SearchTab({ onRoute }: { onRoute: (routed: Routed) => void }): J
                 <span className="sr-only">, {panelCount} active</span>
               </span>
             ) : null}
-          </Button>
+          </ActionButton>
         </div>
 
         <MoreFilters
@@ -373,16 +373,14 @@ export function SearchTab({ onRoute }: { onRoute: (routed: Routed) => void }): J
           >
             <p className="min-w-0 flex-1 text-destructive-text">{failure.message}</p>
             {failure.req.query ? (
-              <Button
+              <ActionButton
                 type="button"
-                variant="outline"
-                size="lg"
                 disabled={pending}
                 onClick={() => void fetchPage(failure.req, failure.needed, failure.target)}
               >
                 <RotateCcw aria-hidden />
                 Try again
-              </Button>
+              </ActionButton>
             ) : null}
           </div>
         ) : null}
@@ -417,13 +415,13 @@ export function SearchTab({ onRoute }: { onRoute: (routed: Routed) => void }): J
 
         {slice.length > 0 ? (
           <div className="flex items-center justify-between gap-3 rounded-b-md border-t border-border px-3 py-2">
-            <Button type="button" variant="outline" size="lg" disabled={!canPrev} onClick={goPrev}>
+            <ActionButton type="button" disabled={!canPrev} onClick={goPrev}>
               ← Previous
-            </Button>
+            </ActionButton>
             <p className="tabular text-xs text-muted-foreground">Page {page}</p>
-            <Button type="button" variant="outline" size="lg" disabled={!canNext} onClick={goNext}>
+            <ActionButton type="button" disabled={!canNext} onClick={goNext}>
               {`Next ${size} →`}
-            </Button>
+            </ActionButton>
           </div>
         ) : null}
       </section>
@@ -476,10 +474,10 @@ function EmptyState({
             {filtered ? "The filters may be too narrow." : "Try other words."}
           </p>
           {filtered ? (
-            <Button type="button" variant="outline" size="lg" onClick={onReset}>
+            <ActionButton type="button" onClick={onReset}>
               <RotateCcw aria-hidden />
               Reset filters
-            </Button>
+            </ActionButton>
           ) : null}
         </>
       )}

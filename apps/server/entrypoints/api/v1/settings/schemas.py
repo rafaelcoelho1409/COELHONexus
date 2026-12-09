@@ -41,11 +41,13 @@ SearchProviderId = Literal[
     "serper",
     "jina",
     "serpapi",
+    "custom_mcp",
 ]
 
 
 class SearchProviderBody(BaseModel):
     api_key: str | None = Field(default=None, max_length=4096)
+    endpoint: str | None = Field(default=None, max_length=2048)
 
 
 class SearchDefaultBody(BaseModel):

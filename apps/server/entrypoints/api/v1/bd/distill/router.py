@@ -204,6 +204,36 @@ async def get_report_pdf(book_id: SafePathSegment, run_id: SafePathSegment) -> R
     )
 
 
+@router.get("/{book_id}/runs/{run_id}/report.epub")
+async def get_report_epub(
+    book_id: SafePathSegment, run_id: SafePathSegment
+) -> Response:
+    try:
+        content = await domains.bd.distill.ai.service.read_epub(book_id, run_id)
+    except FileNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except RuntimeError as error:
+        logger.warning(
+            "[bd-distill-api] EPUB renderer unavailable for %s/%s: %s",
+            book_id,
+            run_id,
+            error,
+        )
+        raise HTTPException(
+            status_code=503, detail="The EPUB renderer is unavailable"
+        ) from error
+    return Response(
+        content=content,
+        media_type=domains.bd.distill.source.rendering.params.EPUB_TYPE,
+        headers={
+            "Content-Disposition": f'attachment; filename="learning-guide-{book_id}.epub"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
 @router.get("/{book_id}/runs/{run_id}/events")
 async def run_events(
     book_id: SafePathSegment, run_id: SafePathSegment

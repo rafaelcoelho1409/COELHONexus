@@ -60,6 +60,7 @@ mimir:
     ingestionBurstSize: 20000
     maxGlobalSeriesPerUser: 250000
     maxGlobalSeriesPerMetric: 50000
+    maxGlobalExemplarsPerUser: 100000
 
   resources:
     requests:

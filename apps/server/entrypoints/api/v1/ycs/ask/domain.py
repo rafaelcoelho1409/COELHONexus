@@ -10,15 +10,25 @@ def serialize_update(node_name: str, update: dict[str, Any]) -> dict[str, Any]:
     result: dict[str, Any] = {"node": node_name}
     if "documents" in update:
         documents = update["documents"] or []
-        result["documents"] = [
-            {
-                "video_id": doc.metadata.get("video_id"),
-                "title": doc.metadata.get("title"),
-                "source": doc.metadata.get("source"),
-                "content_preview": doc.page_content[:200],
-            }
-            for doc in documents
-        ]
+        projected_documents = []
+        for document in documents:
+            if isinstance(document, dict):
+                metadata = document.get("metadata") or {}
+                page_content = document.get("page_content") or ""
+            else:
+                metadata = getattr(document, "metadata", None) or {}
+                page_content = getattr(document, "page_content", "") or ""
+            if not isinstance(metadata, dict):
+                metadata = {}
+            projected_documents.append(
+                {
+                    "video_id": metadata.get("video_id"),
+                    "title": metadata.get("title"),
+                    "source": metadata.get("source"),
+                    "content_preview": str(page_content)[:200],
+                }
+            )
+        result["documents"] = projected_documents
         result["document_count"] = len(documents)
     if "generation" in update:
         result["generation"] = update["generation"]
@@ -65,6 +75,36 @@ def serialize_update(node_name: str, update: dict[str, Any]) -> dict[str, Any]:
     if update.get("confidence_score"):
         result["confidence_score"] = update["confidence_score"]
     return result
+
+
+def resume_sub_questions(
+    thinking_state: Any,
+    *,
+    max_count: int,
+    max_chars: int,
+) -> list[str]:
+    """Project persisted deep-plan cards back into the request's string list."""
+    if not isinstance(thinking_state, dict):
+        return []
+    deep = thinking_state.get("deep")
+    if not isinstance(deep, dict):
+        return []
+    cards = deep.get("sub_questions")
+    if not isinstance(cards, list):
+        return []
+
+    questions: list[str] = []
+    for card in cards:
+        value = card.get("question") if isinstance(card, dict) else card
+        if not isinstance(value, str):
+            continue
+        question = value.strip()
+        if not question or len(question) > max_chars:
+            continue
+        questions.append(question)
+        if len(questions) >= max_count:
+            break
+    return questions
 
 
 def langfuse_ycs_input(

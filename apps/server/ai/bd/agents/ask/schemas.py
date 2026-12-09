@@ -64,6 +64,7 @@ class EvidenceAnswer(BaseModel):
         description="For Deep mode, one concise, evidence-grounded answer for each planned sub-question.",
     )
     abstention_reason: str = Field(
+        default="",
         max_length=500,
         description=(
             "When no supplied record supports any answer claim, explain that limitation "
@@ -113,7 +114,14 @@ class EvidenceClaimReview(BaseModel):
 
 
 class EvidenceAssessment(BaseModel):
-    confidence_score: float = Field(ge=0.0, le=1.0)
+    confidence_score: float = Field(
+        ge=0.0,
+        le=1.0,
+        description=(
+            "Confidence that the reviewed answer claims follow from their cited evidence; "
+            "do not use this score to represent completeness of the original question."
+        ),
+    )
     claim_reviews: list[EvidenceClaimReview] = Field(
         min_length=1,
         max_length=12,

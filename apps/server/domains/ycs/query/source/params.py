@@ -73,15 +73,21 @@ CYPHER_WRITE_KEYWORDS: tuple[str, ...] = (
     "foreach",
     "detach",
 )
+NEO4J_SCOPE_LABEL: str = ingestion.source.indexes.neo4j_index.params.SOURCE_LABEL
 
 ES_DEFAULT_SIZE = 20
 QDRANT_DEFAULT_LIMIT = 20
 ES_MAX_SIZE = 200
 QDRANT_MAX_LIMIT = 200
+QDRANT_VIDEO_SEARCH_OVERFETCH = 4
 MAX_QDRANT_QUERY_TEXT_CHARS = 4_000
 NEO4J_MAX_LIMIT = 100
+NEO4J_RAW_SUMMARY_FIELDS = 3
 MAX_ES_OFFSET = 10_000
 MAX_RAW_RESULT_HITS = 200
+MAX_HISTORY_ERROR_CHARS = 240
+MAX_HISTORY_DURATION_MS = 86_400_000
+HISTORY_MERGE_WINDOW_S = 60
 QDRANT_READ_OPS: tuple[str, ...] = ("search", "scroll", "query_points", "count")
 
 # Qdrant payload field shape — must match `domains.ycs.ingestion.source.indexes.qdrant_index.domain

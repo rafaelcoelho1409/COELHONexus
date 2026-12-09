@@ -1,8 +1,8 @@
 YCS_CYPHER_BROWSE = """
-MATCH (n)
+MATCH (n:YCS)
 WHERE  n:Document OR n:Video OR n:Channel OR n:__Entity__
 WITH   n,
-       labels(n)[0] AS label,
+       head([label IN labels(n) WHERE label <> 'YCS' AND label <> 'COELHONexus']) AS label,
        coalesce(n.id, n.video_id, toString(elementId(n))) AS key
 RETURN label,
        key,
@@ -15,7 +15,7 @@ LIMIT  $limit
 """
 
 YCS_CYPHER_SEARCH = """
-MATCH (n)
+MATCH (n:YCS)
 WHERE  (n:Document OR n:Video OR n:Channel OR n:__Entity__)
   AND  (
         toLower(toString(coalesce(n.title, '')))        CONTAINS $needle
@@ -26,7 +26,7 @@ WHERE  (n:Document OR n:Video OR n:Channel OR n:__Entity__)
      OR toLower(toString(coalesce(n.text, '')))         CONTAINS $needle
   )
 WITH   n,
-       labels(n)[0] AS label,
+       head([label IN labels(n) WHERE label <> 'YCS' AND label <> 'COELHONexus']) AS label,
        coalesce(n.id, n.video_id, toString(elementId(n))) AS key
 RETURN label,
        key,
@@ -37,27 +37,42 @@ RETURN label,
 LIMIT  $limit
 """
 
-# All read procedures only — no APOC dep.
-SCHEMA_CYPHER_LABELS = "CALL db.labels() YIELD label RETURN collect(label) AS labels"
-SCHEMA_CYPHER_RELS = "CALL db.relationshipTypes() YIELD relationshipType RETURN collect(relationshipType) AS rels"
+# All schema discovery is a YCS-scoped, read-only Cypher query.
+SCHEMA_CYPHER_LABELS = """
+MATCH (n:YCS)
+UNWIND labels(n) AS label
+WITH DISTINCT label
+WHERE label <> 'YCS' AND label <> 'COELHONexus'
+RETURN collect(label) + ['YCS'] AS labels
+"""
+SCHEMA_CYPHER_RELS = """
+MATCH (a:YCS)-[r]->(b:YCS)
+RETURN collect(DISTINCT type(r)) AS rels
+"""
 SCHEMA_CYPHER_PROPS = (
-    "CALL db.schema.nodeTypeProperties() "
-    "YIELD nodeLabels, propertyName, propertyTypes "
-    "RETURN nodeLabels, propertyName, propertyTypes "
+    "MATCH (n:YCS) "
+    "UNWIND labels(n) AS nodeLabel "
+    "UNWIND keys(n) AS propertyName "
+    "WITH DISTINCT nodeLabel, propertyName "
+    "WHERE nodeLabel <> 'YCS' AND nodeLabel <> 'COELHONexus' "
+    "RETURN [nodeLabel] AS nodeLabels, propertyName, [] AS propertyTypes "
     "ORDER BY nodeLabels, propertyName"
 )
-# db.schema.visualization() would be cheaper but is APOC-only.
+# Schema discovery stays inside the YCS app label, even on the shared graph.
 SCHEMA_CYPHER_REL_PATTERNS = """
-MATCH (a)-[r]->(b)
-WITH labels(a)[0] AS src, type(r) AS rel, labels(b)[0] AS dst, count(*) AS n
+MATCH (a:YCS)-[r]->(b:YCS)
+WITH head([label IN labels(a) WHERE label <> 'YCS' AND label <> 'COELHONexus']) AS src,
+     type(r) AS rel,
+     head([label IN labels(b) WHERE label <> 'YCS' AND label <> 'COELHONexus']) AS dst,
+     count(*) AS n
 WHERE src IS NOT NULL AND dst IS NOT NULL
 RETURN src, rel, dst, n
 ORDER BY n DESC
 LIMIT 50
 """
 SCHEMA_CYPHER_LABEL_SAMPLES = """
-MATCH (n)
-WHERE labels(n)[0] = $label
+MATCH (n:YCS)
+WHERE $label IN labels(n)
 RETURN n
 LIMIT 3
 """

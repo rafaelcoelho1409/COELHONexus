@@ -169,7 +169,7 @@ async def run_raw_query(
                 continue
             s = str(v)
             bits.append(f"{k}={s[:60]}")
-            if len(bits) >= 2:
+            if len(bits) >= params.NEO4J_RAW_SUMMARY_FIELDS:
                 break
         projected.append(
             {

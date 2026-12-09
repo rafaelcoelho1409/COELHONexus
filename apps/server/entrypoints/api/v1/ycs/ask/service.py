@@ -1855,9 +1855,10 @@ async def resume_turn(turn_id: int, request: Request) -> StreamingResponse:
     if saved_turn is None:
         raise HTTPException(status_code=404, detail="Ask turn not found")
     snapshot = saved_turn.get("thinking_state") or {}
-    deep_state = snapshot.get("deep") if isinstance(snapshot, dict) else None
-    sub_questions = (
-        deep_state.get("sub_questions", []) if isinstance(deep_state, dict) else []
+    sub_questions = domain.resume_sub_questions(
+        snapshot,
+        max_count=ai.ycs.nodes.ask.adaptive.main.params.MAX_SUB_QUESTIONS,
+        max_chars=ai.ycs.nodes.ask.adaptive.main.params.MAX_SUB_QUESTION_CHARS,
     )
     mode = saved_turn.get("mode")
     payload = schemas.RAGSearchRequest(

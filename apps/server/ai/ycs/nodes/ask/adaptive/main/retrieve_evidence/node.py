@@ -1,6 +1,7 @@
 """Invoke the parallel YCS retrieval graph and expose its root update."""
 
 from __future__ import annotations
+import domains
 from ...... import graphs
 
 from typing import Any
@@ -20,8 +21,15 @@ async def retrieve_evidence(
     """Run transcript retrieval and forward completed Deep facet results."""
 
     async def execute() -> dict:
+        evidence_domain = domains.ycs.ask.ai.evidence.domain
+        retrieval_state = dict(state)
+        for key in ("documents", "pre_grade_documents"):
+            if key in retrieval_state:
+                retrieval_state[key] = evidence_domain.documents_from_state(
+                    retrieval_state[key]
+                )
         result = await retrieval_workflow.ainvoke(
-            state,
+            retrieval_state,
             config=config,
             context=runtime.context,
         )
@@ -58,7 +66,11 @@ async def retrieve_evidence(
             "external_search_context",
             "external_search_citations",
         )
-        return {key: result[key] for key in output_keys if key in result}
+        output = {key: result[key] for key in output_keys if key in result}
+        for key in ("documents", "pre_grade_documents"):
+            if key in output:
+                output[key] = evidence_domain.documents_to_state(output[key])
+        return output
 
     return await graphs.ask.adaptive.progress.run_node("retrieve_evidence", execute)
 

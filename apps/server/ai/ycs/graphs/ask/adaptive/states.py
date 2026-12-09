@@ -5,8 +5,6 @@ from __future__ import annotations
 import operator
 from typing import Annotated, TypedDict
 
-from langchain_core.documents import Document
-
 
 class AdaptiveAskState(TypedDict, total=False):
     question: str
@@ -23,9 +21,10 @@ class AdaptiveAskState(TypedDict, total=False):
     generation_abstention_reason: str
     generation_recovery_attempted: bool
     generation_used_pre_grade_candidates: bool
-    documents: list[Document]
+    # JSON-safe document projections; raw LangChain Documents stay in retrieval.
+    documents: list[dict]
     document_count: int
-    pre_grade_documents: list[Document]
+    pre_grade_documents: list[dict]
     citations: list[dict]
     evidence_ids: list[str]
     grounded: bool

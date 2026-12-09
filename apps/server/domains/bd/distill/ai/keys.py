@@ -80,6 +80,13 @@ def pdf_key(book_id: str, run_id: str, renderer_version: str | None = None) -> s
     return f"{run_prefix(book_id, run_id)}report-{renderer_segment}.pdf"
 
 
+def epub_key(book_id: str, run_id: str, renderer_version: str) -> str:
+    renderer_segment = _safe_segment(
+        renderer_version.replace(".", "-"), "renderer_version"
+    )
+    return f"{run_prefix(book_id, run_id)}report-{renderer_segment}.epub"
+
+
 def synthesis_key(book_id: str, run_id: str, level: int, batch: int) -> str:
     if level < 0 or batch < 0:
         raise ValueError("synthesis level and batch must be non-negative")

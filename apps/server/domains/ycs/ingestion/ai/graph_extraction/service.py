@@ -228,19 +228,11 @@ async def ingest_pipeline(
         domains.ycs.ingestion.source.indexes.neo4j_index.service.build_video_metadata_graph(
             neo4j_graph, video_metadata
         )
-        # Cumulative progress adapter: segment-local callback restarts at 0/1; this keeps the bar advancing.
+        # Cumulative per-video outcome sets. The Neo4j indexer reports
+        # fingerprint-matched skips as completed, so don't seed this from
+        # Document nodes alone: stale fingerprints must be re-extracted.
         completed_global: set[str] = set()
-        try:
-            rows = neo4j_graph.query(
-                f"MATCH (d:Document:{domains.ycs.ingestion.source.indexes.neo4j_index.params.SOURCE_LABEL}) "
-                "WHERE d.video_id IN $video_ids "
-                "RETURN collect(DISTINCT d.video_id) AS processed_ids",
-                params={"video_ids": all_video_ids},
-            )
-            if rows and rows[0].get("processed_ids"):
-                completed_global = {str(vid) for vid in rows[0]["processed_ids"] if vid}
-        except Exception:
-            completed_global = set()
+        final_failed_ids: set[str] = set()
 
         def _ordered(ids: set[str]) -> list[str]:
             return [vid for vid in all_video_ids if vid in ids]
@@ -292,8 +284,10 @@ async def ingest_pipeline(
                     str(vid) for vid in (payload.get("failed_ids") or []) if vid
                 }
                 completed_global.update(seg_completed)
+                final_failed_ids.difference_update(seg_completed)
+                final_failed_ids.update(seg_failed - completed_global)
                 active_failed = {
-                    vid for vid in seg_failed if vid not in completed_global
+                    vid for vid in final_failed_ids if vid not in completed_global
                 }
                 _push_preview()
                 current = min(
@@ -311,10 +305,12 @@ async def ingest_pipeline(
                 return
             if phase == "resolving":
                 meta = dict(payload)
-                meta["current"] = len(completed_global)
+                meta["current"] = min(
+                    len(completed_global) + len(final_failed_ids), total_videos
+                )
                 meta["total"] = total_videos
                 meta["completed_ids"] = _ordered(completed_global)
-                meta["failed_ids"] = []
+                meta["failed_ids"] = _ordered(final_failed_ids)
                 progress_cb(meta)
                 return
             progress_cb(payload)
@@ -332,8 +328,8 @@ async def ingest_pipeline(
         agg_rels = 0
         agg_attempted = 0
         agg_merged = 0
+        agg_unchanged_ids: set[str] = set()
         agg_error_breakdown: dict[str, int] = {}
-        final_failed_ids: list[str] = []
         consecutive_infra_passes = 0
         pending_transcripts = transcripts
         extraction_stats: dict[str, Any] = {}
@@ -401,6 +397,11 @@ async def ingest_pipeline(
             agg_nodes += int(extraction_stats.get("nodes_created", 0) or 0)
             agg_rels += int(extraction_stats.get("relationships_created", 0) or 0)
             agg_attempted += int(extraction_stats.get("documents_processed", 0) or 0)
+            agg_unchanged_ids.update(
+                str(video_id)
+                for video_id in extraction_stats.get("skipped_video_ids", [])
+                if video_id
+            )
             for _k, _v in (extraction_stats.get("error_breakdown") or {}).items():
                 agg_error_breakdown[_k] = agg_error_breakdown.get(_k, 0) + int(_v or 0)
             docs_processed = int(extraction_stats.get("documents_processed", 0) or 0)
@@ -413,11 +414,35 @@ async def ingest_pipeline(
                     f"performing the extraction task. Last LLM error: "
                     f"{extraction_stats.get('last_batch_error')}"
                 )
-            failed_ids = extraction_stats.get("failed_video_ids") or []
+            pass_completed_ids = {
+                str(video_id)
+                for video_id in extraction_stats.get("completed_video_ids", [])
+                if video_id
+            }
+            failed_ids = {
+                str(video_id)
+                for video_id in extraction_stats.get("failed_video_ids", [])
+                if video_id
+            }
+            retryable_failed_ids = {
+                str(video_id)
+                for video_id in extraction_stats.get(
+                    "retryable_failed_video_ids", failed_ids
+                )
+                if video_id
+            }
+            completed_global.update(pass_completed_ids)
+            final_failed_ids.difference_update(pass_completed_ids)
+            final_failed_ids.update(failed_ids - completed_global)
             if not failed_ids:
-                final_failed_ids = []
                 break
-            final_failed_ids = failed_ids
+            if not retryable_failed_ids:
+                logger.warning(
+                    f"[ingest_to_neo4j] {pass_label}: "
+                    f"{len(failed_ids)} video(s) failed without a retryable "
+                    "outcome; stopping retries"
+                )
+                break
             videos_completed_this_pass = int(
                 extraction_stats.get("videos_completed", 0) or 0,
             )
@@ -452,7 +477,9 @@ async def ingest_pipeline(
                         )
                         if attempt < params.MAX_RETRY_PASSES:
                             pending_transcripts = [
-                                t for t in transcripts if t["video_id"] in failed_ids
+                                t
+                                for t in transcripts
+                                if t["video_id"] in retryable_failed_ids
                             ]
                             continue
                     else:
@@ -468,7 +495,7 @@ async def ingest_pipeline(
                                 f"consecutive infra failure) — provider "
                                 f"down, giving up on the remaining "
                                 f"{len(failed_ids)} video(s) for this run: "
-                                f"{failed_ids[:10]} "
+                                f"{sorted(failed_ids)[:10]} "
                                 f"(breakdown={agg_error_breakdown})"
                             )
                             break
@@ -481,7 +508,9 @@ async def ingest_pipeline(
                         )
                         if attempt < params.MAX_RETRY_PASSES:
                             pending_transcripts = [
-                                t for t in transcripts if t["video_id"] in failed_ids
+                                t
+                                for t in transcripts
+                                if t["video_id"] in retryable_failed_ids
                             ]
                             continue
                 logger.error(
@@ -489,7 +518,7 @@ async def ingest_pipeline(
                     f"successes out of {len(pending_transcripts)} "
                     f"attempted — giving up on "
                     f"the remaining {len(failed_ids)} video(s) for "
-                    f"this run: {failed_ids[:10]} "
+                    f"this run: {sorted(failed_ids)[:10]} "
                     f"(breakdown={agg_error_breakdown})"
                 )
                 break
@@ -502,18 +531,30 @@ async def ingest_pipeline(
                     f"[ingest_to_neo4j] {len(failed_ids)} video(s) "
                     f"failed {pass_label} — retrying "
                     f"({attempt + 1}/{params.MAX_RETRY_PASSES}): "
-                    f"{failed_ids[:10]}"
+                    f"{sorted(failed_ids)[:10]}"
                 )
                 pending_transcripts = [
-                    t for t in transcripts if t["video_id"] in failed_ids
+                    t for t in transcripts if t["video_id"] in retryable_failed_ids
                 ]
             else:
                 logger.error(
                     f"[ingest_to_neo4j] retry budget exhausted after "
                     f"{params.MAX_RETRY_PASSES} retries — giving up with "
                     f"partial results ({len(failed_ids)} video(s) "
-                    f"unprocessed): {failed_ids[:10]}"
+                    f"unprocessed): {sorted(failed_ids)[:10]}"
                 )
+        # Resolve every dispatched video to exactly one terminal outcome.
+        # Missing callbacks must not silently become successes downstream.
+        expected_video_ids = set(all_video_ids)
+        unreported_ids = expected_video_ids - completed_global - final_failed_ids
+        final_failed_ids.update(unreported_ids)
+        if unreported_ids:
+            agg_error_breakdown["UnreportedOutcome"] = (
+                agg_error_breakdown.get("UnreportedOutcome", 0) + len(unreported_ids)
+            )
+        final_failed_ids.difference_update(completed_global)
+        completed_global.difference_update(final_failed_ids)
+
         if skip_resolution:
             # Streaming mode: this call handles a CHUNK of up to
             # `EXTRACT_CONCURRENCY` videos for `extract_id`'s Neo4j
@@ -558,6 +599,7 @@ async def ingest_pipeline(
                             {
                                 "nodes_created": agg_nodes,
                                 "relationships_created": agg_rels,
+                                "videos_unchanged": len(agg_unchanged_ids),
                                 "error_breakdown": agg_error_breakdown,
                             }
                             if i == 0
@@ -654,9 +696,8 @@ async def ingest_pipeline(
             )
         # 2026-09-13: build the result from `completed_global` (the
         # same cumulative set the live progress bar uses — updated by
-        # `_neo4j_progress` after every pass, and seeded from Neo4j's
-        # actual tagged Documents so it also counts videos already
-        # done from a prior interrupted run), NOT `**extraction_stats`
+        # `_neo4j_progress` after every pass with successful writes and
+        # fingerprint-matched skips — NOT `**extraction_stats`
         # — that dict is only the LAST pass's stats. Spreading it here
         # previously made the task's own self-reported
         # videos_completed/videos_failed badly understate a multi-
@@ -664,16 +705,19 @@ async def ingest_pipeline(
         # across 4 passes once reported `videos_completed: 2` — only
         # the last pass's count).
         final_completed_ids = _ordered(completed_global)
+        final_failed_video_ids = _ordered(final_failed_ids)
         return {
             "videos_processed": len(all_video_ids),
             "documents_processed": agg_attempted,
             "nodes_created": agg_nodes,
             "relationships_created": agg_rels,
             "entities_merged": agg_merged,
+            "videos_unchanged": len(agg_unchanged_ids),
+            "skipped_video_ids": _ordered(agg_unchanged_ids),
             "videos_completed": len(final_completed_ids),
             "completed_video_ids": final_completed_ids,
-            "videos_failed": len(final_failed_ids),
-            "failed_video_ids": final_failed_ids,
+            "videos_failed": len(final_failed_video_ids),
+            "failed_video_ids": final_failed_video_ids,
             "last_batch_error": extraction_stats.get("last_batch_error"),
             "error_breakdown": agg_error_breakdown,
         }

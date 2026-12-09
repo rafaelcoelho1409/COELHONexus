@@ -47,11 +47,13 @@ OTEL_SERVICE_NAME: "{{ .Values.otel.service_name }}"
 OTEL_SERVICE_VERSION: "{{ .Values.otel.service_version }}"
 OTEL_RESOURCE_ATTRIBUTES: "deployment.environment={{ .Values.environment }},service.namespace=coelhonexus"
 LANGFUSE_OTLP_ENDPOINT: "{{ .Values.otel.langfuse_otlp_endpoint }}"
-# Opt into the latest GenAI semantic-convention attributes (`gen_ai.*`) on
-# every LLM span. Marked "Development" upstream; pin here and bump on each
-# OTel release. Lets LangFuse render input/output messages, token usage,
-# tool calls, finish reasons natively (no Langfuse-specific extras needed).
-OTEL_SEMCONV_STABILITY_OPT_IN: "gen_ai_latest_experimental"
+# Opt into stable HTTP/database conventions plus the latest GenAI attributes
+# (`gen_ai.*`). The GenAI mode remains Development upstream; pin and review it
+# on OTel upgrades. Stable HTTP/database names keep instrumentation consistent.
+OTEL_SEMCONV_STABILITY_OPT_IN: "gen_ai_latest_experimental,http,database"
+# Keep trace-based exemplars enabled so sampled workflow measurements link to
+# their active traces through Alloy remote_write and Mimir.
+OTEL_METRICS_EXEMPLAR_FILTER: "trace_based"
 # LiteLLM v2 OTel — one trace per LLM request following the gen_ai semconv
 # above. Replaces the legacy per-deployment span shape. Fail-soft: legacy
 # emission still works if the flag is unset, but we want the gen_ai shape

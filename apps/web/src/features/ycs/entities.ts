@@ -91,6 +91,8 @@ const taskMetaSchema = z.looseObject({
   piece_total: z.number().nullish().catch(null),
   failed_ids: z.array(z.string()).nullish().catch(null),
   completed_ids: z.array(z.string()).nullish().catch(null),
+  unreported_count: z.number().nullish().catch(null),
+  error_breakdown: z.record(z.string(), z.number()).nullish().catch(null),
   no_transcript_ids: z.array(z.string()).nullish().catch(null),
   node_progress: z
     .looseObject({
@@ -154,7 +156,9 @@ const taskResultSchema = z.looseObject({
   no_transcript_ids: z.array(z.string()).catch([]),
   failed_ids: z.array(z.string()).catch([]),
   completed_ids: z.array(z.string()).catch([]),
+  skipped_video_ids: z.array(z.string()).catch([]),
   total_transcripts: z.number().catch(0),
+  unreported_count: z.number().catch(0),
   total_chunks: z.number().catch(0),
   points_upserted: z.number().catch(0),
   videos_unchanged: z.number().catch(0),
@@ -488,6 +492,17 @@ const queryHistoryEntrySchema = z.looseObject({
   body: z.string().catch(""),
   prompt: z.string().catch(""),
   created_at: z.string().catch(""),
+  execution_summary: z
+    .looseObject({
+      status: z.enum(["succeeded", "failed"]).catch("failed"),
+      duration_ms: z.number().catch(0),
+      result_count: z.number().nullish().catch(null),
+      returned_count: z.number().catch(0),
+      error: z.string().nullish().catch(null),
+    })
+    .nullish()
+    .catch(null),
+  trace_id: z.string().nullish().catch(null),
 });
 export type QueryHistoryEntry = z.infer<typeof queryHistoryEntrySchema>;
 

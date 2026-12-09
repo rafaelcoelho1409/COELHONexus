@@ -175,6 +175,10 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
         thinking["retrieval_coverage"] = update["retrieval_coverage"]
     if update.get("grading_error_type") is not None:
         thinking["grading_error_type"] = str(update["grading_error_type"])[:100]
+    if update.get("generation_error_type") is not None:
+        thinking["generation_error_type"] = str(update["generation_error_type"])[
+            :100
+        ]
     if update.get("planning_error_type") is not None:
         thinking["planning_error_type"] = str(update["planning_error_type"])[:100]
     if isinstance(update.get("grading_diagnostics"), dict):
@@ -321,6 +325,7 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
                     "status": "queued",
                     "answer": "",
                     "answer_preview": "",
+                    "supported": None,
                     "evidence_preview": "",
                     "retrieval_sources": [],
                 }
@@ -360,6 +365,8 @@ def _thinking_update(thinking: dict, node: str, update: dict) -> None:
                 if answer:
                     item["answer"] = answer
                     item["answer_preview"] = answer[:200]
+                if isinstance(result.get("supported"), bool):
+                    item["supported"] = result["supported"]
                 if result.get("evidence_preview"):
                     item["evidence_preview"] = result["evidence_preview"]
                 if result.get("retrieval_sources"):
@@ -404,6 +411,7 @@ def _event(
         "verification_reasoning",
         "verification_diagnostics",
         "grading_error_type",
+        "generation_error_type",
         "grading_diagnostics",
         "generation_recovery_attempted",
         "retrieval_coverage",
@@ -777,15 +785,48 @@ async def ask_stream(
                 raise RuntimeError(
                     "BD Ask graph completed without generating an answer"
                 )
+            failure = next(
+                (
+                    (stage, error_type)
+                    for stage, error_type in (
+                        ("grade", final_state.get("grading_error_type")),
+                        ("generate", final_state.get("generation_error_type")),
+                        ("verify", final_state.get("verification_error_type")),
+                    )
+                    if error_type
+                ),
+                None,
+            )
+            run_status = "failed" if failure else "done"
             run_summary = {
-                "status": "done",
+                "status": run_status,
                 "confidence_score": final_state.get("confidence_score"),
                 "verification_status": final_state.get("verification_status"),
                 "citations": final_state.get("citations"),
             }
-            for stage in thinking["stages"].values():
-                stage.update(status="done", action="")
-            thinking["graph"].update(active_node=None, active_nodes=[], status="done")
+            stage_order = ("plan", "retrieve", "grade", "generate", "verify")
+            failure_stage = failure[0] if failure else None
+            failure_index = (
+                stage_order.index(failure_stage) if failure_stage in stage_order else -1
+            )
+            for index, stage_name in enumerate(stage_order):
+                stage = thinking["stages"].get(stage_name)
+                if not isinstance(stage, dict):
+                    continue
+                if failure_index < 0 or index < failure_index:
+                    stage.update(status="done", action="")
+                elif index == failure_index:
+                    stage.update(status="failed", action="")
+                else:
+                    stage.update(status="skipped", action="")
+            if failure:
+                thinking["failure_stage"] = failure_stage
+                thinking["failure_type"] = str(failure[1])[:100]
+            thinking["graph"].update(
+                active_node=None,
+                active_nodes=[],
+                status=run_status,
+            )
             duration_ms = int((time.monotonic() - started) * 1000)
             thinking["duration_ms"] = duration_ms
             try:
@@ -827,6 +868,7 @@ async def ask_stream(
                         "duration_ms": duration_ms,
                         "usage": thinking.get("usage"),
                         "citations": _citation_event(final_state),
+                        "failure_stage": failure_stage,
                         "graph": thinking.get("graph"),
                     },
                 )

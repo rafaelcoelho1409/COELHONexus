@@ -14,6 +14,8 @@ import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 
+import { ActionButton } from "./action-button";
+
 /** A native `<select>` at the 36px target size, in the same hairline style as the inputs (width is the caller's). */
 export const SELECT_CLASS =
   "h-9 rounded-sm border border-input bg-background px-2.5 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
@@ -146,9 +148,9 @@ export function MoreFilters({
       <div className="flex flex-col gap-3 p-3 sm:pb-3">
         <div className="flex items-center justify-between sm:hidden">
           <h2 className="text-sm font-medium">More filters</h2>
-          <Button type="button" variant="ghost" size="icon-lg" aria-label="Close filters" onClick={onClose}>
+          <ActionButton type="button" iconOnly aria-label="Close filters" onClick={onClose}>
             <X aria-hidden />
-          </Button>
+          </ActionButton>
         </div>
 
         <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -217,10 +219,10 @@ export function MoreFilters({
 
         {/* A second way to search, at the foot of the panel: on a phone the Search button above is out of reach. */}
         <div className="sticky bottom-0 -mx-3 -mb-3 flex items-center justify-between gap-3 border-t border-border bg-card p-3 sm:static sm:mx-0 sm:mb-0 sm:px-0 sm:pb-0">
-          <Button type="button" variant="ghost" size="lg" onClick={onReset}>
+          <ActionButton type="button" onClick={onReset}>
             <RotateCcw aria-hidden />
             Reset filters
-          </Button>
+          </ActionButton>
           <Button type="submit" size="lg">
             <Search aria-hidden />
             Apply and search

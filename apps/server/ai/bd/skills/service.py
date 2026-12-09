@@ -25,7 +25,12 @@ def _frontmatter(content: str) -> str | None:
 
 def _ensure_skill_metadata(content: str, local_skill_path: Path) -> str:
     if _frontmatter(content) is not None:
-        return content
+        name = local_skill_path.parent.name
+        return domain.with_langfuse_metadata(
+            content,
+            name=name,
+            description=domain.description_from_skill(content, name),
+        )
     local_content = local_skill_path.read_text(encoding="utf-8")
     metadata = _frontmatter(local_content)
     if metadata is None:
@@ -117,12 +122,14 @@ def files_for(agent_name: str) -> dict[str, dict[str, str]]:
 
     skill_directory = local_skill_path.parent
     skill_root = f"{params.VIRTUAL_ROOT}/{domain.folder_for(agent_name)}/"
-    files = {
-        f"{skill_root}{path.relative_to(skill_directory).as_posix()}": create_file_data(
-            path.read_text(encoding="utf-8"),
+    files: dict[str, dict[str, str]] = {}
+    for path in sorted(skill_directory.rglob("*.md")):
+        content = path.read_text(encoding="utf-8")
+        if path == local_skill_path:
+            content = _ensure_skill_metadata(content, local_skill_path)
+        files[f"{skill_root}{path.relative_to(skill_directory).as_posix()}"] = (
+            create_file_data(content)
         )
-        for path in sorted(skill_directory.rglob("*.md"))
-    }
 
     return files
 

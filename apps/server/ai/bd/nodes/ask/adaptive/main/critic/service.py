@@ -4,7 +4,7 @@ from __future__ import annotations
 import domains
 from . import patterns
 from .. import format_citations
-from ...... import agents, graphs, skills
+from ...... import agents, graphs
 
 import logging
 import re
@@ -202,7 +202,7 @@ async def verify_answer(
                 "claims": claim_payload,
                 "evidence": documents,
             },
-            skill_files=skills.service.files_for("ask_critic"),
+            skill_name="ask_critic",
         )
     except Exception as error:
         logger.exception("BD Ask answer verification failed")
@@ -235,10 +235,14 @@ async def verify_answer(
         review_by_index[review.claim_index] = review
     expected_indexes = set(range(len(claim_payload)))
     if set(review_by_index) != expected_indexes:
+        await domains.settings.llm_counter.service.bump_current_failure(
+            ValueError("BD Ask critic returned an incomplete claim review")
+        )
         return {
             "grounded": False,
             "confidence_score": 0.0,
             "verification_status": "incomplete_claim_review",
+            "verification_error_type": "IncompleteClaimReview",
             "verification_diagnostics": {
                 "claim_count": len(claim_payload),
                 "reviewed_claim_count": len(review_by_index),

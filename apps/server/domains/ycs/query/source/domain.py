@@ -262,7 +262,7 @@ def declared_neo4j_schema() -> dict[str, Any]:
     Property names confirmed by reading the YCS Neo4j index service.
     (lines 804-823) + the retriever's Cypher (`retriever/neo4j.py`)."""
     return {
-        "labels": ["__Entity__", "Document", "Video", "Channel"],
+        "labels": ["YCS", "__Entity__", "Document", "Video", "Channel"],
         "relationship_types": ["MENTIONS", "BELONGS_TO"],
         "node_properties": {
             "Video": [
@@ -328,6 +328,136 @@ def _strip_cypher_strings(query: str) -> str:
     return patterns.CYPHER_STRING.sub(" ", query)
 
 
+def _cypher_paren_end(query: str, start: int) -> int | None:
+    depth = 0
+    for index in range(start, len(query)):
+        if query[index] == "(":
+            depth += 1
+        elif query[index] == ")":
+            depth -= 1
+            if depth == 0:
+                return index
+    return None
+
+
+def _node_has_scope_label(node_pattern: str) -> bool:
+    brace_depth = 0
+    bracket_depth = 0
+    paren_depth = 0
+    index = 0
+    while index < len(node_pattern):
+        char = node_pattern[index]
+        if char == "{":
+            brace_depth += 1
+        elif char == "}":
+            brace_depth = max(0, brace_depth - 1)
+        elif char == "[":
+            bracket_depth += 1
+        elif char == "]":
+            bracket_depth = max(0, bracket_depth - 1)
+        elif char == "(":
+            paren_depth += 1
+        elif char == ")":
+            paren_depth = max(0, paren_depth - 1)
+        elif char == ":" and not (brace_depth or bracket_depth or paren_depth):
+            label_start = index + 1
+            while (
+                label_start < len(node_pattern) and node_pattern[label_start].isspace()
+            ):
+                label_start += 1
+            if label_start < len(node_pattern) and node_pattern[label_start] == "`":
+                label_end = node_pattern.find("`", label_start + 1)
+                label = (
+                    node_pattern[label_start + 1 : label_end] if label_end >= 0 else ""
+                )
+            else:
+                label_match = patterns.CYPHER_LABEL_IDENTIFIER.match(
+                    node_pattern, label_start
+                )
+                label = label_match.group(0) if label_match else ""
+            if label == params.NEO4J_SCOPE_LABEL:
+                return True
+        index += 1
+    return False
+
+
+def _cypher_match_end(query: str, start: int) -> int:
+    depths = {"(": 0, "[": 0, "{": 0}
+    closing = {")": "(", "]": "[", "}": "{"}
+    for index in range(start, len(query)):
+        if not any(depths.values()) and patterns.CYPHER_CLAUSE_BOUNDARY.match(
+            query, index
+        ):
+            return index
+        char = query[index]
+        if char in depths:
+            depths[char] += 1
+        elif char in closing:
+            opener = closing[char]
+            depths[opener] = max(0, depths[opener] - 1)
+    return len(query)
+
+
+def _cypher_match_has_scoped_nodes(query: str) -> tuple[bool, bool, bool]:
+    match_found = False
+    node_found = False
+    every_node_scoped = True
+    for clause in patterns.CYPHER_MATCH_CLAUSE.finditer(query):
+        match_found = True
+        start = clause.end()
+        end = _cypher_match_end(query, start)
+        segment = query[start:end]
+        for index, char in enumerate(segment):
+            if char != "(":
+                continue
+            prefix = segment[:index].rstrip()
+            if prefix and (prefix[-1].isalnum() or prefix[-1] in "_`"):
+                previous_identifier = patterns.CYPHER_IDENTIFIER.search(prefix)
+                if (
+                    previous_identifier
+                    and previous_identifier.group(0).upper() != "MATCH"
+                ):
+                    continue
+            close = _cypher_paren_end(segment, index)
+            if close is None:
+                return match_found, node_found, False
+            content = segment[index + 1 : close]
+            if content.lstrip().startswith("("):
+                continue
+            node_found = True
+            if not _node_has_scope_label(content):
+                every_node_scoped = False
+    return match_found, node_found, every_node_scoped
+
+
+def assert_cypher_ycs_scoped(query: str) -> None:
+    """Require every matched node to carry the YCS app marker label."""
+    scan = patterns.CYPHER_VALUE_STRING.sub(" ", query)
+    scan = patterns.CYPHER_LINE_COMMENT.sub(" ", scan)
+    scan = patterns.CYPHER_BLOCK_COMMENT.sub(" ", scan)
+    if patterns.CYPHER_PATTERN_COMPREHENSION.search(scan):
+        raise errors.QueryNotAllowed(
+            "Cypher pattern comprehensions are unavailable in YCS Query; use a scoped MATCH clause."
+        )
+    if patterns.CYPHER_VARIABLE_LENGTH_REL.search(
+        scan
+    ) or patterns.CYPHER_QUANTIFIED_REL.search(scan):
+        raise errors.QueryNotAllowed(
+            "Variable-length relationships are unavailable in YCS Query; use the scoped relationship patterns from the schema."
+        )
+    match_found, node_found, every_node_scoped = _cypher_match_has_scoped_nodes(scan)
+    if not match_found or not node_found:
+        raise errors.QueryNotAllowed(
+            f"YCS Neo4j queries must MATCH nodes with the :{params.NEO4J_SCOPE_LABEL} app label."
+        )
+    if not every_node_scoped:
+        raise errors.QueryNotAllowed(
+            f"Every Neo4j node pattern must include the :{params.NEO4J_SCOPE_LABEL} app label. "
+            f"Add :{params.NEO4J_SCOPE_LABEL} to each node in MATCH and OPTIONAL MATCH, "
+            "while preserving its schema labels."
+        )
+
+
 def assert_cypher_readonly(query: str) -> None:
     """Raise `errors.QueryNotAllowed` if the Cypher query looks like it writes.
 
@@ -352,18 +482,34 @@ def assert_cypher_readonly(query: str) -> None:
             f"Cypher contains write keyword(s): {', '.join(bad)}. "
             "The Query page is read-only — use MATCH / RETURN only.",
         )
+    if patterns.CYPHER_LOAD_CSV.search(scan):
+        raise errors.QueryNotAllowed(
+            "LOAD CSV is unavailable in the YCS Query workbench."
+        )
+    if patterns.CYPHER_USE_CLAUSE.search(scan):
+        raise errors.QueryNotAllowed(
+            "Switching Neo4j databases is unavailable in the YCS Query workbench."
+        )
+    if patterns.CYPHER_UNSCOPED_PATH_FN.search(scan):
+        raise errors.QueryNotAllowed(
+            "Existence and shortest-path pattern functions are unavailable in the YCS Query workbench."
+        )
     m = patterns.CYPHER_WRITE_PROC.search(scan)
     if m:
         raise errors.QueryNotAllowed(
-            f"Cypher calls a write/mutation procedure ({m.group(0).strip()}). "
-            "Only read procedures (db.labels(), db.schema.*, apoc.meta.*) "
-            "are allowed.",
+            f"Cypher calls a blocked write/mutation procedure ({m.group(0).strip()}).",
+        )
+    if patterns.CYPHER_CALL_PROCEDURE.search(scan):
+        raise errors.QueryNotAllowed(
+            "Cypher procedures are unavailable in the YCS Query workbench. "
+            "Read-only CALL { ... } subqueries are supported when every matched node is :YCS-scoped."
         )
     limit_match = patterns.CYPHER_LIMIT_VALUE.search(scan)
     if limit_match is None:
         raise errors.QueryNotAllowed(
             "Neo4j queries must include an explicit numeric LIMIT."
         )
+    assert_cypher_ycs_scoped(query)
 
 
 def parse_es_body(text: str) -> entities.ParsedESBody:
@@ -539,6 +685,27 @@ def raw_disallowed_response(backend: str, app: str, msg: str) -> dict[str, Any]:
         "ok": False,
         "error": msg,
     }
+
+
+def raw_execution_summary(result: dict[str, Any]) -> dict[str, Any]:
+    """Keep only bounded execution metadata for query history."""
+    duration = result.get("took_ms")
+    total = result.get("total")
+    hits = result.get("hits")
+    error = result.get("error")
+    summary: dict[str, Any] = {
+        "status": "succeeded" if result.get("ok") is True else "failed",
+        "duration_ms": min(
+            params.MAX_HISTORY_DURATION_MS,
+            max(0, int(duration)) if isinstance(duration, (int, float)) else 0,
+        ),
+        "returned_count": len(hits) if isinstance(hits, list) else 0,
+    }
+    if isinstance(total, int) and not isinstance(total, bool):
+        summary["result_count"] = max(0, total)
+    if result.get("ok") is not True and isinstance(error, str) and error.strip():
+        summary["error"] = error.strip()[: params.MAX_HISTORY_ERROR_CHARS]
+    return summary
 
 
 def translate_qdrant_body(body: dict[str, Any], operation: str) -> dict[str, Any]:

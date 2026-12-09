@@ -2,6 +2,6 @@
 
 from __future__ import annotations
 
-from . import domain, latex, params, patterns, service
+from . import domain, latex, params, patterns, service, epub
 
-__all__ = ["domain", "latex", "params", "patterns", "service"]
+__all__ = ["domain", "epub", "latex", "params", "patterns", "service"]

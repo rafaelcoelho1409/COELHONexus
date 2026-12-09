@@ -18,6 +18,7 @@ import { useDispatchPipeline } from "../hooks/use-dispatch-pipeline";
 import { useYcsOverlays } from "../hooks/use-overlays";
 import { pickerStatus, usePicker } from "../hooks/use-picker";
 import { INGEST_ALL_CONFIRM_ABOVE, type SourceMode, VIDEOS_BUFFER_STORAGE_KEY } from "../params";
+import { ActionButton } from "./action-button";
 import { ModeHint } from "./mode-hint";
 import { IngestBar, optionsSummary, StatusLine, TranscriptOptions } from "./options-bar";
 import { PasteSummary } from "./paste-summary";
@@ -140,10 +141,10 @@ export function VideosTab({
               Video IDs or URLs
             </Label>
             <div className="flex items-center gap-1">
-              <Button type="button" variant="ghost" size="lg" onClick={() => fileRef.current?.click()}>
+              <ActionButton type="button" onClick={() => fileRef.current?.click()}>
                 <Upload aria-hidden />
                 Upload .txt or .csv
-              </Button>
+              </ActionButton>
               <input
                 ref={fileRef}
                 type="file"
@@ -156,16 +157,14 @@ export function VideosTab({
                   event.currentTarget.value = ""; // so the same file can be chosen again
                 }}
               />
-              <Button
+              <ActionButton
                 type="button"
-                variant="ghost"
-                size="lg"
                 disabled={value === ""}
                 onClick={() => onChange("")}
               >
                 <Trash2 aria-hidden />
                 Clear
-              </Button>
+              </ActionButton>
             </div>
           </div>
           <textarea

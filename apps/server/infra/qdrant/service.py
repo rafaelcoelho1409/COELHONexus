@@ -91,8 +91,7 @@ async def close_qdrant() -> None:
 
 
 def span(operation: str, **attrs):
-    """`db.qdrant.<operation>` client span around a Qdrant call; `attrs` are extra span
-    attributes (`db.qdrant.collection_name`, ...)."""
+    """`db.qdrant.<operation>` client span around a Qdrant call."""
     return infra.opentelemetry.service.db_span("qdrant", operation, **attrs)
 
 
@@ -107,9 +106,9 @@ def operation_span(
     return span(
         operation,
         **{
-            "db.qdrant.collection_name": collection,
-            "db.qdrant.top_k": top_k,
-            "db.qdrant.channel_filter": channel_filter_count,
+            "db.collection.name": collection,
+            "coelhonexus.db.qdrant.top_k": top_k,
+            "coelhonexus.db.qdrant.channel_filter": channel_filter_count,
         },
     )
 
@@ -119,15 +118,15 @@ def upsert_span(*, collection: str, point_count: int):
     return span(
         "upsert",
         **{
-            "db.qdrant.collection_name": collection,
-            "db.qdrant.point_count": point_count,
+            "db.collection.name": collection,
+            "coelhonexus.db.qdrant.point_count": point_count,
         },
     )
 
 
 def admin_span(*, operation: str, collection: str | None = None):
     """Qdrant collection or alias administration span."""
-    return span(operation, **{"db.qdrant.collection_name": collection})
+    return span(operation, **{"db.collection.name": collection})
 
 
 # Public surface for the rest of the code (the re-exports are intentional).

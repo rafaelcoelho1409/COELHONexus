@@ -28,9 +28,9 @@ export function SearchConnections() {
           Search
         </h2>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-          Manage the search connection used by COELHO Nexus research features. BD Ask and Distill can use
-          the selected service when a research flow calls for outside information. Some connection checks
-          send a lightweight request that may count toward the service&apos;s usage.
+          Manage the search connection used by COELHO Nexus research features. BD Ask, YCS Ask, and
+          Distill can use the selected service when a research flow calls for outside information. Some
+          connection checks send a lightweight request that may count toward the service&apos;s usage.
         </p>
       </header>
 
@@ -156,15 +156,18 @@ function SearchProviderCard({
   testError: unknown;
   testResult: SearchTestResult | null;
   onSave: (
-    connection: { apiKey?: string },
+    connection: { apiKey?: string; endpoint?: string },
     onSaved: (settings: SearchSettings) => void,
   ) => void;
   onTest: () => void;
 }) {
   const [apiKey, setApiKey] = useState("");
+  const [endpoint, setEndpoint] = useState(provider.endpoint ?? "");
+  const isCustomMcp = provider.provider_id === "custom_mcp";
   const canRemoveKey = provider.has_key && provider.key_source === "user";
   const hasUnsavedKey = apiKey.trim().length > 0;
-  const hasUnsavedConnection = hasUnsavedKey;
+  const hasUnsavedEndpoint = isCustomMcp && endpoint.trim() !== (provider.endpoint ?? "");
+  const hasUnsavedConnection = hasUnsavedKey || hasUnsavedEndpoint;
   const prefix = `search-${provider.provider_id}`;
   const accountUrl = provider.account_url;
   const statusText = hasUnsavedConnection
@@ -194,7 +197,7 @@ function SearchProviderCard({
               {statusText}
             </span>
           </div>
-          {provider.endpoint ? (
+          {provider.endpoint && !isCustomMcp ? (
             <p className="mt-1 break-all font-mono text-xs text-muted-foreground">{provider.endpoint}</p>
           ) : null}
         </div>
@@ -213,8 +216,40 @@ function SearchProviderCard({
         ) : null}
       </div>
 
-      {provider.available ? (
+      {provider.available || isCustomMcp ? (
         <>
+          {isCustomMcp ? (
+            <div className="mt-4 grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-[6rem_minmax(0,1fr)] sm:items-start">
+              <Label htmlFor={`${prefix}-endpoint`} className="sm:h-9">
+                Endpoint URL
+              </Label>
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <Input
+                  id={`${prefix}-endpoint`}
+                  name={`${prefix}-endpoint`}
+                  type="url"
+                  autoComplete="url"
+                  value={endpoint}
+                  onChange={(event) => setEndpoint(event.target.value)}
+                  aria-describedby={
+                    saveError
+                      ? `${prefix}-endpoint-help ${prefix}-save-error`
+                      : `${prefix}-endpoint-help`
+                  }
+                  disabled={saving}
+                  className="h-9"
+                />
+                <span id={`${prefix}-endpoint-help`} className="text-xs text-muted-foreground">
+                  Streamable HTTP MCP endpoint. HTTPS is required, except for local and cluster
+                  services.
+                </span>
+                {hasUnsavedEndpoint ? (
+                  <span className="text-xs text-muted-foreground">Save the endpoint before testing.</span>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
           <div className="mt-4 grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-[6rem_minmax(0,1fr)] sm:items-start">
             <Label htmlFor={`${prefix}-key`} className="sm:h-9">
               API key
@@ -227,11 +262,21 @@ function SearchProviderCard({
                 autoComplete="new-password"
                 value={apiKey}
                 onChange={(event) => setApiKey(event.target.value)}
-                aria-describedby={`${prefix}-key-help`}
+                aria-describedby={
+                  saveError
+                    ? `${prefix}-key-help ${prefix}-save-error`
+                    : `${prefix}-key-help`
+                }
+                disabled={saving}
                 className="h-9"
               />
               <span id={`${prefix}-key-help`}>
                 <KeySummary provider={provider} />
+                {isCustomMcp ? (
+                  <span className="ml-1 text-xs text-muted-foreground">
+                    Optional key uses Bearer token authentication.
+                  </span>
+                ) : null}
               </span>
             </div>
             {hasUnsavedKey ? (
@@ -242,14 +287,46 @@ function SearchProviderCard({
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 sm:pl-[7rem]">
-            {hasUnsavedKey || canRemoveKey ? (
+            {hasUnsavedKey || hasUnsavedEndpoint ? (
               <SettingsActionButton
                 type="button"
                 disabled={saving}
                 aria-busy={saving}
-                onClick={() => onSave({ apiKey: hasUnsavedKey ? apiKey : "" }, () => setApiKey(""))}
+                onClick={() =>
+                  onSave(
+                    {
+                      ...(hasUnsavedKey ? { apiKey } : {}),
+                      ...(hasUnsavedEndpoint ? { endpoint: endpoint.trim() } : {}),
+                    },
+                    (settings) => {
+                      setApiKey("");
+                      if (hasUnsavedEndpoint) {
+                        const savedProvider = settings.providers.find(
+                          (item) => item.provider_id === provider.provider_id,
+                        );
+                        setEndpoint(savedProvider?.endpoint ?? "");
+                      }
+                    },
+                  )
+                }
               >
-                {saving ? "Saving…" : hasUnsavedKey ? "Save key" : "Remove key"}
+                {saving
+                  ? "Saving…"
+                  : hasUnsavedEndpoint
+                    ? hasUnsavedKey
+                      ? "Save connection"
+                      : "Save endpoint"
+                    : "Save key"}
+              </SettingsActionButton>
+            ) : null}
+            {!hasUnsavedKey && canRemoveKey ? (
+              <SettingsActionButton
+                type="button"
+                disabled={saving}
+                aria-busy={saving}
+                onClick={() => onSave({ apiKey: "" }, () => setApiKey(""))}
+              >
+                {saving ? "Saving…" : "Remove key"}
               </SettingsActionButton>
             ) : null}
             <SettingsActionButton
@@ -258,6 +335,7 @@ function SearchProviderCard({
                 !provider.available ||
                 testing ||
                 hasUnsavedKey ||
+                hasUnsavedEndpoint ||
                 (provider.key_required && !provider.has_key)
               }
               aria-busy={testing}
@@ -270,7 +348,11 @@ function SearchProviderCard({
       ) : null}
 
       {saveError ? (
-        <p role="alert" className="mt-2 text-sm text-destructive-text">
+        <p
+          id={`${prefix}-save-error`}
+          role="alert"
+          className="mt-2 text-sm text-destructive-text"
+        >
           Connection details could not be saved — {apiErrorMessage(saveError)}
         </p>
       ) : null}

@@ -14,6 +14,40 @@ from fastapi import Request
 logger = logging.getLogger(__name__)
 
 
+def _deduplicate_video_chunks(points: list[Any]) -> tuple[list[Any], int]:
+    """Keep the highest-ranked transcript chunk for each video."""
+    seen_video_ids: set[str] = set()
+    unique_points: list[Any] = []
+    duplicate_count = 0
+    for point in points:
+        payload = getattr(point, "payload", None) or {}
+        video_id = payload.get("video_id") if isinstance(payload, dict) else None
+        normalized_id = str(video_id).strip() if video_id is not None else ""
+        if normalized_id:
+            if normalized_id in seen_video_ids:
+                duplicate_count += 1
+                continue
+            seen_video_ids.add(normalized_id)
+        unique_points.append(point)
+    return unique_points, duplicate_count
+
+
+def _payload_includes_video_id(selector: Any) -> bool:
+    if selector is True:
+        return True
+    if isinstance(selector, str):
+        return selector == "video_id"
+    if isinstance(selector, (list, tuple, set)):
+        return "video_id" in selector
+    if isinstance(selector, dict):
+        included = selector.get("include")
+        excluded = selector.get("exclude") or []
+        return (
+            included is None or "video_id" in included
+        ) and "video_id" not in excluded
+    return False
+
+
 def _query_error_message(error: Exception, *, collection: str) -> str:
     """Turn a missing YCS collection into an actionable Query error."""
     message = str(error).replace("\\'", "'")
@@ -267,6 +301,23 @@ async def run_raw_query(
             f"`collection_name` override ignored; pinned to {collection!r}.",
         )
     body["collection_name"] = collection
+    deduplicate_video_results = (
+        app == params.APP_YCS
+        and op in {"search", "query_points"}
+        and _payload_includes_video_id(body.get("with_payload"))
+    )
+    if deduplicate_video_results:
+        requested_limit = int(body.get("limit", params.QDRANT_DEFAULT_LIMIT))
+        expanded_limit = min(
+            params.QDRANT_MAX_LIMIT,
+            requested_limit * params.QDRANT_VIDEO_SEARCH_OVERFETCH,
+        )
+        if expanded_limit > requested_limit:
+            body["limit"] = expanded_limit
+            notes.append(
+                f"Search fetched up to {expanded_limit} transcript chunks to return "
+                "distinct videos."
+            )
 
     try:
         with infra.qdrant.service.operation_span(
@@ -327,8 +378,17 @@ async def run_raw_query(
             notes=notes,
         )
 
+    points = list(results)
+    if deduplicate_video_results:
+        points, duplicate_count = _deduplicate_video_chunks(points)
+        if duplicate_count:
+            notes.append(
+                f"Collapsed {duplicate_count} lower-ranked transcript chunks; "
+                "showing the highest-ranked chunk for each video."
+            )
+
     projected: list[dict[str, Any]] = []
-    for p in results:
+    for p in points:
         payload = getattr(p, "payload", None) or {}
         pid = str(getattr(p, "id", ""))
         score = getattr(p, "score", None)

@@ -50,25 +50,27 @@ def _citation_snippet(document) -> str:
 
 
 def _format_structured_citations(state: dict) -> dict:
+    evidence_domain = domains.ycs.ask.ai.evidence.domain
     requested_order = list(
         dict.fromkeys(str(item) for item in state.get("evidence_ids") or [])
     )
     requested = set(requested_order)
-    documents = list(state.get("documents") or [])
+    documents = evidence_domain.documents_from_state(state.get("documents"))
+    pre_grade_documents = evidence_domain.documents_from_state(
+        state.get("pre_grade_documents")
+    )
     if state.get("generation_used_pre_grade_candidates"):
         documents = [
             document
-            for document in (
-                state.get("pre_grade_documents") or state.get("documents") or []
-            )
-            if domains.ycs.ask.ai.evidence.domain.evidence_id(document) in requested
+            for document in (pre_grade_documents or documents)
+            if evidence_domain.evidence_id(document) in requested
         ]
     selected = [
         item
         for item in documents
         if (
             state.get("grounded") is True
-            and domains.ycs.ask.ai.evidence.domain.evidence_id(item) in requested
+            and evidence_domain.evidence_id(item) in requested
         )
     ]
     video_citations: list[dict] = []
@@ -226,7 +228,7 @@ def _format_structured_citations(state: dict) -> dict:
         if corpus_wide:
             scope_documents = [
                 *documents,
-                *list(state.get("pre_grade_documents") or []),
+                *pre_grade_documents,
             ]
             graph_scope_video_count = max(
                 (

@@ -213,7 +213,7 @@ export const deleteBdIngestionBookIdAgenticRunsAgenticRunId = <ThrowOnError exte
 /**
  * Get Agentic Run
  *
- * Read queued/running/completed candidate status from its durable MinIO manifest.
+ * Read queued/running/completed candidate status from its durable RustFS manifest.
  */
 export const getBdIngestionBookIdAgenticRunsAgenticRunId = <ThrowOnError extends boolean = false>(options: Options<GetBdIngestionBookIdAgenticRunsAgenticRunIdData, ThrowOnError>): RequestResult<GetBdIngestionBookIdAgenticRunsAgenticRunIdResponses, GetBdIngestionBookIdAgenticRunsAgenticRunIdErrors, ThrowOnError> => (options.client ?? client).get<GetBdIngestionBookIdAgenticRunsAgenticRunIdResponses, GetBdIngestionBookIdAgenticRunsAgenticRunIdErrors, ThrowOnError>({ url: '/api/v1/bd/ingestion/{book_id}/agentic/runs/{agentic_run_id}', ...options });
 
@@ -607,7 +607,7 @@ export const getYcsAskUsageThreadId = <ThrowOnError extends boolean = false>(opt
 /**
  * Get Channel Videos
  *
- * Extract all channel videos → ES (Celery). `max_results=0` fetches ALL videos.
+ * Queue extraction for every channel video and store it in Elasticsearch.
  */
 export const postYcsIngestionChannel = <ThrowOnError extends boolean = false>(options: Options<PostYcsIngestionChannelData, ThrowOnError>): RequestResult<PostYcsIngestionChannelResponses, PostYcsIngestionChannelErrors, ThrowOnError> => (options.client ?? client).post<PostYcsIngestionChannelResponses, PostYcsIngestionChannelErrors, ThrowOnError>({
     url: '/api/v1/ycs/ingestion/channel',
@@ -716,9 +716,9 @@ export const getYcsIngestionPipelineExtractIdLlmCounters = <ThrowOnError extends
  *
  * 2026-09-13: aggregator counterpart to `task_status` above, for
  * the Videos pipeline's per-video streaming fan-out (Neo4j/Qdrant no
- * longer map to one Celery task id — see `pipeline_task.service`'s
+ * longer map to one Celery task id — see `source.runtime.pipeline.service`'s
  * docstring). Synthesizes the SAME `{task_id, state, meta, result,
- * error}` shape `task_status` returns from Redis counters instead of
+ * error}` shape `task_status` returns from Valkey counters instead of
  * one `AsyncResult`, so `pipeline_panel.js`'s existing bar-rendering
  * code (`_setBar`/`_phasePct`/`_phaseLabel`/`_successHint`) needs no
  * changes beyond routing the qdrant/neo4j bars to this endpoint
@@ -729,7 +729,7 @@ export const getYcsIngestionPipelineExtractIdStreamPhase = <ThrowOnError extends
 /**
  * Get Playlist Videos
  *
- * Extract all playlist videos → ES (Celery). `max_results=0` fetches ALL videos.
+ * Queue extraction for every playlist video and store it in Elasticsearch.
  */
 export const postYcsIngestionPlaylist = <ThrowOnError extends boolean = false>(options: Options<PostYcsIngestionPlaylistData, ThrowOnError>): RequestResult<PostYcsIngestionPlaylistResponses, PostYcsIngestionPlaylistErrors, ThrowOnError> => (options.client ?? client).post<PostYcsIngestionPlaylistResponses, PostYcsIngestionPlaylistErrors, ThrowOnError>({
     url: '/api/v1/ycs/ingestion/playlist',
@@ -786,7 +786,7 @@ export const postYcsIngestionVideos = <ThrowOnError extends boolean = false>(opt
  * Get Videos Pipeline
  *
  * Full 3-phase pipeline (extract → Qdrant → Neo4j → invalidate). Chained at the API layer so
- * each phase reports its own progress. Snapshots params to Redis to enable Rerun.
+ * each phase reports its own progress. Snapshots params to Valkey to enable Rerun.
  */
 export const postYcsIngestionVideosPipeline = <ThrowOnError extends boolean = false>(options: Options<PostYcsIngestionVideosPipelineData, ThrowOnError>): RequestResult<PostYcsIngestionVideosPipelineResponses, PostYcsIngestionVideosPipelineErrors, ThrowOnError> => (options.client ?? client).post<PostYcsIngestionVideosPipelineResponses, PostYcsIngestionVideosPipelineErrors, ThrowOnError>({
     url: '/api/v1/ycs/ingestion/videos/pipeline',
@@ -807,7 +807,7 @@ export const postYcsIngestionVideosPipelineExtractIdReplayNodeId = <ThrowOnError
 /**
  * Rerun Videos Pipeline
  *
- * Re-fire the 3-phase chain from the Redis snapshot of a prior dispatch (24h TTL).
+ * Re-fire the 3-phase chain from the Valkey snapshot of a prior dispatch (24h TTL).
  * Phase A skips existing ES transcripts; Phase B re-upserts (idempotent); Phase C skips tagged video_ids.
  */
 export const postYcsIngestionVideosPipelineExtractIdRerun = <ThrowOnError extends boolean = false>(options: Options<PostYcsIngestionVideosPipelineExtractIdRerunData, ThrowOnError>): RequestResult<PostYcsIngestionVideosPipelineExtractIdRerunResponses, PostYcsIngestionVideosPipelineExtractIdRerunErrors, ThrowOnError> => (options.client ?? client).post<PostYcsIngestionVideosPipelineExtractIdRerunResponses, PostYcsIngestionVideosPipelineExtractIdRerunErrors, ThrowOnError>({ url: '/api/v1/ycs/ingestion/videos/pipeline/{extract_id}/rerun', ...options });
@@ -816,14 +816,14 @@ export const postYcsIngestionVideosPipelineExtractIdRerun = <ThrowOnError extend
  * Get Videos Pipeline State
  *
  * Return the saved dispatch state for a pipeline. Used to rehydrate `video_ids`+`phases` after
- * page refresh or cross-tab navigation. 404 after the 24h Redis TTL.
+ * page refresh or cross-tab navigation. 404 after the 24h Valkey TTL.
  */
 export const getYcsIngestionVideosPipelineExtractIdState = <ThrowOnError extends boolean = false>(options: Options<GetYcsIngestionVideosPipelineExtractIdStateData, ThrowOnError>): RequestResult<GetYcsIngestionVideosPipelineExtractIdStateResponses, GetYcsIngestionVideosPipelineExtractIdStateErrors, ThrowOnError> => (options.client ?? client).get<GetYcsIngestionVideosPipelineExtractIdStateResponses, GetYcsIngestionVideosPipelineExtractIdStateErrors, ThrowOnError>({ url: '/api/v1/ycs/ingestion/videos/pipeline/{extract_id}/state', ...options });
 
 /**
  * Stop Videos Pipeline
  *
- * Cooperatively cancel `extract_id`: sets a Redis flag `domains.ycs.ingestion.ai.task.extract_videos`'
+ * Cooperatively cancel `extract_id`: sets a Valkey flag `domains.ycs.ingestion.ai.task.extract_videos`'
  * Playwright chunk loop and `ingest_to_neo4j`'s retry-pass loop poll at safe
  * checkpoints, then revokes (non-terminating) any phase/per-video task still
  * queued but not yet started. Preserves SUCCESS-state phases; idempotent
@@ -831,7 +831,7 @@ export const getYcsIngestionVideosPipelineExtractIdState = <ThrowOnError extends
  *
  * 2026-09-14: no longer sends SIGTERM to already-running tasks — that
  * was observed live to wedge Celery's prefork pool (see
- * `pipeline_task.service.revoke_pipeline_phases` docstring for the
+ * `source.runtime.pipeline.service.revoke_pipeline_phases` docstring for the
  * full incident). A task already past its last checkpoint when Stop
  * is clicked finishes that unit of work (one Playwright chunk of up
  * to 10 videos, or one Neo4j retry pass) before noticing the flag —
@@ -1062,8 +1062,8 @@ export const getYcsSourceVideosFacets = <ThrowOnError extends boolean = false>(o
 /**
  * Preview Videos
  *
- * yt-dlp metadata fetch for a comma-separated `ids=` list. Same shared enumeration response shape
- * as channel/playlist so picker.js renders all three tabs with one shared module.
+ * Fetch yt-dlp metadata for comma-separated IDs using the shared
+ * channel and playlist enumeration response shape.
  */
 export const getYcsSourceVideosPreview = <ThrowOnError extends boolean = false>(options: Options<GetYcsSourceVideosPreviewData, ThrowOnError>): RequestResult<GetYcsSourceVideosPreviewResponses, GetYcsSourceVideosPreviewErrors, ThrowOnError> => (options.client ?? client).get<GetYcsSourceVideosPreviewResponses, GetYcsSourceVideosPreviewErrors, ThrowOnError>({ url: '/api/v1/ycs/source/videos/preview', ...options });
 

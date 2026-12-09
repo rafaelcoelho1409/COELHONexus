@@ -16,7 +16,7 @@ class SearchProvider:
     key_required: bool = True
 
 
-# Public settings catalog. Private MCP descriptors stay in service.py.
+# Public settings catalog.
 PROVIDERS: tuple[SearchProvider, ...] = (
     SearchProvider(
         provider_id="linkup",
@@ -109,9 +109,18 @@ PROVIDERS: tuple[SearchProvider, ...] = (
         key_env="SERPAPI_API_KEY",
         required_search_tools=(),
     ),
+    SearchProvider(
+        provider_id="custom_mcp",
+        name="Custom MCP",
+        endpoint=None,
+        account_url=None,
+        key_env="COELHO_SEARCH_API_KEY",
+        required_search_tools=(),
+        key_required=False,
+    ),
 )
 
 SEARCH_REQUEST_TIMEOUT_S = 12.0
 MAX_DISCOVERED_TOOLS = 40
 MCP_SCHEMA_CHECK_VERSION = 1
-MCP_PROVIDER_IDS = frozenset({"parallel"})
+MCP_PROVIDER_IDS = frozenset({"parallel", "custom_mcp"})

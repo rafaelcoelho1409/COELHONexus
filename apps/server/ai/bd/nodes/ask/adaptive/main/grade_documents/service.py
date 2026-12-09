@@ -3,7 +3,7 @@
 from __future__ import annotations
 import logging
 import domains
-from ...... import agents, graphs, skills
+from ...... import agents, graphs
 
 from langgraph.runtime import Runtime
 
@@ -66,7 +66,7 @@ async def grade_evidence(
                     for item in documents
                 ],
             },
-            skill_files=skills.service.files_for("ask_grader"),
+            skill_name="ask_grader",
         )
         relevant_by_id = {
             str(item.get("id")): item for item in documents if item.get("id")

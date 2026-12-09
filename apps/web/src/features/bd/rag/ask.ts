@@ -19,11 +19,17 @@ type AskStageView = { status: AskStageStatus; action: string };
 type AskDeepCard = {
   question: string;
   status: "queued" | "done";
+  supported: boolean | null;
   answer: string;
   evidencePreview: string;
   retrievalSources: string[];
 };
-export type AskDeep = { banner: string | null; planText: string; cards: AskDeepCard[] };
+export type AskDeep = {
+  banner: string | null;
+  planText: string;
+  coverage: string | null;
+  cards: AskDeepCard[];
+};
 export type UsageTotal = { calls: number; tokens_in: number; tokens_out: number };
 export type AskGraphState = {
   route: string;
@@ -188,6 +194,22 @@ function failActiveStage(stages: Record<AskStageId, AskStageView>): Record<AskSt
   return next;
 }
 
+function failAtStage(
+  stages: Record<AskStageId, AskStageView>,
+  failedStage: string,
+): Record<AskStageId, AskStageView> {
+  if (!(failedStage in STAGE_INDEX)) return failActiveStage(stages);
+  const target = failedStage as AskStageId;
+  const targetIndex = STAGE_INDEX[target];
+  const next = {} as Record<AskStageId, AskStageView>;
+  for (const id of Object.keys(stages) as AskStageId[]) {
+    if (STAGE_INDEX[id] < targetIndex) next[id] = DONE;
+    else if (id === target) next[id] = FAILED;
+    else next[id] = SKIPPED;
+  }
+  return next;
+}
+
 /** Drops the stale action labels of every other stage (only the active one keeps its live verb). */
 function withAction(
   stages: Record<AskStageId, AskStageView>,
@@ -248,7 +270,7 @@ const NODE_ACTION_TEXT: Partial<Record<string, string>> = {
   synthesize: "Synthesizing findings",
   check_hallucination: "Verifying grounding",
   format_citations: "Formatting citations",
-  critic: "Assessing confidence",
+  critic: "Assessing claim support",
 };
 
 function deepPlanBanner(count: number): string {
@@ -256,7 +278,7 @@ function deepPlanBanner(count: number): string {
 }
 
 function deepConfidenceBanner(confidence: number): string {
-  return `Critic confidence ${(confidence * 100).toFixed(0)}%`;
+  return `Claim support confidence ${(confidence * 100).toFixed(0)}%`;
 }
 
 function deepSynthBanner(): string {
@@ -305,6 +327,7 @@ function withSubAnswer(
   turn: AskTurn,
   question: string,
   answer: string,
+  supported: boolean | null,
   evidencePreview: string,
   retrievalSources: string[],
 ): AskTurn {
@@ -318,6 +341,7 @@ function withSubAnswer(
           ? {
               ...card,
               answer,
+              supported,
               evidencePreview: evidencePreview || card.evidencePreview,
               retrievalSources: retrievalSources.length
                 ? retrievalSources
@@ -341,7 +365,9 @@ export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
     const stages = failed
       ? graph.route === "conversation"
         ? conversationStages(turn.stages, externalSearchVisited)
-        : turn.stages
+        : event.failure_stage
+          ? failAtStage(turn.stages, event.failure_stage)
+          : turn.stages
       : graph.route === "conversation"
         ? conversationStages(stageMark(turn.stages, "generate", "done"), externalSearchVisited)
         : stageMark(turn.stages, "verify", "done");
@@ -424,6 +450,12 @@ export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
       next = { ...next, deep: { ...next.deep, banner: deepConfidenceBanner(event.confidence_score) } };
     }
   }
+  if (event.retrieval_coverage && next.deep) {
+    next = {
+      ...next,
+      deep: { ...next.deep, coverage: event.retrieval_coverage },
+    };
+  }
   if (event.citations?.length) next = { ...next, citations: [...event.citations] };
   if (event.sub_questions?.length) {
     next = {
@@ -431,9 +463,11 @@ export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
       deep: {
         banner: deepPlanBanner(event.sub_questions.length),
         planText: event.research_plan ?? "",
+        coverage: null,
         cards: event.sub_questions.map((question) => ({
           question,
           status: "queued",
+          supported: null,
           answer: "",
           evidencePreview: "",
           retrievalSources: [],
@@ -464,6 +498,7 @@ export function applyAskEvent(turn: AskTurn, event: AskEvent): AskTurn {
         next,
         result.sub_question,
         result.answer,
+        result.supported ?? null,
         result.evidence_preview,
         result.retrieval_sources,
       );
@@ -699,9 +734,11 @@ export function turnFromHistory(row: HistoryRow): AskTurn {
               ? deepConfidenceBanner(deep.confidence_score)
               : deepPlanBanner(deep?.sub_questions.length ?? 0),
           planText: deep?.research_plan ?? "",
+          coverage: ts?.retrieval_coverage ?? null,
           cards: (deep?.sub_questions ?? []).map((sq) => ({
             question: sq.question,
             status: sq.status === "done" ? ("done" as const) : ("queued" as const),
+            supported: sq.supported ?? null,
             answer: sq.answer ?? sq.answer_preview ?? "",
             evidencePreview: sq.evidence_preview ?? "",
             retrievalSources: sq.retrieval_sources ?? [],
@@ -760,7 +797,10 @@ export function statusFromEvent(prev: AskStatus, event: AskEvent): AskStatus {
     return { text: "Preparing a direct conversation reply.", tone: "running" };
   }
   if (event.confidence_score != null) {
-    return { text: `Confidence: ${(event.confidence_score * 100).toFixed(0)}%`, tone: "running" };
+    return {
+      text: `Claim support confidence: ${(event.confidence_score * 100).toFixed(0)}%`,
+      tone: "running",
+    };
   }
   if (event.documents != null && event.document_count != null) {
     return { text: `Retrieved ${event.document_count} document(s).`, tone: "running" };

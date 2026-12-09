@@ -158,15 +158,13 @@ async def close_neo4j() -> None:
 
 
 def span(operation: str, **attrs):
-    """`db.neo4j.<operation>` client span around a Cypher call; a `db.statement` should
-    be a short summary, not the raw statement, to keep spans small and avoid leaking
-    parameter values."""
+    """`db.neo4j.<operation>` client span around a Cypher call."""
     return infra.opentelemetry.service.db_span("neo4j", operation, **attrs)
 
 
 def query_span(*, operation: str, statement_summary: str | None = None):
     """Neo4j query span; use a summary rather than raw statements or parameters."""
-    return span(operation, **{"db.statement": statement_summary})
+    return span(operation, **{"db.query.text": statement_summary})
 
 
 # Public surface for the rest of the code (the type re-exports are intentional).

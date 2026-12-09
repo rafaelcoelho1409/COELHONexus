@@ -58,6 +58,7 @@ const askSubQuestionSchema = z.looseObject({
   status: z.string().catch("queued"),
   answer: z.string().nullish().catch(null),
   answer_preview: z.string().nullish().catch(null),
+  supported: z.boolean().nullish().catch(null),
   evidence_preview: z.string().nullish().catch(null),
   retrieval_sources: z.array(z.string()).catch([]),
 });
@@ -72,6 +73,7 @@ const subResultSchema = z.looseObject({
 const subAnswerSchema = z.looseObject({
   sub_question: z.string().catch(""),
   answer: z.string().catch(""),
+  supported: z.boolean().nullish().catch(null),
   evidence_preview: z.string().catch(""),
   retrieval_sources: z.array(z.string()).catch([]),
 });
@@ -100,6 +102,13 @@ const thinkingStateSchema = z.looseObject({
     .catch(null),
   graph: askGraphStateSchema.nullish().catch(null),
   book_id: z.string().nullish().catch(null),
+  retrieval_coverage: z.string().nullish().catch(null),
+  generation_error_type: z.string().nullish().catch(null),
+  grading_error_type: z.string().nullish().catch(null),
+  verification_status: z.string().nullish().catch(null),
+  verification_error_type: z.string().nullish().catch(null),
+  failure_stage: z.string().nullish().catch(null),
+  failure_type: z.string().nullish().catch(null),
   external_search_status: z.string().nullish().catch(null),
   external_search_provider: z.string().nullish().catch(null),
   citations: z.array(citationSchema).nullish().catch(null),
@@ -128,6 +137,8 @@ export const askEventSchema = z.looseObject({
   turn_id: z.number().nullish().catch(null),
   mode: z.string().nullish().catch(null),
   intent: z.enum(["book", "conversation"]).nullish().catch(null),
+  failure_stage: z.string().nullish().catch(null),
+  retrieval_coverage: z.string().nullish().catch(null),
   external_search_status: z.string().nullish().catch(null),
   graph: askGraphStateSchema.nullish().catch(null),
   retrieval_sources: z.array(z.string()).nullish().catch(null),

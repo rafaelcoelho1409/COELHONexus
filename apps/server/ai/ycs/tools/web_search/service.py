@@ -1,40 +1,70 @@
-"""Call the keyless Parallel MCP endpoint for YCS Ask web evidence."""
+"""Call the selected Search MCP service for YCS Ask web evidence."""
 
 from __future__ import annotations
 import domains
 from . import domain, params
 
 import asyncio
+import hashlib
 import logging
 from typing import Any
+from uuid import uuid4
 
 
 logger = logging.getLogger(__name__)
 _client: Any = None
 _tool: Any = None
 _client_loop: asyncio.AbstractEventLoop | None = None
+_connection_fingerprint: str | None = None
+
+
+def _fingerprint_connection(connection: Any) -> str:
+    """Fingerprint connection settings without exposing credentials in logs."""
+    headers = "\n".join(
+        f"{name.casefold()}\0{value}"
+        for name, value in sorted(connection.headers.items())
+    )
+    value = f"{connection.provider_id}\0{connection.endpoint}\0{headers}"
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _drop_cached_connection() -> None:
+    global _client, _tool, _client_loop, _connection_fingerprint
+    _client = None
+    _tool = None
+    _client_loop = None
+    _connection_fingerprint = None
 
 
 async def _get_search_tool() -> Any | None:
-    """Build and cache the MCP search tool for the current event loop."""
-    global _client, _tool, _client_loop
+    """Build and cache a schema-compatible tool for the selected MCP service."""
+    global _client, _tool, _client_loop, _connection_fingerprint
     current_loop = asyncio.get_running_loop()
-    if _tool is not None and _client_loop is current_loop:
-        return _tool
-    if _client is not None and _client_loop is not current_loop:
-        logger.info(
-            "[ycs:web_search] event loop changed; dropping stale "
-            "Parallel MCP client and re-connecting"
-        )
-        _client = None
-        _tool = None
-        _client_loop = None
     try:
-        connection = domains.settings.mcp.entities.MCPConnection(
-            provider_id="parallel",
-            endpoint=params.PARALLEL_MCP_URL,
-            headers={},
+        connection = (
+            await domains.settings.search.service.resolve_default_mcp_connection_async()
         )
+        if connection is None:
+            _drop_cached_connection()
+            logger.info(
+                "[ycs:web_search] no tested default Search MCP service is available"
+            )
+            return None
+
+        fingerprint = _fingerprint_connection(connection)
+        if (
+            _tool is not None
+            and _client_loop is current_loop
+            and _connection_fingerprint == fingerprint
+        ):
+            return _tool
+        if _client is not None:
+            logger.info(
+                "[ycs:web_search] selected connection or event loop changed; "
+                "reconnecting"
+            )
+            _drop_cached_connection()
+
         _client = domains.settings.mcp.service.build_langchain_mcp_adapter(
             connection,
             timeout_s=params.SEARCH_TIMEOUT_S,
@@ -43,23 +73,46 @@ async def _get_search_tool() -> Any | None:
             tools = await asyncio.wait_for(
                 _client.list_tools(), timeout=params.SEARCH_TIMEOUT_S
             )
-        by_name = {tool.name: tool for tool in tools}
-        if "web_search" not in by_name:
-            raise RuntimeError(
-                f"Parallel MCP server has no 'web_search' tool (got: {list(by_name)})"
+        search_tools = [
+            tool
+            for tool in tools
+            if "search" in str(getattr(tool, "name", "")).casefold()
+        ]
+        search_tools.sort(
+            key=lambda tool: (
+                not str(getattr(tool, "name", "")).casefold().endswith("web_search"),
+                str(getattr(tool, "name", "")).casefold(),
             )
-        _tool = by_name["web_search"]
+        )
+        _tool = next(
+            (
+                tool
+                for tool in search_tools
+                if domains.settings.search.domain.search_arguments(
+                    tool, "search compatibility check", "settings-search-check"
+                )
+                is not None
+            ),
+            None,
+        )
+        if _tool is None:
+            _drop_cached_connection()
+            logger.warning(
+                "[ycs:web_search] selected Search MCP service has no compatible "
+                "search tool"
+            )
+            return None
         _client_loop = current_loop
+        _connection_fingerprint = fingerprint
         logger.info(
-            f"[ycs:web_search] connected to Parallel MCP — tool {_tool.name!r} ready"
+            f"[ycs:web_search] connected to selected Search MCP service — "
+            f"tool {_tool.name!r} ready"
         )
     except Exception as error:  # noqa: BLE001 - web evidence is best effort.
-        _client = None
-        _tool = None
-        _client_loop = None
+        _drop_cached_connection()
         logger.warning(
-            f"[ycs:web_search] Parallel MCP init failed — web fallback unavailable "
-            f"this call: {type(error).__name__}: {error}"
+            "[ycs:web_search] Search MCP initialization failed — web fallback "
+            f"unavailable this call: {type(error).__name__}"
         )
         return None
     return _tool
@@ -76,12 +129,17 @@ async def search_web_detailed(
         tool = await _get_search_tool()
         if tool is None:
             return {"status": "failed", "context": "", "citations": []}
-        args: dict[str, Any] = {
-            "search_queries": [question],
-            "objective": question,
-        }
-        if session_id:
-            args["session_id"] = session_id[:100]
+        args = domains.settings.search.domain.search_arguments(
+            tool,
+            question,
+            session_id or uuid4().hex,
+        )
+        if args is None:
+            logger.warning(
+                "[ycs:web_search] selected Search MCP tool no longer supports "
+                "the advertised search schema"
+            )
+            return {"status": "failed", "context": "", "citations": []}
         raw = await asyncio.wait_for(
             tool.ainvoke(args), timeout=params.SEARCH_TIMEOUT_S
         )
@@ -94,8 +152,7 @@ async def search_web_detailed(
         }
     except Exception as error:  # noqa: BLE001 - web evidence is best effort.
         logger.warning(
-            f"[ycs:web_search] search failed for {question[:80]!r}: "
-            f"{type(error).__name__}: {error}"
+            f"[ycs:web_search] search failed: {type(error).__name__}"
         )
         return {"status": "failed", "context": "", "citations": []}
 

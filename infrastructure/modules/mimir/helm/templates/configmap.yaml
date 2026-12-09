@@ -67,4 +67,5 @@ data:
       ingestion_burst_size: {{ $mimir.limits.ingestionBurstSize }}
       max_global_series_per_user: {{ $mimir.limits.maxGlobalSeriesPerUser }}
       max_global_series_per_metric: {{ $mimir.limits.maxGlobalSeriesPerMetric }}
+      max_global_exemplars_per_user: {{ $mimir.limits.maxGlobalExemplarsPerUser }}
       compactor_blocks_retention_period: {{ $mimir.retention | quote }}

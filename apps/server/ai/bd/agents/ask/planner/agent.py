@@ -11,7 +11,6 @@ from deepagents import (
     create_deep_agent,
     register_harness_profile,
 )
-from deepagents.backends import StateBackend
 from deepagents.profiles.harness import harness_profiles
 from langchain.agents.middleware import ModelCallLimitMiddleware
 from langchain.agents.structured_output import ToolStrategy
@@ -47,10 +46,14 @@ def planner(model=None):
     agent = create_deep_agent(
         model=model,
         tools=[],
-        system_prompt=prompts.ask.planner.prompts.get_system_prompt(),
+        system_prompt=(
+            prompts.ask.planner.prompts.get_system_prompt()
+            + "\n\n"
+            + skills.service.prompt_for("ask_planner")
+        ),
         middleware=[
             middlewares.middleware.ToolAllowlistMiddleware(
-                frozenset({schema.__name__, *skills.params.ALLOWED_TOOL_NAMES}),
+                frozenset({schema.__name__}),
             ),
             ModelCallLimitMiddleware(
                 run_limit=params.MAX_MODEL_CALLS,
@@ -58,9 +61,6 @@ def planner(model=None):
             ),
         ],
         response_format=ToolStrategy(schema=schema, handle_errors=False),
-        skills=[skills.domain.source_for("ask_planner")],
-        permissions=skills.service.permissions_for("ask_planner"),
-        backend=StateBackend(),
         name="bd_ask_planner",
     )
     tool_node = agent.nodes.get("tools")
@@ -69,7 +69,7 @@ def planner(model=None):
     if not isinstance(available_tools, dict):
         raise TypeError(error_message)
     unreviewed_tools = set(available_tools) - (
-        params.DEFAULT_TOOL_NAMES | skills.params.ALLOWED_TOOL_NAMES | {schema.__name__}
+        params.DEFAULT_TOOL_NAMES | {schema.__name__}
     )
     if unreviewed_tools:
         raise RuntimeError(f"{error_message}: {', '.join(sorted(unreviewed_tools))}")

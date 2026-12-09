@@ -911,6 +911,10 @@ async def get_phase_progress(
             completed_ids.append(vid)
         else:
             failed_ids.append(vid)
+        raw_error = entry.get("error")
+        if isinstance(raw_error, str) and not entry.get("error_breakdown"):
+            error_name = raw_error.split(":", 1)[0].strip() or "UnknownError"
+            error_breakdown[error_name] = error_breakdown.get(error_name, 0) + 1
         for key, val in entry.items():
             if key == "error_breakdown" and isinstance(val, dict):
                 for error_name, count in val.items():
@@ -930,17 +934,29 @@ async def get_phase_progress(
         # extract_videos hasn't finished dispatching — this phase hasn't
         # even started from the poller's point of view.
         return {"state": "PENDING", "meta": {}}
-    state = "SUCCESS" if finished >= total > 0 else "PROGRESS"
-    if total == 0:
-        # Nothing was ever dispatched to this phase (e.g. every video
-        # failed/had no transcript) — trivially done.
-        state = "SUCCESS"
-    if phase == "qdrant" and state == "SUCCESS":
+    unreported_count = max(
+        0,
+        total - len(completed_ids) - len(failed_ids),
+    )
+    if finished < total:
+        state = "PROGRESS"
+    else:
+        if unreported_count:
+            error_breakdown["UnreportedOutcome"] = (
+                error_breakdown.get("UnreportedOutcome", 0) + unreported_count
+            )
+        if failed_ids or unreported_count:
+            state = "PARTIAL" if completed_ids else "FAILURE"
+        else:
+            # Includes a genuinely empty phase (total == 0).
+            state = "SUCCESS"
+    terminal_states = {"SUCCESS", "PARTIAL", "FAILURE"}
+    if phase == "qdrant" and state in terminal_states:
         # 2026-09-14: the per-video counter reaching `total` happens the
         # INSTANT the last video's `mark_video_done` call returns — which
         # is BEFORE `ingestion.source.indexes.qdrant_index.service._flush_buffer`'s drain of
         # whatever's still buffered even STARTS, let alone finishes.
-        # Reporting SUCCESS at that instant showed a "Done" bar while a
+        # Reporting a terminal state at that instant showed a "Done" bar while a
         # slow embedding call was still running, with no signal that
         # stopping the run would silently kill it mid-write (observed
         # live: a Stop aimed at the unrelated Neo4j phase SIGTERM'd an
@@ -958,7 +974,7 @@ async def get_phase_progress(
                 state = "PROGRESS"
         except Exception:
             pass
-    if phase == "neo4j" and state == "SUCCESS":
+    if phase == "neo4j" and state in terminal_states:
         # 2026-09-15: mirrors the qdrant-draining downgrade above —
         # `finished >= total` flips the instant the last video/
         # partition-group's `mark_video_done` returns, but
@@ -1025,6 +1041,8 @@ async def get_phase_progress(
             "total": total,
             "completed_ids": completed_ids,
             "failed_ids": failed_ids,
+            "unreported_count": unreported_count,
+            "error_breakdown": error_breakdown,
             # 2026-09-15: PIECE-level (partitions counted individually)
             # counterpart to current/total above — only present once
             # `extract_videos` has corrected the piece total (see
@@ -1066,6 +1084,7 @@ async def get_phase_progress(
             "total_transcripts": len(completed_ids),
             **numeric_totals,
             **({"error_breakdown": error_breakdown} if error_breakdown else {}),
+            "unreported_count": unreported_count,
             **(
                 {
                     "piece_current": min(piece_finished, piece_total),
@@ -1075,6 +1094,6 @@ async def get_phase_progress(
                 else {}
             ),
         }
-        if state == "SUCCESS"
+        if state in terminal_states
         else None,
     }

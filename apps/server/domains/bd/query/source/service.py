@@ -114,7 +114,7 @@ async def list_query_history(
     await _ensure_query_history_table(pg_url)
     with infra.postgres.service.span(
         "select",
-        **{"db.postgres.table": keys.HISTORY_TABLE_NAME},
+        **{"db.collection.name": keys.HISTORY_TABLE_NAME},
     ):
         async with await infra.postgres.service.connect(pg_url) as connection:
             filters: list[str] = []
@@ -156,7 +156,7 @@ async def save_query_history(
     await _ensure_query_history_table(pg_url)
     with infra.postgres.service.span(
         "insert",
-        **{"db.postgres.table": keys.HISTORY_TABLE_NAME},
+        **{"db.collection.name": keys.HISTORY_TABLE_NAME},
     ):
         async with await infra.postgres.service.connect(pg_url) as connection:
             result = await connection.execute(
@@ -175,7 +175,7 @@ async def delete_query_history(pg_url: str, entry_id: int) -> int:
     await _ensure_query_history_table(pg_url)
     with infra.postgres.service.span(
         "delete",
-        **{"db.postgres.table": keys.HISTORY_TABLE_NAME},
+        **{"db.collection.name": keys.HISTORY_TABLE_NAME},
     ):
         async with await infra.postgres.service.connect(pg_url) as connection:
             result = await connection.execute(
@@ -190,7 +190,7 @@ async def _ensure_query_history_table(pg_url: str) -> None:
     """Create the BD Query history table and its indexes when first needed."""
     with infra.postgres.service.span(
         "bootstrap",
-        **{"db.postgres.table": keys.HISTORY_TABLE_NAME},
+        **{"db.collection.name": keys.HISTORY_TABLE_NAME},
     ):
         async with await infra.postgres.service.connect(
             pg_url, autocommit=True

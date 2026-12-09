@@ -1,6 +1,6 @@
 "use client";
 
-/** Saved queries for the current backend (every successful Run is recorded, a repeat of the same query once): restore
+/** Saved queries for the current backend (every Run is recorded): restore
  * one into the editor, or delete it. The same query run several times shows as one entry with its run count. */
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -13,7 +13,7 @@ import { groupHistory, whenLabel } from "../query";
 import { ActionButton } from "./action-button";
 import { SideSheet } from "./side-sheet";
 
-/** The cache key — a successful Run invalidates it so the sheet is current the next time it opens. */
+/** The cache key — a Run invalidates it so the sheet is current the next time it opens. */
 export function queryHistoryKey(backend: QueryBackend): readonly string[] {
   return ["ycs", "query", "history", backend];
 }
@@ -57,9 +57,7 @@ export function QueryHistorySheet({
       ) : history.isError ? (
         <div role="alert" className="flex flex-col items-start gap-2">
           <p className="text-sm text-destructive-text">History could not be loaded.</p>
-          <ActionButton onClick={() => void history.refetch()}>
-            Retry
-          </ActionButton>
+          <ActionButton onClick={() => void history.refetch()}>Retry</ActionButton>
         </div>
       ) : entries.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nothing saved yet — run a query and it shows up here.</p>
@@ -72,6 +70,33 @@ export function QueryHistorySheet({
                 {whenLabel(entry.created_at)}
                 {entry.runs > 1 ? ` · run ${entry.runs} times` : ""}
               </p>
+              {entry.execution_summary ? (
+                <p
+                  className={`mt-1 text-xs ${
+                    entry.execution_summary.status === "succeeded"
+                      ? "text-success-text"
+                      : "text-destructive-text"
+                  }`}
+                >
+                  {entry.execution_summary.status === "succeeded" ? "Succeeded" : "Failed"}
+                  {` · ${entry.execution_summary.duration_ms} ms`}
+                  {` · ${entry.execution_summary.returned_count} returned`}
+                  {entry.execution_summary.result_count != null &&
+                  entry.execution_summary.result_count !== entry.execution_summary.returned_count
+                    ? ` of ${entry.execution_summary.result_count}`
+                    : ""}
+                </p>
+              ) : null}
+              {entry.execution_summary?.error ? (
+                <p className="mt-1 text-xs text-destructive-text break-words">
+                  {entry.execution_summary.error}
+                </p>
+              ) : null}
+              {entry.trace_id ? (
+                <p className="mt-1 font-mono text-xs text-muted-foreground break-all">
+                  Trace ID: {entry.trace_id}
+                </p>
+              ) : null}
               <pre className="mt-2 line-clamp-4 rounded-sm bg-muted p-2 font-mono text-xs break-words whitespace-pre-wrap">
                 {entry.body}
               </pre>
@@ -84,9 +109,7 @@ export function QueryHistorySheet({
                 >
                   Restore
                 </ActionButton>
-                <ActionButton onClick={() => void remove(entry.ids)}>
-                  Delete
-                </ActionButton>
+                <ActionButton onClick={() => void remove(entry.ids)}>Delete</ActionButton>
               </div>
             </li>
           ))}

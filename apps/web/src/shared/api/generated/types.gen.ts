@@ -2569,6 +2569,30 @@ export type ResearchChapterResult = {
      * Error Type
      */
     error_type?: string | null;
+    /**
+     * Query Limit Reached
+     */
+    query_limit_reached?: boolean;
+    /**
+     * Retry Attempts
+     */
+    retry_attempts?: number;
+    /**
+     * Candidate Source Count
+     */
+    candidate_source_count?: number;
+    /**
+     * Filtered Source Count
+     */
+    filtered_source_count?: number;
+    /**
+     * Filter Status
+     */
+    filter_status?: 'complete' | 'not_needed' | 'unavailable';
+    /**
+     * Filter Rejections
+     */
+    filter_rejections?: Array<ResearchSourceRejection>;
 };
 
 /**
@@ -2607,6 +2631,18 @@ export type ResearchContext = {
      * Chapters With Sources
      */
     chapters_with_sources?: number;
+    /**
+     * Candidate Source Count
+     */
+    candidate_source_count?: number;
+    /**
+     * Filtered Source Count
+     */
+    filtered_source_count?: number;
+    /**
+     * Query Limit Reached Chapters
+     */
+    query_limit_reached_chapters?: number;
     /**
      * Chapters Skipped By Budget
      */
@@ -2731,6 +2767,26 @@ export type ResearchSource = {
      * Full Text Accessed At
      */
     full_text_accessed_at?: number | null;
+};
+
+/**
+ * ResearchSourceRejection
+ *
+ * A short, auditable reason a search candidate was withheld.
+ */
+export type ResearchSourceRejection = {
+    /**
+     * Source Id
+     */
+    source_id: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Reason
+     */
+    reason: string;
 };
 
 /**
@@ -3016,7 +3072,7 @@ export type SearchDefaultBody = {
     /**
      * Provider Id
      */
-    provider_id?: 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi' | null;
+    provider_id?: 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi' | 'custom_mcp' | null;
 };
 
 /**
@@ -3027,6 +3083,10 @@ export type SearchProviderBody = {
      * Api Key
      */
     api_key?: string | null;
+    /**
+     * Endpoint
+     */
+    endpoint?: string | null;
 };
 
 /**
@@ -3036,7 +3096,7 @@ export type SearchProviderView = {
     /**
      * Provider Id
      */
-    provider_id: 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi';
+    provider_id: 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi' | 'custom_mcp';
     /**
      * Name
      */
@@ -3215,7 +3275,7 @@ export type SearchSettingsView = {
     /**
      * Default Provider
      */
-    default_provider: 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi' | null;
+    default_provider: 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi' | 'custom_mcp' | null;
     /**
      * Providers
      */
@@ -3233,7 +3293,7 @@ export type SearchTestResult = {
     /**
      * Provider Id
      */
-    provider_id: 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi';
+    provider_id: 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi' | 'custom_mcp';
     /**
      * Latency Ms
      */
@@ -5969,7 +6029,7 @@ export type PutSettingsSearchProviderIdData = {
         /**
          * Provider Id
          */
-        provider_id: 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi';
+        provider_id: 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi' | 'custom_mcp';
     };
     query?: never;
     url: '/api/v1/settings/search/{provider_id}';
@@ -5999,7 +6059,7 @@ export type PostSettingsSearchProviderIdTestData = {
         /**
          * Provider Id
          */
-        provider_id: 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi';
+        provider_id: 'linkup' | 'you' | 'parallel' | 'exa' | 'geekflare' | 'tavily' | 'tinyfish' | 'firecrawl' | 'serper' | 'jina' | 'serpapi' | 'custom_mcp';
     };
     query?: never;
     url: '/api/v1/settings/search/{provider_id}/test';
@@ -6032,7 +6092,7 @@ export type PostYcsAskEndpointPingData = {
 
 export type PostYcsAskEndpointPingResponses = {
     /**
-     * Response Post Ycs Agents Endpoint Ping
+     * Response Post Ycs Ask Endpoint Ping
      *
      * Successful Response
      */
@@ -6061,7 +6121,7 @@ export type PostYcsAskFeedbackError = PostYcsAskFeedbackErrors[keyof PostYcsAskF
 
 export type PostYcsAskFeedbackResponses = {
     /**
-     * Response Post Ycs Agents Feedback
+     * Response Post Ycs Ask Feedback
      *
      * Successful Response
      */
@@ -6095,7 +6155,7 @@ export type GetYcsAskHistoryThreadIdError = GetYcsAskHistoryThreadIdErrors[keyof
 
 export type GetYcsAskHistoryThreadIdResponses = {
     /**
-     * Response Get Ycs Agents History Thread Id
+     * Response Get Ycs Ask History Thread Id
      *
      * Successful Response
      */
@@ -6124,7 +6184,7 @@ export type PostYcsAskSearchError = PostYcsAskSearchErrors[keyof PostYcsAskSearc
 
 export type PostYcsAskSearchResponses = {
     /**
-     * Response Post Ycs Agents Search
+     * Response Post Ycs Ask Search
      *
      * Successful Response
      */
@@ -6167,7 +6227,7 @@ export type GetYcsAskThreadsData = {
 
 export type GetYcsAskThreadsResponses = {
     /**
-     * Response Get Ycs Agents Threads
+     * Response Get Ycs Ask Threads
      *
      * Successful Response
      */
@@ -6201,7 +6261,7 @@ export type DeleteYcsAskThreadsThreadIdError = DeleteYcsAskThreadsThreadIdErrors
 
 export type DeleteYcsAskThreadsThreadIdResponses = {
     /**
-     * Response Delete Ycs Agents Threads Thread Id
+     * Response Delete Ycs Ask Threads Thread Id
      *
      * Successful Response
      */
@@ -6235,7 +6295,7 @@ export type PostYcsAskThreadsThreadIdBranchError = PostYcsAskThreadsThreadIdBran
 
 export type PostYcsAskThreadsThreadIdBranchResponses = {
     /**
-     * Response Post Ycs Agents Threads Thread Id Branch
+     * Response Post Ycs Ask Threads Thread Id Branch
      *
      * Successful Response
      */
@@ -6269,7 +6329,7 @@ export type PostYcsAskTurnsTurnIdCancelError = PostYcsAskTurnsTurnIdCancelErrors
 
 export type PostYcsAskTurnsTurnIdCancelResponses = {
     /**
-     * Response Post Ycs Agents Turns Turn Id Cancel
+     * Response Post Ycs Ask Turns Turn Id Cancel
      *
      * Successful Response
      */
@@ -6331,7 +6391,7 @@ export type GetYcsAskUsageThreadIdError = GetYcsAskUsageThreadIdErrors[keyof Get
 
 export type GetYcsAskUsageThreadIdResponses = {
     /**
-     * Response Get Ycs Agents Usage Thread Id
+     * Response Get Ycs Ask Usage Thread Id
      *
      * Successful Response
      */
@@ -6360,7 +6420,7 @@ export type PostYcsIngestionChannelError = PostYcsIngestionChannelErrors[keyof P
 
 export type PostYcsIngestionChannelResponses = {
     /**
-     * Response Post Ycs Content Channel
+     * Response Post Ycs Ingestion Channel
      *
      * Successful Response
      */
@@ -6389,7 +6449,7 @@ export type PostYcsIngestionChannelPipelineError = PostYcsIngestionChannelPipeli
 
 export type PostYcsIngestionChannelPipelineResponses = {
     /**
-     * Response Post Ycs Content Channel Pipeline
+     * Response Post Ycs Ingestion Channel Pipeline
      *
      * Successful Response
      */
@@ -6409,7 +6469,7 @@ export type PostYcsIngestionEmbeddingMigrationStartData = {
 
 export type PostYcsIngestionEmbeddingMigrationStartResponses = {
     /**
-     * Response Post Ycs Content Embedding Migration Start
+     * Response Post Ycs Ingestion Embedding Migration Start
      *
      * Successful Response
      */
@@ -6429,7 +6489,7 @@ export type GetYcsIngestionEmbeddingMigrationStatusData = {
 
 export type GetYcsIngestionEmbeddingMigrationStatusResponses = {
     /**
-     * Response Get Ycs Content Embedding Migration Status
+     * Response Get Ycs Ingestion Embedding Migration Status
      *
      * Successful Response
      */
@@ -6449,7 +6509,7 @@ export type GetYcsIngestionGraphStatsData = {
 
 export type GetYcsIngestionGraphStatsResponses = {
     /**
-     * Response Get Ycs Agents Graph Stats
+     * Response Get Ycs Ingestion Graph Stats
      *
      * Successful Response
      */
@@ -6478,7 +6538,7 @@ export type PostYcsIngestionIngestNeo4jError = PostYcsIngestionIngestNeo4jErrors
 
 export type PostYcsIngestionIngestNeo4jResponses = {
     /**
-     * Response Post Ycs Agents Ingest Neo4J
+     * Response Post Ycs Ingestion Ingest Neo4J
      *
      * Successful Response
      */
@@ -6507,7 +6567,7 @@ export type PostYcsIngestionIngestQdrantError = PostYcsIngestionIngestQdrantErro
 
 export type PostYcsIngestionIngestQdrantResponses = {
     /**
-     * Response Post Ycs Agents Ingest Qdrant
+     * Response Post Ycs Ingestion Ingest Qdrant
      *
      * Successful Response
      */
@@ -6536,7 +6596,7 @@ export type PostYcsIngestionPipelineError = PostYcsIngestionPipelineErrors[keyof
 
 export type PostYcsIngestionPipelineResponses = {
     /**
-     * Response Post Ycs Agents Pipeline
+     * Response Post Ycs Ingestion Pipeline
      *
      * Successful Response
      */
@@ -6570,7 +6630,7 @@ export type GetYcsIngestionPipelineExtractIdLlmCountersError = GetYcsIngestionPi
 
 export type GetYcsIngestionPipelineExtractIdLlmCountersResponses = {
     /**
-     * Response Get Ycs Admin Pipeline Extract Id Llm Counters
+     * Response Get Ycs Ingestion Pipeline Extract Id Llm Counters
      *
      * Successful Response
      */
@@ -6608,7 +6668,7 @@ export type GetYcsIngestionPipelineExtractIdStreamPhaseError = GetYcsIngestionPi
 
 export type GetYcsIngestionPipelineExtractIdStreamPhaseResponses = {
     /**
-     * Response Get Ycs Admin Pipeline Extract Id Stream Phase
+     * Response Get Ycs Ingestion Pipeline Extract Id Stream Phase
      *
      * Successful Response
      */
@@ -6637,7 +6697,7 @@ export type PostYcsIngestionPlaylistError = PostYcsIngestionPlaylistErrors[keyof
 
 export type PostYcsIngestionPlaylistResponses = {
     /**
-     * Response Post Ycs Content Playlist
+     * Response Post Ycs Ingestion Playlist
      *
      * Successful Response
      */
@@ -6666,7 +6726,7 @@ export type PostYcsIngestionPlaylistPipelineError = PostYcsIngestionPlaylistPipe
 
 export type PostYcsIngestionPlaylistPipelineResponses = {
     /**
-     * Response Post Ycs Content Playlist Pipeline
+     * Response Post Ycs Ingestion Playlist Pipeline
      *
      * Successful Response
      */
@@ -6700,7 +6760,7 @@ export type GetYcsIngestionTaskTaskIdError = GetYcsIngestionTaskTaskIdErrors[key
 
 export type GetYcsIngestionTaskTaskIdResponses = {
     /**
-     * Response Get Ycs Admin Task Task Id
+     * Response Get Ycs Ingestion Task Task Id
      *
      * Successful Response
      */
@@ -6729,7 +6789,7 @@ export type PostYcsIngestionVideosError = PostYcsIngestionVideosErrors[keyof Pos
 
 export type PostYcsIngestionVideosResponses = {
     /**
-     * Response Post Ycs Content Videos
+     * Response Post Ycs Ingestion Videos
      *
      * Successful Response
      */
@@ -6758,7 +6818,7 @@ export type PostYcsIngestionVideosPipelineError = PostYcsIngestionVideosPipeline
 
 export type PostYcsIngestionVideosPipelineResponses = {
     /**
-     * Response Post Ycs Content Videos Pipeline
+     * Response Post Ycs Ingestion Videos Pipeline
      *
      * Successful Response
      */
@@ -6796,7 +6856,7 @@ export type PostYcsIngestionVideosPipelineExtractIdReplayNodeIdError = PostYcsIn
 
 export type PostYcsIngestionVideosPipelineExtractIdReplayNodeIdResponses = {
     /**
-     * Response Post Ycs Content Videos Pipeline Extract Id Replay Node Id
+     * Response Post Ycs Ingestion Videos Pipeline Extract Id Replay Node Id
      *
      * Successful Response
      */
@@ -6830,7 +6890,7 @@ export type PostYcsIngestionVideosPipelineExtractIdRerunError = PostYcsIngestion
 
 export type PostYcsIngestionVideosPipelineExtractIdRerunResponses = {
     /**
-     * Response Post Ycs Content Videos Pipeline Extract Id Rerun
+     * Response Post Ycs Ingestion Videos Pipeline Extract Id Rerun
      *
      * Successful Response
      */
@@ -6864,7 +6924,7 @@ export type GetYcsIngestionVideosPipelineExtractIdStateError = GetYcsIngestionVi
 
 export type GetYcsIngestionVideosPipelineExtractIdStateResponses = {
     /**
-     * Response Get Ycs Content Videos Pipeline Extract Id State
+     * Response Get Ycs Ingestion Videos Pipeline Extract Id State
      *
      * Successful Response
      */
@@ -6898,7 +6958,7 @@ export type PostYcsIngestionVideosPipelineExtractIdStopError = PostYcsIngestionV
 
 export type PostYcsIngestionVideosPipelineExtractIdStopResponses = {
     /**
-     * Response Post Ycs Content Videos Pipeline Extract Id Stop
+     * Response Post Ycs Ingestion Videos Pipeline Extract Id Stop
      *
      * Successful Response
      */
@@ -6932,7 +6992,7 @@ export type PostYcsIngestionVideosPipelineExtractIdWipeError = PostYcsIngestionV
 
 export type PostYcsIngestionVideosPipelineExtractIdWipeResponses = {
     /**
-     * Response Post Ycs Content Videos Pipeline Extract Id Wipe
+     * Response Post Ycs Ingestion Videos Pipeline Extract Id Wipe
      *
      * Successful Response
      */
@@ -7320,7 +7380,7 @@ export type GetYcsSourceIngestedChannelsData = {
 
 export type GetYcsSourceIngestedChannelsResponses = {
     /**
-     * Response Get Ycs Admin Ingested Channels
+     * Response Get Ycs Source Ingested Channels
      *
      * Successful Response
      */
@@ -7340,7 +7400,7 @@ export type GetYcsSourceIngestedPlaylistsData = {
 
 export type GetYcsSourceIngestedPlaylistsResponses = {
     /**
-     * Response Get Ycs Admin Ingested Playlists
+     * Response Get Ycs Source Ingested Playlists
      *
      * Successful Response
      */
@@ -7457,7 +7517,7 @@ export type GetYcsSourceVideosError = GetYcsSourceVideosErrors[keyof GetYcsSourc
 
 export type GetYcsSourceVideosResponses = {
     /**
-     * Response Get Ycs Admin Videos
+     * Response Get Ycs Source Videos
      *
      * Successful Response
      */
@@ -7486,7 +7546,7 @@ export type PostYcsSourceVideosBulkDeleteError = PostYcsSourceVideosBulkDeleteEr
 
 export type PostYcsSourceVideosBulkDeleteResponses = {
     /**
-     * Response Post Ycs Admin Videos Bulk Delete
+     * Response Post Ycs Source Videos Bulk Delete
      *
      * Successful Response
      */
@@ -7506,7 +7566,7 @@ export type GetYcsSourceVideosFacetsData = {
 
 export type GetYcsSourceVideosFacetsResponses = {
     /**
-     * Response Get Ycs Admin Videos Facets
+     * Response Get Ycs Source Videos Facets
      *
      * Successful Response
      */
@@ -7578,7 +7638,7 @@ export type DeleteYcsSourceVideosVideoIdError = DeleteYcsSourceVideosVideoIdErro
 
 export type DeleteYcsSourceVideosVideoIdResponses = {
     /**
-     * Response Delete Ycs Admin Videos Video Id
+     * Response Delete Ycs Source Videos Video Id
      *
      * Successful Response
      */

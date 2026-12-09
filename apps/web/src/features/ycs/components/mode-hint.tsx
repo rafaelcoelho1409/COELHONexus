@@ -7,10 +7,9 @@ import { X } from "lucide-react";
 import type { JSX } from "react";
 import { useState } from "react";
 
-import { Button } from "@/shared/ui/button";
-
 import { modeHint } from "../domain";
 import type { SourceMode } from "../params";
+import { ActionButton } from "./action-button";
 
 const KIND_LABEL = { videos: "video", channel: "channel", playlist: "playlist" } as const;
 const TAB_LABEL = { videos: "Videos", channel: "Channel", playlist: "Playlist" } as const;
@@ -38,18 +37,17 @@ export function ModeHint({
       <p className="min-w-0 flex-1">
         This looks like a {KIND_LABEL[suggested]}, not a {KIND_LABEL[own]}.
       </p>
-      <Button type="button" variant="outline" size="lg" onClick={() => onSwitch(suggested, text.trim())}>
+      <ActionButton type="button" onClick={() => onSwitch(suggested, text.trim())}>
         Switch to {TAB_LABEL[suggested]}
-      </Button>
-      <Button
+      </ActionButton>
+      <ActionButton
         type="button"
-        variant="ghost"
-        size="icon-lg"
+        iconOnly
         aria-label="Dismiss suggestion"
         onClick={() => setDismissed(text)}
       >
         <X aria-hidden />
-      </Button>
+      </ActionButton>
     </div>
   );
 }

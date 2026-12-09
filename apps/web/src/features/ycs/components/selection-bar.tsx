@@ -6,10 +6,9 @@
 import { ListVideo, User, Video, X } from "lucide-react";
 import type { JSX } from "react";
 
-import { Button } from "@/shared/ui/button";
-
 import { fmtCount } from "../domain";
 import type { SourceMode } from "../params";
+import { ActionButton } from "./action-button";
 
 export type RouteMode = Exclude<SourceMode, "search">;
 
@@ -42,32 +41,29 @@ export function SelectionBar({
         <strong className="tabular font-semibold">{selected}</strong> selected
       </p>
       {/* On a phone the count and Clear share the first row and the three destinations the second, each a third wide. */}
-      <Button
+      <ActionButton
         type="button"
-        variant="ghost"
-        size="icon-lg"
+        iconOnly
         className="order-2 ml-auto sm:order-3 sm:ml-0"
         aria-label="Clear selection"
         onClick={onClear}
       >
         <X aria-hidden />
-      </Button>
+      </ActionButton>
       <div className="order-3 flex w-full gap-2 sm:order-2 sm:w-auto">
         {ROUTES.map(({ mode, label }) => {
           const Icon = ICONS[mode];
           return (
-            <Button
+            <ActionButton
               key={mode}
               type="button"
-              variant="outline"
-              size="lg"
               className="min-w-0 flex-1 px-2 sm:flex-none"
               disabled={counts[mode] === 0}
               onClick={() => onRoute(mode)}
             >
               <Icon aria-hidden />
               {`→ ${fmtCount(counts[mode])} ${label}`}
-            </Button>
+            </ActionButton>
           );
         })}
       </div>

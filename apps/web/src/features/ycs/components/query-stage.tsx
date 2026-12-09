@@ -64,7 +64,10 @@ export function QueryStage(): JSX.Element {
     onSuccess: (result, job) => {
       setVersions((current) => ({ ...current, [job.backend]: current[job.backend] + 1 }));
       setRun(job.backend, runStateOf(result));
-      if (!result.ok) return;
+      if (!result.ok) {
+        void queryClient.invalidateQueries({ queryKey: queryHistoryKey(job.backend) });
+        return;
+      }
       const saved = `${prompt}\u0000${job.body}`;
       if (lastSaved.current[job.backend] === saved) return;
       lastSaved.current[job.backend] = saved;
@@ -162,12 +165,12 @@ export function QueryStage(): JSX.Element {
               <p id={hintId} className="text-xs text-muted-foreground">
                 Ctrl/Cmd+Enter runs. Tab indents; press Escape, then Tab, to move focus out of the editor.
               </p>
-            {generationUsage?.backend === backend ? (
-              <QueryUsageTable
-                usage={generationUsage.usage}
-                waiting={ai.running && aiBackend === backend}
-              />
-            ) : null}
+              {generationUsage?.backend === backend ? (
+                <QueryUsageTable
+                  usage={generationUsage.usage}
+                  waiting={ai.running && aiBackend === backend}
+                />
+              ) : null}
             </div>
           </section>
 

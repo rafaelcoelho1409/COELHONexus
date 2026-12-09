@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import inspect
+import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextvars import Token
@@ -255,6 +256,24 @@ def _finish(
     _score_result(feature, output)
 
 
+def _record_run_metrics(
+    feature: str,
+    summary: dict[str, Any],
+    started_at: float,
+    error: BaseException | None = None,
+) -> None:
+    failed = error is not None or (
+        summary.get("status")
+        in {"failed", "cancelled", "rejected", "lease_lost", "error"}
+        or summary.get("ok") is False
+    )
+    infra.opentelemetry.service.record_bd_workflow_run(
+        feature=feature,
+        outcome="error" if failed else "ok",
+        duration_s=time.perf_counter() - started_at,
+    )
+
+
 def trace_run(
     feature: str,
     *,
@@ -271,6 +290,7 @@ def trace_run(
 
             @functools.wraps(fn)
             async def stream_wrapper(*args, **kwargs):
+                started_at = time.perf_counter()
                 resolved = {
                     "book_id": _resolve(book_id, args, kwargs),
                     "run_id": _resolve(run_id, args, kwargs),
@@ -295,14 +315,17 @@ def trace_run(
                             yield item
                     except BaseException as error:
                         _finish(feature, summary, error)
+                        _record_run_metrics(feature, summary, started_at, error)
                         raise
                     else:
                         _finish(feature, summary)
+                        _record_run_metrics(feature, summary, started_at)
 
             return stream_wrapper
 
         @functools.wraps(fn)
         async def async_wrapper(*args, **kwargs):
+            started_at = time.perf_counter()
             resolved = {
                 "book_id": _resolve(book_id, args, kwargs),
                 "run_id": _resolve(run_id, args, kwargs),
@@ -315,8 +338,11 @@ def trace_run(
                     result = await fn(*args, **kwargs)
                 except BaseException as error:
                     _finish(feature, {}, error)
+                    _record_run_metrics(feature, {}, started_at, error)
                     raise
-                _finish(feature, domain.summary(result))
+                summary = domain.summary(result)
+                _finish(feature, summary)
+                _record_run_metrics(feature, summary, started_at)
                 return result
 
         return async_wrapper

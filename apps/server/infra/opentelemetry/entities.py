@@ -128,6 +128,38 @@ INSTRUMENTS: tuple[MetricSpec, ...] = (
         kind="counter",
         unit="{run}",
     ),
+    MetricSpec(
+        key="workflow_node_duration",
+        name="coelhonexus.workflow.node.duration",
+        description=(
+            "LangGraph workflow node duration by workflow, stage, node, and outcome"
+        ),
+        kind="histogram",
+        unit="s",
+    ),
+    MetricSpec(
+        key="workflow_node_runs",
+        name="coelhonexus.workflow.node.runs",
+        description=(
+            "LangGraph workflow node runs by workflow, stage, node, and outcome"
+        ),
+        kind="counter",
+        unit="{run}",
+    ),
+    MetricSpec(
+        key="bd_workflow_duration",
+        name="coelhonexus.bd.workflow.duration",
+        description="BD workflow duration by feature and outcome",
+        kind="histogram",
+        unit="s",
+    ),
+    MetricSpec(
+        key="bd_workflow_runs",
+        name="coelhonexus.bd.workflow.runs",
+        description="BD workflow runs by feature and outcome",
+        kind="counter",
+        unit="{run}",
+    ),
 )
 
 
@@ -156,6 +188,28 @@ class DedupeRateLimitFilter(logging.Filter):
             self._last[key] = now
             return True
         return False
+
+
+class TraceContextFormatter(logging.Formatter):
+    """Append active trace identifiers while preserving the configured format."""
+
+    def __init__(self, base: logging.Formatter) -> None:
+        super().__init__()
+        self._base = base
+
+    def format(self, record: logging.LogRecord) -> str:
+        message = self._base.format(record)
+        trace_id = getattr(record, "otelTraceID", None)
+        span_id = getattr(record, "otelSpanID", None)
+        if (
+            not trace_id
+            or not span_id
+            or trace_id in {"0", "0" * 32}
+            or span_id in {"0", "0" * 16}
+            or "trace_id=" in message
+        ):
+            return message
+        return f"{message} trace_id={trace_id} span_id={span_id}"
 
 
 # One shared instance — service.py attaches it to every noisy OTel logger.

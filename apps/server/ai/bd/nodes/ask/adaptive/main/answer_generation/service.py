@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 import domains
-from ...... import agents, graphs, skills
+from ...... import agents, graphs
 
 import logging
 
@@ -54,9 +54,9 @@ def _sub_questions(state: dict) -> list[str]:
     return [str(value).strip() for value in values if str(value).strip()]
 
 
-def _unanswered_sub_answers(state: dict, message: str) -> list[dict[str, str]]:
+def _unanswered_sub_answers(state: dict, message: str) -> list[dict[str, object]]:
     return [
-        {"sub_question": question, "answer": message}
+        {"sub_question": question, "answer": message, "supported": False}
         for question in _sub_questions(state)
     ]
 
@@ -121,6 +121,7 @@ def _render_sub_answers(
             {
                 "sub_question": question,
                 "answer": answer,
+                "supported": bool(supported_ids),
                 "evidence_preview": evidence_preview,
                 "retrieval_sources": sources,
             }
@@ -205,7 +206,7 @@ async def generate_answer(
             runtime.context.answerer,
             agents.ask.schemas.EvidenceAnswer,
             payload,
-            skill_files=skills.service.files_for("ask_answerer"),
+            skill_name="ask_answerer",
         )
     except Exception as error:
         logger.exception("BD Ask answer generation failed")
@@ -256,7 +257,7 @@ async def generate_answer(
                 runtime.context.answerer,
                 agents.ask.schemas.EvidenceAnswer,
                 recovery_payload,
-                skill_files=skills.service.files_for("ask_answerer"),
+                skill_name="ask_answerer",
             )
             if answer.sub_answers:
                 facet_answers = answer.sub_answers

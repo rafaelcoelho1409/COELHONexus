@@ -63,6 +63,11 @@ function DeepPlan({ deep, streaming }: { deep: AskDeep; streaming: boolean }): J
   return (
     <div className="mt-3 border-t border-border pt-3">
       {deep.banner ? <p className="text-sm font-medium">{deep.banner}</p> : null}
+      {deep.coverage ? (
+        <p className="mt-1 text-xs text-muted-foreground">
+          Evidence coverage: {deep.coverage}
+        </p>
+      ) : null}
       {deep.planText ? (
         <p className="mt-1 text-xs whitespace-pre-wrap text-muted-foreground">{deep.planText}</p>
       ) : null}
@@ -93,13 +98,23 @@ function DeepPlan({ deep, streaming }: { deep: AskDeep; streaming: boolean }): J
                 <details className="rounded-sm border border-border">
                   <summary className="flex min-h-9 cursor-pointer items-center gap-3 px-3 py-1.5 text-sm">
                     <StatusBadge
-                      tone={card.status === "done" ? "done" : "queued"}
+                      tone={
+                        card.supported === false
+                          ? "partial"
+                          : card.status === "done"
+                            ? "done"
+                            : "queued"
+                      }
                       label={
-                        card.status === "done"
-                          ? card.answer
-                            ? "Answered"
-                            : "Evidence found"
-                          : "Waiting"
+                        card.supported === false
+                          ? "No support"
+                          : card.supported === true
+                            ? "Supported"
+                            : card.status === "done"
+                              ? card.answer
+                                ? "Answered"
+                                : "Search complete"
+                              : "Waiting"
                       }
                     />
                     <span className="min-w-0 flex-1 break-words">{card.question}</span>
@@ -114,7 +129,7 @@ function DeepPlan({ deep, streaming }: { deep: AskDeep; streaming: boolean }): J
                   ) : card.status === "done" ? (
                     <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
                       {streaming
-                        ? "The retrieved passages are ready; the sub-answer is being composed."
+                        ? "Evidence search is complete; the sub-answer is being composed."
                         : "No separate sub-answer was saved for this turn."}
                     </p>
                   ) : null}

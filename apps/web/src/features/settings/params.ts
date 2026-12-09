@@ -30,6 +30,7 @@ export const SEARCH_PROVIDER_IDS = [
   "serper",
   "jina",
   "serpapi",
+  "custom_mcp",
 ] as const;
 export type SearchProviderId = (typeof SEARCH_PROVIDER_IDS)[number];
 

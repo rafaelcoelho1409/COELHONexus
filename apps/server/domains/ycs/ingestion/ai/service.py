@@ -691,18 +691,24 @@ async def run_ingestion_graph_async(
             dispatched_ids.extend(outcome.get("dispatched_ids", []))
             all_items.extend(outcome.get("metadata_videos", []))
             qdrant_result = outcome.get("qdrant_result", {})
-            qdrant_completed_ids.update(qdrant_result.get("processed_ids", []))
-            qdrant_failed_ids.update(qdrant_result.get("failed_ids", []))
+            qdrant_completed = qdrant_result.get("completed_video_ids")
+            if qdrant_completed is None:
+                qdrant_completed = qdrant_result.get("processed_ids", [])
+            qdrant_completed_ids.update(qdrant_completed or [])
+            qdrant_failed = qdrant_result.get("failed_video_ids")
+            if qdrant_failed is None:
+                qdrant_failed = qdrant_result.get("failed_ids", [])
+            qdrant_failed_ids.update(qdrant_failed or [])
             qdrant_cancelled_ids.update(qdrant_result.get("cancelled_ids", []))
             neo4j_result = outcome.get("neo4j_result", {})
-            neo4j_completed_ids.update(
-                neo4j_result.get("completed_video_ids", [])
-                or neo4j_result.get("processed_ids", [])
-            )
-            neo4j_failed_ids.update(
-                neo4j_result.get("failed_video_ids", [])
-                or neo4j_result.get("failed_ids", [])
-            )
+            neo4j_completed = neo4j_result.get("completed_video_ids")
+            if neo4j_completed is None:
+                neo4j_completed = neo4j_result.get("processed_ids", [])
+            neo4j_completed_ids.update(neo4j_completed or [])
+            neo4j_failed = neo4j_result.get("failed_video_ids")
+            if neo4j_failed is None:
+                neo4j_failed = neo4j_result.get("failed_ids", [])
+            neo4j_failed_ids.update(neo4j_failed or [])
             neo4j_cancelled_ids.update(neo4j_result.get("cancelled_ids", []))
 
         dispatched_ids = list(dict.fromkeys(dispatched_ids))
@@ -777,6 +783,27 @@ async def run_ingestion_graph_async(
                 include_transcription,
             )
 
+        node_states = [
+            str(progress.get("state", "")).upper()
+            for progress in node_progress.values()
+            if isinstance(progress, dict)
+        ]
+        terminal_node_states = [
+            state
+            for state in node_states
+            if state in {"SUCCESS", "PARTIAL", "FAILURE", "CANCELLED"}
+        ]
+        if await cancel_check() or "CANCELLED" in terminal_node_states:
+            workflow_status = "cancelled"
+        elif terminal_node_states and all(
+            state == "FAILURE" for state in terminal_node_states
+        ):
+            workflow_status = "failed"
+        elif any(state in {"PARTIAL", "FAILURE"} for state in terminal_node_states):
+            workflow_status = "partial"
+        else:
+            workflow_status = "complete"
+
         return {
             "total_videos": len(video_ids),
             "metadata": {
@@ -797,7 +824,7 @@ async def run_ingestion_graph_async(
             "no_transcript_ids": sorted(reporter.no_transcript_ids),
             "dispatched_ids": list(dict.fromkeys(dispatched_ids)),
             "node_progress": node_progress,
-            "status": "cancelled" if await cancel_check() else "complete",
+            "status": workflow_status,
         }
     except Exception:
         if extract_id and redis is not None:

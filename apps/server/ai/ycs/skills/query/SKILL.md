@@ -18,6 +18,18 @@ Use the live YCS schema and the registered validation tool for every draft.
 - Return only the query body requested by the caller; do not include a second
   query, Markdown fences, or an explanation.
 
+## Neo4j
+
+- Use the schema returned by `ycs_query_get_schema`; do not inspect labels or
+  relationships with Cypher procedures.
+- Every node pattern in every `MATCH` and `OPTIONAL MATCH` must include
+  `:YCS`, including both endpoints of each relationship.
+- Do not invoke Cypher procedures or use `LOAD CSV`, `USE`, pattern
+  comprehensions, or variable-length paths. Read-only `CALL { ... }`
+  subqueries are allowed when every matched node inside them includes `:YCS`.
+- If validation rejects a draft, correct that exact violation and validate the
+  complete replacement.
+
 ## Qdrant
 
 - For requests to find transcript chunks by topic or meaning, use

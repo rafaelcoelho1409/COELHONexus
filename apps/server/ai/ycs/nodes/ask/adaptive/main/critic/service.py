@@ -1,8 +1,9 @@
 """YCS transcript evidence critic adapter."""
 
 from __future__ import annotations
-import ai, domains
+import domains
 from ...... import agents, skills
+from . import params
 
 import logging
 import re
@@ -29,12 +30,14 @@ async def verify_fast_answer(state: dict, critic) -> dict:
 async def verify_structured_answer(state: dict, critic, *, mode: str) -> dict:
     """Verify every structured answer claim against its cited transcript passages."""
     domains.settings.llm_counter.service.set_node(node="critic")
+    evidence_domain = domains.ycs.ask.ai.evidence.domain
     selected_ids = [str(item) for item in state.get("evidence_ids") or []]
-    documents = list(state.get("documents") or [])
+    documents = evidence_domain.documents_from_state(state.get("documents"))
+    pre_grade_documents = evidence_domain.documents_from_state(
+        state.get("pre_grade_documents")
+    )
     if state.get("generation_used_pre_grade_candidates"):
-        documents = list(
-            state.get("pre_grade_documents") or state.get("documents") or []
-        )
+        documents = pre_grade_documents or documents
 
     documents_by_id = {}
     for document in documents:
@@ -46,15 +49,14 @@ async def verify_structured_answer(state: dict, critic, *, mode: str) -> dict:
         for item_id in dict.fromkeys(selected_ids)
         if item_id in documents_by_id
     ]
-    text_limit = ai.ycs.nodes.ask.adaptive.main.critic.params.CRITIC_MAX_EVIDENCE_CHARS
+    text_limit = params.CRITIC_MAX_EVIDENCE_CHARS
     records = [
         {
             **record,
             "text": str(record.get("text") or "")[:text_limit],
         }
         for record in (
-            domains.ycs.ask.ai.evidence.domain.evidence_record(item)
-            for item in documents
+            evidence_domain.evidence_record(item) for item in documents
         )
     ]
     document_ids = {item["id"] for item in records}

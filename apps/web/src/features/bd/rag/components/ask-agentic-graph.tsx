@@ -250,7 +250,7 @@ const NODE_DETAILS: Record<AskNodeId, AskNodeDetails> = {
   },
   critic: {
     reads: ["Question", "Draft answer", "Referenced evidence"],
-    writes: ["Support assessment", "Confidence score", "Fallback when unsupported"],
+    writes: ["Claim support assessment", "Claim support confidence", "Fallback when unsupported"],
     llm: "Evidence critic DeepAgent returns a validated support assessment.",
     resources: ASK_CRITIC,
   },
@@ -554,7 +554,7 @@ function makeViews(turn: AskTurn | null): AskView[] {
     if (view.id === "rewrite_query" && status === "active")
       detail = "Refining the search after weak evidence coverage.";
     if (view.id === "critic" && turn?.confidence !== null && turn?.confidence !== undefined) {
-      detail = `Confidence assessment: ${(turn.confidence * 100).toFixed(0)}%.`;
+      detail = `Claim support confidence: ${(turn.confidence * 100).toFixed(0)}%.`;
     }
     if (view.id === "format_citations" && turn?.citations.length) {
       detail = `${turn.citations.length} source${turn.citations.length === 1 ? "" : "s"} attached to the answer.`;

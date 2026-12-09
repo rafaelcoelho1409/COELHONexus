@@ -35,7 +35,9 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9_-]{1,128}$",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$",
               "title": "Thread Id"
             }
           }
@@ -166,7 +168,9 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9_-]{1,128}$",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$",
               "title": "Thread Id"
             }
           }
@@ -211,7 +215,9 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9_-]{1,128}$",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$",
               "title": "Thread Id"
             }
           }
@@ -350,7 +356,9 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9_-]{1,128}$",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$",
               "title": "Thread Id"
             }
           }
@@ -1359,7 +1367,7 @@
           "Book Distiller"
         ],
         "summary": "Get Agentic Run",
-        "description": "Read queued/running/completed candidate status from its durable MinIO manifest.",
+        "description": "Read queued/running/completed candidate status from its durable RustFS manifest.",
         "operationId": "get_bd_ingestion_book_id_agentic_runs_agentic_run_id",
         "parameters": [
           {
@@ -3221,7 +3229,8 @@
                 "firecrawl",
                 "serper",
                 "jina",
-                "serpapi"
+                "serpapi",
+                "custom_mcp"
               ],
               "type": "string",
               "title": "Provider Id"
@@ -3286,7 +3295,8 @@
                 "firecrawl",
                 "serper",
                 "jina",
-                "serpapi"
+                "serpapi",
+                "custom_mcp"
               ],
               "type": "string",
               "title": "Provider Id"
@@ -3333,7 +3343,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Post Ycs Agents Endpoint Ping"
+                  "title": "Response Post Ycs Ask Endpoint Ping"
                 }
               }
             }
@@ -3367,7 +3377,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Post Ycs Agents Feedback"
+                  "title": "Response Post Ycs Ask Feedback"
                 }
               }
             }
@@ -3412,7 +3422,7 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
-                  "title": "Response Get Ycs Agents History Thread Id"
+                  "title": "Response Get Ycs Ask History Thread Id"
                 }
               }
             }
@@ -3456,7 +3466,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Post Ycs Agents Search"
+                  "title": "Response Post Ycs Ask Search"
                 }
               }
             }
@@ -3530,7 +3540,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Get Ycs Agents Threads"
+                  "title": "Response Get Ycs Ask Threads"
                 }
               }
             }
@@ -3565,7 +3575,7 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
-                  "title": "Response Delete Ycs Agents Threads Thread Id"
+                  "title": "Response Delete Ycs Ask Threads Thread Id"
                 }
               }
             }
@@ -3610,7 +3620,7 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
-                  "title": "Response Post Ycs Agents Threads Thread Id Branch"
+                  "title": "Response Post Ycs Ask Threads Thread Id Branch"
                 }
               }
             }
@@ -3655,7 +3665,7 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
-                  "title": "Response Post Ycs Agents Turns Turn Id Cancel"
+                  "title": "Response Post Ycs Ask Turns Turn Id Cancel"
                 }
               }
             }
@@ -3741,7 +3751,7 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
-                  "title": "Response Get Ycs Agents Usage Thread Id"
+                  "title": "Response Get Ycs Ask Usage Thread Id"
                 }
               }
             }
@@ -3765,7 +3775,7 @@
           "YCS Ingestion"
         ],
         "summary": "Get Channel Videos",
-        "description": "Extract all channel videos → ES (Celery). `max_results=0` fetches ALL videos.",
+        "description": "Queue extraction for every channel video and store it in Elasticsearch.",
         "operationId": "post_ycs_ingestion_channel",
         "requestBody": {
           "content": {
@@ -3785,7 +3795,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Post Ycs Content Channel"
+                  "title": "Response Post Ycs Ingestion Channel"
                 }
               }
             }
@@ -3829,7 +3839,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Post Ycs Content Channel Pipeline"
+                  "title": "Response Post Ycs Ingestion Channel Pipeline"
                 }
               }
             }
@@ -3863,7 +3873,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Post Ycs Content Embedding Migration Start"
+                  "title": "Response Post Ycs Ingestion Embedding Migration Start"
                 }
               }
             }
@@ -3887,7 +3897,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Get Ycs Content Embedding Migration Status"
+                  "title": "Response Get Ycs Ingestion Embedding Migration Status"
                 }
               }
             }
@@ -3911,7 +3921,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Get Ycs Agents Graph Stats"
+                  "title": "Response Get Ycs Ingestion Graph Stats"
                 }
               }
             }
@@ -3945,7 +3955,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Post Ycs Agents Ingest Neo4J"
+                  "title": "Response Post Ycs Ingestion Ingest Neo4J"
                 }
               }
             }
@@ -3989,7 +3999,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Post Ycs Agents Ingest Qdrant"
+                  "title": "Response Post Ycs Ingestion Ingest Qdrant"
                 }
               }
             }
@@ -4033,7 +4043,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Post Ycs Agents Pipeline"
+                  "title": "Response Post Ycs Ingestion Pipeline"
                 }
               }
             }
@@ -4078,7 +4088,7 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
-                  "title": "Response Get Ycs Admin Pipeline Extract Id Llm Counters"
+                  "title": "Response Get Ycs Ingestion Pipeline Extract Id Llm Counters"
                 }
               }
             }
@@ -4102,7 +4112,7 @@
           "YCS Ingestion"
         ],
         "summary": "Pipeline Stream Status",
-        "description": "2026-09-13: aggregator counterpart to `task_status` above, for\nthe Videos pipeline's per-video streaming fan-out (Neo4j/Qdrant no\nlonger map to one Celery task id — see `pipeline_task.service`'s\ndocstring). Synthesizes the SAME `{task_id, state, meta, result,\nerror}` shape `task_status` returns from Redis counters instead of\none `AsyncResult`, so `pipeline_panel.js`'s existing bar-rendering\ncode (`_setBar`/`_phasePct`/`_phaseLabel`/`_successHint`) needs no\nchanges beyond routing the qdrant/neo4j bars to this endpoint\ninstead of `/ingestion/task/{id}`.",
+        "description": "2026-09-13: aggregator counterpart to `task_status` above, for\nthe Videos pipeline's per-video streaming fan-out (Neo4j/Qdrant no\nlonger map to one Celery task id — see `source.runtime.pipeline.service`'s\ndocstring). Synthesizes the SAME `{task_id, state, meta, result,\nerror}` shape `task_status` returns from Valkey counters instead of\none `AsyncResult`, so `pipeline_panel.js`'s existing bar-rendering\ncode (`_setBar`/`_phasePct`/`_phaseLabel`/`_successHint`) needs no\nchanges beyond routing the qdrant/neo4j bars to this endpoint\ninstead of `/ingestion/task/{id}`.",
         "operationId": "get_ycs_ingestion_pipeline_extract_id_stream_phase",
         "parameters": [
           {
@@ -4132,7 +4142,7 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
-                  "title": "Response Get Ycs Admin Pipeline Extract Id Stream Phase"
+                  "title": "Response Get Ycs Ingestion Pipeline Extract Id Stream Phase"
                 }
               }
             }
@@ -4156,7 +4166,7 @@
           "YCS Ingestion"
         ],
         "summary": "Get Playlist Videos",
-        "description": "Extract all playlist videos → ES (Celery). `max_results=0` fetches ALL videos.",
+        "description": "Queue extraction for every playlist video and store it in Elasticsearch.",
         "operationId": "post_ycs_ingestion_playlist",
         "requestBody": {
           "content": {
@@ -4176,7 +4186,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Post Ycs Content Playlist"
+                  "title": "Response Post Ycs Ingestion Playlist"
                 }
               }
             }
@@ -4220,7 +4230,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Post Ycs Content Playlist Pipeline"
+                  "title": "Response Post Ycs Ingestion Playlist Pipeline"
                 }
               }
             }
@@ -4265,7 +4275,7 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
-                  "title": "Response Get Ycs Admin Task Task Id"
+                  "title": "Response Get Ycs Ingestion Task Task Id"
                 }
               }
             }
@@ -4309,7 +4319,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Post Ycs Content Videos"
+                  "title": "Response Post Ycs Ingestion Videos"
                 }
               }
             }
@@ -4333,7 +4343,7 @@
           "YCS Ingestion"
         ],
         "summary": "Get Videos Pipeline",
-        "description": "Full 3-phase pipeline (extract → Qdrant → Neo4j → invalidate). Chained at the API layer so\neach phase reports its own progress. Snapshots params to Redis to enable Rerun.",
+        "description": "Full 3-phase pipeline (extract → Qdrant → Neo4j → invalidate). Chained at the API layer so\neach phase reports its own progress. Snapshots params to Valkey to enable Rerun.",
         "operationId": "post_ycs_ingestion_videos_pipeline",
         "requestBody": {
           "content": {
@@ -4353,7 +4363,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Post Ycs Content Videos Pipeline"
+                  "title": "Response Post Ycs Ingestion Videos Pipeline"
                 }
               }
             }
@@ -4407,7 +4417,7 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
-                  "title": "Response Post Ycs Content Videos Pipeline Extract Id Replay Node Id"
+                  "title": "Response Post Ycs Ingestion Videos Pipeline Extract Id Replay Node Id"
                 }
               }
             }
@@ -4431,7 +4441,7 @@
           "YCS Ingestion"
         ],
         "summary": "Rerun Videos Pipeline",
-        "description": "Re-fire the 3-phase chain from the Redis snapshot of a prior dispatch (24h TTL).\nPhase A skips existing ES transcripts; Phase B re-upserts (idempotent); Phase C skips tagged video_ids.",
+        "description": "Re-fire the 3-phase chain from the Valkey snapshot of a prior dispatch (24h TTL).\nPhase A skips existing ES transcripts; Phase B re-upserts (idempotent); Phase C skips tagged video_ids.",
         "operationId": "post_ycs_ingestion_videos_pipeline_extract_id_rerun",
         "parameters": [
           {
@@ -4452,7 +4462,7 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
-                  "title": "Response Post Ycs Content Videos Pipeline Extract Id Rerun"
+                  "title": "Response Post Ycs Ingestion Videos Pipeline Extract Id Rerun"
                 }
               }
             }
@@ -4476,7 +4486,7 @@
           "YCS Ingestion"
         ],
         "summary": "Get Videos Pipeline State",
-        "description": "Return the saved dispatch state for a pipeline. Used to rehydrate `video_ids`+`phases` after\npage refresh or cross-tab navigation. 404 after the 24h Redis TTL.",
+        "description": "Return the saved dispatch state for a pipeline. Used to rehydrate `video_ids`+`phases` after\npage refresh or cross-tab navigation. 404 after the 24h Valkey TTL.",
         "operationId": "get_ycs_ingestion_videos_pipeline_extract_id_state",
         "parameters": [
           {
@@ -4497,7 +4507,7 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
-                  "title": "Response Get Ycs Content Videos Pipeline Extract Id State"
+                  "title": "Response Get Ycs Ingestion Videos Pipeline Extract Id State"
                 }
               }
             }
@@ -4521,7 +4531,7 @@
           "YCS Ingestion"
         ],
         "summary": "Stop Videos Pipeline",
-        "description": "Cooperatively cancel `extract_id`: sets a Redis flag `domains.ycs.ingestion.ai.task.extract_videos`'\nPlaywright chunk loop and `ingest_to_neo4j`'s retry-pass loop poll at safe\ncheckpoints, then revokes (non-terminating) any phase/per-video task still\nqueued but not yet started. Preserves SUCCESS-state phases; idempotent\nQdrant upserts and Neo4j skip-on-video_id let a rerun pick up cleanly.\n\n2026-09-14: no longer sends SIGTERM to already-running tasks — that\nwas observed live to wedge Celery's prefork pool (see\n`pipeline_task.service.revoke_pipeline_phases` docstring for the\nfull incident). A task already past its last checkpoint when Stop\nis clicked finishes that unit of work (one Playwright chunk of up\nto 10 videos, or one Neo4j retry pass) before noticing the flag —\nbounded, not indefinite.",
+        "description": "Cooperatively cancel `extract_id`: sets a Valkey flag `domains.ycs.ingestion.ai.task.extract_videos`'\nPlaywright chunk loop and `ingest_to_neo4j`'s retry-pass loop poll at safe\ncheckpoints, then revokes (non-terminating) any phase/per-video task still\nqueued but not yet started. Preserves SUCCESS-state phases; idempotent\nQdrant upserts and Neo4j skip-on-video_id let a rerun pick up cleanly.\n\n2026-09-14: no longer sends SIGTERM to already-running tasks — that\nwas observed live to wedge Celery's prefork pool (see\n`source.runtime.pipeline.service.revoke_pipeline_phases` docstring for the\nfull incident). A task already past its last checkpoint when Stop\nis clicked finishes that unit of work (one Playwright chunk of up\nto 10 videos, or one Neo4j retry pass) before noticing the flag —\nbounded, not indefinite.",
         "operationId": "post_ycs_ingestion_videos_pipeline_extract_id_stop",
         "parameters": [
           {
@@ -4542,7 +4552,7 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
-                  "title": "Response Post Ycs Content Videos Pipeline Extract Id Stop"
+                  "title": "Response Post Ycs Ingestion Videos Pipeline Extract Id Stop"
                 }
               }
             }
@@ -4587,7 +4597,7 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
-                  "title": "Response Post Ycs Content Videos Pipeline Extract Id Wipe"
+                  "title": "Response Post Ycs Ingestion Videos Pipeline Extract Id Wipe"
                 }
               }
             }
@@ -5229,7 +5239,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Get Ycs Admin Ingested Channels"
+                  "title": "Response Get Ycs Source Ingested Channels"
                 }
               }
             }
@@ -5253,7 +5263,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Get Ycs Admin Ingested Playlists"
+                  "title": "Response Get Ycs Source Ingested Playlists"
                 }
               }
             }
@@ -5468,7 +5478,7 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
-                  "title": "Response Get Ycs Admin Videos"
+                  "title": "Response Get Ycs Source Videos"
                 }
               }
             }
@@ -5512,7 +5522,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Post Ycs Admin Videos Bulk Delete"
+                  "title": "Response Post Ycs Source Videos Bulk Delete"
                 }
               }
             }
@@ -5546,7 +5556,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Get Ycs Admin Videos Facets"
+                  "title": "Response Get Ycs Source Videos Facets"
                 }
               }
             }
@@ -5560,7 +5570,7 @@
           "YCS Source"
         ],
         "summary": "Preview Videos",
-        "description": "yt-dlp metadata fetch for a comma-separated `ids=` list. Same shared enumeration response shape\nas channel/playlist so picker.js renders all three tabs with one shared module.",
+        "description": "Fetch yt-dlp metadata for comma-separated IDs using the shared\nchannel and playlist enumeration response shape.",
         "operationId": "get_ycs_source_videos_preview",
         "parameters": [
           {
@@ -5644,7 +5654,7 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
-                  "title": "Response Delete Ycs Admin Videos Video Id"
+                  "title": "Response Delete Ycs Source Videos Video Id"
                 }
               }
             }
@@ -9161,16 +9171,20 @@
         "properties": {
           "question": {
             "type": "string",
+            "maxLength": 8000,
             "minLength": 1,
             "title": "Question"
           },
           "thread_id": {
             "type": "string",
+            "maxLength": 128,
             "title": "Thread Id",
             "default": "default"
           },
           "max_retries": {
             "type": "integer",
+            "maximum": 3.0,
+            "minimum": 0.0,
             "title": "Max Retries",
             "default": 3
           },
@@ -9195,9 +9209,11 @@
               {
                 "items": {
                   "type": "string",
+                  "maxLength": 256,
                   "minLength": 1
                 },
-                "type": "array"
+                "type": "array",
+                "maxItems": 50
               },
               {
                 "type": "null"
@@ -9210,9 +9226,11 @@
               {
                 "items": {
                   "type": "string",
+                  "maxLength": 1000,
                   "minLength": 1
                 },
-                "type": "array"
+                "type": "array",
+                "maxItems": 5
               },
               {
                 "type": "null"
@@ -9913,6 +9931,47 @@
               }
             ],
             "title": "Error Type"
+          },
+          "query_limit_reached": {
+            "type": "boolean",
+            "title": "Query Limit Reached",
+            "default": false
+          },
+          "retry_attempts": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Retry Attempts",
+            "default": 0
+          },
+          "candidate_source_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Candidate Source Count",
+            "default": 0
+          },
+          "filtered_source_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Filtered Source Count",
+            "default": 0
+          },
+          "filter_status": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "not_needed",
+              "unavailable"
+            ],
+            "title": "Filter Status",
+            "default": "not_needed"
+          },
+          "filter_rejections": {
+            "items": {
+              "$ref": "#/components/schemas/ResearchSourceRejection"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "title": "Filter Rejections"
           }
         },
         "additionalProperties": false,
@@ -9988,6 +10047,24 @@
             "type": "integer",
             "minimum": 0.0,
             "title": "Chapters With Sources",
+            "default": 0
+          },
+          "candidate_source_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Candidate Source Count",
+            "default": 0
+          },
+          "filtered_source_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Filtered Source Count",
+            "default": 0
+          },
+          "query_limit_reached_chapters": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Query Limit Reached Chapters",
             "default": 0
           },
           "chapters_skipped_by_budget": {
@@ -10254,6 +10331,36 @@
           "accessed_at"
         ],
         "title": "ResearchSource"
+      },
+      "ResearchSourceRejection": {
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Source Id"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source_id",
+          "title",
+          "reason"
+        ],
+        "title": "ResearchSourceRejection",
+        "description": "A short, auditable reason a search candidate was withheld."
       },
       "RetrievalIndexStatus": {
         "properties": {
@@ -10711,7 +10818,8 @@
                   "firecrawl",
                   "serper",
                   "jina",
-                  "serpapi"
+                  "serpapi",
+                  "custom_mcp"
                 ]
               },
               {
@@ -10737,6 +10845,18 @@
               }
             ],
             "title": "Api Key"
+          },
+          "endpoint": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpoint"
           }
         },
         "type": "object",
@@ -10757,7 +10877,8 @@
               "firecrawl",
               "serper",
               "jina",
-              "serpapi"
+              "serpapi",
+              "custom_mcp"
             ],
             "title": "Provider Id"
           },
@@ -11177,7 +11298,8 @@
                   "firecrawl",
                   "serper",
                   "jina",
-                  "serpapi"
+                  "serpapi",
+                  "custom_mcp"
                 ]
               },
               {
@@ -11220,7 +11342,8 @@
               "firecrawl",
               "serper",
               "jina",
-              "serpapi"
+              "serpapi",
+              "custom_mcp"
             ],
             "title": "Provider Id"
           },

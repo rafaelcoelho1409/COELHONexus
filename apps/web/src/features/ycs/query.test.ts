@@ -435,14 +435,14 @@ describe("schemaOutline", () => {
       node_properties: { Video: [{ name: "title", types: ["String"] }], "AI Model": [] },
       relationship_patterns: [{ src: "Video", rel: "BELONGS_TO", dst: "AI Model", count: 1 }],
     });
-    expect(groups[0]?.query).toBe("MATCH (n:Video)\nRETURN n\nLIMIT 25");
+    expect(groups[0]?.query).toBe("MATCH (n:Video:YCS)\nRETURN n\nLIMIT 25");
     expect(groups[0]?.items[0]?.query).toBe(
-      "MATCH (n:Video)\nWHERE n.title IS NOT NULL\nRETURN n.title AS title\nLIMIT 25",
+      "MATCH (n:Video:YCS)\nWHERE n.title IS NOT NULL\nRETURN n.title AS title\nLIMIT 25",
     );
-    expect(groups[1]?.query).toBe("MATCH (n:`AI Model`)\nRETURN n\nLIMIT 25");
+    expect(groups[1]?.query).toBe("MATCH (n:`AI Model`:YCS)\nRETURN n\nLIMIT 25");
     expect(groups[2]?.query).toBeNull();
     expect(groups[2]?.items[0]?.query).toBe(
-      "MATCH (a:Video)-[r:BELONGS_TO]->(b:`AI Model`)\nRETURN a, r, b\nLIMIT 25",
+      "MATCH (a:Video:YCS)-[r:BELONGS_TO]->(b:`AI Model`:YCS)\nRETURN a, r, b\nLIMIT 25",
     );
   });
 

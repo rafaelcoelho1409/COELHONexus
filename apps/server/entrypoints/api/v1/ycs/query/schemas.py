@@ -133,6 +133,7 @@ class RawQueryResponse(BaseModel):
     backend: BackendLiteral
     app: AppLiteral
     ok: bool
+    trace_id: str | None = None
     error: str | None = None
     notes: list[str] = Field(default_factory=list)
     took_ms: int = 0
@@ -163,6 +164,8 @@ class HistoryEntry(BaseModel):
     prompt: str = ""
     created_at: str = ""
     favorite: bool = False
+    execution_summary: dict[str, Any] | None = None
+    trace_id: str | None = None
 
 
 class HistoryResponse(BaseModel):

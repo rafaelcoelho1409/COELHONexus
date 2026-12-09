@@ -148,8 +148,7 @@ async def ensure_index(es: AsyncElasticsearch, index: str, mapping: dict) -> dic
 
 
 def span(operation: str, **attrs):
-    """`db.elasticsearch.<operation>` client span around a search or index call; `attrs`
-    are extra span attributes (`db.elasticsearch.index`, ...)."""
+    """`db.elasticsearch.<operation>` client span around a search or index call."""
     return infra.opentelemetry.service.db_span("elasticsearch", operation, **attrs)
 
 
@@ -164,8 +163,8 @@ def operation_span(
     return span(
         operation,
         **{
-            "db.elasticsearch.index": index,
-            "db.elasticsearch.top_k": top_k,
-            "db.elasticsearch.channel_filter": channel_filter_count,
+            "db.collection.name": index,
+            "coelhonexus.db.elasticsearch.top_k": top_k,
+            "coelhonexus.db.elasticsearch.channel_filter": channel_filter_count,
         },
     )
